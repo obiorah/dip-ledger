@@ -1,0 +1,59 @@
+# Local development stack. Start it with `pnpm infra:up` (Podman, see docs/adr/0001).
+# The file is plain Compose, so `docker compose` runs it too.
+name: dip-ledger
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16-bookworm
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:?}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 3m # the first start creates the cluster, which is slow on old disks
+
+  redis:
+    image: docker.io/library/redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '127.0.0.1:${REDIS_PORT:?}:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio:
+    # Built locally: MinIO no longer publishes images. See infra/minio/Dockerfile.
+    build: ./minio
+    image: localhost/dip-ledger-minio:RELEASE.2025-09-07T16-13-09Z
+    pull_policy: build
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+    ports:
+      - '127.0.0.1:${MINIO_PORT:?}:9000'
+      - '127.0.0.1:${MINIO_CONSOLE_PORT:?}:9001'
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:9000/minio/health/live']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
