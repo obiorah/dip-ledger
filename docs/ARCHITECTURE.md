@@ -1,0 +1,150 @@
+# Dip Ledger architecture and conventions
+
+Detail behind the hard rules in `CLAUDE.md`. Read the section for the area you are changing.
+Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the PRD wins: flag it in your task report.
+
+## Money, quantities and time (BR-NUM)
+
+- Money: `bigint` kobo. Column suffix `_kobo`. In TS use `bigint` or a branded `Kobo` type; never `number` for money.
+- Volume: `bigint` millilitres, suffix `_ml`. Other units: `bigint` thousandths of base unit, suffix `_milli`.
+- Meter readings: stored as entered (`numeric(14,2)` litres) and converted to ml for arithmetic.
+- Amount = qty × price, integer maths, rounded half-up to kobo once per line (`packages/domain/money.ts`).
+- Time: `timestamptz` in UTC, suffix `_at`. Display in Africa/Lagos. Every record has a `trading_day` (date)
+  computed from the tenant's day-start time.
+- No floating point in any stored value or business calculation.
+
+## Tenancy and security rules
+
+1. Every tenant-owned table has `tenant_id uuid not null`, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and a policy
+   `tenant_id = current_setting('app.tenant_id')::uuid` for all commands.
+2. The API connects as role `app_user` (NOSUPERUSER, NOBYPASSRLS). Migrations run as `app_owner`. Only the
+   platform-admin metadata service may use `platform_reader`, and never on a tenant request path.
+3. Every request runs in a transaction that starts with
+   `select set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)`.
+   Use the `withTenant(tx => …)` helper in `packages/db`; never query outside it.
+4. Foreign keys between tenant tables include `tenant_id` (composite) so a row can't point at another tenant's row.
+5. Permission and station scope are checked on the server for every endpoint and every sync upload (ROLE-02).
+   Use the `@RequirePermission('shift.close', { scope: 'station' })` guard.
+6. `audit_log` is append-only: `app_user` has INSERT and SELECT only. Write audit entries in the same transaction
+   as the change.
+7. The cross-tenant test suite (`apps/api/test/tenancy`) must cover every new table and endpoint. CI fails if a
+   tenant table lacks an RLS policy (`packages/db/scripts/check-rls.ts`).
+8. Secrets live only in environment settings (Dokploy once the VPS exists; local `.env` files are git-ignored). Never commit `.env` files.
+
+## Data model conventions
+
+- Primary keys: UUIDv7, generated on the client for anything created on a device (idempotent uploads, DEV-05).
+- Standard columns: `id`, `tenant_id`, `station_id` (where station-scoped), `created_at`, `created_by`,
+  `device_id` (nullable), `device_created_at` (nullable), `received_at` (server), `archived_at` (nullable).
+- Financial and stock records are never updated or deleted after posting. Corrections are reversing entries.
+  Status changes go through explicit commands that write an audit entry.
+- Mart wholesale (MWH, BR-MWH) reuses customers, credit, orders, invoices and payment collection. Order lines are
+  polymorphic: `line_type` = fuel or mart. Mart lines issue stock via `stock_ledger` (entry type `wholesale_issue`).
+  Available to sell = on hand − active `stock_reservations`.
+- From Phase 1, every mart sale line stores `price_source` (retail, customer_group, customer, quote, manual) and a
+  nullable `customer_id`, and prices are keyed by (item, unit, scope). Phase 2 trade sales must not need a migration.
+- Stock and balances are derived from ledgers: `stock_ledger` (mart), `tank_ledger` (fuel), `customer_ledger`
+  (wholesale). Cached balance tables are allowed but must be rebuildable from the ledger.
+
+Core entities (Phase 1): tenants, users, memberships, role_assignments, roles, permissions, devices, plans, plan_versions,
+features (catalogue), limits (catalogue), plan_version_entitlements, plan_version_limits, addons, addon_versions,
+subscription_addons, tenant_entitlement_overrides, scheduled_plan_changes, stations,
+products, product_units, product_variants, barcodes, prices, tanks, tank_calibration_rows, pumps, nozzles,
+meter_resets, shifts, shift_nozzles, shift_price_segments, fuel_sales, pump_tests, cash_declarations,
+terminal_totals, variance_approvals, dips, deliveries, delivery_claims, tank_ledger, wetstock_daily,
+till_sessions, mart_sales, mart_sale_lines, payments, returns, promotions, suppliers, purchase_orders,
+goods_receipts, stock_ledger, stock_counts, write_offs, stock_transfers, expenses, expense_categories,
+notifications, push_tokens, audit_log, subscriptions, invoices_platform, coupons, announcements.
+Phase 2 adds approval_rules, approval_requests, approval_steps, budgets, staff_profiles, pay_elements,
+attendance, commission_rules, pay_runs, pay_run_lines, statutory_tables, advances, loans, customers,
+customer_vehicles, customer_drivers, price_lists, quotes, orders, loads, invoices, credit_notes,
+customer_payments, virtual_accounts, account_mappings, export_runs, compliance_items,
+customer_groups, mart_price_lists, mart_price_list_lines (item, unit, qty tier), customer_item_prices,
+item_order_rules (min qty, multiples per customer group), order_lines (fuel or mart), stock_reservations,
+pick_lists, wholesale_returns, ai_settings, ai_usage, ai_suggestions, ai_feedback, anomaly_alerts, documents
+(photo/PDF metadata: doc_type, linked entity, extraction status).
+Phase 3 AI adds forecasts, forecast_events (owner-entered events), price_suggestions, assistant_conversations.
+Phase 3 adds trucks, truck_documents, maintenance, hauliers, rate_cards, trips, trip_compartments,
+deliveries_pod, fleet_cards, vouchers, portal_users, saved_reports, api_keys, webhooks, einvoice_submissions,
+gauge_readings.
+
+## Offline and sync rules
+
+1. Station-app writes go to local SQLite first and return immediately (DEV-03). No write waits on the network.
+2. PowerSync sync rules: buckets per `tenant_id` + `station_id` for station data, plus a tenant-wide bucket for
+   catalogue, prices, settings and permissions. A device only receives its own station(s). The PowerSync JWT is
+   issued by the API with claims `tenant_id`, `station_ids`, `user_id`, `device_id`.
+3. Uploads are not direct table writes. The PowerSync upload queue posts each change to `POST /sync/upload`,
+   which validates it with `packages/contracts`, checks permission and scope, and applies it through the
+   domain service (the same code path as the web). Re-uploads of the same id are no-ops.
+4. Ownership: a device owns the shifts, tills, sales and counts it creates. Other devices and the web never edit
+   those rows; they issue commands (approve, reopen) that create new rows.
+5. Server is the authority for totals: shift results, wet stock, stock on hand and credit balances are
+   recomputed on the server from synced records (BR-CRD-06). Device values are previews.
+6. Rejected uploads are kept on the device in a "needs attention" list with the server's reason and reported to
+   the manager (DEV-09). Never drop a record silently.
+7. Business logic that the device and server both need (shift maths, wet stock, pricing, credit checks) lives in
+   `packages/domain` and is imported by both. Do not duplicate formulas.
+8. Device clock: record offset at each sync; use corrected time for price effective times (DEV-04).
+
+## Plans and entitlements (PRD BIL-01, BIL-08, BIL-12 to 14, ADM-05, ADM-10, ADM-11, BR-SUB-04 to 11)
+
+- Plans are data. Feature keys (`forecourt.shifts`, `wholesale.mart`, `ai.document_reading`, ...) and limit keys
+  (`stations`, `users`, `devices`, `ai_monthly_cap_kobo`, `storage_gb`, `api_calls_per_day`) are defined in code in
+  `packages/domain/entitlements.ts`; plans, add-ons and overrides only assign them. A new key ships with a migration
+  that sets it off on existing plan versions.
+- Plans and add-ons are versioned and immutable once published; subscriptions point at a version. Value-removing
+  changes create `scheduled_plan_changes` that apply at renewal after 30 days' notice, or are grandfathered.
+- Effective entitlements = plan version + active add-ons + unexpired tenant overrides (BR-SUB-11), computed by one
+  `EntitlementService`, cached per tenant and invalidated on any change.
+- Every endpoint and sync upload handler uses `@RequireEntitlement('feature.key')` next to `@RequirePermission`;
+  creates check limits via `EntitlementService.assertWithinLimit('users')`. UI hiding is never the only control.
+- Devices receive effective entitlements in the tenant bucket at sync. Uploads for a feature removed while the device
+  was offline are accepted and flagged, never dropped (BR-SUB-09). Removed features become read-only, never deleted.
+
+## AI rules (PRD BR-AI, AI2, AI3, NFR-22 to 24)
+
+- **Advisory only.** AI code never writes business records. It writes `ai_suggestions` rows (feature, tenant, user,
+  input refs, output JSON, model, prompt version, status pending/accepted/dismissed). A user accepting a suggestion
+  goes through the normal domain service and permission check; the audit entry notes the suggestion id.
+- **Server-side only.** One `AiGateway` service in `apps/api/src/ai` is the only code that calls the Claude API. It
+  enforces the tenant's feature toggles and monthly cap, strips fields that must never leave (bank account numbers,
+  BVN, RSA PIN, home addresses, payroll lines), logs usage to `ai_usage` (tokens, cost in kobo), applies timeouts
+  (30 s interactive), and degrades gracefully: an AI failure never breaks a core screen. Devices never call Claude.
+- **Offline core untouched.** The station app hides AI when offline; document photos taken offline are queued and
+  sent for reading after sync.
+- **Model and settings.** Model id is configured per feature in platform settings, default `claude-opus-5-5`; changing
+  it is a product-owner decision. Set `output_config.effort` explicitly per feature (Opus 5.5 defaults to `medium`;
+  thinking can't be disabled on it). Use the server-side refusal fallback (`fallbacks: "default"` with beta
+  `server-side-fallback-2026-07-01`) and check `stop_reason` before reading content.
+- **Extraction** (AI2-02 to 04): structured outputs (`output_config.format`, SDK `messages.parse()`) validated against
+  the Zod schema in `packages/contracts`; invalid output fills nothing.
+- **Q&A** (AI3-01 to 05): tool use with read-only tools over CRP curated datasets, run inside `withTenant` and the
+  user's station scope; `tool_choice: auto` + `strict: true` tools (forced tool choice returns 400 on Opus 5.5).
+  Never let the model write SQL.
+- **Numbers come from our code** (BR-AI-07): detectors, totals and forecasts are computed in `packages/domain` or the
+  worker; the model explains and ranks.
+- **Cost:** prompt caching for stable system prompts and dataset descriptions; Message Batches API (50% cost) for
+  nightly anomaly digests, briefing explanations and forecasts.
+- **Quality:** each feature has an eval set under `apps/api/test/ai-evals/<feature>`; prompts, model ids and schemas
+  are versioned in `apps/api/src/ai/prompts`; any change re-runs the eval (BR-AI-08).
+- **Phase 1 AI readiness** (NFR-22): append-only ledgers, reason codes as enums (free text only as a note), every
+  price change, reading, void, discount and approval timestamped and attributed, document photos stored in MinIO
+  with `doc_type` and linked record id, kept ≥ 24 months.
+
+## Coding conventions
+
+- NestJS: one module per PRD module code (`forecourt/shifts`, `forecourt/wetstock`, `mart/pos`, `mart/inventory`,
+  `expenses`, `payroll`, `wholesale/*` (customers, pricing incl. mart price lists, orders, invoicing), `billing`, `platform-admin`, `notifications`, `reports`, `approvals`).
+- Validate all input with Zod schemas from `packages/contracts`; the same schemas validate forms on web and app.
+- No business maths in controllers, React components or SQL views except reporting aggregates; call
+  `packages/domain`.
+- Station-app strings go through i18n (`t('shift.close.title')`) from day one (L10N-01).
+- Background work (emails, push, exports > 10,000 rows, billing, payroll, reminders) goes to BullMQ with retries.
+- Webhooks (Paystack): verify signature, store raw event, process idempotently by event id. Tenant webhooks
+  arrive on a per-tenant URL and are verified with that tenant's key.
+- Customer money never flows through the platform Paystack account (BR-COL-01, INVC-11): payment links, virtual
+  accounts and transfers always use the tenant's own credentials; never fall back to platform keys.
+- Errors: report to GlitchTip with tenant id and release tag, never with personal data in the message.
+- Push payloads contain no amounts or names (NOT-05).
+
