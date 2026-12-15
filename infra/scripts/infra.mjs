@@ -1,6 +1,7 @@
 // Runs the local Compose stack. Podman by default; set CONTAINER_ENGINE=docker to use Docker.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +25,8 @@ if (!existsSync(resolve(root, '.env'))) {
   console.log('Created .env from .env.example');
 }
 
+checkEnv();
+
 if (spawnSync(engine, ['info'], { stdio: 'ignore' }).status !== 0) {
   console.error(`Can't reach ${engine}. Is it installed and running?`);
   if (engine === 'podman') console.error('On Windows or macOS run: podman machine start');
@@ -36,3 +39,31 @@ const result = spawnSync(
   { cwd: root, stdio: 'inherit' },
 );
 process.exit(result.status ?? 1);
+
+// Warns, without stopping, when .env has drifted from .env.example: a key is missing, or a URL
+// still uses a different port from its *_PORT setting (both set the same port, see .env.example).
+function checkEnv() {
+  const example = parseEnv(readFileSync(resolve(root, '.env.example'), 'utf8'));
+  const env = parseEnv(readFileSync(resolve(root, '.env'), 'utf8'));
+  const missing = Object.keys(example).filter((key) => !(key in env));
+  if (missing.length > 0) {
+    console.warn(`.env is missing ${missing.join(', ')}. Copy them from .env.example.`);
+  }
+  const urlPorts = {
+    DATABASE_ADMIN_URL: 'POSTGRES_PORT',
+    DATABASE_OWNER_URL: 'POSTGRES_PORT',
+    DATABASE_URL: 'POSTGRES_PORT',
+    REDIS_URL: 'REDIS_PORT',
+    S3_ENDPOINT: 'MINIO_PORT',
+    SMTP_URL: 'MAILPIT_SMTP_PORT',
+  };
+  for (const [urlKey, portKey] of Object.entries(urlPorts)) {
+    if (!env[urlKey] || !env[portKey]) continue;
+    const port = URL.canParse(env[urlKey]) ? new URL(env[urlKey]).port : '';
+    if (port !== env[portKey]) {
+      console.warn(
+        `.env: ${urlKey} uses port ${port || '(none)'} but ${portKey} is ${env[portKey]}.`,
+      );
+    }
+  }
+}

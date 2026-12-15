@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev --port 3000",
+    "dev": "node ../../scripts/with-env.mjs next dev --port {WEB_PORT}",
     "build": "next build",
-    "start": "next start --port 3000",
+    "start": "node ../../scripts/with-env.mjs next start --port {WEB_PORT}",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc -p tsconfig.json",
     "test": "vitest run"
