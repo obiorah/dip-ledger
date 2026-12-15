@@ -9,6 +9,9 @@
     "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true },
     "lint": { "dependsOn": ["^build"] },
     "typecheck": { "dependsOn": ["^build"] },
-    "test": { "dependsOn": ["^build"] }
+    "test": {
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["DATABASE_ADMIN_URL", "DATABASE_OWNER_URL", "DATABASE_URL", "S3_*"]
+    }
   }
 }
