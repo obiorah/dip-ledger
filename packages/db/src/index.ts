@@ -1,2 +1,16 @@
-// Drizzle client, schema and the withTenant helper. Empty until the PLT work adds the first tables.
+// Drizzle schema, migrations and the withTenant helper (PLT-01, PLT-02).
 export * from './schema/index.js';
+export { createTenantDatabase, appRoleProblems } from './tenant.js';
+export type { Schema, TenantContext, TenantDatabase, TenantTx } from './tenant.js';
+export { migrateDatabase, APP_ROLE, OWNER_ROLE } from './migrate.js';
+export type { MigrateUrls } from './migrate.js';
+export {
+  checkRls,
+  expectedPolicyExpression,
+  NON_TENANT_TABLES,
+  POLICY_NAME,
+  TENANT_ROOT,
+} from './rls-check.js';
+// The query builder helpers the API needs, so it uses this package's Drizzle and no second copy.
+export { sql } from 'drizzle-orm';
+export type { SQL } from 'drizzle-orm';
