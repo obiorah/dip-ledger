@@ -1,0 +1,47 @@
+import { createParamDecorator, SetMetadata, type ExecutionContext } from '@nestjs/common';
+import type { FeatureKey, Permission } from '@dip-ledger/domain';
+import type { ApiRequest, RequestAuth, TenantAuth } from '../common/http.js';
+
+// Route metadata read by the global guards (ROLE-02). Every route is checked unless it says otherwise:
+// no decorator means "signed in, with an active tenant".
+
+export const IS_PUBLIC = 'dl:public';
+export const USER_SCOPED = 'dl:user-scoped';
+export const DEVICE_PIN_CHANGE = 'dl:device-pin-change';
+export const REQUIRED_PERMISSION = 'dl:permission';
+export const REQUIRED_ENTITLEMENT = 'dl:entitlement';
+
+/** No session needed. Say in the route registry why the route serves no tenant data. */
+export const Public = () => SetMetadata(IS_PUBLIC, true);
+
+/** Signed in, but no tenant needed (PLT-08: before the user picks a business). */
+export const UserScoped = () => SetMetadata(USER_SCOPED, true);
+
+/** PLT-06: reachable by a device session whose PIN must be changed first. */
+export const AllowedBeforePinChange = () => SetMetadata(DEVICE_PIN_CHANGE, true);
+
+/**
+ * ROLE-02: the caller must hold the permission somewhere in the tenant. A route acting on one
+ * station also checks that station in its service, with effectiveGrant.
+ */
+export const RequirePermission = (permission: Permission) =>
+  SetMetadata(REQUIRED_PERMISSION, permission);
+
+/** BIL-08: the tenant's plan must include the feature. */
+export const RequireEntitlement = (feature: FeatureKey) =>
+  SetMetadata(REQUIRED_ENTITLEMENT, feature);
+
+/** The caller, as AuthGuard resolved it. */
+export const CurrentAuth = createParamDecorator((_: unknown, context: ExecutionContext) => {
+  const auth = context.switchToHttp().getRequest<ApiRequest>().auth;
+  if (!auth) throw new Error('CurrentAuth used on a route without AuthGuard');
+  return auth satisfies RequestAuth;
+});
+
+/** The caller on a tenant route; AuthGuard has already refused requests without a tenant. */
+export const TenantCaller = createParamDecorator((_: unknown, context: ExecutionContext) => {
+  const auth = context.switchToHttp().getRequest<ApiRequest>().auth;
+  if (!auth?.tenantId || !auth.membershipId)
+    throw new Error('TenantCaller used on a non-tenant route');
+  return auth as TenantAuth;
+});

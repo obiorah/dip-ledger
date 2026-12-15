@@ -1,0 +1,131 @@
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  and,
+  eq,
+  isNull,
+  memberships,
+  roleAssignments,
+  stations,
+  type TenantTx,
+} from '@dip-ledger/db';
+import {
+  effectiveGrant,
+  stationsWithPermission,
+  type Permission,
+  type RoleAssignment,
+  type RoleKey,
+} from '@dip-ledger/domain';
+import type { TenantAuth } from '../common/http.js';
+import type { AuditActor } from '../audit/audit.service.js';
+
+// Shared checks for the staff endpoints (ROLE-01, ROLE-02).
+
+export function actorOf(auth: TenantAuth): AuditActor {
+  return { tenantId: auth.tenantId, userId: auth.userId, deviceId: auth.deviceId };
+}
+
+export function tenantContext(auth: TenantAuth) {
+  return { tenantId: auth.tenantId, userId: auth.userId };
+}
+
+/** ROLE-01: the caller may grant or take away this assignment: company roles need a company grant. */
+export function assertMayGrant(
+  auth: TenantAuth,
+  permission: Permission,
+  assignment: RoleAssignment,
+) {
+  // TODO(PRD-GAP): may a station manager grant station_manager at their own station? The ROLE-02
+  // matrix only says staff.invite / staff.edit is station-scoped for them, so today they may.
+  if (effectiveGrant(auth.assignments, permission, assignment.stationId)) return;
+  throw new ForbiddenException({
+    code: 'PERMISSION_DENIED',
+    message:
+      assignment.stationId === null
+        ? 'Only a company-wide role can grant company-wide roles'
+        : 'You can only manage staff at your own stations',
+  });
+}
+
+export async function activeAssignments(
+  tx: TenantTx,
+  membershipId: string,
+): Promise<RoleAssignment[]> {
+  const rows = await tx
+    .select({ role: roleAssignments.role, stationId: roleAssignments.stationId })
+    .from(roleAssignments)
+    .where(and(eq(roleAssignments.membershipId, membershipId), isNull(roleAssignments.revokedAt)));
+  return rows.map((row) => ({ role: row.role as RoleKey, stationId: row.stationId }));
+}
+
+/**
+ * ROLE-01: a company-wide grant manages everyone; a station grant manages only people whose roles are
+ * all at the caller's stations, so a station manager can't touch an owner or a company accountant.
+ */
+export async function assertMayManage(
+  tx: TenantTx,
+  auth: TenantAuth,
+  permission: Permission,
+  membershipId: string,
+): Promise<{
+  id: string;
+  userId: string;
+  deactivatedAt: Date | null;
+  assignments: RoleAssignment[];
+}> {
+  const [target] = await tx
+    .select({
+      id: memberships.id,
+      userId: memberships.userId,
+      deactivatedAt: memberships.deactivatedAt,
+    })
+    .from(memberships)
+    .where(eq(memberships.id, membershipId));
+  if (!target) throw new NotFoundException('No such staff member');
+  const assignments = await activeAssignments(tx, membershipId);
+  const where = stationsWithPermission(auth.assignments, permission);
+  if (where === 'all') return { ...target, assignments };
+  const manageable =
+    assignments.length > 0 &&
+    assignments.every((a) => a.stationId !== null && where.includes(a.stationId));
+  if (!manageable) {
+    throw new ForbiddenException({
+      code: 'PERMISSION_DENIED',
+      message: 'You can only manage staff at your own stations',
+    });
+  }
+  return { ...target, assignments };
+}
+
+export async function assertStationExists(tx: TenantTx, stationId: string | null) {
+  if (stationId === null) return;
+  const [station] = await tx
+    .select({ id: stations.id })
+    .from(stations)
+    .where(and(eq(stations.id, stationId), isNull(stations.archivedAt)));
+  // RLS hides other tenants' stations, so this is also the cross-tenant check.
+  if (!station) throw new NotFoundException('No such station');
+}
+
+/** ROLE-04: the active owners' memberships in the tenant. */
+export async function activeOwnerMemberships(tx: TenantTx): Promise<string[]> {
+  const rows = await tx
+    .select({ id: memberships.id })
+    .from(memberships)
+    .innerJoin(
+      roleAssignments,
+      and(eq(roleAssignments.membershipId, memberships.id), isNull(roleAssignments.revokedAt)),
+    )
+    .where(and(eq(roleAssignments.role, 'owner'), isNull(memberships.deactivatedAt)));
+  return [...new Set(rows.map((row) => row.id))];
+}
+
+/** Next free staff number: 0001, 0002, ... */
+// TODO(PRD-GAP): the PRD doesn't say how staff numbers look or who picks them. Meanwhile the API
+// assigns the next 4-digit number in the tenant.
+export async function nextStaffNumber(tx: TenantTx): Promise<string> {
+  const rows = await tx.select({ staffNumber: memberships.staffNumber }).from(memberships);
+  const highest = rows
+    .map((row) => (row.staffNumber && /^\d+$/.test(row.staffNumber) ? Number(row.staffNumber) : 0))
+    .reduce((a, b) => Math.max(a, b), 0);
+  return String(highest + 1).padStart(4, '0');
+}

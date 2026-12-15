@@ -1,0 +1,115 @@
+import { randomUUID } from 'node:crypto';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import { eq, tenants, type TenantDatabase } from '@dip-ledger/db';
+import { logoUploadInput, setLogoInput, updateSettingsInput } from '@dip-ledger/contracts';
+import { TENANT_DATABASE } from '../database/database.module.js';
+import { parse, type TenantAuth } from '../common/http.js';
+import { RequirePermission, TenantCaller } from '../auth/decorators.js';
+import { AuditService } from '../audit/audit.service.js';
+import { StorageService } from '../storage/storage.service.js';
+import { actorOf, tenantContext } from '../staff/staff-access.js';
+
+const LOGO_PATH = /^branding\/logo-[0-9a-f-]{36}\.(png|jpg|webp)$/;
+const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' } as const;
+
+/** PLT-14: company settings. Every member can read them (receipts and the station app need them). */
+@Controller('settings')
+export class SettingsController {
+  constructor(
+    @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
+    private readonly audit: AuditService,
+    private readonly storage: StorageService,
+  ) {}
+
+  @Get()
+  async get(@TenantCaller() auth: TenantAuth) {
+    const settings = await this.db.withTenant(tenantContext(auth), (tx) => read(tx));
+    return {
+      ...settings,
+      logoUrl: settings.logo ? await this.storage.presignGet(auth.tenantId, settings.logo) : null,
+    };
+  }
+
+  @Patch()
+  @RequirePermission('company.settings.manage')
+  update(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    const input = parse(updateSettingsInput, body);
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const before = await read(tx);
+      if (Object.keys(input).length === 0) return before;
+      await tx
+        .update(tenants)
+        .set({ ...input, updatedAt: new Date() })
+        .where(eq(tenants.id, auth.tenantId));
+      const after = await read(tx);
+      const changed = Object.keys(input) as (keyof typeof input)[];
+      await this.audit.record(tx, actorOf(auth), {
+        action: 'settings.update',
+        entityType: 'tenant',
+        entityId: auth.tenantId,
+        before: Object.fromEntries(changed.map((key) => [key, before[key]])),
+        after: Object.fromEntries(changed.map((key) => [key, after[key]])),
+      });
+      return after;
+    });
+  }
+
+  /** Step 1 of a logo change: a short-lived URL the browser uploads the image to. */
+  @Post('logo-upload')
+  @RequirePermission('company.settings.manage')
+  async logoUpload(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    const { contentType } = parse(logoUploadInput, body);
+    const key = `branding/logo-${randomUUID()}.${EXTENSIONS[contentType]}`;
+    return { key, uploadUrl: await this.storage.presignPut(auth.tenantId, key, contentType) };
+  }
+
+  /** Step 2: use the uploaded image as the logo. */
+  @Post('logo')
+  @HttpCode(204)
+  @RequirePermission('company.settings.manage')
+  async setLogo(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    const { key } = parse(setLogoInput, body);
+    if (!LOGO_PATH.test(key)) throw new BadRequestException('Not a logo upload key');
+    await this.db.withTenant(tenantContext(auth), async (tx) => {
+      const before = await read(tx);
+      await tx
+        .update(tenants)
+        .set({ logo: key, updatedAt: new Date() })
+        .where(eq(tenants.id, auth.tenantId));
+      await this.audit.record(tx, actorOf(auth), {
+        action: 'settings.logo',
+        entityType: 'tenant',
+        entityId: auth.tenantId,
+        before: { logo: before.logo },
+        after: { logo: key },
+      });
+    });
+  }
+}
+
+async function read(tx: Parameters<Parameters<TenantDatabase['withTenant']>[1]>[0]) {
+  const [tenant] = await tx
+    .select({
+      name: tenants.name,
+      logo: tenants.logo,
+      address: tenants.address,
+      rcNumber: tenants.rcNumber,
+      tin: tenants.tin,
+      tradingDayStart: tenants.tradingDayStart,
+      currencyDisplay: tenants.currencyDisplay,
+      receiptFooter: tenants.receiptFooter,
+      deviceIdleMinutes: tenants.deviceIdleMinutes,
+    })
+    .from(tenants);
+  if (!tenant) throw new Error('The active tenant is not visible');
+  return { ...tenant, tradingDayStart: tenant.tradingDayStart.slice(0, 5) };
+}
