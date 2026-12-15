@@ -4,7 +4,7 @@ packages:
 
 # One version of each shared tool across the monorepo.
 catalog:
-  '@types/node': ^22.0.0
+  '@types/node': ^24.0.0
   '@types/react': ~19.3.0
   # 9.x: the React plugins inside eslint-config-next do not support 10 yet.
   eslint: ^9.39.0
