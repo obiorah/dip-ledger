@@ -15,21 +15,65 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 
 ## Tenancy and security rules
 
-1. Every tenant-owned table has `tenant_id uuid not null`, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and a policy
-   `tenant_id = current_setting('app.tenant_id')::uuid` for all commands.
-2. The API connects as role `app_user` (NOSUPERUSER, NOBYPASSRLS). Migrations run as `app_owner`. Only the
-   platform-admin metadata service may use `platform_reader`, and never on a tenant request path.
+1. Every tenant-owned table has `tenant_id uuid not null`, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and one policy
+   `tenant_isolation` for all commands, with USING and WITH CHECK both
+   `tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid`. The `nullif` and `missing_ok` form
+   fails closed: with no tenant set, a query sees no rows and cannot write, instead of raising an error. Apply it
+   with `select app_private.enable_tenant_rls('<table>')` in the migration that creates the table.
+   Extra policies are allowed only where `packages/db/src/rls-check.ts` lists them by name with a reason (for
+   example a user reading their own memberships to pick a tenant); the RLS check fails on any other.
+2. The API connects as role `app_user` (NOSUPERUSER, NOBYPASSRLS, NOINHERIT, member of no role). Migrations run
+   as `app_owner`. Only the platform-admin metadata service may use `platform_reader`, and never on a tenant
+   request path. The API refuses to start if its role could bypass RLS.
+   **Role bootstrap in production:** Postgres is self-hosted on the VPS, so a superuser exists. Creating and
+   updating `app_owner` and `app_user` (and later `platform_reader`) is a one-off migration job: a container that
+   runs `pnpm db:migrate` with `DATABASE_ADMIN_URL` (superuser), `DATABASE_OWNER_URL` and `DATABASE_URL` set,
+   before each release. The bootstrap is idempotent and takes an advisory lock. `DATABASE_ADMIN_URL` is given
+   only to that job, never to the api or worker at runtime; they get `DATABASE_URL` (app_user) only.
 3. Every request runs in a transaction that starts with
    `select set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)`.
    Use the `withTenant(tx => …)` helper in `packages/db`; never query outside it.
 4. Foreign keys between tenant tables include `tenant_id` (composite) so a row can't point at another tenant's row.
 5. Permission and station scope are checked on the server for every endpoint and every sync upload (ROLE-02).
-   Use the `@RequirePermission('shift.close', { scope: 'station' })` guard.
+   `@RequirePermission('shift.close')` lets the request in if the caller holds the permission anywhere; the
+   service then limits the work to `stationsWithPermission(auth.assignments, 'shift.close')` (`'all'` for a
+   company-wide role) from `packages/domain`.
 6. `audit_log` is append-only: `app_user` has INSERT and SELECT only. Write audit entries in the same transaction
    as the change.
 7. The cross-tenant test suite (`apps/api/test/tenancy`) must cover every new table and endpoint. CI fails if a
    tenant table lacks an RLS policy (`packages/db/scripts/check-rls.ts`).
 8. Secrets live only in environment settings (Dokploy once the VPS exists; local `.env` files are git-ignored). Never commit `.env` files.
+9. Object storage: the API speaks plain S3 (`S3_*` settings) and keeps every object under the tenant's id as a key
+   prefix (`<tenant_id>/<path>`), reachable only through short-lived presigned URLs. MinIO is the S3 server for
+   local development and CI only; staging and production point the same settings at the chosen S3 service.
+
+## Authentication, sessions and roles (PLT-03 to PLT-10, ROLE-01 to ROLE-07; ADR 0002)
+
+- **Better Auth with the organization plugin; organization = tenant.** The plugin's tables are mapped onto ours:
+  organization → `tenants`, member → `memberships`, invitation → `invitations`, and the session's active
+  organization → `sessions.active_tenant_id`. The API serves only an allow-list of Better Auth routes under
+  `/auth/*` (`AUTH_ROUTES` in `apps/api/src/auth/auth.config.ts`): sign-in by password or emailed code, password
+  reset, sign-out, session, and listing and switching businesses. Sign-up and creating or deleting organizations are
+  not served: people join by invitation, and tenants are created by onboarding (P1.8).
+- **Identity is global, membership is per tenant.** `users`, `accounts`, `sessions` and `verifications` have no
+  `tenant_id`. Two narrow RLS policies let a signed-in person read, with no tenant set, only their own
+  memberships (`own_memberships`) and the tenants they belong to (`member_tenants`), so they can choose a business
+  (PLT-08, ROLE-06). Better Auth's queries run through `contextDb`, which joins the request's `withUser` or
+  `withTenant` transaction, so they are under RLS like everything else.
+- **The active tenant is the RLS context.** `AuthGuard` reads the session, then loads the caller's membership and
+  role assignments inside `withTenant(activeTenantId)` on every request, so permission changes and deactivation
+  take effect on the next request (ROLE-05, PLT-10).
+- **Roles are code, assignments are data.** Role keys and the permission matrix live in
+  `packages/domain/src/permissions.ts`. An assignment is (membership, role, station or company-wide) (PLT-09);
+  custom roles are not in Phase 1.
+- **Lockouts:** 5 failed web sign-ins lock the account for 15 minutes and email the person (PLT-03). 5 wrong PINs
+  lock the person on that device until a manager unlocks them (PLT-05).
+- **Shared devices (PLT-05):** a registered device sends `x-device-credential: <tenant_id>.<device_id>.<secret>`;
+  the server stores only the secret's SHA-256. Staff sign in with staff number + PIN (scrypt-hashed in
+  `staff_pins`). The answer is a bearer session token bound to the tenant and the device. Staff without email
+  get an address on the reserved `no-email.dipledger.invalid` domain, to which nothing is ever sent.
+- **Invitations (PLT-04):** by email link (token) or 8-character code. Both are stored only as SHA-256 hashes and
+  expire after 7 days. Pending invitations count towards the plan's user limit (BR-SUB-04).
 
 ## Data model conventions
 
