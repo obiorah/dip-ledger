@@ -11,7 +11,66 @@ export const TENANT_ROOT = 'tenants';
  * Tables that hold no tenant data, each with the reason. Adding one is a reviewed decision:
  * a platform table here is readable by every tenant's requests unless its grants say otherwise.
  */
-export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, string>([]);
+export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, string>([
+  [
+    'users',
+    'Identity (Better Auth). One login spans every tenant the person belongs to (PLT-08), and sign-in finds the user before any tenant is known. Tenant code reaches users only through memberships.',
+  ],
+  [
+    'sessions',
+    'Identity (Better Auth). A session names its active tenant; it belongs to no tenant.',
+  ],
+  ['accounts', 'Identity (Better Auth): password hashes and provider links of a user.'],
+  ['verifications', 'Identity (Better Auth): short-lived sign-in codes and reset tokens.'],
+  ['plans', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
+  ['plan_versions', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
+  ['plan_version_features', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
+  ['plan_version_limits', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
+]);
+
+/** Platform tables app_user may read but never change. */
+export const READ_ONLY_TABLES = [
+  'plans',
+  'plan_versions',
+  'plan_version_features',
+  'plan_version_limits',
+];
+
+/** Append-only tables (ARCHITECTURE rule 6, PLT-12): no UPDATE, DELETE or TRUNCATE for app_user. */
+export const APPEND_ONLY_TABLES = ['audit_log'];
+
+/**
+ * The only policies allowed besides tenant_isolation, each read-only and each active only when no
+ * tenant is set, so they never widen what a request inside a tenant can see.
+ */
+export interface AllowedPolicy {
+  table: string;
+  name: string;
+  /** USING, exactly as Postgres prints it back in pg_policies.qual. */
+  using: string;
+  reason: string;
+}
+
+const NO_TENANT = `(NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL)`;
+const CURRENT_USER_ID = `(NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid`;
+
+export const ALLOWED_POLICIES: readonly AllowedPolicy[] = [
+  {
+    table: 'memberships',
+    name: 'own_memberships',
+    using: `(${NO_TENANT} AND (deactivated_at IS NULL) AND (user_id = ${CURRENT_USER_ID}))`,
+    reason:
+      'PLT-08 / ROLE-06: before choosing a tenant, a user lists their own active memberships.',
+  },
+  {
+    table: 'tenants',
+    name: 'member_tenants',
+    using: `(${NO_TENANT} AND (id IN ( SELECT m.tenant_id
+   FROM memberships m
+  WHERE ((m.user_id = ${CURRENT_USER_ID}) AND (m.deactivated_at IS NULL)))))`,
+    reason: 'PLT-08 / ROLE-06: the tenant switcher shows the tenants the user belongs to.',
+  },
+];
 
 export const POLICY_NAME = 'tenant_isolation';
 
@@ -161,11 +220,26 @@ export async function checkRls(
         problems.push(`${label}: ${POLICY_NAME} WITH CHECK is ${policy.with_check}`);
       }
     }
-    // Permissive policies are OR-ed together, so any other one could widen access.
+    // Permissive policies are OR-ed together, so any other one could widen access. Only the
+    // reviewed ones in ALLOWED_POLICIES may exist, exactly as written there.
     // Restrictive policies only narrow it and are allowed.
     for (const other of tablePolicies) {
-      if (other.policyname !== POLICY_NAME && other.permissive === 'PERMISSIVE') {
+      if (other.policyname === POLICY_NAME || other.permissive !== 'PERMISSIVE') continue;
+      const allowed = ALLOWED_POLICIES.find(
+        (p) => p.table === table.name && p.name === other.policyname,
+      );
+      if (!allowed) {
         problems.push(`${label}: extra permissive policy ${other.policyname} would widen access`);
+        continue;
+      }
+      if (other.cmd !== 'SELECT') {
+        problems.push(`${label}: policy ${other.policyname} must be FOR SELECT only`);
+      }
+      if (other.roles.join() !== 'public') {
+        problems.push(`${label}: policy ${other.policyname} must apply to PUBLIC`);
+      }
+      if (other.qual !== allowed.using) {
+        problems.push(`${label}: policy ${other.policyname} USING is ${other.qual}`);
       }
     }
   }
@@ -200,7 +274,49 @@ export async function checkRls(
     }
   }
 
-  problems.push(...(await appRoleAttributeProblems(client, options.appRole ?? APP_ROLE)));
+  const appRole = options.appRole ?? APP_ROLE;
+  problems.push(...(await appRoleAttributeProblems(client, appRole)));
+  problems.push(...(await privilegeProblems(client, appRole)));
+  return problems;
+}
+
+/** PLT-12 and BIL-01: what app_user may not do to append-only and platform tables. */
+async function privilegeProblems(client: pg.Pool | pg.Client, appRole: string): Promise<string[]> {
+  const problems: string[] = [];
+  const role = await client.query(`SELECT 1 FROM pg_roles WHERE rolname = $1`, [appRole]);
+  if (role.rowCount === 0) return problems; // reported by appRoleAttributeProblems
+  const checks = [
+    ...APPEND_ONLY_TABLES.map((table) => ({ table, denied: ['UPDATE', 'DELETE', 'TRUNCATE'] })),
+    ...READ_ONLY_TABLES.map((table) => ({
+      table,
+      denied: ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'],
+    })),
+  ];
+  for (const { table, denied } of checks) {
+    const exists = await client.query(`SELECT to_regclass($1) AS oid`, [table]);
+    if ((exists.rows[0] as { oid: string | null }).oid === null) {
+      problems.push(`${table}: listed in rls-check.ts but missing from the database`);
+      continue;
+    }
+    for (const privilege of denied) {
+      const { rows } = await client.query<{ granted: boolean }>(
+        `SELECT has_table_privilege($1, $2, $3) AS granted`,
+        [appRole, table, privilege],
+      );
+      if (rows[0]?.granted) problems.push(`${table}: ${appRole} has ${privilege}`);
+    }
+  }
+  for (const table of APPEND_ONLY_TABLES) {
+    const { rows } = await client.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_trigger t
+        WHERE t.tgrelid = to_regclass($1) AND NOT t.tgisinternal
+          AND t.tgfoid = to_regproc('app_private.refuse_change')`,
+      [table],
+    );
+    if ((rows[0]?.n ?? 0) < 2) {
+      problems.push(`${table}: needs the refuse_change triggers for UPDATE/DELETE and TRUNCATE`);
+    }
+  }
   return problems;
 }
 

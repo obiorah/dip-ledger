@@ -1,10 +1,29 @@
-import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { integer, pgTable, text, time, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 // The tenant root (PLT-01). A tenant is one business; every tenant-owned table carries its id.
-// RLS on this table keys on `id`: a transaction sees only the tenant it is set to.
-// Further columns (status, plan, trading-day start…) arrive with the ONB, BIL and SET work.
+// RLS on this table keys on `id`: a transaction sees only the tenant it is set to. A signed-in user
+// with no tenant set also sees the tenants they are an active member of (policy member_tenants),
+// which the tenant switcher needs (PLT-08, ROLE-06).
+//
+// Better Auth's organization plugin uses this table as its `organization` model: id, name, slug,
+// logo, metadata and createdAt are the plugin's fields. The rest are the PLT-14 settings.
 export const tenants = pgTable('tenants', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull(),
+  slug: text('slug').unique(),
+  /** Object key of the logo in storage (under the tenant's prefix), not a URL. */
+  logo: text('logo'),
+  metadata: text('metadata'),
+  address: text('address'),
+  rcNumber: text('rc_number'),
+  tin: text('tin'),
+  /** Africa/Lagos time at which a trading day starts (PLT-14). */
+  tradingDayStart: time('trading_day_start').notNull().default('06:00'),
+  /** 'symbol' shows ₦1,250.00, 'code' shows NGN 1,250.00. */
+  currencyDisplay: text('currency_display').notNull().default('symbol'),
+  receiptFooter: text('receipt_footer'),
+  /** PLT-07: minutes of inactivity before a shared-device session ends. */
+  deviceIdleMinutes: integer('device_idle_minutes').notNull().default(5),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
