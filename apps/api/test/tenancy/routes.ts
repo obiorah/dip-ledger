@@ -1,12 +1,23 @@
 // PLT-01 cross-tenant suite: every API route, classified. routes.test.ts fails if the app serves a
 // route that is missing here, so a new endpoint can't ship without a decision on its tenant scope.
+//
+// Each tenant check acts as tenant A (its owner, who holds every permission in A, or A's device) and
+// aims at tenant B's ids. It passes when A gets none of B's data and B's rows are unchanged.
 import type { INestApplication } from '@nestjs/common';
+import { hashPin } from '@dip-ledger/db';
+import { withClient } from '@dip-ledger/db/testing';
+import { client, deviceSignIn, leaks, type ApiClient, type World } from '../support/world.js';
 
 export interface TwoTenants {
   app: INestApplication;
   baseUrl: string;
-  tenantA: string;
-  tenantB: string;
+  adminUrl: string;
+  a: World;
+  b: World;
+  /** A's owner, signed in on the web with A active. */
+  ownerA: ApiClient;
+  /** A's attendant, signed in by PIN on A's device. */
+  deviceA: ApiClient;
 }
 
 export type RouteEntry =
@@ -18,7 +29,406 @@ export type RouteEntry =
    */
   | { access: 'tenant'; crossTenant: (env: TwoTenants) => Promise<string[]> };
 
+/** Fails unless the response is a refusal (4xx) and names nothing of B. */
+async function refused(response: Response, b: World, what: string): Promise<string[]> {
+  const text = await response.text();
+  const failures = leaks(text, b);
+  if (response.status < 400 || response.status >= 500) {
+    failures.push(`${what}: expected a 4xx refusal, got ${response.status} ${text.slice(0, 200)}`);
+  }
+  return failures;
+}
+
+/**
+ * Fails unless the response succeeds (2xx) and names nothing of B. A refusal must not count as a
+ * pass: a check that only saw a 403 proved nothing about what the route serves.
+ */
+async function clean(response: Response, b: World, what: string): Promise<string[]> {
+  const text = await response.text();
+  const failures = leaks(text, b);
+  if (response.status < 200 || response.status >= 300) {
+    failures.push(`${what}: expected success, got ${response.status} ${text.slice(0, 200)}`);
+  }
+  return failures;
+}
+
+/** Fails if the response names anything of B or is a server error; a 2xx or a 4xx are both fine. */
+async function noLeak(response: Response, b: World, what: string): Promise<string[]> {
+  const text = await response.text();
+  const failures = leaks(text, b);
+  if (response.status >= 500)
+    failures.push(`${what}: server error ${response.status} ${text.slice(0, 200)}`);
+  return failures;
+}
+
+async function scalar(env: TwoTenants, query: string, params: unknown[]): Promise<string> {
+  return withClient(env.adminUrl, async (admin) => {
+    const result = await admin.query<{ value: unknown }>(query, params);
+    return JSON.stringify(result.rows[0]?.value ?? null);
+  });
+}
+
+/** Runs `act`, then fails if `query` (run as superuser on B's rows) gives a different answer. */
+async function unchanged(
+  env: TwoTenants,
+  query: string,
+  params: unknown[],
+  act: () => Promise<string[]>,
+): Promise<string[]> {
+  const before = await scalar(env, query, params);
+  const failures = await act();
+  const after = await scalar(env, query, params);
+  if (before !== after) failures.push(`B's data changed: ${before} -> ${after}`);
+  return failures;
+}
+
+const membershipState = `SELECT row_to_json(m)::text AS value FROM (
+  SELECT m.deactivated_at, (SELECT json_agg(r ORDER BY r.id) FROM role_assignments r WHERE r.membership_id = m.id) AS roles,
+         (SELECT row_to_json(p) FROM staff_pins p WHERE p.membership_id = m.id) AS pin,
+         (SELECT json_agg(l ORDER BY l.device_id) FROM pin_lockouts l WHERE l.membership_id = m.id) AS lockouts
+  FROM memberships m WHERE m.id = $1) m`;
+
 /** Keyed by `METHOD /path`, with Nest's path syntax (`/stations/:id`). */
 export const ROUTES: Record<string, RouteEntry> = {
   'GET /': { access: 'public', reason: 'Greeting for uptime checks; reads no data.' },
+
+  'ALL /auth/*path': {
+    access: 'tenant',
+    // PLT-08: Better Auth's organization routes only list and activate the caller's own businesses.
+    crossTenant: async (env) => [
+      ...(await clean(await env.ownerA.get('/auth/organization/list'), env.b, 'organization/list')),
+      ...(await refused(
+        await env.ownerA.post('/auth/organization/set-active', { organizationId: env.b.tenantId }),
+        env.b,
+        'set-active to B',
+      )),
+      // Better Auth clears the active tenant when a non-member asks for another one (fail safe), so
+      // select A again; the later checks need it.
+      ...(await clean(
+        await env.ownerA.post('/auth/organization/set-active', { organizationId: env.a.tenantId }),
+        env.b,
+        'set-active back to A',
+      )),
+      ...(await clean(await env.ownerA.get('/auth/get-session'), env.b, 'get-session')),
+    ],
+  },
+
+  'GET /me': {
+    access: 'tenant',
+    crossTenant: async (env) => clean(await env.ownerA.get('/me'), env.b, 'GET /me'),
+  },
+
+  'GET /entitlements': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/entitlements'), env.b, 'GET /entitlements'),
+  },
+
+  'GET /staff': {
+    access: 'tenant',
+    crossTenant: async (env) => clean(await env.ownerA.get('/staff'), env.b, 'GET /staff'),
+  },
+
+  'POST /staff/invitations': {
+    access: 'tenant',
+    // A's owner names B's station in an invitation: refused, and B gets no invitation.
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT count(*) AS value FROM invitations WHERE tenant_id = $1',
+        [env.b.tenantId],
+        async () =>
+          refused(
+            await env.ownerA.post('/staff/invitations', {
+              name: 'Cross tenant',
+              roles: [{ role: 'pump_attendant', stationId: env.b.stationId }],
+            }),
+            env.b,
+            'invite to B station',
+          ),
+      ),
+  },
+
+  'GET /staff/invitations': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/staff/invitations'), env.b, 'GET /staff/invitations'),
+  },
+
+  'POST /staff/invitations/:id/revoke': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT status AS value FROM invitations WHERE id = $1',
+        [env.b.invitation.id],
+        async () =>
+          refused(
+            await env.ownerA.post(`/staff/invitations/${env.b.invitation.id}/revoke`),
+            env.b,
+            "revoke B's invitation",
+          ),
+      ),
+  },
+
+  'POST /staff/:membershipId/deactivate': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(env, membershipState, [env.b.attendant.membershipId], async () =>
+        refused(
+          await env.ownerA.post(`/staff/${env.b.attendant.membershipId}/deactivate`),
+          env.b,
+          "deactivate B's attendant",
+        ),
+      ),
+  },
+
+  'POST /staff/:membershipId/roles': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(env, membershipState, [env.b.attendant.membershipId], async () => [
+        ...(await refused(
+          await env.ownerA.post(`/staff/${env.b.attendant.membershipId}/roles`, {
+            role: 'owner',
+            stationId: null,
+          }),
+          env.b,
+          "give B's attendant a role",
+        )),
+        // A's own member, at B's station.
+        ...(await refused(
+          await env.ownerA.post(`/staff/${env.a.attendant.membershipId}/roles`, {
+            role: 'pump_attendant',
+            stationId: env.b.otherStationId,
+          }),
+          env.b,
+          "give A's attendant a role at B's station",
+        )),
+      ]),
+  },
+
+  'POST /staff/:membershipId/roles/:assignmentId/revoke': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(env, membershipState, [env.b.manager.membershipId], async () => [
+        ...(await refused(
+          await env.ownerA.post(
+            `/staff/${env.b.manager.membershipId}/roles/${env.b.manager.assignmentIds[0]}/revoke`,
+          ),
+          env.b,
+          "revoke B's manager's role",
+        )),
+        ...(await refused(
+          await env.ownerA.post(
+            `/staff/${env.a.manager.membershipId}/roles/${env.b.manager.assignmentIds[0]}/revoke`,
+          ),
+          env.b,
+          "revoke B's assignment through A's membership",
+        )),
+      ]),
+  },
+
+  'POST /staff/:membershipId/pin/reset': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(env, membershipState, [env.b.attendant.membershipId], async () =>
+        refused(
+          await env.ownerA.post(`/staff/${env.b.attendant.membershipId}/pin/reset`, {
+            temporaryPin: '9999',
+          }),
+          env.b,
+          "reset B's attendant's PIN",
+        ),
+      ),
+  },
+
+  'POST /staff/:membershipId/pin/unlock': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      // Lock B's attendant on B's device first, so an unlock that crossed tenants would show.
+      await withClient(env.adminUrl, (admin) =>
+        admin.query(
+          `INSERT INTO pin_lockouts (tenant_id, membership_id, device_id, failed_count, locked_at)
+           VALUES ($1, $2, $3, 5, now()) ON CONFLICT DO NOTHING`,
+          [env.b.tenantId, env.b.attendant.membershipId, env.b.device.id],
+        ),
+      );
+      return unchanged(env, membershipState, [env.b.attendant.membershipId], async () => [
+        ...(await refused(
+          await env.ownerA.post(`/staff/${env.b.attendant.membershipId}/pin/unlock`, {
+            deviceId: env.b.device.id,
+          }),
+          env.b,
+          "unlock B's attendant",
+        )),
+        ...(await refused(
+          await env.ownerA.post(`/staff/${env.a.attendant.membershipId}/pin/unlock`, {
+            deviceId: env.b.device.id,
+          }),
+          env.b,
+          "unlock on B's device",
+        )),
+      ]);
+    },
+  },
+
+  'POST /invitations/accept': {
+    access: 'tenant',
+    // Public, but the token is B's: presenting it against A's tenant id must not find it.
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT status AS value FROM invitations WHERE id = $1',
+        [env.b.invitation.tokenInvitationId],
+        async () =>
+          refused(
+            await client(env.baseUrl).post('/invitations/accept', {
+              tenantId: env.a.tenantId,
+              token: env.b.invitation.token,
+              password: 'long-enough-password',
+            }),
+            env.b,
+            "accept B's invitation under A",
+          ),
+      ),
+  },
+
+  'POST /invitations/redeem-code': {
+    access: 'tenant',
+    // B's code on A's device: not found, and B's invitation stays pending.
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT status AS value FROM invitations WHERE id = $1',
+        [env.b.invitation.id],
+        async () =>
+          refused(
+            await client(env.baseUrl).request(
+              'POST',
+              '/invitations/redeem-code',
+              { code: env.b.invitation.code, pin: '4826' },
+              { 'x-device-credential': env.a.device.credential },
+            ),
+            env.b,
+            "redeem B's code on A's device",
+          ),
+      ),
+  },
+
+  'POST /device/sign-in': {
+    access: 'tenant',
+    crossTenant: async (env) => [
+      // B's staff number and PIN on A's device sign in as nobody of B.
+      ...(await (async () => {
+        const response = await deviceSignIn(env.baseUrl, env.a, env.b.attendant);
+        const text = await response.text();
+        const failures = leaks(text, env.b);
+        if (response.status === 200 && !text.includes(env.a.attendant.name)) {
+          failures.push(`sign-in on A's device returned someone not of A: ${text.slice(0, 200)}`);
+        }
+        return failures;
+      })()),
+      // A forged credential pairing A's tenant with B's device.
+      ...(await refused(
+        await client(env.baseUrl).request(
+          'POST',
+          '/device/sign-in',
+          { staffNumber: env.b.attendant.staffNumber, pin: env.b.attendant.pin },
+          { 'x-device-credential': `${env.a.tenantId}.${env.b.device.id}.${env.b.device.secret}` },
+        ),
+        env.b,
+        "B's device under A's tenant",
+      )),
+    ],
+  },
+
+  'POST /device/change-pin': {
+    access: 'tenant',
+    // A device session changes only its own PIN. Every world seeds the same PIN, so first give B's
+    // attendant one that A's attendant doesn't share; then B's PIN must fail as A's current PIN, and
+    // B's PIN row must be untouched.
+    crossTenant: async (env) => {
+      const bPin = '9024';
+      await withClient(env.adminUrl, async (admin) =>
+        admin.query('UPDATE staff_pins SET pin_hash = $1 WHERE membership_id = $2', [
+          await hashPin(bPin),
+          env.b.attendant.membershipId,
+        ]),
+      );
+      return unchanged(env, membershipState, [env.b.attendant.membershipId], async () =>
+        refused(
+          await env.deviceA.post('/device/change-pin', { currentPin: bPin, newPin: '8642' }),
+          env.b,
+          "change PIN using B's PIN as the current PIN",
+        ),
+      );
+    },
+  },
+
+  'GET /audit-log': {
+    access: 'tenant',
+    crossTenant: async (env) => [
+      ...(await clean(await env.ownerA.get('/audit-log'), env.b, 'GET /audit-log')),
+      ...(await noLeak(
+        await env.ownerA.get(`/audit-log?stationId=${env.b.stationId}`),
+        env.b,
+        'audit by B station',
+      )),
+      ...(await clean(await env.ownerA.get('/audit-log?format=csv'), env.b, 'audit CSV')),
+    ],
+  },
+
+  'GET /settings': {
+    access: 'tenant',
+    crossTenant: async (env) => clean(await env.ownerA.get('/settings'), env.b, 'GET /settings'),
+  },
+
+  'PATCH /settings': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT row_to_json(t)::text AS value FROM tenants t WHERE id = $1',
+        [env.b.tenantId],
+        async () =>
+          clean(
+            await env.ownerA.patch('/settings', { receiptFooter: 'Thank you' }),
+            env.b,
+            'PATCH /settings',
+          ),
+      ),
+  },
+
+  'POST /settings/logo-upload': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const response = await env.ownerA.post('/settings/logo-upload', { contentType: 'image/png' });
+      const text = await response.text();
+      const failures = leaks(text, env.b);
+      if (response.status !== 201 || !text.includes(env.a.tenantId)) {
+        failures.push(
+          `upload URL is not under A's prefix: ${response.status} ${text.slice(0, 200)}`,
+        );
+      }
+      return failures;
+    },
+  },
+
+  'POST /settings/logo': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT logo AS value FROM tenants WHERE id = $1',
+        [env.b.tenantId],
+        async () =>
+          refused(
+            await env.ownerA.post('/settings/logo', {
+              key: `../${env.b.tenantId}/branding/logo.png`,
+            }),
+            env.b,
+            "point A's logo at B's files",
+          ),
+      ),
+  },
 };

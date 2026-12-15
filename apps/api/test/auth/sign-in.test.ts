@@ -1,0 +1,205 @@
+// PLT-03 web sign-in (password, email code, lockout); PLT-08 / ROLE-06 several businesses per person.
+import type { INestApplication } from '@nestjs/common';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { withClient } from '@dip-ledger/db/testing';
+import type { MailMessage } from '../../src/mail/mail.service.js';
+import { bootApp, client, createWorld, PASSWORD, signIn, type World } from '../support/world.js';
+
+let app: INestApplication;
+let baseUrl: string;
+let mail: MailMessage[];
+let adminUrl: string;
+let world: World;
+
+beforeAll(async () => {
+  ({ app, baseUrl, mail } = await bootApp());
+  adminUrl = inject('testDatabase').adminUrl;
+  world = await createWorld(adminUrl, { label: 'signin' });
+});
+
+afterAll(() => app?.close());
+
+const mailTo = (email: string) => mail.filter((message) => message.to === email);
+
+describe('PLT-03 email sign-in', () => {
+  it('PLT-03 signs in with email and password and returns the session', async () => {
+    const api = client(baseUrl);
+    const response = await api.post('/auth/sign-in/email', {
+      email: world.manager.email,
+      password: PASSWORD,
+    });
+    expect(response.status).toBe(200);
+    const session = await (await api.get('/auth/get-session')).json();
+    expect(session.user.email).toBe(world.manager.email);
+  });
+
+  it('PLT-03 refuses sign-up: people join only by invitation', async () => {
+    const response = await client(baseUrl).post('/auth/sign-up/email', {
+      email: 'walk-in@example.com',
+      password: PASSWORD,
+      name: 'Walk In',
+    });
+    expect(response.status).toBe(404);
+  });
+
+  it('PLT-03 signs in with a 6-digit code sent by email', async () => {
+    const api = client(baseUrl);
+    const sent = await api.post('/auth/email-otp/send-verification-otp', {
+      email: world.owner.email,
+      type: 'sign-in',
+    });
+    expect(sent.status).toBe(200);
+    const message = mailTo(world.owner.email).at(-1);
+    const code = /\b(\d{6})\b/.exec(message?.text ?? '')?.[1];
+    expect(code).toMatch(/^\d{6}$/);
+    expect(message?.text).toContain('10 minutes');
+    const response = await api.post('/auth/sign-in/email-otp', {
+      email: world.owner.email,
+      otp: code,
+    });
+    expect(response.status).toBe(200);
+    expect((await api.get('/me')).status).toBe(200);
+  });
+
+  it('PLT-03 locks the account for 15 minutes after 5 failed attempts and emails the person', async () => {
+    const target = (await createWorld(adminUrl, { label: 'lockout' })).manager;
+    const api = client(baseUrl);
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const response = await api.post('/auth/sign-in/email', {
+        email: target.email,
+        password: 'wrong-password',
+      });
+      expect(response.status).toBe(401);
+    }
+    // Even the right password is now refused.
+    const locked = await api.post('/auth/sign-in/email', {
+      email: target.email,
+      password: PASSWORD,
+    });
+    expect(locked.status).toBe(403);
+    expect(await locked.text()).toContain('ACCOUNT_LOCKED');
+    expect(mailTo(target.email).some((message) => message.subject.includes('locked'))).toBe(true);
+
+    const lockedFor = await withClient(adminUrl, async (admin) => {
+      const result = await admin.query<{ seconds: number }>(
+        'SELECT extract(epoch FROM locked_until - now())::int AS seconds FROM users WHERE id = $1',
+        [target.userId],
+      );
+      return result.rows[0]!.seconds;
+    });
+    expect(lockedFor).toBeGreaterThan(14 * 60);
+    expect(lockedFor).toBeLessThanOrEqual(15 * 60);
+
+    // After the lock ends the right password works and resets the count.
+    await withClient(adminUrl, (admin) =>
+      admin.query(`UPDATE users SET locked_until = now() - interval '1 second' WHERE id = $1`, [
+        target.userId,
+      ]),
+    );
+    expect(
+      (await api.post('/auth/sign-in/email', { email: target.email, password: PASSWORD })).status,
+    ).toBe(200);
+  });
+
+  it('PLT-03 a successful sign-in resets the failure count', async () => {
+    const target = (await createWorld(adminUrl, { label: 'reset' })).manager;
+    const api = client(baseUrl);
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      await api.post('/auth/sign-in/email', { email: target.email, password: 'wrong-password' });
+    }
+    expect(
+      (await api.post('/auth/sign-in/email', { email: target.email, password: PASSWORD })).status,
+    ).toBe(200);
+    await api.post('/auth/sign-in/email', { email: target.email, password: 'wrong-password' });
+    expect(
+      (
+        await client(baseUrl).post('/auth/sign-in/email', {
+          email: target.email,
+          password: PASSWORD,
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it('PLT-03 routes outside the allow-list are not served', async () => {
+    const api = await signIn(baseUrl, world.owner.email);
+    expect(
+      (await api.post('/auth/organization/create', { name: 'Mine', slug: 'mine' })).status,
+    ).toBe(404);
+    expect(
+      (await api.post('/auth/organization/delete', { organizationId: world.tenantId })).status,
+    ).toBe(404);
+  });
+
+  it('PLT-03 tenant routes refuse a caller without a session', async () => {
+    expect((await client(baseUrl).get('/me')).status).toBe(401);
+    expect((await client(baseUrl).get('/staff')).status).toBe(401);
+  });
+});
+
+describe('PLT-08 several businesses per person', () => {
+  let other: World;
+
+  beforeAll(async () => {
+    other = await createWorld(adminUrl, { label: 'second' });
+    // The first world's owner is also an accountant in the second business.
+    await withClient(adminUrl, async (admin) => {
+      const membership = await admin.query<{ id: string }>(
+        `INSERT INTO memberships (tenant_id, user_id, staff_number) VALUES ($1, $2, '0009') RETURNING id`,
+        [other.tenantId, world.owner.userId],
+      );
+      await admin.query(
+        `INSERT INTO role_assignments (tenant_id, membership_id, role, station_id) VALUES ($1, $2, 'accountant', NULL)`,
+        [other.tenantId, membership.rows[0]!.id],
+      );
+    });
+  });
+
+  it('PLT-08 ROLE-06 lists every business the person belongs to and switches between them', async () => {
+    const api = await signIn(baseUrl, world.owner.email);
+    const list = (await (await api.get('/auth/organization/list')).json()) as { id: string }[];
+    expect(list.map((business) => business.id).sort()).toEqual(
+      [world.tenantId, other.tenantId].sort(),
+    );
+
+    // No business chosen yet: /me answers, tenant routes ask for a choice.
+    const before = await (await api.get('/me')).json();
+    expect(before.businesses).toHaveLength(2);
+    const none = await api.get('/settings');
+    expect(none.status).toBe(403);
+    expect(await none.text()).toContain('NO_ACTIVE_TENANT');
+
+    expect(
+      (await api.post('/auth/organization/set-active', { organizationId: world.tenantId })).status,
+    ).toBe(200);
+    expect((await (await api.get('/settings')).json()).name).toBe(world.name);
+    expect((await (await api.get('/me')).json()).roles).toEqual([
+      expect.objectContaining({ role: 'owner', stationId: null }),
+    ]);
+
+    expect(
+      (await api.post('/auth/organization/set-active', { organizationId: other.tenantId })).status,
+    ).toBe(200);
+    expect((await (await api.get('/settings')).json()).name).toBe(other.name);
+    const me = await (await api.get('/me')).json();
+    expect(me.activeTenantId).toBe(other.tenantId);
+    expect(me.roles).toEqual([expect.objectContaining({ role: 'accountant', stationId: null })]);
+  });
+
+  it('PLT-08 the active business decides what the caller may do', async () => {
+    const api = await signIn(baseUrl, world.owner.email, other.tenantId);
+    // An accountant in the second business may not change its settings, though an owner in the first.
+    expect((await api.patch('/settings', { receiptFooter: 'x' })).status).toBe(403);
+    await api.post('/auth/organization/set-active', { organizationId: world.tenantId });
+    expect((await api.patch('/settings', { receiptFooter: 'x' })).status).toBe(200);
+  });
+
+  it('PLT-08 a person cannot make a business they do not belong to active', async () => {
+    const api = await signIn(baseUrl, world.manager.email);
+    const response = await api.post('/auth/organization/set-active', {
+      organizationId: other.tenantId,
+    });
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(response.status).toBeLessThan(500);
+  });
+});

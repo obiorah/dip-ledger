@@ -7,7 +7,7 @@ import { createTenantDatabase, NON_TENANT_TABLES, type TenantDatabase } from '@d
 import { withClient } from '@dip-ledger/db/testing';
 import { AppModule } from '../../src/app.module.js';
 import { isolationFailures, type BatteryContext } from './battery.js';
-import { TABLE_FIXTURES, type TableFixture } from './fixtures.js';
+import { createRefs, TABLE_FIXTURES, type TableFixture, type TenantRefs } from './fixtures.js';
 
 const urls = inject('testDatabase');
 let db: TenantDatabase;
@@ -17,13 +17,15 @@ beforeAll(async () => {
   db = createTenantDatabase(urls.appUrl);
   const tenantA = randomUUID();
   const tenantB = randomUUID();
+  const refs: Record<string, TenantRefs> = {};
   await withClient(urls.adminUrl, async (admin) => {
     for (const id of [tenantA, tenantB]) {
-      const values = TABLE_FIXTURES.tenants!.values(id);
+      const values = TABLE_FIXTURES.tenants!.values(id, undefined);
       await admin.query('INSERT INTO tenants (id, name) VALUES ($1, $2)', [values.id, values.name]);
+      refs[id] = await createRefs(admin, id);
     }
   });
-  ctx = { db, appUrl: urls.appUrl, adminUrl: urls.adminUrl, tenantA, tenantB };
+  ctx = { db, appUrl: urls.appUrl, adminUrl: urls.adminUrl, tenantA, tenantB, refs };
 });
 
 afterAll(() => db?.close());
