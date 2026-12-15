@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "nest start --watch --preserveWatchOutput",
+    "dev": "node ../../scripts/with-env.mjs nest start --watch --preserveWatchOutput",
     "build": "nest build",
     "start": "node dist/main.js",
     "lint": "eslint .",
@@ -17,7 +17,10 @@
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "@dip-ledger/db": "workspace:*",
+    "@aws-sdk/client-s3": "^3.1190.0",
+    "@aws-sdk/s3-request-presigner": "^3.1190.0"
   },
   "devDependencies": {
     "@dip-ledger/config": "workspace:*",

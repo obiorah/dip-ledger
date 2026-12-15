@@ -1,0 +1,139 @@
+import {
+  CreateBucketCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  PutObjectCommand,
+  S3Client,
+  S3ServiceException,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+
+// The one place the API talks to object storage. It uses only the S3 API, configured from env,
+// so the production provider (pending a decision) is a settings change, not a code change.
+// Never call provider-specific APIs here or anywhere else.
+
+export interface StorageConfig {
+  endpoint: string | undefined;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  forcePathStyle: boolean;
+  autoCreateBucket: boolean;
+}
+
+export function storageConfigFromEnv(env: NodeJS.ProcessEnv = process.env): StorageConfig {
+  const required = (name: string) => {
+    const value = env[name];
+    if (!value) throw new Error(`${name} is not set. Add it to .env (see .env.example).`);
+    return value;
+  };
+  return {
+    // Unset means the provider's default AWS endpoint for the region.
+    endpoint: env.S3_ENDPOINT || undefined,
+    region: required('S3_REGION'),
+    bucket: required('S3_BUCKET'),
+    accessKeyId: required('S3_ACCESS_KEY_ID'),
+    secretAccessKey: required('S3_SECRET_ACCESS_KEY'),
+    forcePathStyle: env.S3_FORCE_PATH_STYLE === 'true',
+    autoCreateBucket: env.S3_AUTO_CREATE_BUCKET === 'true',
+  };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Relative object paths inside a tenant's prefix, e.g. "deliveries/2026-12-15/waybill.jpg".
+const OBJECT_PATH = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._\-/]{0,511}$/;
+
+@Injectable()
+export class StorageService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(StorageService.name);
+  private readonly client: S3Client;
+
+  constructor(private readonly config: StorageConfig) {
+    this.client = new S3Client({
+      endpoint: config.endpoint,
+      region: config.region,
+      forcePathStyle: config.forcePathStyle,
+      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+    });
+  }
+
+  async onModuleInit(): Promise<void> {
+    if (this.config.autoCreateBucket) await this.ensureBucket();
+  }
+
+  onModuleDestroy(): void {
+    this.client.destroy();
+  }
+
+  /**
+   * Every object lives under its tenant's id, so one tenant's key can never name another's object.
+   * Callers pass the tenant from the request context, never from user input.
+   */
+  objectKey(tenantId: string, path: string): string {
+    if (!UUID.test(tenantId)) throw new Error('Storage keys need a tenant id (uuid).');
+    if (!OBJECT_PATH.test(path)) throw new Error(`Invalid object path: ${path}`);
+    return `${tenantId.toLowerCase()}/${path}`;
+  }
+
+  async put(tenantId: string, path: string, body: Uint8Array | string, contentType: string) {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.config.bucket,
+        Key: this.objectKey(tenantId, path),
+        Body: body,
+        ContentType: contentType,
+      }),
+    );
+  }
+
+  async get(tenantId: string, path: string): Promise<Uint8Array> {
+    const result = await this.client.send(
+      new GetObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),
+    );
+    if (!result.Body) throw new Error(`Empty object: ${path}`);
+    return result.Body.transformToByteArray();
+  }
+
+  /** A short-lived URL to download one object; files are only ever served this way. */
+  presignGet(tenantId: string, path: string, expiresInSeconds = 300): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new GetObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),
+      { expiresIn: expiresInSeconds },
+    );
+  }
+
+  /** A short-lived URL to upload one object with the given content type. */
+  presignPut(
+    tenantId: string,
+    path: string,
+    contentType: string,
+    expiresInSeconds = 300,
+  ): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new PutObjectCommand({
+        Bucket: this.config.bucket,
+        Key: this.objectKey(tenantId, path),
+        ContentType: contentType,
+      }),
+      { expiresIn: expiresInSeconds },
+    );
+  }
+
+  /** Local development only (S3_AUTO_CREATE_BUCKET): creates the bucket with the plain S3 call. */
+  private async ensureBucket(): Promise<void> {
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.config.bucket }));
+      return;
+    } catch (error) {
+      if (!(error instanceof S3ServiceException) || error.$metadata.httpStatusCode !== 404) {
+        throw error;
+      }
+    }
+    await this.client.send(new CreateBucketCommand({ Bucket: this.config.bucket }));
+    this.logger.log(`Created bucket ${this.config.bucket}`);
+  }
+}
