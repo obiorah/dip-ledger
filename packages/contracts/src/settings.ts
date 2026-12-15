@@ -1,0 +1,30 @@
+import { z } from 'zod';
+
+// PLT-14 tenant settings. Every field is optional in an update; null clears an optional field.
+const optionalText = (max: number) => z.string().trim().max(max).nullable().optional();
+
+export const updateSettingsInput = z
+  .object({
+    name: z.string().trim().min(1).max(160).optional(),
+    address: optionalText(500),
+    rcNumber: optionalText(40),
+    tin: optionalText(40),
+    /** HH:MM, Africa/Lagos. */
+    tradingDayStart: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM, 24-hour')
+      .optional(),
+    currencyDisplay: z.enum(['symbol', 'code']).optional(),
+    receiptFooter: optionalText(500),
+    deviceIdleMinutes: z.number().int().min(1).max(240).optional(),
+  })
+  .strict();
+export type UpdateSettingsInput = z.infer<typeof updateSettingsInput>;
+
+export const logoUploadInput = z.object({
+  contentType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+});
+export type LogoUploadInput = z.infer<typeof logoUploadInput>;
+
+export const setLogoInput = z.object({ key: z.string().min(1).max(512) });
+export type SetLogoInput = z.infer<typeof setLogoInput>;
