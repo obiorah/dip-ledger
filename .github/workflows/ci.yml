@@ -16,10 +16,32 @@ jobs:
   checks:
     name: Lint, typecheck and test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-bookworm
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: dip_ledger
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d dip_ledger"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       TURBO_TELEMETRY_DISABLED: '1'
       NEXT_TELEMETRY_DISABLED: '1'
+      # CI-only credentials for the throwaway service database; not secrets.
+      DATABASE_ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/dip_ledger
+      DATABASE_OWNER_URL: postgresql://app_owner:ci_owner@127.0.0.1:5432/dip_ledger
+      DATABASE_URL: postgresql://app_user:ci_app@127.0.0.1:5432/dip_ledger
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: dip-ledger-ci
+      S3_ACCESS_KEY_ID: ci-access-key
+      S3_SECRET_ACCESS_KEY: ci-secret-key
+      S3_FORCE_PATH_STYLE: 'true'
+      S3_AUTO_CREATE_BUCKET: 'true'
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -27,9 +49,22 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      # The S3 stand-in for the storage tests: the same checksum-verified image as the local stack.
+      - name: Start object storage
+        run: |
+          docker build --quiet --tag dip-ledger-minio infra/minio
+          docker run --detach --name minio --publish 9000:9000 \
+            --env MINIO_ROOT_USER="$S3_ACCESS_KEY_ID" --env MINIO_ROOT_PASSWORD="$S3_SECRET_ACCESS_KEY" \
+            dip-ledger-minio server /data
+          timeout 60 sh -c 'until curl -fs http://127.0.0.1:9000/minio/health/live; do sleep 1; done'
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      - name: Migrate a fresh database (creates app_owner and app_user)
+        run: pnpm db:migrate
+      - name: Check every tenant table has forced RLS (PLT-01, PLT-02)
+        run: pnpm db:check-rls
+      - name: Test, including the cross-tenant suite
+        run: pnpm test
       - run: pnpm build

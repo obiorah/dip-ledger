@@ -5,7 +5,7 @@ rules in [CLAUDE.md](CLAUDE.md) and conventions in [docs/ARCHITECTURE.md](docs/A
 
 ## Run it locally
 
-You need Git, Node 22 (see `.nvmrc`), pnpm 10 and Podman with a Compose provider (Podman Desktop can install one).
+You need Git, Node 24 (see `.nvmrc`), pnpm 10 and Podman with a Compose provider (Podman Desktop can install one).
 On Windows and macOS, start the Podman VM first, and again after each reboot:
 
 ```sh
@@ -21,18 +21,25 @@ pnpm install && pnpm infra:up && pnpm db:migrate && pnpm db:seed && pnpm dev
 `pnpm infra:up` creates `.env` from `.env.example` the first time. Its first run also downloads the images, so it
 takes a few minutes. To use Docker instead of Podman, set `CONTAINER_ENGINE=docker`.
 
-| App            | Where                                               |
-| -------------- | --------------------------------------------------- |
-| `apps/web`     | http://localhost:3000                               |
-| `apps/admin`   | http://localhost:3001                               |
-| `apps/api`     | http://localhost:4000                               |
-| `apps/worker`  | Prints its greeting in the terminal, then exits     |
-| `apps/station` | Metro on port 8081; open it on an emulator or phone |
-| MinIO console  | http://localhost:9001 (login in `.env`)             |
+| What            | Where (default ports, all set in `.env`)         |
+| --------------- | ------------------------------------------------ |
+| `apps/web`      | http://localhost:3000 (`WEB_PORT`)               |
+| `apps/admin`    | http://localhost:3001 (`ADMIN_PORT`)             |
+| `apps/api`      | http://localhost:4000 (`API_PORT`)               |
+| `apps/worker`   | Prints its greeting in the terminal, then exits  |
+| `apps/station`  | Metro on port 8081 (`METRO_PORT`)                |
+| Postgres        | 127.0.0.1:5433 (`POSTGRES_PORT`)                 |
+| Redis           | 127.0.0.1:6380 (`REDIS_PORT`)                    |
+| MinIO (S3 API)  | http://localhost:9010 (`MINIO_PORT`)             |
+| MinIO console   | http://localhost:9011 (`MINIO_CONSOLE_PORT`)     |
+| Mailpit (inbox) | http://localhost:8026 (`MAILPIT_WEB_PORT`)       |
+| Mailpit SMTP    | 127.0.0.1:1026 (`MAILPIT_SMTP_PORT`, `SMTP_URL`) |
 
 To run the station app on its own, with Expo's keyboard shortcuts: `pnpm --filter station dev`.
 
-If a port is taken, change it in `.env`. For Postgres and Redis, change the port in `DATABASE_URL` or `REDIS_URL` too.
+If a port is taken, change it in `.env`, and change the same port in the URLs that use it (`DATABASE_*_URL`,
+`REDIS_URL`, `S3_ENDPOINT`, `SMTP_URL`). `pnpm infra:up` warns when they disagree, or when `.env` is missing a key
+that `.env.example` has.
 
 ## Commands
 
@@ -45,8 +52,30 @@ If a port is taken, change it in `.env`. For Postgres and Redis, change the port
 | `pnpm infra:down`                | Stops the local stack and keeps its data        |
 | `pnpm infra:ps`, `infra:logs`    | Shows the local stack's status or logs          |
 | `pnpm db:generate`               | Writes a SQL migration from the Drizzle schema  |
+| `pnpm db:migrate`                | Creates the database roles, applies migrations  |
+| `pnpm db:check-rls`              | Fails if a tenant table lacks forced RLS        |
 
 ## MinIO
 
 MinIO is archived upstream and its public images are gone. [infra/minio/Dockerfile](infra/minio/Dockerfile) builds a
 local image from the last official binary. It gets no security fixes, so it is for local development only.
+
+## Tenant isolation (PLT-01, PLT-02)
+
+- Three database logins, all in `.env`: `DATABASE_ADMIN_URL` (superuser, used only by `pnpm db:migrate` to create
+  the roles), `DATABASE_OWNER_URL` (`app_owner`, owns the schema and runs migrations) and `DATABASE_URL`
+  (`app_user`, what the API and worker use: no superuser, no `BYPASSRLS`, owns nothing). The API refuses to start
+  if `DATABASE_URL` is any other kind of role.
+- Query tenant data only inside `withTenant({ tenantId, userId }, tx => …)` from `@dip-ledger/db`. It sets
+  `app.tenant_id` for that transaction; without it, every tenant table returns nothing.
+- A new tenant table needs `tenant_id uuid not null`, `SELECT app_private.enable_tenant_rls('<table>');` in its
+  migration, and an entry in [apps/api/test/tenancy/fixtures.ts](apps/api/test/tenancy/fixtures.ts). A new endpoint
+  needs an entry in [apps/api/test/tenancy/routes.ts](apps/api/test/tenancy/routes.ts). CI fails without them.
+- Tests create a throwaway database per run on the local stack (`pnpm infra:up` first), named `dl_test_…`, and drop
+  it at the end.
+
+## Object storage
+
+The API reaches object storage only through `StorageService` ([apps/api/src/storage](apps/api/src/storage)), over the
+plain S3 API, configured by the `S3_*` settings. Locally that is MinIO, and `S3_AUTO_CREATE_BUCKET=true` creates the
+bucket on first start. The production provider is not chosen yet; switching is a settings change.
