@@ -150,3 +150,59 @@ describe('check-rls', () => {
     });
   });
 });
+
+describe('check-rls: auth tables (PLT-08, PLT-12)', () => {
+  it('PLT-08 fails on an allow-listed policy whose expression was changed', async () => {
+    await asOwner(`ALTER POLICY own_memberships ON memberships USING (true)`);
+    try {
+      expect(await check()).toContain('memberships: policy own_memberships USING is true');
+    } finally {
+      await asOwner(`ALTER POLICY own_memberships ON memberships
+        USING (nullif(current_setting('app.tenant_id', true), '') IS NULL
+               AND deactivated_at IS NULL
+               AND user_id = nullif(current_setting('app.user_id', true), '')::uuid)`);
+    }
+    expect(await check()).toEqual([]);
+  });
+
+  it('PLT-12 fails when app_user can change the audit log', async () => {
+    await asOwner('GRANT UPDATE, DELETE ON audit_log TO app_user');
+    try {
+      const problems = await check();
+      expect(problems).toContain('audit_log: app_user has UPDATE');
+      expect(problems).toContain('audit_log: app_user has DELETE');
+    } finally {
+      await asOwner('REVOKE UPDATE, DELETE ON audit_log FROM app_user');
+    }
+  });
+
+  it('PLT-12 fails when the append-only trigger is dropped', async () => {
+    await asOwner('DROP TRIGGER audit_log_append_only ON audit_log');
+    try {
+      expect(await check()).toContain(
+        'audit_log: needs the refuse_change triggers for UPDATE/DELETE and TRUNCATE',
+      );
+    } finally {
+      await asOwner(`CREATE TRIGGER audit_log_append_only BEFORE UPDATE OR DELETE ON audit_log
+        FOR EACH ROW EXECUTE FUNCTION app_private.refuse_change()`);
+    }
+  });
+
+  it('PLT-12 the audit log refuses UPDATE and DELETE even from its owner', async () => {
+    // FORCE RLS binds the owner too, so act inside the tenant: otherwise the inserts are refused and the
+    // UPDATE and DELETE would match no rows, proving nothing.
+    await withClient(database.ownerUrl, async (c) => {
+      await c.query(`SELECT set_config('app.tenant_id', $1, false)`, [AUDIT_TENANT]);
+      await c.query(`INSERT INTO tenants (id, name) VALUES ($1, 'Audit probe')`, [AUDIT_TENANT]);
+      await c.query(
+        `INSERT INTO audit_log (tenant_id, action, entity_type) VALUES ($1, 'probe', 'probe')`,
+        [AUDIT_TENANT],
+      );
+      await expect(c.query(`UPDATE audit_log SET action = 'x'`)).rejects.toThrow(/append-only/);
+      await expect(c.query(`DELETE FROM audit_log`)).rejects.toThrow(/append-only/);
+    });
+    await expect(asOwner(`TRUNCATE audit_log`)).rejects.toThrow(/append-only/);
+  });
+});
+
+const AUDIT_TENANT = '6a1f0000-0000-4000-8000-00000000a0d1';

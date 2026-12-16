@@ -5,6 +5,9 @@ import pg from 'pg';
 import { loadRootEnv, requireEnv } from '../env.js';
 import { migrateDatabase } from '../migrate.js';
 
+/** A connected superuser or role client, for test setup. */
+export type AdminClient = pg.Client;
+
 export interface TestDatabase {
   name: string;
   /** Superuser on the test database: for test setup that must step outside RLS, never for assertions. */

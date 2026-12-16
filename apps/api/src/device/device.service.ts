@@ -1,0 +1,282 @@
+import { randomUUID } from 'node:crypto';
+import {
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import {
+  and,
+  devices,
+  eq,
+  isNull,
+  memberships,
+  pinLockouts,
+  sessions,
+  sql,
+  staffPins,
+  tenants,
+  users,
+  type TenantDatabase,
+  type TenantTx,
+} from '@dip-ledger/db';
+import { MAX_FAILED_PINS } from '@dip-ledger/domain';
+import type { ChangePinInput, DeviceSignInInput } from '@dip-ledger/contracts';
+import { TENANT_DATABASE } from '../database/database.module.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { ApiRequest, TenantAuth } from '../common/http.js';
+import { activeAssignments } from '../staff/staff-access.js';
+import { hashPin, randomToken, sameDigest, sha256, verifyPin } from '../auth/tokens.js';
+
+/** Header a registered device sends to sign staff in: `<tenant id>.<device id>.<secret>`. */
+export const DEVICE_CREDENTIAL_HEADER = 'x-device-credential';
+
+// TODO(PRD-GAP): the PRD sets the device idle timeout (PLT-07) but not how long a device session may
+// live on the server. Meanwhile 12 hours, about one long shift; the device ends it sooner when idle.
+const DEVICE_SESSION_SECONDS = 12 * 60 * 60;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface DeviceCredential {
+  tenantId: string;
+  deviceId: string;
+  secret: string;
+}
+
+export interface DeviceSession {
+  token: string;
+  expiresAt: string;
+  staffNumber: string;
+  name: string;
+  /** PLT-06: the app must ask for a new PIN before anything else. */
+  mustChangePin: boolean;
+  /** PLT-07: the tenant's idle timeout for shared devices. */
+  idleMinutes: number;
+}
+
+export function deviceCredentialFrom(request: ApiRequest): DeviceCredential {
+  const raw = request.headers[DEVICE_CREDENTIAL_HEADER];
+  const [tenantId, deviceId, secret] = (typeof raw === 'string' ? raw : '').split('.');
+  if (!tenantId || !deviceId || !secret || !UUID.test(tenantId) || !UUID.test(deviceId)) {
+    throw new UnauthorizedException('This device is not registered');
+  }
+  return { tenantId, deviceId, secret };
+}
+
+class PinLockedException extends HttpException {
+  constructor() {
+    super(
+      {
+        code: 'PIN_LOCKED',
+        message: 'Too many wrong PINs on this device. Ask a manager to unlock you.',
+      },
+      HttpStatus.LOCKED,
+    );
+  }
+}
+
+/** PLT-05 to PLT-07: staff sign-in on a registered shared device. */
+@Injectable()
+export class DeviceService {
+  constructor(
+    @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** The device row, if the credential is right and the device not revoked. Runs in the device's tenant. */
+  async assertDevice(tx: TenantTx, credential: DeviceCredential) {
+    const [device] = await tx
+      .select({ id: devices.id, stationId: devices.stationId, secretHash: devices.secretHash })
+      .from(devices)
+      .where(and(eq(devices.id, credential.deviceId), isNull(devices.revokedAt)));
+    if (!device || !sameDigest(device.secretHash, sha256(credential.secret))) {
+      throw new UnauthorizedException('This device is not registered');
+    }
+    return device;
+  }
+
+  /** PLT-05: staff number and PIN. Five wrong PINs lock that person on this device. */
+  async signIn(credential: DeviceCredential, input: DeviceSignInInput, userAgent?: string) {
+    const outcome = await this.db.withTenant(
+      { tenantId: credential.tenantId, userId: null },
+      async (tx): Promise<DeviceSession | 'wrong' | 'locked' | 'no-access'> => {
+        const device = await this.assertDevice(tx, credential);
+        const [person] = await tx
+          .select({
+            membershipId: memberships.id,
+            userId: memberships.userId,
+            staffNumber: memberships.staffNumber,
+            name: users.name,
+            pinHash: staffPins.pinHash,
+            mustChange: staffPins.mustChange,
+          })
+          .from(memberships)
+          .innerJoin(users, eq(users.id, memberships.userId))
+          .innerJoin(staffPins, eq(staffPins.membershipId, memberships.id))
+          .where(
+            and(eq(memberships.staffNumber, input.staffNumber), isNull(memberships.deactivatedAt)),
+          );
+        // Same answer for an unknown staff number as for a wrong PIN.
+        if (!person) return 'wrong';
+
+        const [lockout] = await tx
+          .select()
+          .from(pinLockouts)
+          .where(
+            and(
+              eq(pinLockouts.membershipId, person.membershipId),
+              eq(pinLockouts.deviceId, device.id),
+            ),
+          );
+        if (lockout?.lockedAt) return 'locked';
+
+        if (!(await verifyPin(input.pin, person.pinHash))) {
+          const failed = (lockout?.failedCount ?? 0) + 1;
+          const locked = failed >= MAX_FAILED_PINS;
+          await tx
+            .insert(pinLockouts)
+            .values({
+              tenantId: credential.tenantId,
+              membershipId: person.membershipId,
+              deviceId: device.id,
+              failedCount: failed,
+              lockedAt: locked ? new Date() : null,
+            })
+            .onConflictDoUpdate({
+              target: [pinLockouts.membershipId, pinLockouts.deviceId],
+              set: {
+                failedCount: failed,
+                lockedAt: locked ? new Date() : null,
+                updatedAt: new Date(),
+              },
+            });
+          if (locked) {
+            await this.audit.record(
+              tx,
+              { tenantId: credential.tenantId, userId: null, deviceId: device.id },
+              {
+                action: 'pin.locked',
+                entityType: 'membership',
+                entityId: person.membershipId,
+                stationId: device.stationId,
+                reason: `${MAX_FAILED_PINS} wrong PINs`,
+              },
+            );
+          }
+          return locked ? 'locked' : 'wrong';
+        }
+
+        // ROLE-01: the person needs a role at this device's station (or company-wide).
+        const assignments = await activeAssignments(tx, person.membershipId);
+        if (!assignments.some((a) => a.stationId === null || a.stationId === device.stationId)) {
+          return 'no-access';
+        }
+
+        if (lockout && lockout.failedCount > 0) {
+          await tx
+            .update(pinLockouts)
+            .set({ failedCount: 0, updatedAt: new Date() })
+            .where(eq(pinLockouts.id, lockout.id));
+        }
+        const [tenant] = await tx.select({ idle: tenants.deviceIdleMinutes }).from(tenants);
+        const token = await this.createSession(tx, {
+          userId: person.userId,
+          tenantId: credential.tenantId,
+          deviceId: device.id,
+          userAgent,
+        });
+        await this.audit.record(
+          tx,
+          { tenantId: credential.tenantId, userId: person.userId, deviceId: device.id },
+          {
+            action: 'device.sign_in',
+            entityType: 'membership',
+            entityId: person.membershipId,
+            stationId: device.stationId,
+          },
+        );
+        return {
+          ...token,
+          staffNumber: person.staffNumber ?? input.staffNumber,
+          name: person.name,
+          mustChangePin: person.mustChange,
+          idleMinutes: tenant?.idle ?? 5,
+        };
+      },
+    );
+    // Thrown after the transaction so the failed-attempt count is kept.
+    if (outcome === 'wrong')
+      throw new UnauthorizedException({ code: 'WRONG_PIN', message: 'Wrong staff number or PIN' });
+    if (outcome === 'locked') throw new PinLockedException();
+    if (outcome === 'no-access') {
+      throw new ForbiddenException({
+        code: 'NOT_AT_STATION',
+        message: 'You have no role at this station',
+      });
+    }
+    return outcome;
+  }
+
+  /** A Better Auth session row for the device. The bearer plugin accepts the plain token. */
+  async createSession(
+    tx: TenantTx,
+    input: { userId: string; tenantId: string; deviceId: string; userAgent?: string },
+  ): Promise<{ token: string; expiresAt: string }> {
+    const token = randomToken();
+    const expiresAt = new Date(Date.now() + DEVICE_SESSION_SECONDS * 1000);
+    await tx.insert(sessions).values({
+      id: randomUUID(),
+      token,
+      userId: input.userId,
+      expiresAt,
+      activeTenantId: input.tenantId,
+      deviceId: input.deviceId,
+      userAgent: input.userAgent ?? null,
+    });
+    return { token, expiresAt: expiresAt.toISOString() };
+  }
+
+  /** PLT-06: the staff member chooses a new PIN, required after a manager's reset. */
+  async changePin(auth: TenantAuth, input: ChangePinInput): Promise<void> {
+    const ok = await this.db.withTenant(
+      { tenantId: auth.tenantId, userId: auth.userId },
+      async (tx) => {
+        const [pin] = await tx
+          .select()
+          .from(staffPins)
+          .where(eq(staffPins.membershipId, auth.membershipId));
+        if (!pin || !(await verifyPin(input.currentPin, pin.pinHash))) return false;
+        await tx
+          .update(staffPins)
+          .set({
+            pinHash: await hashPin(input.newPin),
+            mustChange: false,
+            setAt: new Date(),
+            setBy: auth.userId,
+          })
+          .where(eq(staffPins.id, pin.id));
+        await this.audit.record(
+          tx,
+          { tenantId: auth.tenantId, userId: auth.userId, deviceId: auth.deviceId },
+          { action: 'pin.change', entityType: 'membership', entityId: auth.membershipId },
+        );
+        return true;
+      },
+    );
+    if (!ok)
+      throw new UnauthorizedException({ code: 'WRONG_PIN', message: 'The current PIN is wrong' });
+  }
+}
+
+/** Ends the user's sessions in one tenant (PLT-10). Sessions are global rows keyed by active tenant. */
+export async function endSessionsInTenant(
+  tx: TenantTx,
+  userId: string,
+  tenantId: string,
+): Promise<void> {
+  await tx.execute(
+    sql`DELETE FROM sessions WHERE user_id = ${userId} AND active_tenant_id = ${tenantId}`,
+  );
+}

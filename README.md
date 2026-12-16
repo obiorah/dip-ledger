@@ -37,6 +37,16 @@ takes a few minutes. To use Docker instead of Podman, set `CONTAINER_ENGINE=dock
 
 To run the station app on its own, with Expo's keyboard shortcuts: `pnpm --filter station dev`.
 
+`pnpm db:seed` creates two demo businesses, Sunrise Fuels and Harbour Petroleum, and prints their logins. The
+password for every demo login is `dipledger-demo`. It also prints the device header and the staff PINs for trying
+PIN sign-in. Sign in through the API:
+
+```sh
+curl -c jar -H 'content-type: application/json' -H 'origin: http://localhost:3000' -d '{"email":"owner.sunrise@example.com","password":"dipledger-demo"}' \
+  http://localhost:4000/auth/sign-in/email
+curl -b jar http://localhost:4000/me
+```
+
 If a port is taken, change it in `.env`, and change the same port in the URLs that use it (`DATABASE_*_URL`,
 `REDIS_URL`, `S3_ENDPOINT`, `SMTP_URL`). `pnpm infra:up` warns when they disagree, or when `.env` is missing a key
 that `.env.example` has.

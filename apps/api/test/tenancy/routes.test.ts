@@ -1,14 +1,13 @@
 // PLT-01 cross-tenant suite for endpoints: every route the API serves is classified in routes.ts,
 // and every tenant route passes its cross-tenant check with two tenants.
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
 import { RequestMethod, type INestApplication } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
 import { DiscoveryModule, DiscoveryService, MetadataScanner } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
-import { withClient } from '@dip-ledger/db/testing';
 import { AppModule } from '../../src/app.module.js';
+import { createWorld, deviceClient, leaks, signIn } from '../support/world.js';
 import { ROUTES, type TwoTenants } from './routes.js';
 
 let app: INestApplication;
@@ -20,14 +19,19 @@ beforeAll(async () => {
   }).compile();
   app = moduleRef.createNestApplication({ logger: false });
   await app.listen(0, '127.0.0.1');
-  const tenantA = randomUUID();
-  const tenantB = randomUUID();
-  await withClient(inject('testDatabase').adminUrl, async (admin) => {
-    for (const id of [tenantA, tenantB]) {
-      await admin.query('INSERT INTO tenants (id, name) VALUES ($1, $2)', [id, `Route test ${id}`]);
-    }
-  });
-  env = { app, baseUrl: await app.getUrl(), tenantA, tenantB };
+  const baseUrl = await app.getUrl();
+  const adminUrl = inject('testDatabase').adminUrl;
+  const a = await createWorld(adminUrl, { label: 'routes-a' });
+  const b = await createWorld(adminUrl, { label: 'routes-b' });
+  env = {
+    app,
+    baseUrl,
+    adminUrl,
+    a,
+    b,
+    ownerA: await signIn(baseUrl, a.owner.email, a.tenantId),
+    deviceA: await deviceClient(baseUrl, a, a.attendant),
+  };
 });
 
 afterAll(() => app?.close());
@@ -71,10 +75,14 @@ it('PLT-01 every route the API serves is classified for tenant access', () => {
 });
 
 it('PLT-01 public routes return no tenant data', async () => {
-  // Today the only public route is the greeting; this proves the check runs against the live app.
-  const response = await fetch(env.baseUrl);
-  expect(response.status).toBe(200);
-  expect(await response.text()).not.toMatch(new RegExp(`${env.tenantA}|${env.tenantB}`));
+  for (const [route, entry] of Object.entries(ROUTES)) {
+    if (entry.access !== 'public') continue;
+    const [method, path] = route.split(' ');
+    const response = await fetch(new URL(path!, env.baseUrl), { method });
+    expect(response.status).toBeLessThan(500);
+    const text = await response.text();
+    expect([...leaks(text, env.a), ...leaks(text, env.b)]).toEqual([]);
+  }
 });
 
 for (const [route, entry] of Object.entries(ROUTES)) {

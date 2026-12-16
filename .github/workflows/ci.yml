@@ -42,6 +42,14 @@ jobs:
       S3_SECRET_ACCESS_KEY: ci-secret-key
       S3_FORCE_PATH_STYLE: 'true'
       S3_AUTO_CREATE_BUCKET: 'true'
+      # Auth and mail for the API tests: a CI-only signing secret (not a secret anywhere else), and
+      # email captured in memory, so nothing is sent.
+      BETTER_AUTH_SECRET: ci-only-signing-secret-0123456789abcdef0123
+      API_URL: http://localhost:4000
+      APP_URL: http://localhost:3000
+      ADMIN_URL: http://localhost:3001
+      SMTP_URL: smtp://127.0.0.1:1025
+      MAIL_CAPTURE: 'true'
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

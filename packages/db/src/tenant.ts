@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
@@ -20,6 +21,19 @@ export interface TenantDatabase {
    * to the tenant. The settings end with the transaction and never leak to the next pooled use.
    */
   withTenant<T>(context: TenantContext, fn: (tx: TenantTx) => Promise<T>): Promise<T>;
+  /**
+   * For work before a tenant is chosen (PLT-08): signing in, listing the user's tenants, switching.
+   * Runs `fn` in one transaction with `app.user_id` set (or empty for no user) and no tenant, so
+   * tenant tables show nothing except the user's own memberships and their tenants (policies
+   * own_memberships and member_tenants). Global tables (users, sessions, plans) are readable.
+   */
+  withUser<T>(userId: string | null, fn: (tx: TenantTx) => Promise<T>): Promise<T>;
+  /**
+   * A Drizzle handle for Better Auth's adapter only. Every query on it runs in the transaction of
+   * the withTenant or withUser call it is made inside, and throws outside one, so Better Auth gets
+   * no route around the RLS context either.
+   */
+  readonly contextDb: NodePgDatabase<Schema>;
   /** Fails unless the connection's role is one RLS applies to (PLT-02). Call it when the app starts. */
   assertSafeAppRole(): Promise<void>;
   close(): Promise<void>;
@@ -34,6 +48,33 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function createTenantDatabase(url: string, options: { max?: number } = {}): TenantDatabase {
   const pool = new pg.Pool({ connectionString: url, max: options.max ?? 10 });
   const db = drizzle(pool, { schema });
+  const current = new AsyncLocalStorage<TenantTx>();
+
+  const run = <T>(tenantId: string, userId: string, fn: (tx: TenantTx) => Promise<T>) =>
+    db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT set_config('app.tenant_id', ${tenantId}, true),
+                   set_config('app.user_id', ${userId}, true)`,
+      );
+      return current.run(tx, () => fn(tx));
+    });
+
+  const contextDb = new Proxy(db, {
+    get(target, property) {
+      // Table metadata the adapter reads when it is built; it runs no query.
+      if (property === '_') return target._;
+      const tx = current.getStore();
+      if (!tx) {
+        throw new Error(
+          `Database used outside withTenant or withUser (${String(property)}): no RLS context is set.`,
+        );
+      }
+      const value: unknown = Reflect.get(tx, property, tx);
+      return typeof value === 'function'
+        ? (value as (...args: unknown[]) => unknown).bind(tx)
+        : value;
+    },
+  });
 
   return {
     async withTenant(context, fn) {
@@ -41,14 +82,17 @@ export function createTenantDatabase(url: string, options: { max?: number } = {}
       if (context.userId !== null && !UUID.test(context.userId)) {
         throw new Error('withTenant needs a user id (uuid) or null.');
       }
-      return db.transaction(async (tx) => {
-        await tx.execute(
-          sql`SELECT set_config('app.tenant_id', ${context.tenantId}, true),
-                     set_config('app.user_id', ${context.userId ?? ''}, true)`,
-        );
-        return fn(tx);
-      });
+      return run(context.tenantId, context.userId ?? '', fn);
     },
+
+    async withUser(userId, fn) {
+      if (userId !== null && !UUID.test(userId)) {
+        throw new Error('withUser needs a user id (uuid) or null.');
+      }
+      return run('', userId ?? '', fn);
+    },
+
+    contextDb,
 
     async assertSafeAppRole() {
       const problems = await appRoleProblems(pool);

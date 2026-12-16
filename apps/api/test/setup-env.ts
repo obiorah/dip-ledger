@@ -6,3 +6,12 @@ import { inject } from 'vitest';
 const envFile = new URL('../../../.env', import.meta.url);
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 process.env.DATABASE_URL = inject('testDatabase').appUrl;
+
+// Auth and mail defaults for tests, used only where the environment has none. Mail is captured in
+// memory (MailService.sent) rather than sent, so tests can read codes and links.
+process.env.MAIL_CAPTURE = 'true';
+process.env.BETTER_AUTH_SECRET ??= 'test-only-secret-not-for-any-real-environment-000';
+process.env.API_URL ??= 'http://localhost:4000';
+process.env.APP_URL ??= 'http://localhost:3000';
+process.env.SMTP_URL ??= 'smtp://127.0.0.1:1026';
+process.env.MAIL_FROM ??= 'Dip Ledger <no-reply@dipledger.com>';

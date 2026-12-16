@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql, type SQL, type TenantDatabase } from '@dip-ledger/db';
 import { withClient } from '@dip-ledger/db/testing';
-import type { TableFixture } from './fixtures.js';
+import type { TableFixture, TenantRefs } from './fixtures.js';
 
 export interface BatteryContext {
   /** app_user, through withTenant: the only way the app queries. */
@@ -14,6 +14,8 @@ export interface BatteryContext {
   adminUrl: string;
   tenantA: string;
   tenantB: string;
+  /** Rows each tenant's fixtures point at (createRefs). */
+  refs: Record<string, TenantRefs>;
 }
 
 export interface TableRef {
@@ -36,7 +38,9 @@ export async function isolationFailures(
 
   if (!isRoot) {
     await withClient(ctx.adminUrl, async (admin) => {
-      for (const tenantId of [a, b]) await insertRow(admin, table, fixture.values(tenantId));
+      for (const tenantId of [a, b]) {
+        await insertRow(admin, table, fixture.values(tenantId, ctx.refs[tenantId]));
+      }
     });
   }
   const countFor = (tenantId: string) =>
@@ -63,18 +67,26 @@ export async function isolationFailures(
       failures.push(`select: tenant ${short(self)} sees ${short(other)}'s rows`);
   }
 
-  // Writes aimed at the other tenant's rows touch nothing.
-  const updated = await ctx.db.withTenant({ tenantId: a, userId: null }, (tx) =>
-    tx.execute(sql`UPDATE ${target} SET ${column} = ${column} WHERE ${column} = ${b}`),
-  );
-  if (updated.rowCount !== 0)
-    failures.push(`update: changed ${updated.rowCount} of the other tenant's rows`);
-
-  const deleted = await ctx.db.withTenant({ tenantId: a, userId: null }, (tx) =>
-    tx.execute(sql`DELETE FROM ${target} WHERE ${column} = ${b}`),
-  );
-  if (deleted.rowCount !== 0)
-    failures.push(`delete: removed ${deleted.rowCount} of the other tenant's rows`);
+  // Writes aimed at the other tenant's rows touch nothing. An append-only table refuses them outright.
+  const update = () =>
+    ctx.db.withTenant({ tenantId: a, userId: null }, (tx) =>
+      tx.execute(sql`UPDATE ${target} SET ${column} = ${column} WHERE ${column} = ${b}`),
+    );
+  const remove = () =>
+    ctx.db.withTenant({ tenantId: a, userId: null }, (tx) =>
+      tx.execute(sql`DELETE FROM ${target} WHERE ${column} = ${b}`),
+    );
+  if (fixture.appendOnly) {
+    failures.push(...(await expectRlsViolation('update on an append-only table', update)));
+    failures.push(...(await expectRlsViolation('delete on an append-only table', remove)));
+  } else {
+    const updated = await update();
+    if (updated.rowCount !== 0)
+      failures.push(`update: changed ${updated.rowCount} of the other tenant's rows`);
+    const deleted = await remove();
+    if (deleted.rowCount !== 0)
+      failures.push(`delete: removed ${deleted.rowCount} of the other tenant's rows`);
+  }
   if ((await countFor(b)) !== bRowsBefore)
     failures.push(`delete: the other tenant's rows are gone`);
 
@@ -83,7 +95,7 @@ export async function isolationFailures(
   failures.push(
     ...(await expectRlsViolation('insert into another tenant', () =>
       ctx.db.withTenant({ tenantId: a, userId: null }, (tx) =>
-        tx.execute(insertSql(target, fixture.values(foreign))),
+        tx.execute(insertSql(target, fixture.values(foreign, ctx.refs[foreign]))),
       ),
     )),
   );

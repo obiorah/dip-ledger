@@ -2,3 +2,8 @@
 //   SELECT app_private.enable_tenant_rls('<table>');
 // and an entry in apps/api/test/tenancy/fixtures.ts. CI fails without both (PLT-01).
 export * from './tenants.js';
+export * from './auth.js';
+export * from './plans.js';
+export * from './staff.js';
+export * from './audit.js';
+export * from './subscriptions.js';

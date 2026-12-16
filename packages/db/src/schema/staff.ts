@@ -1,0 +1,206 @@
+import {
+  foreignKey,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+  boolean,
+} from 'drizzle-orm/pg-core';
+import { users } from './auth.js';
+import { tenants } from './tenants.js';
+
+// People, roles and devices inside a tenant (PLT-04 to PLT-10, ROLE-01 to ROLE-05).
+// Every reference to another tenant table includes tenant_id, so a row can't point into another
+// tenant (rls-check rule 4).
+
+const tenantId = () =>
+  uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id);
+
+/** Minimal for P1.1, so role assignments can name a station. Station setup (STN) extends it in P1.2. */
+export const stations = pgTable(
+  'stations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    name: text('name').notNull(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [unique('stations_tenant_id_id_key').on(table.tenantId, table.id)],
+);
+
+/**
+ * A user's membership of a tenant (PLT-08). Better Auth's `member` model. Authority comes from
+ * role_assignments, not from `role`, which the plugin requires and is always 'member'.
+ */
+export const memberships = pgTable(
+  'memberships',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    role: text('role').notNull().default('member'),
+    /** What staff type on a shared device with their PIN (PLT-05). Unique in the tenant. */
+    staffNumber: text('staff_number'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** PLT-10: set when deactivated; the row and its history stay. */
+    deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
+    deactivatedBy: uuid('deactivated_by'),
+  },
+  (table) => [
+    unique('memberships_tenant_id_id_key').on(table.tenantId, table.id),
+    unique('memberships_tenant_id_user_id_key').on(table.tenantId, table.userId),
+    unique('memberships_tenant_id_staff_number_key').on(table.tenantId, table.staffNumber),
+  ],
+);
+
+/** PLT-09: (user, role, station or company). Revoking sets revoked_at; rows are kept. */
+export const roleAssignments = pgTable(
+  'role_assignments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    membershipId: uuid('membership_id').notNull(),
+    role: text('role').notNull(),
+    /** null = company-wide. */
+    stationId: uuid('station_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by'),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: uuid('revoked_by'),
+  },
+  (table) => [
+    foreignKey({
+      name: 'role_assignments_membership_fk',
+      columns: [table.tenantId, table.membershipId],
+      foreignColumns: [memberships.tenantId, memberships.id],
+    }),
+    foreignKey({
+      name: 'role_assignments_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+  ],
+);
+
+export interface InvitedRole {
+  role: string;
+  stationId: string | null;
+}
+
+/**
+ * PLT-04 staff invitations: by email link (token) or by an 8-character code for staff without
+ * email. Only hashes of the token and code are stored. Better Auth's `invitation` model, though its
+ * invitation endpoints are disabled: ours check permissions, limits and stations.
+ */
+export const invitations = pgTable(
+  'invitations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    email: text('email'),
+    name: text('name'),
+    /** Better Auth field; always 'member'. The roles granted on acceptance are in `roles`. */
+    role: text('role').notNull().default('member'),
+    // Defaulted only because Better Auth checks it can insert; our invitations always set roles and a
+    // CHECK requires at least one.
+    roles: jsonb('roles').$type<InvitedRole[]>().notNull().default([]),
+    /** pending, accepted or revoked; a pending invitation past expires_at is expired. */
+    status: text('status').notNull().default('pending'),
+    tokenHash: text('token_hash'),
+    codeHash: text('code_hash'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    inviterId: uuid('inviter_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    acceptedMembershipId: uuid('accepted_membership_id'),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: uuid('revoked_by'),
+  },
+  (table) => [
+    unique('invitations_tenant_id_token_hash_key').on(table.tenantId, table.tokenHash),
+    unique('invitations_tenant_id_code_hash_key').on(table.tenantId, table.codeHash),
+  ],
+);
+
+/**
+ * A registered shared device (PLT-05). Minimal for P1.1: registration and revocation screens (DEV-01)
+ * come in P1.2. The device proves itself with its id and a secret, stored hashed.
+ */
+export const devices = pgTable(
+  'devices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    name: text('name').notNull(),
+    secretHash: text('secret_hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (table) => [
+    unique('devices_tenant_id_id_key').on(table.tenantId, table.id),
+    foreignKey({
+      name: 'devices_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+  ],
+);
+
+/** PLT-05 / PLT-06: one PIN per membership, hashed with scrypt. */
+export const staffPins = pgTable(
+  'staff_pins',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    membershipId: uuid('membership_id').notNull(),
+    pinHash: text('pin_hash').notNull(),
+    /** PLT-06: after a manager's reset the staff member must choose a new PIN at next sign-in. */
+    mustChange: boolean('must_change').notNull().default(false),
+    setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+    setBy: uuid('set_by'),
+  },
+  (table) => [
+    unique('staff_pins_membership_id_key').on(table.membershipId),
+    foreignKey({
+      name: 'staff_pins_membership_fk',
+      columns: [table.tenantId, table.membershipId],
+      foreignColumns: [memberships.tenantId, memberships.id],
+    }),
+  ],
+);
+
+/** PLT-05: wrong PINs per staff member per device; locked until a manager unlocks it. */
+export const pinLockouts = pgTable(
+  'pin_lockouts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    membershipId: uuid('membership_id').notNull(),
+    deviceId: uuid('device_id').notNull(),
+    failedCount: integer('failed_count').notNull().default(0),
+    lockedAt: timestamp('locked_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('pin_lockouts_membership_id_device_id_key').on(table.membershipId, table.deviceId),
+    foreignKey({
+      name: 'pin_lockouts_membership_fk',
+      columns: [table.tenantId, table.membershipId],
+      foreignColumns: [memberships.tenantId, memberships.id],
+    }),
+    foreignKey({
+      name: 'pin_lockouts_device_fk',
+      columns: [table.tenantId, table.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+  ],
+);
