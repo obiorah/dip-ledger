@@ -1,0 +1,14 @@
+node_modules
+dist
+.next
+.turbo
+.expo
+coverage
+next-env.d.ts
+pnpm-lock.yaml
+packages/db/migrations
+# Product documents are edited by hand
+CLAUDE.md
+docs/PRD.md
+docs/SPRINT-PLAN.md
+docs/ARCHITECTURE.md

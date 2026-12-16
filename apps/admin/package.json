@@ -1,0 +1,30 @@
+{
+  "name": "admin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3001",
+    "build": "next build",
+    "start": "next start --port 3001",
+    "lint": "eslint .",
+    "typecheck": "next typegen && tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dip-ledger/domain": "workspace:*",
+    "next": "^16.5.1",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@dip-ledger/config": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "catalog:",
+    "eslint-config-next": "^16.5.1",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
