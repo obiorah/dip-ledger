@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@10.6.5",
   "engines": {
-    "node": "^22.13.0 || ^24.3.0"
+    "node": "^24.3.0"
   },
   "scripts": {
     "dev": "turbo run dev",
@@ -20,7 +20,8 @@
     "infra:logs": "node infra/scripts/infra.mjs logs",
     "db:generate": "pnpm --filter @dip-ledger/db db:generate",
     "db:migrate": "pnpm --filter @dip-ledger/db db:migrate",
-    "db:seed": "pnpm --filter @dip-ledger/db db:seed"
+    "db:seed": "pnpm --filter @dip-ledger/db db:seed",
+    "db:check-rls": "pnpm --filter @dip-ledger/db db:check-rls"
   },
   "devDependencies": {
     "@dip-ledger/config": "workspace:*",

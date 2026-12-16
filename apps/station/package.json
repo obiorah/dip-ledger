@@ -4,7 +4,7 @@
   "private": true,
   "main": "index.ts",
   "scripts": {
-    "dev": "expo start",
+    "dev": "node ../../scripts/with-env.mjs expo start --port {METRO_PORT}",
     "android": "expo start --android",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",

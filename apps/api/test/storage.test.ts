@@ -1,0 +1,49 @@
+// The storage module against a real S3 API (local MinIO, or the MinIO container in CI).
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { StorageService, storageConfigFromEnv } from '../src/storage/storage.service.js';
+
+let storage: StorageService;
+
+beforeAll(async () => {
+  storage = new StorageService({ ...storageConfigFromEnv(), autoCreateBucket: true });
+  await storage.onModuleInit();
+});
+afterAll(() => storage?.onModuleDestroy());
+
+describe('storage', () => {
+  const tenantA = randomUUID();
+  const tenantB = randomUUID();
+
+  it('stores and reads back an object under the tenant prefix', async () => {
+    await storage.put(tenantA, 'notes/hello.txt', 'hello', 'text/plain');
+    expect(new TextDecoder().decode(await storage.get(tenantA, 'notes/hello.txt'))).toBe('hello');
+    expect(storage.objectKey(tenantA, 'notes/hello.txt')).toBe(`${tenantA}/notes/hello.txt`);
+  });
+
+  it("can't read one tenant's object through another tenant", async () => {
+    await storage.put(tenantA, 'private/waybill.txt', 'A only', 'text/plain');
+    await expect(storage.get(tenantB, 'private/waybill.txt')).rejects.toThrow();
+  });
+
+  it('uploads and downloads through presigned URLs', async () => {
+    const put = await storage.presignPut(tenantA, 'photos/pump.jpg', 'image/jpeg');
+    const upload = await fetch(put, {
+      method: 'PUT',
+      headers: { 'content-type': 'image/jpeg' },
+      body: new Uint8Array([0xff, 0xd8, 0xff]),
+    });
+    expect(upload.status).toBe(200);
+    const download = await fetch(await storage.presignGet(tenantA, 'photos/pump.jpg'));
+    expect(download.status).toBe(200);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(
+      new Uint8Array([0xff, 0xd8, 0xff]),
+    );
+  });
+
+  it('rejects keys that could escape the tenant prefix', () => {
+    expect(() => storage.objectKey('not-a-uuid', 'a.txt')).toThrow();
+    expect(() => storage.objectKey(tenantA, '../other/a.txt')).toThrow();
+    expect(() => storage.objectKey(tenantA, '/abs.txt')).toThrow();
+  });
+});

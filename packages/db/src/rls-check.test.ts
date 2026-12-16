@@ -1,0 +1,152 @@
+import { randomBytes } from 'node:crypto';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { checkRls, expectedPolicyExpression } from './rls-check.js';
+import { createTestDatabase, withClient, type TestDatabase } from './testing/index.js';
+
+let database: TestDatabase;
+const asOwner = (sqlText: string) => withClient(database.ownerUrl, (c) => c.query(sqlText));
+const check = (appRole?: string) =>
+  withClient(database.ownerUrl, (c) => checkRls(c, appRole ? { appRole } : {}));
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+});
+afterAll(() => database?.drop());
+
+describe('check-rls', () => {
+  it('PLT-01 passes the freshly migrated schema', async () => {
+    expect(await check()).toEqual([]);
+  });
+
+  it('PLT-01 knows the exact expression enable_tenant_rls writes', async () => {
+    const policy = await withClient(database.ownerUrl, async (c) => {
+      const result = await c.query<{ qual: string; with_check: string }>(
+        `SELECT qual, with_check FROM pg_policies WHERE tablename = 'tenants'`,
+      );
+      return result.rows[0];
+    });
+    expect(policy).toEqual({
+      qual: expectedPolicyExpression('id'),
+      with_check: expectedPolicyExpression('id'),
+    });
+  });
+
+  describe('fails CI on', () => {
+    // Each case builds its bad table in a scratch schema that is dropped afterwards.
+    beforeAll(() => asOwner('CREATE SCHEMA IF NOT EXISTS probe'));
+    afterEach(() => asOwner('DROP SCHEMA probe CASCADE; CREATE SCHEMA probe'));
+    afterAll(() => asOwner('DROP SCHEMA IF EXISTS probe CASCADE'));
+
+    const goodTable = (name: string) => `
+      CREATE TABLE probe.${name} (id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenants (id));
+      SELECT app_private.enable_tenant_rls('probe.${name}');`;
+
+    it('PLT-01 a table without tenant_id', async () => {
+      await asOwner('CREATE TABLE probe.loose (id uuid PRIMARY KEY)');
+      expect(await check()).toContain(
+        'probe.loose: has no tenant_id column (add one, or list the table in NON_TENANT_TABLES with a reason)',
+      );
+    });
+
+    it('PLT-01 a nullable or non-uuid tenant_id', async () => {
+      await asOwner(`
+        CREATE TABLE probe.nullable (id uuid PRIMARY KEY, tenant_id uuid);
+        SELECT app_private.enable_tenant_rls('probe.nullable');
+        CREATE TABLE probe.texty (id uuid PRIMARY KEY, tenant_id text NOT NULL);`);
+      const problems = await check();
+      expect(problems).toContain('probe.nullable: tenant_id is nullable');
+      expect(problems).toContain('probe.texty: tenant_id is text, not uuid');
+    });
+
+    it('PLT-01 RLS not enabled, or enabled but not forced', async () => {
+      await asOwner(`
+        CREATE TABLE probe.open (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);
+        ${goodTable('unforced')}
+        ALTER TABLE probe.unforced NO FORCE ROW LEVEL SECURITY;`);
+      const problems = await check();
+      expect(problems).toContain('probe.open: row-level security is not enabled');
+      expect(problems).toContain('probe.open: no tenant_isolation policy');
+      expect(problems).toContain('probe.unforced: row-level security is not forced');
+    });
+
+    it('PLT-01 a wrong policy expression', async () => {
+      await asOwner(`
+        CREATE TABLE probe.wrong (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);
+        ALTER TABLE probe.wrong ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+        CREATE POLICY tenant_isolation ON probe.wrong USING (true);`);
+      const problems = await check();
+      expect(problems).toContain('probe.wrong: tenant_isolation USING is true');
+      expect(problems).toContain('probe.wrong: tenant_isolation WITH CHECK is null');
+    });
+
+    it('PLT-01 an extra permissive policy, but not a restrictive one', async () => {
+      await asOwner(`
+        ${goodTable('widened')}
+        CREATE POLICY peek ON probe.widened FOR SELECT USING (true);
+        ${goodTable('narrowed')}
+        CREATE POLICY only_mine ON probe.narrowed AS RESTRICTIVE USING (id IS NOT NULL);`);
+      const problems = await check();
+      expect(problems).toEqual(['probe.widened: extra permissive policy peek would widen access']);
+    });
+
+    it('PLT-01 a foreign key between tenant tables without tenant_id', async () => {
+      await asOwner(`
+        CREATE TABLE probe.parent (id uuid NOT NULL, tenant_id uuid NOT NULL REFERENCES tenants (id),
+          PRIMARY KEY (id), UNIQUE (tenant_id, id));
+        SELECT app_private.enable_tenant_rls('probe.parent');
+        CREATE TABLE probe.bad_child (id uuid PRIMARY KEY, tenant_id uuid NOT NULL,
+          parent_id uuid NOT NULL REFERENCES probe.parent (id));
+        SELECT app_private.enable_tenant_rls('probe.bad_child');
+        CREATE TABLE probe.good_child (id uuid PRIMARY KEY, tenant_id uuid NOT NULL,
+          parent_id uuid NOT NULL, FOREIGN KEY (tenant_id, parent_id) REFERENCES probe.parent (tenant_id, id));
+        SELECT app_private.enable_tenant_rls('probe.good_child');`);
+      const problems = await check();
+      expect(problems).toEqual([
+        'probe.bad_child: foreign key bad_child_parent_id_fkey to probe.parent must include tenant_id → tenant_id',
+      ]);
+    });
+
+    it('PLT-01 a view that runs with its owner rights', async () => {
+      await asOwner(`
+        CREATE VIEW probe.owner_view AS SELECT id FROM tenants;
+        CREATE VIEW probe.invoker_view WITH (security_invoker = true) AS SELECT id FROM tenants;`);
+      expect(await check()).toEqual(['probe.owner_view: view must set security_invoker = true']);
+    });
+
+    it('PLT-02 an application role that could bypass RLS', async () => {
+      const role = `dl_test_role_${randomBytes(4).toString('hex')}`;
+      await withClient(database.adminUrl, (c) =>
+        c.query(`CREATE ROLE ${role} LOGIN BYPASSRLS; GRANT app_owner TO ${role}`),
+      );
+      try {
+        const problems = await check(role);
+        expect(problems).toContain(`${role} has BYPASSRLS`);
+        expect(problems).toContain(`${role} is a member of app_owner`);
+      } finally {
+        await withClient(database.adminUrl, (c) => c.query(`DROP ROLE ${role}`));
+      }
+    });
+
+    it('PLT-01 a database with no tenant root (not migrated)', async () => {
+      const problems = await withClient(database.adminUrl, async (c) => {
+        await c.query('CREATE DATABASE ' + database.name + '_empty');
+        try {
+          const url = new URL(database.adminUrl);
+          url.pathname = `/${database.name}_empty`;
+          return await withClient(url.toString(), (empty) => checkRls(empty));
+        } finally {
+          await c.query(`DROP DATABASE ${database.name}_empty WITH (FORCE)`);
+        }
+      });
+      expect(problems).toContain(
+        'tenants: the tenant root table is missing (has the database been migrated?)',
+      );
+    }, 120_000); // creating a database copies the template, which is slow on some disks
+
+    it('PLT-02 a missing application role', async () => {
+      expect(await check('dl_test_no_such_role')).toEqual([
+        'role dl_test_no_such_role does not exist',
+      ]);
+    });
+  });
+});

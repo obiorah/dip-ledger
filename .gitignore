@@ -15,3 +15,6 @@ apps/station/ios/
 !.env.example
 *.log
 .DS_Store
+
+# Written by `next dev`; not part of the repo
+apps/*/AGENTS.md
