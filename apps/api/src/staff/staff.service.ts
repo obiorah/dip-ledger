@@ -234,8 +234,7 @@ export class StaffService {
   }
 
   /** PLT-05: a manager unlocks a person on one device after five wrong PINs. */
-  // TODO(PRD-GAP): PLT-05 says "a manager"; the matrix has no unlock permission. Meanwhile it needs
-  // staff.edit over the person (owner company-wide, station manager at their stations).
+  // PLT-05: unlocking needs staff.edit over the person at that station (CTO decision, 16 Dec 2026).
   async unlockPin(auth: TenantAuth, membershipId: string, input: UnlockPinInput): Promise<void> {
     await this.db.withTenant(tenantContext(auth), async (tx) => {
       await assertMayManage(tx, auth, 'staff.edit', membershipId);

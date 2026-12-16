@@ -319,7 +319,7 @@ ALTER TABLE invitations ADD CONSTRAINT invitations_kind_check CHECK (
 --> statement-breakpoint
 ALTER TABLE invitations ADD CONSTRAINT invitations_role_check CHECK (role = 'member');
 --> statement-breakpoint
--- TODO(PRD-GAP): PLT-14 names "currency display" without its options; symbol (₦) or code (NGN) for now.
+-- PLT-14: naira only (CTO decision, 16 Dec 2026); shown as the symbol (₦) or the code (NGN).
 ALTER TABLE tenants ADD CONSTRAINT tenants_currency_display_check CHECK (currency_display IN ('symbol', 'code'));
 --> statement-breakpoint
 ALTER TABLE tenants ADD CONSTRAINT tenants_device_idle_minutes_check CHECK (device_idle_minutes > 0);
@@ -336,9 +336,9 @@ ALTER TABLE plan_versions ADD CONSTRAINT plan_versions_price_check CHECK (price_
 
 -- BIL-01: new platforms start with Starter, Growth and Enterprise. Fixed ids so later migrations
 -- and tests can name them.
--- TODO(PRD-GAP): BIL-01 says the plans match "the spec's tiers", but the PRD gives no prices or
--- limits. Prices are 0 kobo and every limit is unlimited (null) until the product owner sets them;
--- the AI cap is 0 because AI is a Phase 2 add-on (BIL-11). Phase 1 modules are on every plan.
+-- Prices are set in migration 0003. TODO(PRD-GAP): the PRD gives no plan limits, so every limit is
+-- unlimited (null) until the product owner sets them; the AI cap is 0 because AI is a Phase 2
+-- add-on (BIL-11). Phase 1 modules are on every plan.
 INSERT INTO plans (id, key, name, display_order, status) VALUES
   ('00000000-0000-4000-8000-000000000001', 'starter', 'Starter', 1, 'active'),
   ('00000000-0000-4000-8000-000000000002', 'growth', 'Growth', 2, 'active'),

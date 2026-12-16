@@ -16,6 +16,7 @@ export const updateSettingsInput = z
       .optional(),
     currencyDisplay: z.enum(['symbol', 'code']).optional(),
     receiptFooter: optionalText(500),
+    /** PLT-07: 1 to 240 minutes, default 5 (CTO decision, 16 Dec 2026). */
     deviceIdleMinutes: z.number().int().min(1).max(240).optional(),
   })
   .strict();

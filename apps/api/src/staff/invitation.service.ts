@@ -288,8 +288,8 @@ export class InvitationService {
       .select({ id: memberships.id })
       .from(memberships)
       .where(eq(memberships.userId, userId));
-    // TODO(PRD-GAP): may a deactivated person be re-invited, and does that reactivate the old
-    // membership? Meanwhile it is refused; deactivation is final in P1.1.
+    // PLT-04: a deactivated person is reactivated, not re-invited (CTO decision, 16 Dec 2026), so an invitation for an
+    // existing member, active or not, is refused.
     if (already) throw new ConflictException('This person is already a member of the business');
 
     // BR-SUB-04: this invitation is already counted in usage, so it may complete at the limit.
