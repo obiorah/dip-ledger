@@ -153,8 +153,8 @@ describe('BIL-12 plan limits', () => {
       'enterprise.devices': null,
       'enterprise.storage_gb': '100',
       'enterprise.api_calls_per_day': '50000',
-      // TODO(PRD-GAP): Enterprise's AI cap amount is not in the PRD (migration 0005).
-      'enterprise.ai_monthly_cap_kobo': '0',
+      // CTO decision, 18 Dec 2026 (migration 0006): ₦10,000 per station per month.
+      'enterprise.ai_monthly_cap_kobo': '1000000',
     });
   });
 
@@ -212,5 +212,137 @@ describe('BIL-12 plan limits', () => {
     });
     expect(refused.status).toBe(403);
     expect(await refused.text()).toContain('PLAN_LIMIT_REACHED');
+  });
+});
+
+/** A platform add-on version with the given AI cap row, bought by the tenant. Returns its ids. */
+async function buyAddon(
+  tenantId: string,
+  cap: { followsPlatform: true } | { value: number },
+): Promise<{ subscriptionAddonId: string }> {
+  return withClient(adminUrl, async (admin) => {
+    const addonId = randomUUID();
+    const versionId = randomUUID();
+    const subscriptionAddonId = randomUUID();
+    await admin.query(
+      `INSERT INTO addons (id, key, name, display_order, status) VALUES ($1, $2, 'AI', 1, 'active')`,
+      [addonId, `ai-${addonId}`],
+    );
+    await admin.query(
+      `INSERT INTO addon_versions (id, addon_id, version, price_per_station_kobo) VALUES ($1, $2, 1, 2500000)`,
+      [versionId, addonId],
+    );
+    await admin.query(
+      `INSERT INTO addon_version_limits (addon_version_id, limit_key, value, follows_platform)
+       VALUES ($1, 'ai_monthly_cap_kobo', $2, $3)`,
+      'followsPlatform' in cap ? [versionId, null, true] : [versionId, cap.value, false],
+    );
+    await admin.query(
+      `INSERT INTO subscription_addons (id, tenant_id, subscription_id, addon_version_id, status, started_at)
+       SELECT $1, $2, id, $3, 'active', now() - interval '10 days' FROM subscriptions WHERE tenant_id = $2`,
+      [subscriptionAddonId, tenantId, versionId],
+    );
+    return { subscriptionAddonId };
+  });
+}
+
+describe('ADM-12 AI monthly cap', () => {
+  it('ADM-12 BIL-13 an AI add-on that follows the platform takes the platform-wide cap; one that overrides keeps its own', async () => {
+    // Growth: AI cap 0 on the plan, two stations.
+    const world = await createWorld(adminUrl, { label: 'ent-ai-cap' });
+    const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+    const aiCap = async () => {
+      const body = await (await owner.get('/entitlements')).json();
+      return [body.planLimits.ai_monthly_cap_kobo, body.limits.ai_monthly_cap_kobo];
+    };
+    expect(await aiCap()).toEqual(['0', '0']);
+
+    // No platform-wide value set yet: an add-on that follows it grants nothing (fail closed).
+    await buyAddon(world.tenantId, { followsPlatform: true });
+    expect(await aiCap()).toEqual(['0', '0']);
+
+    // The admin sets the platform-wide cap; it reaches the add-on, per station.
+    await withClient(adminUrl, (admin) =>
+      admin.query(
+        `INSERT INTO platform_ai_cap_versions (value_kobo, effective_at, reason)
+         VALUES (400000, now() - interval '1 day', 'First platform cap')`,
+      ),
+    );
+    expect(await aiCap()).toEqual(['400000', '800000']);
+
+    // BR-SUB-07: raising it applies to existing subscribers at once.
+    await withClient(adminUrl, (admin) =>
+      admin.query(
+        `INSERT INTO platform_ai_cap_versions (value_kobo, effective_at, reason)
+         VALUES (600000, now(), 'Raised')`,
+      ),
+    );
+    expect(await aiCap()).toEqual(['600000', '1200000']);
+
+    // An add-on with its own cap overrides the platform value; the most generous source wins.
+    const own = await buyAddon(world.tenantId, { value: 900000 });
+    expect(await aiCap()).toEqual(['900000', '1800000']);
+
+    // BR-SUB-05: a cancelled add-on gives until its period ends, then stops.
+    await withClient(adminUrl, (admin) =>
+      admin.query(
+        `UPDATE subscription_addons SET status = 'cancelled', ends_at = now() + interval '5 days' WHERE id = $1`,
+        [own.subscriptionAddonId],
+      ),
+    );
+    expect(await aiCap()).toEqual(['900000', '1800000']);
+    await withClient(adminUrl, (admin) =>
+      admin.query(
+        `UPDATE subscription_addons SET ends_at = now() - interval '1 second' WHERE id = $1`,
+        [own.subscriptionAddonId],
+      ),
+    );
+    expect(await aiCap()).toEqual(['600000', '1200000']);
+  });
+
+  it('ADM-12 the platform-wide cap is append-only: a change is a new version, never an edit', async () => {
+    const refused = (statement: string) =>
+      withClient(adminUrl, (admin) => admin.query(statement)).then(
+        () => 'allowed',
+        (error: { message: string }) => error.message,
+      );
+    // A far-future version, so the row triggers have a row to fire on and no tenant is affected.
+    expect(
+      await refused(
+        `INSERT INTO platform_ai_cap_versions (value_kobo, effective_at, reason)
+         VALUES (1, now() + interval '100 years', 'Row to refuse changes to')`,
+      ),
+    ).toBe('allowed');
+    expect(await refused('UPDATE platform_ai_cap_versions SET value_kobo = 2')).toContain(
+      'append-only',
+    );
+    expect(await refused('DELETE FROM platform_ai_cap_versions')).toContain('append-only');
+    expect(await refused('TRUNCATE platform_ai_cap_versions')).toContain('append-only');
+  });
+
+  it('ADM-12 only the AI cap can follow the platform, and a following row has no value of its own', async () => {
+    const insert = (limitKey: string, value: number | null) =>
+      withClient(adminUrl, async (admin) => {
+        const addonId = randomUUID();
+        const versionId = randomUUID();
+        await admin.query(
+          `INSERT INTO addons (id, key, name, display_order, status) VALUES ($1, $2, 'X', 1, 'draft')`,
+          [addonId, `x-${addonId}`],
+        );
+        await admin.query(
+          `INSERT INTO addon_versions (id, addon_id, version, price_per_station_kobo) VALUES ($1, $2, 1, 0)`,
+          [versionId, addonId],
+        );
+        await admin.query(
+          `INSERT INTO addon_version_limits (addon_version_id, limit_key, value, follows_platform) VALUES ($1, $2, $3, true)`,
+          [versionId, limitKey, value],
+        );
+      }).then(
+        () => 'allowed',
+        (error: { message: string }) => error.message,
+      );
+    expect(await insert('users', null)).toContain('follows_platform_check');
+    expect(await insert('ai_monthly_cap_kobo', 5)).toContain('follows_platform_check');
+    expect(await insert('ai_monthly_cap_kobo', null)).toBe('allowed');
   });
 });

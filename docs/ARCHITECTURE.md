@@ -133,7 +133,7 @@ gauge_readings.
    `packages/domain` and is imported by both. Do not duplicate formulas.
 8. Device clock: record offset at each sync; use corrected time for price effective times (DEV-04).
 
-## Plans and entitlements (PRD BIL-01, BIL-08, BIL-12 to 14, ADM-05, ADM-10, ADM-11, BR-SUB-04 to 11)
+## Plans and entitlements (PRD BIL-01, BIL-08, BIL-12 to 14, ADM-05, ADM-10 to ADM-12, BR-SUB-04 to 11)
 
 - Plans are data. Feature keys (`forecourt.shifts`, `wholesale.mart`, `ai.document_reading`, ...) and limit keys
   (`stations`, `users`, `devices`, `ai_monthly_cap_kobo`, `storage_gb`, `api_calls_per_day`) are defined in code in
@@ -145,6 +145,11 @@ gauge_readings.
   `EntitlementService`, cached per tenant and invalidated on any change.
 - Every endpoint and sync upload handler uses `@RequireEntitlement('feature.key')` next to `@RequirePermission`;
   creates check limits via `EntitlementService.assertWithinLimit('users')`. UI hiding is never the only control.
+- AI monthly cap (ADM-12): set per plan version and per add-on version like any limit, and an add-on's
+  `addon_version_limits` row may instead have `follows_platform = true` (the default for AI add-ons the admin
+  creates), taking the platform-wide value from append-only `platform_ai_cap_versions`. Which version applies to a
+  subscription follows BR-SUB-07/08 and is resolved by `platformAiCapFor` in `packages/domain`; with no version set
+  the cap is 0.
 - Devices receive effective entitlements in the tenant bucket at sync. Uploads for a feature removed while the device
   was offline are accepted and flagged, never dropped (BR-SUB-09). Removed features become read-only, never deleted.
 

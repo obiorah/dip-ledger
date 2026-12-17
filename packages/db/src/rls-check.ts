@@ -26,6 +26,18 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
   ['plan_versions', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
   ['plan_version_features', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
   ['plan_version_limits', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
+  ['addons', 'Platform add-on catalogue (BIL-13). app_user may only read it.'],
+  ['addon_versions', 'Platform add-on catalogue (BIL-13). app_user may only read it.'],
+  ['addon_version_plans', 'Platform add-on catalogue (BIL-13). app_user may only read it.'],
+  ['addon_version_features', 'Platform add-on catalogue (BIL-13). app_user may only read it.'],
+  [
+    'addon_version_limits',
+    'Platform add-on catalogue (BIL-13, ADM-12). app_user may only read it.',
+  ],
+  [
+    'platform_ai_cap_versions',
+    'Platform-wide AI monthly cap (ADM-12), one value for every tenant. app_user may only read it.',
+  ],
 ]);
 
 /** Platform tables app_user may read but never change. */
@@ -34,10 +46,16 @@ export const READ_ONLY_TABLES = [
   'plan_versions',
   'plan_version_features',
   'plan_version_limits',
+  'addons',
+  'addon_versions',
+  'addon_version_plans',
+  'addon_version_features',
+  'addon_version_limits',
+  'platform_ai_cap_versions',
 ];
 
 /** Append-only tables (ARCHITECTURE rule 6, PLT-12): no UPDATE, DELETE or TRUNCATE for app_user. */
-export const APPEND_ONLY_TABLES = ['audit_log'];
+export const APPEND_ONLY_TABLES = ['audit_log', 'platform_ai_cap_versions'];
 
 /**
  * The only policies allowed besides tenant_isolation, each read-only and each active only when no

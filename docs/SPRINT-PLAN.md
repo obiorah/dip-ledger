@@ -166,7 +166,7 @@ Phase 1 builds the foundations first, then the forecourt, then the mart, then re
 
 - **Goal:** a new business signs up, sets up and pays without help; the Dip Ledger team runs tenants from a console.
 - **Stories:** ONB-S1 to ONB-S4; BIL-S1 to BIL-S4; ADM-S1 to ADM-S4.
-- **Acceptance criteria:** ONB-01 to ONB-08; BIL-01 to BIL-10, BIL-12 to BIL-14; ADM-01 to ADM-11; BR-SUB-01 to 11 (plan editor with versions, entitlements, limits, add-ons, overrides and plan-change rules).
+- **Acceptance criteria:** ONB-01 to ONB-08; BIL-01 to BIL-10, BIL-12 to BIL-14; ADM-01 to ADM-12; BR-SUB-01 to 11 (plan editor with versions, entitlements, limits, add-ons, overrides and plan-change rules).
 - **Depends on:** Paystack live keys; ZeptoMail domain verified.
 - **Risks:** Paystack approval delays; the plan editor adds about 2 days of work. First sprint to move into hypercare under the slip rule, and within it the plan editor screens (ADM-05, ADM-10, ADM-11, BIL-13, BIL-14) go first, since pilots run on seeded plans.
 - **Demo:** sign up from scratch, run the wizard, pay with a test card, hit a user limit; admin creates a new plan, removes a feature from an existing plan and sees subscribers scheduled for the change after notice; admin verifies a licence and grants support access.

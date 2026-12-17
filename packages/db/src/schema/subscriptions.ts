@@ -1,22 +1,59 @@
-import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { foreignKey, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { addonVersions } from './addons.js';
 import { planVersions } from './plans.js';
 import { tenants } from './tenants.js';
 
 // A tenant's subscription (BIL-04): which plan version it is on, which sets its entitlements (BIL-08).
 // P1.1 creates it in the seed; sign-up, trials and Paystack drive it from P1.8.
-export const subscriptions = pgTable('subscriptions', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id')
-    .notNull()
-    .unique()
-    .references(() => tenants.id),
-  planVersionId: uuid('plan_version_id')
-    .notNull()
-    .references(() => planVersions.id),
-  /** trialing, active, past_due, read_only or cancelled (BIL-04). */
-  status: text('status').notNull(),
-  trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
-  currentPeriodEndsAt: timestamp('current_period_ends_at', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const subscriptions = pgTable(
+  'subscriptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .unique()
+      .references(() => tenants.id),
+    planVersionId: uuid('plan_version_id')
+      .notNull()
+      .references(() => planVersions.id),
+    /** trialing, active, past_due, read_only or cancelled (BIL-04). */
+    status: text('status').notNull(),
+    trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
+    currentPeriodEndsAt: timestamp('current_period_ends_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [unique('subscriptions_tenant_id_id_key').on(table.tenantId, table.id)],
+);
+
+/**
+ * BIL-11 / BIL-13: an add-on a tenant has bought on top of its plan. A source of entitlements
+ * (BR-SUB-11) while active. Billing (P1.8) creates these and moves the period dates.
+ */
+export const subscriptionAddons = pgTable(
+  'subscription_addons',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    subscriptionId: uuid('subscription_id').notNull(),
+    addonVersionId: uuid('addon_version_id')
+      .notNull()
+      .references(() => addonVersions.id),
+    /** active or cancelled. A cancellation takes effect at renewal (BR-SUB-05). */
+    status: text('status').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    /** BR-SUB-08: the start of the current billing period, i.e. the last renewal; null before one. */
+    currentPeriodStartedAt: timestamp('current_period_started_at', { withTimezone: true }),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'subscription_addons_subscription_fk',
+      columns: [table.tenantId, table.subscriptionId],
+      foreignColumns: [subscriptions.tenantId, subscriptions.id],
+    }),
+  ],
+);
