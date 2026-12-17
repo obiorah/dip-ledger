@@ -36,7 +36,7 @@ const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url)
  * migrations as app_owner. Safe to run again; concurrent runs wait on an advisory lock.
  */
 export async function migrateDatabase(urls: MigrateUrls): Promise<void> {
-  if (urls.adminUrl) await bootstrapRoles(urls);
+  if (urls.adminUrl) await bootstrapRoles({ ...urls, adminUrl: urls.adminUrl });
   const pool = new pg.Pool({ connectionString: urls.ownerUrl, max: 1 });
   try {
     await migrate(drizzle(pool), { migrationsFolder });
@@ -64,14 +64,18 @@ async function bootstrapRoles({
   appUrl,
   replicationUrl,
   syncStorageUrl,
-}: MigrateUrls): Promise<void> {
+}: MigrateUrls & { adminUrl: string }): Promise<void> {
   const owner = parseRoleUrl(ownerUrl, OWNER_ROLE);
   const app = parseRoleUrl(appUrl, APP_ROLE);
+  // Roles are cluster-wide, so two databases migrating at once (parallel test runs) must not race.
+  // Advisory locks belong to one database, so take it in the fixed `postgres` database: a lock in
+  // each test's own database would never make the other run wait.
+  const lock = new pg.Client({ connectionString: inDatabase(adminUrl, 'postgres') });
+  await lock.connect();
   const client = new pg.Client({ connectionString: adminUrl });
-  await client.connect();
   try {
-    // Roles are cluster-wide, so two databases migrating at once (parallel test runs) must not race.
-    await client.query('SELECT pg_advisory_lock(hashtext($1))', ['dip-ledger:bootstrap-roles']);
+    await lock.query('SELECT pg_advisory_lock(hashtext($1))', ['dip-ledger:bootstrap-roles']);
+    await client.connect();
     const db = (await client.query<{ db: string }>('SELECT current_database() AS db')).rows[0]!.db;
     await ensureRole(
       client,
@@ -139,9 +143,16 @@ async function bootstrapRoles({
         END IF;
       END $$`);
   } finally {
-    await client.query('SELECT pg_advisory_unlock(hashtext($1))', ['dip-ledger:bootstrap-roles']);
     await client.end();
+    // Ending the session releases its advisory lock.
+    await lock.end();
   }
+}
+
+function inDatabase(url: string, database: string): string {
+  const parsed = new URL(url);
+  parsed.pathname = `/${database}`;
+  return parsed.toString();
 }
 
 async function ensureRole(client: pg.Client, role: string, password: string, attributes: string) {
