@@ -8,6 +8,7 @@ import type { ApiRequest, RequestAuth, TenantAuth } from '../common/http.js';
 export const IS_PUBLIC = 'dl:public';
 export const USER_SCOPED = 'dl:user-scoped';
 export const DEVICE_PIN_CHANGE = 'dl:device-pin-change';
+export const REVOKED_DEVICE_ALLOWED = 'dl:revoked-device-allowed';
 export const REQUIRED_PERMISSION = 'dl:permission';
 export const REQUIRED_ENTITLEMENT = 'dl:entitlement';
 
@@ -19,6 +20,13 @@ export const UserScoped = () => SetMetadata(USER_SCOPED, true);
 
 /** PLT-06: reachable by a device session whose PIN must be changed first. */
 export const AllowedBeforePinChange = () => SetMetadata(DEVICE_PIN_CHANGE, true);
+
+/**
+ * DEV-02: a removed device that proves its credential may still call this route without a session
+ * (its sessions ended when it was removed); the route reads request.revokedDevice. Any other caller
+ * needs a session as usual.
+ */
+export const AllowsRevokedDevice = () => SetMetadata(REVOKED_DEVICE_ALLOWED, true);
 
 /**
  * ROLE-02: the caller must hold the permission somewhere in the tenant. A route acting on one

@@ -131,6 +131,21 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       status: 'active',
     }),
   },
+  // DEV-02: the upload journal.
+  sync_uploads: {
+    column: 'tenant_id',
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      device_id: need(refs).deviceId,
+      op_id: randomUUID(),
+      op: 'PUT',
+      table_name: 'probe',
+      record_id: randomUUID(),
+      payload: '{}',
+      client_created_at: new Date().toISOString(),
+      status: 'applied',
+    }),
+  },
 };
 
 /** Creates the rows a tenant's fixtures point at. Run as the superuser, after the tenant exists. */
