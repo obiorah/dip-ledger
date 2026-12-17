@@ -1,0 +1,33 @@
+// Times are stored in UTC and shown in Africa/Lagos (BR-NUM). Lagos is UTC+1 all year, with no
+// daylight saving, so a Lagos calendar day starts at 00:00+01:00.
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The instant a Lagos calendar day (YYYY-MM-DD) starts, as an ISO string with offset. */
+export function lagosDayStart(day: string): string {
+  if (!DAY.test(day)) throw new Error(`Not a date: ${day}`);
+  return `${day}T00:00:00+01:00`;
+}
+
+/** The instant the Lagos day after `day` starts: the exclusive end of a "to" date filter. */
+export function lagosDayEnd(day: string): string {
+  if (!DAY.test(day)) throw new Error(`Not a date: ${day}`);
+  const next = new Date(`${day}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return lagosDayStart(next.toISOString().slice(0, 10));
+}
+
+const display = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Lagos',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+/** e.g. "16 Dec 2026, 14:05", in Lagos time. */
+export function formatLagos(iso: string | null): string {
+  return iso ? display.format(new Date(iso)) : '';
+}
