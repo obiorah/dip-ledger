@@ -60,6 +60,8 @@ describe('staff', () => {
       );
     expect(form(true)).toContain('>Reactivate</button>');
     expect(form(true)).toContain('No new invitation is needed');
+    // CTO decision, 18 Dec 2026: a reactivated person replaces their PIN, as after PLT-06.
+    expect(form(true)).toContain('they must choose a new PIN');
     expect(form(true)).not.toContain('Deactivate');
     expect(form(false)).toContain('>Deactivate</button>');
     expect(form(false)).not.toContain('Reactivate');

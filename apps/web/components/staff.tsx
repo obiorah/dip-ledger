@@ -165,7 +165,10 @@ export function StatusForm({
     <>
       <h3>{inactive ? 'Reactivate' : 'Deactivate'}</h3>
       {inactive ? (
-        <p>They come back with the same account, roles and PIN. No new invitation is needed.</p>
+        <p>
+          They come back with the same account and roles. No new invitation is needed; they must
+          choose a new PIN the next time they sign in on a station device.
+        </p>
       ) : null}
       <form onSubmit={onSubmit} className="row">
         <input
