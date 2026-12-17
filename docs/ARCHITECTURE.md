@@ -132,6 +132,18 @@ gauge_readings.
 7. Business logic that the device and server both need (shift maths, wet stock, pricing, credit checks) lives in
    `packages/domain` and is imported by both. Do not duplicate formulas.
 8. Device clock: record offset at each sync; use corrected time for price effective times (DEV-04).
+9. Implementation (DEV-02, ADR 0003):
+   - PowerSync replicates the tables in the `powersync` publication as the `powersync_replicator` role
+     (REPLICATION, BYPASSRLS, SELECT on published tables only). `infra/powersync/sync-config.yaml` uses Sync
+     Streams (edition 3). Every query filters on `auth.parameter('tenant_id')` and lists its columns.
+   - `POST /sync/token` signs a 10-minute Ed25519 JWT for a device session. PowerSync verifies it with
+     `GET /sync/jwks`.
+   - `POST /sync/upload` journals each change in `sync_uploads`, once per device and `opId`. It applies the
+     change through the handler a module registers with `SyncHandlerRegistry`, inside a savepoint. A
+     `SyncRejection` marks the change rejected and keeps its reason.
+   - A removed device gets `401 DEVICE_REVOKED` on any call, and the app wipes its tenant data. Its upload
+     works without a session: changes made before removal are held and flagged `from_revoked_device`, and
+     later ones are rejected. Neither kind is applied.
 
 ## Plans and entitlements (PRD BIL-01, BIL-08, BIL-12 to 14, ADM-05, ADM-10 to ADM-12, BR-SUB-04 to 11)
 

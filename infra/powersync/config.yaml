@@ -1,0 +1,33 @@
+# PowerSync service (DEV-02, DEV-08; ADR 0003). Values marked !env come from PS_* variables, which the
+# Compose file sets from .env (locally) or the Dokploy environment (staging and production).
+
+replication:
+  connections:
+    - type: postgresql
+      # Connects as powersync_replicator: REPLICATION and BYPASSRLS, SELECT on published tables only.
+      uri: !env PS_DATA_SOURCE_URI
+      sslmode: !env PS_DATA_SOURCE_SSLMODE
+
+# PowerSync's own bucket storage: a separate database owned by powersync_storage.
+storage:
+  type: postgresql
+  uri: !env PS_STORAGE_SOURCE_URI
+  sslmode: !env PS_STORAGE_SOURCE_SSLMODE
+
+port: 8080
+
+# Which rows reach which device. Every stream filters on the API-signed token's tenant_id.
+sync_config:
+  path: sync-config.yaml
+
+# Tokens are signed by the API (Ed25519) and checked with its public key from GET /sync/jwks.
+# PowerSync holds no signing secret.
+client_auth:
+  jwks_uri: !env PS_JWKS_URI
+  # Locally the API is on the host's private address; staging and production set this to true.
+  block_local_jwks: !env PS_BLOCK_LOCAL_JWKS::boolean
+  audience: ['dip-ledger-sync']
+
+healthcheck:
+  probes:
+    use_http: true

@@ -21,19 +21,25 @@ pnpm install && pnpm infra:up && pnpm db:migrate && pnpm db:seed && pnpm dev
 `pnpm infra:up` creates `.env` from `.env.example` the first time. Its first run also downloads the images, so it
 takes a few minutes. To use Docker instead of Podman, set `CONTAINER_ENGINE=docker`.
 
-| What            | Where (default ports, all set in `.env`)         |
-| --------------- | ------------------------------------------------ |
-| `apps/web`      | http://localhost:3000 (`WEB_PORT`)               |
-| `apps/admin`    | http://localhost:3001 (`ADMIN_PORT`)             |
-| `apps/api`      | http://localhost:4000 (`API_PORT`)               |
-| `apps/worker`   | Prints its greeting in the terminal, then exits  |
-| `apps/station`  | Metro on port 8081 (`METRO_PORT`)                |
-| Postgres        | 127.0.0.1:5433 (`POSTGRES_PORT`)                 |
-| Redis           | 127.0.0.1:6380 (`REDIS_PORT`)                    |
-| MinIO (S3 API)  | http://localhost:9010 (`MINIO_PORT`)             |
-| MinIO console   | http://localhost:9011 (`MINIO_CONSOLE_PORT`)     |
-| Mailpit (inbox) | http://localhost:8026 (`MAILPIT_WEB_PORT`)       |
-| Mailpit SMTP    | 127.0.0.1:1026 (`MAILPIT_SMTP_PORT`, `SMTP_URL`) |
+| What            | Where (default ports, all set in `.env`)             |
+| --------------- | ---------------------------------------------------- |
+| `apps/web`      | http://localhost:3000 (`WEB_PORT`)                   |
+| `apps/admin`    | http://localhost:3001 (`ADMIN_PORT`)                 |
+| `apps/api`      | http://localhost:4000 (`API_PORT`)                   |
+| `apps/worker`   | Prints its greeting in the terminal, then exits      |
+| `apps/station`  | Metro on port 8081 (`METRO_PORT`)                    |
+| Postgres        | 127.0.0.1:5433 (`POSTGRES_PORT`)                     |
+| Redis           | 127.0.0.1:6380 (`REDIS_PORT`)                        |
+| MinIO (S3 API)  | http://localhost:9010 (`MINIO_PORT`)                 |
+| MinIO console   | http://localhost:9011 (`MINIO_CONSOLE_PORT`)         |
+| Mailpit (inbox) | http://localhost:8026 (`MAILPIT_WEB_PORT`)           |
+| Mailpit SMTP    | 127.0.0.1:1026 (`MAILPIT_SMTP_PORT`, `SMTP_URL`)     |
+| PowerSync       | http://localhost:8080 (`POWERSYNC_PORT`, `SYNC_URL`) |
+
+Offline sync (PowerSync, DEV-02) runs on its own, after `pnpm db:migrate` has created its roles and database:
+`pnpm sync:up`. It listens on http://localhost:8080 (`POWERSYNC_PORT`, `SYNC_URL`) and checks device tokens
+against the API's `GET /sync/jwks`, so start the API too. The container reaches the API as `api-host`; on
+Podman for Windows `pnpm sync:up` looks up the Windows address each time, so rerun it after WSL restarts. See [ADR 0003](docs/adr/0003-powersync-replication-and-sync-tokens.md).
 
 To run the station app on its own, with Expo's keyboard shortcuts: `pnpm --filter station dev`.
 
