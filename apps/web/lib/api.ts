@@ -195,6 +195,9 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     revokeInvitation: (id: string) => json<void>('POST', `/staff/invitations/${id}/revoke`),
     deactivate: (membershipId: string, reason: string) =>
       json<void>('POST', `/staff/${membershipId}/deactivate`, { reason }),
+    // PLT-10: reactivated, not re-invited.
+    reactivate: (membershipId: string, reason: string) =>
+      json<void>('POST', `/staff/${membershipId}/reactivate`, { reason }),
     assignRole: (membershipId: string, role: RoleAssignment) =>
       json<{ id: string }>('POST', `/staff/${membershipId}/roles`, role),
     revokeRole: (membershipId: string, assignmentId: string) =>

@@ -7,6 +7,7 @@ import {
   type RoleAssignment,
   type RoleKey,
 } from '@dip-ledger/domain';
+import type { FormEvent } from 'react';
 import type { Invitation, StaffMember, Station } from '../lib/api';
 import { formatLagos } from '../lib/time';
 
@@ -142,5 +143,42 @@ export function InvitationTable({
         ))}
       </tbody>
     </table>
+  );
+}
+
+/**
+ * PLT-10: deactivate an active person, or reactivate a deactivated one (reactivated, not
+ * re-invited: CTO decision, 17 Dec 2026). Either takes an optional reason for the audit log.
+ */
+export function StatusForm({
+  inactive,
+  reason,
+  onReason,
+  onSubmit,
+}: {
+  inactive: boolean;
+  reason: string;
+  onReason: (reason: string) => void;
+  onSubmit: (event: FormEvent) => void;
+}) {
+  return (
+    <>
+      <h3>{inactive ? 'Reactivate' : 'Deactivate'}</h3>
+      {inactive ? (
+        <p>They come back with the same account, roles and PIN. No new invitation is needed.</p>
+      ) : null}
+      <form onSubmit={onSubmit} className="row">
+        <input
+          aria-label="Reason"
+          placeholder="Reason (optional)"
+          maxLength={500}
+          value={reason}
+          onChange={(event) => onReason(event.target.value)}
+        />
+        <button type="submit" className={inactive ? undefined : 'danger'}>
+          {inactive ? 'Reactivate' : 'Deactivate'}
+        </button>
+      </form>
+    </>
   );
 }

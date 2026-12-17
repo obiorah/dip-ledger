@@ -93,4 +93,12 @@ describe('the back office API client', () => {
       name: 'Pump tablet',
     });
   });
+
+  it('PLT-10 reactivates a person with an optional reason', async () => {
+    const fetch = fakeFetch(204);
+    await createApi('http://api.test', fetch).reactivate('m-2', 'Came back');
+    expect(fetch.mock.calls[0]![0]).toBe('http://api.test/staff/m-2/reactivate');
+    expect(fetch.mock.calls[0]![1]!.method).toBe('POST');
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({ reason: 'Came back' });
+  });
 });
