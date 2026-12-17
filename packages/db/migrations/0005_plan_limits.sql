@@ -8,8 +8,8 @@
 --   api_calls_per_day (tenant)  0    5,000      50,000
 --   ai_monthly_cap_kobo         0        0           0
 -- AI is an add-on on Starter and Growth (BIL-11), so their plan cap is 0.
--- TODO(PRD-GAP): Enterprise includes AI with a cap (BR-AI-04, BR-AI-05), but the PRD gives no cap
--- amount; it stays 0 until the product owner sets one. AI is Phase 2, so nothing reads it yet.
+-- Enterprise includes AI with a cap (BR-AI-04, BR-AI-05); it was 0 here, and 0006_addons_and_ai_cap
+-- sets it to 1,000,000 kobo per station per month (CTO decision, 18 Dec 2026).
 -- Migration 0002 seeded the v1 plan versions with placeholder limits before launch; no tenant is
 -- billed yet, so the v1 rows are corrected in place rather than versioned (as in 0003).
 -- One-way: the placeholder limits are not restored on rollback.

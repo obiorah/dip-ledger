@@ -122,7 +122,8 @@ export class StaffService {
 
   /**
    * PLT-10: a returning person is reactivated, not re-invited (CTO decision, 17 Dec 2026). They get
-   * back the same account, roles and PIN they had; every record they made stayed attached anyway.
+   * back the same account and roles; every record they made stayed attached anyway. They must choose
+   * a new PIN at their next device sign-in, as after a PLT-06 reset (CTO decision, 18 Dec 2026).
    * They count against the users limit again (BIL-12, BR-SUB-04).
    */
   async reactivate(auth: TenantAuth, membershipId: string, reason: string | null): Promise<void> {
@@ -134,6 +135,11 @@ export class StaffService {
         .update(memberships)
         .set({ deactivatedAt: null, deactivatedBy: null })
         .where(eq(memberships.id, membershipId));
+      // PLT-06 flow: the old PIN still signs them in once, then they must replace it.
+      await tx
+        .update(staffPins)
+        .set({ mustChange: true })
+        .where(eq(staffPins.membershipId, membershipId));
       await this.audit.record(tx, actorOf(auth), {
         action: 'staff.reactivate',
         entityType: 'membership',

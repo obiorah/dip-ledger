@@ -22,12 +22,21 @@ export interface TenantAuth extends RequestAuth {
   membershipId: string;
 }
 
+/** DEV-02: a removed device calling a route marked @AllowsRevokedDevice, with its credential proved. */
+export interface RevokedDevice {
+  tenantId: string;
+  deviceId: string;
+  stationId: string;
+  revokedAt: Date;
+}
+
 export interface ApiRequest extends IncomingMessage {
   originalUrl: string;
   body?: unknown;
   query: Record<string, unknown>;
   params: Record<string, string>;
   auth?: RequestAuth;
+  revokedDevice?: RevokedDevice;
 }
 
 export type ApiResponse = ServerResponse;

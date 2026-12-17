@@ -8,6 +8,7 @@ import {
   client,
   createWorld,
   deviceClient,
+  deviceSignIn,
   PASSWORD,
   signIn,
   type ApiClient,
@@ -331,7 +332,7 @@ describe('PLT-10 reactivation', () => {
     ).toBe(204);
   }
 
-  it('PLT-10 a returning person is reactivated, not re-invited, with their roles and PIN', async () => {
+  it('PLT-10 a returning person is reactivated, not re-invited, with their roles', async () => {
     const { world, owner } = await setup('reactivate');
     await deactivate(owner, world);
 
@@ -350,6 +351,7 @@ describe('PLT-10 reactivation', () => {
       { 'x-device-credential': world.device.credential },
     );
     expect(device.status).toBe(200);
+    expect((await device.json()).mustChangePin).toBe(true);
 
     const listed = await (await owner.get('/staff')).json();
     const person = listed.find(
@@ -357,6 +359,34 @@ describe('PLT-10 reactivation', () => {
     );
     expect(person.deactivatedAt).toBeNull();
     expect(person.roles).toHaveLength(1);
+  });
+
+  it('PLT-10 PLT-06 a reactivated person must choose a new PIN before doing anything else', async () => {
+    const { world, owner } = await setup('reactivate-pin');
+    await deactivate(owner, world);
+    expect((await owner.post(`/staff/${world.attendant.membershipId}/reactivate`)).status).toBe(
+      204,
+    );
+
+    const response = await deviceSignIn(baseUrl, world, world.attendant);
+    expect(response.status).toBe(200);
+    const session = await response.json();
+    expect(session.mustChangePin).toBe(true);
+    const api = client(baseUrl, { bearer: session.token });
+    const blocked = await api.get('/settings');
+    expect(blocked.status).toBe(403);
+    expect(await blocked.text()).toContain('PIN_CHANGE_REQUIRED');
+
+    expect(
+      (
+        await api.post('/device/change-pin', {
+          currentPin: world.attendant.pin,
+          newPin: '4826',
+        })
+      ).status,
+    ).toBe(204);
+    expect((await api.get('/settings')).status).toBe(200);
+    expect((await deviceSignIn(baseUrl, world, world.attendant, '4826')).status).toBe(200);
   });
 
   it('PLT-10 PLT-11 reactivation is audited in the same transaction', async () => {

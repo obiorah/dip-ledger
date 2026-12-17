@@ -1,7 +1,13 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import {
+  addonVersionFeatures,
+  addonVersionLimits,
   and,
   count,
+  inArray,
+  or,
+  platformAiCapVersions,
+  subscriptionAddons,
   devices,
   eq,
   isNull,
@@ -20,6 +26,7 @@ import {
   effectiveEntitlements,
   isFeatureKey,
   isLimitKey,
+  platformAiCapFor,
   tenantLimits,
   withinLimit,
   type EffectiveEntitlements,
@@ -36,18 +43,19 @@ export interface TenantEntitlements {
    * multiplied by the tenant's non-archived stations (BIL-12, CTO decision 17 Dec 2026).
    */
   entitlements: EffectiveEntitlements;
-  /** The plan's own values, per station where the limit is per station. */
+  /** Plan and add-on values before scaling, per station where the limit is per station. */
   planLimits: EffectiveEntitlements['limits'];
   /** Non-archived stations the per-station limits were multiplied by. */
   stationCount: bigint;
 }
 
 /**
- * BIL-08 / BIL-12: what the tenant's plan gives it. Read inside the caller's withTenant transaction,
- * so the subscription row is the tenant's own; plan rows are the global catalogue.
+ * BIL-08 / BIL-12 / BR-SUB-11: what the tenant's plan and active add-ons give it. Read inside the
+ * caller's withTenant transaction, so subscription rows are the tenant's own; plan and add-on rows
+ * are the global catalogue.
  *
- * TODO(P1.8): add active add-ons and unexpired overrides as further sources (BR-SUB-11), and apply
- * the subscription status (read_only blocks writes, BIL-04) once billing defines it.
+ * TODO(P1.8): add unexpired tenant overrides (ADM-11) as a further source, and apply the
+ * subscription status (read_only blocks writes, BIL-04) once billing defines it.
  */
 @Injectable()
 export class EntitlementService {
@@ -89,7 +97,7 @@ export class EntitlementService {
       if (isFeatureKey(row.featureKey)) source.features[row.featureKey] = row.enabled;
     for (const row of limits) if (isLimitKey(row.limitKey)) source.limits[row.limitKey] = row.value;
 
-    const effective = effectiveEntitlements([source]);
+    const effective = effectiveEntitlements([source, ...(await this.addonSources(tx))]);
     const stationCount = await this.usage(tx, 'stations');
     return {
       plan: { key: subscription.key, name: subscription.name, version: subscription.version },
@@ -101,6 +109,55 @@ export class EntitlementService {
       planLimits: effective.limits,
       stationCount,
     };
+  }
+
+  /**
+   * BIL-13 / BR-SUB-11: one source per add-on the tenant has. A cancelled add-on keeps giving until
+   * its period ends (BR-SUB-05). ADM-12: an AI cap that follows the platform takes the platform-wide
+   * value that applies to this subscription (platformAiCapFor, BR-SUB-07/08).
+   */
+  private async addonSources(tx: TenantTx): Promise<EntitlementSource[]> {
+    const now = new Date();
+    const owned = await tx
+      .select({
+        addonVersionId: subscriptionAddons.addonVersionId,
+        startedAt: subscriptionAddons.startedAt,
+        currentPeriodStartedAt: subscriptionAddons.currentPeriodStartedAt,
+      })
+      .from(subscriptionAddons)
+      .where(
+        or(
+          and(eq(subscriptionAddons.status, 'active'), isNull(subscriptionAddons.endsAt)),
+          gt(subscriptionAddons.endsAt, now),
+        ),
+      );
+    if (owned.length === 0) return [];
+    const versionIds = [...new Set(owned.map((row) => row.addonVersionId))];
+    const features = await tx
+      .select()
+      .from(addonVersionFeatures)
+      .where(inArray(addonVersionFeatures.addonVersionId, versionIds));
+    const limits = await tx
+      .select()
+      .from(addonVersionLimits)
+      .where(inArray(addonVersionLimits.addonVersionId, versionIds));
+    const platformCaps = limits.some((row) => row.followsPlatform)
+      ? await tx.select().from(platformAiCapVersions)
+      : [];
+
+    return owned.map((addon) => {
+      const source: EntitlementSource = { features: {}, limits: {} };
+      for (const row of features)
+        if (row.addonVersionId === addon.addonVersionId && isFeatureKey(row.featureKey))
+          source.features[row.featureKey] = row.enabled;
+      for (const row of limits) {
+        if (row.addonVersionId !== addon.addonVersionId || !isLimitKey(row.limitKey)) continue;
+        source.limits[row.limitKey] = row.followsPlatform
+          ? platformAiCapFor(platformCaps, addon, now)
+          : row.value;
+      }
+      return source;
+    });
   }
 
   /** Current usage of a counted limit in the tenant. */

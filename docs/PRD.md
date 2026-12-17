@@ -627,6 +627,7 @@ The Dip Ledger team runs the business from one console without touching tenant d
 9. **ADM-09** Platform-maintained settings: VAT rate, statutory payroll rates (Phase 2) and minimum app version, each with effective dates.
 10. **ADM-10** Bulk plan moves: the admin can move all subscribers of one plan version to another plan or version, with a preview of who gains or loses what, a notice email per BR-SUB-08, and a scheduled effective date per subscriber at renewal.
 11. **ADM-11** Tenant overrides: the admin can grant one tenant extra entitlements or higher limits (for pilots, negotiated Enterprise deals or support), with a reason and an optional expiry date. Overrides are audited, visible to the owner, and an expiring override triggers a notice 14 days before.
+12. **ADM-12** AI monthly cap settings: the admin edits the AI monthly cap per plan and per add-on (ADM-05), and can also set one platform-wide AI cap that applies to all AI add-ons at once. Each add-on either follows the platform-wide value (the default) or overrides it with its own. Changes to the platform-wide value are versioned and audited, and follow BR-SUB-07 (a higher cap applies at once) and BR-SUB-08 (a lower cap applies at renewal after notice, or is grandfathered). *(Added 18 Dec 2026, CTO decision on PR #5.)*
 
 ## Phase 2 modules: money out and bulk money in
 
@@ -1205,7 +1206,7 @@ The week-by-week plan below is run as one-week sprints (plan Monday, demo Friday
 | 5 | 11–17 Jan | POS-01 to POS-14; Bluetooth printing on pilot printers | A mart till runs a test day and closes balanced |
 | 6 | 18–24 Jan | INV-01 to INV-13; EXP1-01 to EXP1-06 | Stock on hand matches a physical count in testing |
 | 7 | 25–31 Jan | RPT-01 to RPT-14; NOT-04 daily owner summary | Owner sees all 4 pilot stations on one screen |
-| 8 | 1–7 Feb | ONB-01 to ONB-08; BIL-01 to BIL-10, BIL-12 to BIL-14; ADM-01 to ADM-11; BR-SUB-06 to 11 | A new business signs up, sets up and pays without help |
+| 8 | 1–7 Feb | ONB-01 to ONB-08; BIL-01 to BIL-10, BIL-12 to BIL-14; ADM-01 to ADM-12; BR-SUB-06 to 11 | A new business signs up, sets up and pays without help |
 | 9 | 8–14 Feb | NFR security review, restore drill, load test; pilot setup on site; staff training; parallel paper run starts | Pilot staff run a real shift alongside paper records |
 
 Slip rule: if the build is more than one week behind at the end of week 5, week 8 (ONB, BIL, ADM) moves to the two weeks after go-live and pilot tenants are set up by hand, keeping 15 February.

@@ -15,6 +15,10 @@ export interface TenantRefs {
   spareUserId: string;
   stationId: string;
   deviceId: string;
+  /** The id the subscriptions fixture gives its row, for subscription_addons to point at. */
+  subscriptionId: string;
+  /** A platform add-on version (BIL-13) for subscription_addons. */
+  addonVersionId: string;
 }
 
 export interface TableFixture {
@@ -109,11 +113,37 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
   },
   subscriptions: {
     column: 'tenant_id',
-    values: (tenantId) => ({
+    values: (tenantId, refs) => ({
+      id: need(refs).subscriptionId,
       tenant_id: tenantId,
       // Growth v1, seeded by migration 0002.
       plan_version_id: '00000000-0000-4000-8000-000000000102',
       status: 'trialing',
+    }),
+  },
+  // After subscriptions: its row points at the one the subscriptions fixture made (BIL-11, BIL-13).
+  subscription_addons: {
+    column: 'tenant_id',
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      subscription_id: need(refs).subscriptionId,
+      addon_version_id: need(refs).addonVersionId,
+      status: 'active',
+    }),
+  },
+  // DEV-02: the upload journal.
+  sync_uploads: {
+    column: 'tenant_id',
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      device_id: need(refs).deviceId,
+      op_id: randomUUID(),
+      op: 'PUT',
+      table_name: 'probe',
+      record_id: randomUUID(),
+      payload: '{}',
+      client_created_at: new Date().toISOString(),
+      status: 'applied',
     }),
   },
 };
@@ -126,6 +156,8 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     spareUserId: randomUUID(),
     stationId: randomUUID(),
     deviceId: randomUUID(),
+    subscriptionId: randomUUID(),
+    addonVersionId: randomUUID(),
   };
   for (const userId of [refs.userId, refs.spareUserId]) {
     await admin.query('INSERT INTO users (id, name, email) VALUES ($1, $2, $3)', [
@@ -147,6 +179,15 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
   await admin.query(
     'INSERT INTO devices (id, tenant_id, station_id, name, secret_hash) VALUES ($1, $2, $3, $4, $5)',
     [refs.deviceId, tenantId, refs.stationId, 'Ref device', 'x'],
+  );
+  const addonId = randomUUID();
+  await admin.query(
+    `INSERT INTO addons (id, key, name, display_order, status) VALUES ($1, $2, 'Battery add-on', 99, 'active')`,
+    [addonId, `battery-${addonId}`],
+  );
+  await admin.query(
+    'INSERT INTO addon_versions (id, addon_id, version, price_per_station_kobo) VALUES ($1, $2, 1, 0)',
+    [refs.addonVersionId, addonId],
   );
   return refs;
 }

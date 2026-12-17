@@ -96,10 +96,8 @@ export function isPerStationLimit(key: LimitKey): boolean {
 
 /**
  * The tenant-wide allowance for one limit, given its non-archived station count. Unlimited stays
- * unlimited. A tenant is counted as having at least one station, so the owner can invite staff and
- * register a device while setting up its first station.
- * TODO(PRD-GAP): BIL-12 does not say what a per-station limit is before the first station exists;
- * one station's allowance is assumed.
+ * unlimited. A tenant with no station counts as one station (CTO decision, 18 Dec 2026), so the
+ * owner can invite staff and register a device while setting up its first station.
  */
 export function tenantLimit(
   key: LimitKey,
@@ -118,4 +116,68 @@ export function tenantLimits(
   return Object.fromEntries(
     LIMIT_KEYS.map((key) => [key, tenantLimit(key, limits[key], stationCount)]),
   ) as Record<LimitKey, bigint | null>;
+}
+
+/** ADM-12: one value of the platform-wide AI monthly cap, in kobo per station per month. */
+export interface PlatformAiCapVersion {
+  valueKobo: bigint;
+  /** When the value takes effect: for new add-on subscriptions always, for existing ones per BR-SUB-07/08. */
+  effectiveAt: Date;
+  /** BR-SUB-08: when subscribers were told of a lower value; null if they were not. */
+  noticeSentAt: Date | null;
+  /** BR-SUB-08: a lower value never reaches existing subscribers. */
+  grandfather: boolean;
+  /** Orders two versions with the same effectiveAt: the later one wins. */
+  createdAt: Date;
+}
+
+/** The add-on subscription the platform value is resolved for. */
+export interface AddonSubscriptionTerms {
+  startedAt: Date;
+  /** The start of the current billing period (the last renewal); null before the first renewal. */
+  currentPeriodStartedAt: Date | null;
+}
+
+/** BR-SUB-08: notice must come at least this long before the renewal that applies a lower value. */
+export const VALUE_REMOVAL_NOTICE_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+/**
+ * ADM-12: the platform-wide AI cap that applies to one add-on subscription whose cap follows the
+ * platform, at `now`. Versions are read in the order they took effect:
+ * - the value in effect when the add-on started applies from the start (new subscribers get the latest);
+ * - a later higher (or equal) value adds value and applies at once (BR-SUB-07);
+ * - a later lower value applies only from a renewal on or after both its effective date and 30 days
+ *   after notice, never without notice, and never if grandfathered (BR-SUB-08).
+ * No version in effect means a cap of 0: an add-on grants no AI spend until the platform admin sets one.
+ */
+export function platformAiCapFor(
+  versions: readonly PlatformAiCapVersion[],
+  subscription: AddonSubscriptionTerms,
+  now: Date,
+): bigint {
+  const inEffect = versions
+    .filter((version) => version.effectiveAt.getTime() <= now.getTime())
+    .sort(
+      (a, b) =>
+        a.effectiveAt.getTime() - b.effectiveAt.getTime() ||
+        a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+  const started = subscription.startedAt.getTime();
+  const renewed = subscription.currentPeriodStartedAt?.getTime() ?? null;
+  let cap = 0n;
+  for (const version of inEffect) {
+    const effective = version.effectiveAt.getTime();
+    if (effective <= started || version.valueKobo >= cap) {
+      cap = version.valueKobo;
+      continue;
+    }
+    if (version.grandfather || version.noticeSentAt === null || renewed === null) continue;
+    const applyFrom = Math.max(
+      effective,
+      version.noticeSentAt.getTime() + VALUE_REMOVAL_NOTICE_DAYS * DAY_MS,
+    );
+    if (renewed >= applyFrom) cap = version.valueKobo;
+  }
+  return cap;
 }

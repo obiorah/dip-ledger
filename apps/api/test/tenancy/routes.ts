@@ -541,4 +541,80 @@ export const ROUTES: Record<string, RouteEntry> = {
           ),
       ),
   },
+
+  'GET /sync/jwks': {
+    access: 'public',
+    reason: 'The public half of the sync signing key, for the PowerSync service (DEV-02).',
+  },
+
+  'POST /sync/token': {
+    access: 'tenant',
+    // A's device gets a token whose claims name A's tenant and A's device's station only.
+    crossTenant: async (env) => {
+      const response = await env.deviceA.post('/sync/token');
+      const text = await response.text();
+      const failures = leaks(text, env.b);
+      if (response.status !== 200) {
+        return [...failures, `sync token: ${response.status} ${text.slice(0, 200)}`];
+      }
+      const { token } = JSON.parse(text) as { token: string };
+      const claims = Buffer.from(token.split('.')[1]!, 'base64url').toString();
+      failures.push(...leaks(claims, env.b));
+      const parsed = JSON.parse(claims) as { tenant_id: string; station_ids: string[] };
+      if (parsed.tenant_id !== env.a.tenantId || parsed.station_ids.join() !== env.a.stationId) {
+        failures.push(`token claims are not A's: ${claims}`);
+      }
+      return failures;
+    },
+  },
+
+  'POST /sync/upload': {
+    access: 'tenant',
+    // A's device journals into A only, and a credential pairing A's tenant with B's device is
+    // refused without writing anything for B.
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT count(*) AS value FROM sync_uploads WHERE tenant_id = $1',
+        [env.b.tenantId],
+        async () => {
+          const entry = {
+            opId: `cross-tenant-${Date.now()}`,
+            op: 'PUT',
+            table: 'probe',
+            id: env.b.stationId,
+            data: {},
+            createdAt: new Date().toISOString(),
+          };
+          await withClient(env.adminUrl, (admin) =>
+            admin.query('UPDATE devices SET revoked_at = now() WHERE id = $1', [env.b.device.id]),
+          );
+          try {
+            return [
+              ...(await noLeak(
+                await env.deviceA.post('/sync/upload', { entries: [entry] }),
+                env.b,
+                'upload from A',
+              )),
+              ...(await refused(
+                await client(env.baseUrl).request(
+                  'POST',
+                  '/sync/upload',
+                  { entries: [entry] },
+                  {
+                    'x-device-credential': `${env.a.tenantId}.${env.b.device.id}.${env.b.device.secret}`,
+                  },
+                ),
+                env.b,
+                "B's removed device under A's tenant",
+              )),
+            ];
+          } finally {
+            await withClient(env.adminUrl, (admin) =>
+              admin.query('UPDATE devices SET revoked_at = NULL WHERE id = $1', [env.b.device.id]),
+            );
+          }
+        },
+      ),
+  },
 };

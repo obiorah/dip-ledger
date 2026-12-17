@@ -9,7 +9,8 @@
     "start": "node dist/main.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "sync:keygen": "node scripts/sync-keygen.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1190.0",

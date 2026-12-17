@@ -9,6 +9,12 @@ import pg from 'pg';
 //   so every row-level security policy applies to it.
 export const OWNER_ROLE = 'app_owner';
 export const APP_ROLE = 'app_user';
+// PowerSync (DEV-02, ADR 0003): a replication role that reads only the tables in the `powersync`
+// publication, and a role that owns PowerSync's own bucket storage database. Neither is used by
+// the API or the worker.
+export const REPLICATION_ROLE = 'powersync_replicator';
+export const SYNC_STORAGE_ROLE = 'powersync_storage';
+export const SYNC_PUBLICATION = 'powersync';
 
 export interface MigrateUrls {
   /** A superuser (or a role with CREATEROLE that owns the database). Used only to create the roles. */
@@ -17,6 +23,10 @@ export interface MigrateUrls {
   ownerUrl: string;
   /** Connects as app_user. Only its password is read, to set the role up. */
   appUrl: string;
+  /** Optional: connects as powersync_replicator. Set where PowerSync runs; only its password is read. */
+  replicationUrl?: string | undefined;
+  /** Optional: connects as powersync_storage to PowerSync's storage database, which is created if missing. */
+  syncStorageUrl?: string | undefined;
 }
 
 const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));
@@ -26,23 +36,46 @@ const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url)
  * migrations as app_owner. Safe to run again; concurrent runs wait on an advisory lock.
  */
 export async function migrateDatabase(urls: MigrateUrls): Promise<void> {
-  if (urls.adminUrl) await bootstrapRoles(urls);
+  if (urls.adminUrl) await bootstrapRoles({ ...urls, adminUrl: urls.adminUrl });
   const pool = new pg.Pool({ connectionString: urls.ownerUrl, max: 1 });
   try {
     await migrate(drizzle(pool), { migrationsFolder });
+    if (urls.replicationUrl) await grantPublishedTables(pool);
   } finally {
     await pool.end();
   }
 }
 
-async function bootstrapRoles({ adminUrl, ownerUrl, appUrl }: MigrateUrls): Promise<void> {
+/**
+ * ADR 0003: PowerSync's replication role may read the published tables and nothing else. Run as
+ * app_owner, which owns them, after every migration, so a newly published table is readable.
+ */
+async function grantPublishedTables(pool: pg.Pool): Promise<void> {
+  const { rows } = await pool.query<{ name: string }>(
+    `SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_publication_tables WHERE pubname = $1`,
+    [SYNC_PUBLICATION],
+  );
+  for (const { name } of rows) await pool.query(`GRANT SELECT ON ${name} TO ${REPLICATION_ROLE}`);
+}
+
+async function bootstrapRoles({
+  adminUrl,
+  ownerUrl,
+  appUrl,
+  replicationUrl,
+  syncStorageUrl,
+}: MigrateUrls & { adminUrl: string }): Promise<void> {
   const owner = parseRoleUrl(ownerUrl, OWNER_ROLE);
   const app = parseRoleUrl(appUrl, APP_ROLE);
+  // Roles are cluster-wide, so two databases migrating at once (parallel test runs) must not race.
+  // Advisory locks belong to one database, so take it in the fixed `postgres` database: a lock in
+  // each test's own database would never make the other run wait.
+  const lock = new pg.Client({ connectionString: inDatabase(adminUrl, 'postgres') });
+  await lock.connect();
   const client = new pg.Client({ connectionString: adminUrl });
-  await client.connect();
   try {
-    // Roles are cluster-wide, so two databases migrating at once (parallel test runs) must not race.
-    await client.query('SELECT pg_advisory_lock(hashtext($1))', ['dip-ledger:bootstrap-roles']);
+    await lock.query('SELECT pg_advisory_lock(hashtext($1))', ['dip-ledger:bootstrap-roles']);
+    await client.connect();
     const db = (await client.query<{ db: string }>('SELECT current_database() AS db')).rows[0]!.db;
     await ensureRole(
       client,
@@ -62,6 +95,40 @@ async function bootstrapRoles({ adminUrl, ownerUrl, appUrl }: MigrateUrls): Prom
     await client.query(`ALTER SCHEMA public OWNER TO ${OWNER_ROLE}`);
     await client.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC`);
     await client.query(`GRANT USAGE ON SCHEMA public TO ${APP_ROLE}`);
+    if (replicationUrl) {
+      // ADR 0003: REPLICATION to stream changes, BYPASSRLS so the initial copy sees every tenant's
+      // rows (FORCE RLS would hide them all). Which rows reach which device is decided by the sync
+      // config and the JWT the API signs, not by this role. SELECT is granted per published table.
+      const replication = parseRoleUrl(replicationUrl, REPLICATION_ROLE);
+      await ensureRole(
+        client,
+        REPLICATION_ROLE,
+        replication.password,
+        'NOSUPERUSER REPLICATION BYPASSRLS NOCREATEROLE NOCREATEDB NOINHERIT',
+      );
+      await client.query(`GRANT CONNECT ON DATABASE ${quotedDb} TO ${REPLICATION_ROLE}`);
+      await client.query(`GRANT USAGE ON SCHEMA public TO ${REPLICATION_ROLE}`);
+    }
+    if (syncStorageUrl) {
+      // PowerSync's bucket storage: its own database, owned by its own role, holding no tenant table.
+      const storage = parseRoleUrl(syncStorageUrl, SYNC_STORAGE_ROLE);
+      const storageDb = decodeURIComponent(new URL(syncStorageUrl).pathname.slice(1));
+      if (!storageDb || storageDb === db) {
+        throw new Error('The PowerSync storage URL must name its own database.');
+      }
+      await ensureRole(
+        client,
+        SYNC_STORAGE_ROLE,
+        storage.password,
+        'NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB',
+      );
+      const found = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [storageDb]);
+      if (!found.rowCount) {
+        await client.query(
+          `CREATE DATABASE ${client.escapeIdentifier(storageDb)} OWNER ${SYNC_STORAGE_ROLE}`,
+        );
+      }
+    }
     // Databases migrated before these roles existed keep their migration history in a schema the
     // superuser owns; hand it to app_owner so migrations carry on from where they were.
     await client.query(`
@@ -76,9 +143,16 @@ async function bootstrapRoles({ adminUrl, ownerUrl, appUrl }: MigrateUrls): Prom
         END IF;
       END $$`);
   } finally {
-    await client.query('SELECT pg_advisory_unlock(hashtext($1))', ['dip-ledger:bootstrap-roles']);
     await client.end();
+    // Ending the session releases its advisory lock.
+    await lock.end();
   }
+}
+
+function inDatabase(url: string, database: string): string {
+  const parsed = new URL(url);
+  parsed.pathname = `/${database}`;
+  return parsed.toString();
 }
 
 async function ensureRole(client: pg.Client, role: string, password: string, attributes: string) {

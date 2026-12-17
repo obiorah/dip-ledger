@@ -5,6 +5,8 @@ name: dip-ledger
 services:
   postgres:
     image: docker.io/library/postgres:16-bookworm
+    # PowerSync streams changes by logical replication (DEV-02, ADR 0003).
+    command: ['postgres', '-c', 'wal_level=logical']
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -67,6 +69,45 @@ services:
       timeout: 5s
       retries: 20
       start_period: 1m
+
+  powersync:
+    # Offline sync to the station app (DEV-02, ADR 0003). Started on its own with `pnpm sync:up`,
+    # after `pnpm db:migrate` has made its roles, storage database and publication.
+    profiles: ['sync']
+    image: docker.io/journeyapps/powersync-service:1.31.1
+    command: ['start', '-r', 'unified']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/config.yaml
+      PS_DATA_SOURCE_URI: ${POWERSYNC_DATA_SOURCE_URI:-}
+      PS_DATA_SOURCE_SSLMODE: disable
+      PS_STORAGE_SOURCE_URI: ${POWERSYNC_STORAGE_URI:-}
+      PS_STORAGE_SOURCE_SSLMODE: disable
+      PS_JWKS_URI: ${POWERSYNC_JWKS_URI:-}
+      PS_BLOCK_LOCAL_JWKS: 'false'
+    extra_hosts:
+      # The machine running the API. `pnpm sync:up` sets SYNC_API_HOST_IP on Podman for Windows,
+      # where host-gateway is the Podman VM rather than Windows.
+      - 'api-host:${SYNC_API_HOST_IP:-host-gateway}'
+    ports:
+      - '127.0.0.1:${POWERSYNC_PORT:-8080}:8080'
+    volumes:
+      - ./powersync:/config:ro
+    healthcheck:
+      # No spaces in the script: Podman splits a healthcheck command on them.
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8080/probes/liveness').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 2m
 
 volumes:
   postgres_data:

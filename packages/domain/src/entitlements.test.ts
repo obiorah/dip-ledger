@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { effectiveEntitlements, tenantLimit, tenantLimits, withinLimit } from './entitlements.js';
+import {
+  effectiveEntitlements,
+  platformAiCapFor,
+  tenantLimit,
+  tenantLimits,
+  withinLimit,
+  type PlatformAiCapVersion,
+} from './entitlements.js';
 import { isInviteCode, isValidPin, normaliseInviteCode } from './auth-rules.js';
 
 describe('effective entitlements', () => {
@@ -83,5 +90,91 @@ describe('invite codes and PINs', () => {
     expect(isValidPin('123')).toBe(false);
     expect(isValidPin('1234567')).toBe(false);
     expect(isValidPin('12a4')).toBe(false);
+  });
+});
+
+describe('platform-wide AI cap (ADM-12)', () => {
+  const day = (n: number) => new Date(Date.UTC(2027, 0, 1) + n * 86_400_000);
+  const version = (
+    valueKobo: bigint,
+    effective: number,
+    extra: Partial<PlatformAiCapVersion> = {},
+  ): PlatformAiCapVersion => ({
+    valueKobo,
+    effectiveAt: day(effective),
+    noticeSentAt: null,
+    grandfather: false,
+    createdAt: day(effective),
+    ...extra,
+  });
+
+  it('ADM-12 is 0 until the platform admin sets a value (fail closed)', () => {
+    expect(platformAiCapFor([], { startedAt: day(0), currentPeriodStartedAt: null }, day(5))).toBe(
+      0n,
+    );
+    // A value that takes effect in the future does not apply yet.
+    const future = [version(500_000n, 10)];
+    expect(
+      platformAiCapFor(future, { startedAt: day(0), currentPeriodStartedAt: null }, day(5)),
+    ).toBe(0n);
+  });
+
+  it('ADM-12 a new subscriber gets the latest value in effect when the add-on started', () => {
+    const versions = [version(500_000n, 0), version(300_000n, 10, { noticeSentAt: day(0) })];
+    const terms = { startedAt: day(12), currentPeriodStartedAt: null };
+    expect(platformAiCapFor(versions, terms, day(20))).toBe(300_000n);
+  });
+
+  it('ADM-12 BR-SUB-07 a higher value reaches existing subscribers at once', () => {
+    const versions = [version(500_000n, 0), version(800_000n, 10)];
+    const terms = { startedAt: day(1), currentPeriodStartedAt: null };
+    expect(platformAiCapFor(versions, terms, day(9))).toBe(500_000n);
+    expect(platformAiCapFor(versions, terms, day(10))).toBe(800_000n);
+  });
+
+  it('ADM-12 BR-SUB-08 a lower value waits for a renewal 30 days after notice', () => {
+    const versions = [version(500_000n, 0), version(300_000n, 10, { noticeSentAt: day(5) })];
+    // Mid-period: never.
+    expect(
+      platformAiCapFor(versions, { startedAt: day(1), currentPeriodStartedAt: null }, day(60)),
+    ).toBe(500_000n);
+    // A renewal 20 days after notice is too early.
+    expect(
+      platformAiCapFor(versions, { startedAt: day(1), currentPeriodStartedAt: day(25) }, day(30)),
+    ).toBe(500_000n);
+    // The first renewal at least 30 days after notice applies it.
+    expect(
+      platformAiCapFor(versions, { startedAt: day(1), currentPeriodStartedAt: day(35) }, day(40)),
+    ).toBe(300_000n);
+  });
+
+  it('ADM-12 BR-SUB-08 a lower value without notice, or grandfathered, never reaches existing subscribers', () => {
+    const renewedLate = { startedAt: day(1), currentPeriodStartedAt: day(200) };
+    expect(
+      platformAiCapFor([version(500_000n, 0), version(300_000n, 10)], renewedLate, day(210)),
+    ).toBe(500_000n);
+    const grandfathered = [
+      version(500_000n, 0),
+      version(300_000n, 10, { noticeSentAt: day(5), grandfather: true }),
+    ];
+    expect(platformAiCapFor(grandfathered, renewedLate, day(210))).toBe(500_000n);
+    // A subscriber who starts after it gets the new value.
+    expect(
+      platformAiCapFor(
+        grandfathered,
+        { startedAt: day(11), currentPeriodStartedAt: null },
+        day(210),
+      ),
+    ).toBe(300_000n);
+  });
+
+  it('ADM-12 two values effective at the same time: the one created later wins', () => {
+    const versions = [
+      version(900_000n, 0, { createdAt: day(-1) }),
+      version(400_000n, 0, { createdAt: day(-2) }),
+    ];
+    expect(
+      platformAiCapFor(versions, { startedAt: day(3), currentPeriodStartedAt: null }, day(4)),
+    ).toBe(900_000n);
   });
 });

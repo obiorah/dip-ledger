@@ -1,5 +1,6 @@
 // Runs in each test worker before its tests: the app connects as app_user to the run's test database,
 // and storage settings come from the root .env (CI sets them in the workflow).
+import { generateKeyPairSync } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { inject } from 'vitest';
 
@@ -15,3 +16,8 @@ process.env.API_URL ??= 'http://localhost:4000';
 process.env.APP_URL ??= 'http://localhost:3000';
 process.env.SMTP_URL ??= 'smtp://127.0.0.1:1026';
 process.env.MAIL_FROM ??= 'Dip Ledger <no-reply@dipledger.com>';
+// DEV-02: a throwaway signing key per test worker, unless the environment sets one.
+process.env.SYNC_JWT_PRIVATE_KEY ??= generateKeyPairSync('ed25519')
+  .privateKey.export({ format: 'der', type: 'pkcs8' })
+  .toString('base64url');
+process.env.SYNC_URL ??= 'http://localhost:8080';

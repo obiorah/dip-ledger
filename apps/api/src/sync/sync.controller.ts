@@ -1,0 +1,43 @@
+import { Body, Controller, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
+import { syncUploadInput } from '@dip-ledger/contracts';
+import { AllowsRevokedDevice, Public, TenantCaller } from '../auth/decorators.js';
+import { parse, type ApiRequest, type TenantAuth } from '../common/http.js';
+import type { SyncSettings } from './sync-keys.js';
+import { SYNC_SETTINGS, SyncTokenService } from './sync-token.service.js';
+import { SyncUploadService } from './sync-upload.service.js';
+
+/** DEV-02: the station app's sync calls, and the key PowerSync checks its tokens with. */
+@Controller('sync')
+export class SyncController {
+  constructor(
+    private readonly tokens: SyncTokenService,
+    private readonly uploads: SyncUploadService,
+    @Inject(SYNC_SETTINGS) private readonly settings: SyncSettings,
+  ) {}
+
+  /** Public: the PowerSync service fetches it. It holds only the public key, no tenant data. */
+  @Public()
+  @Get('jwks')
+  jwks() {
+    return { keys: [this.settings.jwk] };
+  }
+
+  @Post('token')
+  @HttpCode(200)
+  token(@TenantCaller() auth: TenantAuth) {
+    return this.tokens.issue(auth);
+  }
+
+  /** A removed device may still upload, once, what it made before removal (DEV-02). */
+  @AllowsRevokedDevice()
+  @Post('upload')
+  @HttpCode(200)
+  upload(@Req() req: ApiRequest, @Body() body: unknown) {
+    const input = parse(syncUploadInput, body);
+    if (req.revokedDevice) return this.uploads.fromRevokedDevice(req.revokedDevice, input);
+    const auth = req.auth;
+    if (!auth?.tenantId || !auth.membershipId)
+      throw new Error('AuthGuard let a non-tenant caller in');
+    return this.uploads.fromDevice(auth as TenantAuth, input);
+  }
+}

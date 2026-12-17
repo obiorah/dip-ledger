@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { APP_ROLE } from './migrate.js';
+import { APP_ROLE, REPLICATION_ROLE, SYNC_PUBLICATION } from './migrate.js';
 
 // Rules enforced here are docs/ARCHITECTURE.md "Tenancy and security rules" 1, 2 and 4 (PLT-01, PLT-02).
 // CI runs this against a freshly migrated database and fails on any finding.
@@ -26,6 +26,18 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
   ['plan_versions', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
   ['plan_version_features', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
   ['plan_version_limits', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
+  ['addons', 'Platform add-on catalogue (BIL-13). app_user may only read it.'],
+  ['addon_versions', 'Platform add-on catalogue (BIL-13). app_user may only read it.'],
+  ['addon_version_plans', 'Platform add-on catalogue (BIL-13). app_user may only read it.'],
+  ['addon_version_features', 'Platform add-on catalogue (BIL-13). app_user may only read it.'],
+  [
+    'addon_version_limits',
+    'Platform add-on catalogue (BIL-13, ADM-12). app_user may only read it.',
+  ],
+  [
+    'platform_ai_cap_versions',
+    'Platform-wide AI monthly cap (ADM-12), one value for every tenant. app_user may only read it.',
+  ],
 ]);
 
 /** Platform tables app_user may read but never change. */
@@ -34,10 +46,16 @@ export const READ_ONLY_TABLES = [
   'plan_versions',
   'plan_version_features',
   'plan_version_limits',
+  'addons',
+  'addon_versions',
+  'addon_version_plans',
+  'addon_version_features',
+  'addon_version_limits',
+  'platform_ai_cap_versions',
 ];
 
 /** Append-only tables (ARCHITECTURE rule 6, PLT-12): no UPDATE, DELETE or TRUNCATE for app_user. */
-export const APPEND_ONLY_TABLES = ['audit_log'];
+export const APPEND_ONLY_TABLES = ['audit_log', 'platform_ai_cap_versions'];
 
 /**
  * The only policies allowed besides tenant_isolation, each read-only and each active only when no
@@ -285,6 +303,41 @@ export async function checkRls(
   const appRole = options.appRole ?? APP_ROLE;
   problems.push(...(await appRoleAttributeProblems(client, appRole)));
   problems.push(...(await privilegeProblems(client, appRole)));
+  problems.push(...(await replicationRoleProblems(client)));
+  return problems;
+}
+
+/**
+ * DEV-02, ADR 0003: PowerSync's replication role bypasses RLS, so it must be able to read only the
+ * tables in the powersync publication and change nothing. Skipped where PowerSync isn't set up.
+ */
+export async function replicationRoleProblems(client: pg.Pool | pg.Client): Promise<string[]> {
+  const role = await client.query<{ rolsuper: boolean }>(
+    `SELECT rolsuper FROM pg_roles WHERE rolname = $1`,
+    [REPLICATION_ROLE],
+  );
+  if (role.rowCount === 0) return [];
+  const problems: string[] = [];
+  if (role.rows[0]!.rolsuper) problems.push(`${REPLICATION_ROLE}: must not be a superuser`);
+  const { rows } = await client.query<{ name: string; published: boolean; privilege: string }>(
+    `SELECT c.relname AS name,
+            EXISTS (SELECT 1 FROM pg_publication_tables p
+                     WHERE p.pubname = $2 AND p.schemaname = n.nspname AND p.tablename = c.relname) AS published,
+            priv.privilege
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+      CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS priv(privilege)
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v')
+        AND has_table_privilege($1, c.oid, priv.privilege)`,
+    [REPLICATION_ROLE, SYNC_PUBLICATION],
+  );
+  for (const row of rows) {
+    if (row.privilege !== 'SELECT') {
+      problems.push(`${row.name}: ${REPLICATION_ROLE} has ${row.privilege}`);
+    } else if (!row.published) {
+      problems.push(`${row.name}: ${REPLICATION_ROLE} can read a table not in the publication`);
+    }
+  }
   return problems;
 }
 

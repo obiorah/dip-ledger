@@ -18,6 +18,7 @@
     "infra:down": "node infra/scripts/infra.mjs down",
     "infra:ps": "node infra/scripts/infra.mjs ps",
     "infra:logs": "node infra/scripts/infra.mjs logs",
+    "sync:up": "node infra/scripts/infra.mjs sync",
     "db:generate": "pnpm --filter @dip-ledger/db db:generate",
     "db:migrate": "pnpm --filter @dip-ledger/db db:migrate",
     "db:seed": "pnpm --filter @dip-ledger/db db:seed",

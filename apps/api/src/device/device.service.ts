@@ -23,7 +23,7 @@ import {
   type TenantTx,
 } from '@dip-ledger/db';
 import { MAX_FAILED_PINS } from '@dip-ledger/domain';
-import type { ChangePinInput, DeviceSignInInput } from '@dip-ledger/contracts';
+import { DEVICE_REVOKED, type ChangePinInput, type DeviceSignInInput } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { ApiRequest, TenantAuth } from '../common/http.js';
@@ -64,6 +64,32 @@ export function deviceCredentialFrom(request: ApiRequest): DeviceCredential {
   return { tenantId, deviceId, secret };
 }
 
+/** DEV-02: the answer to any call from a removed device. The app wipes its tenant data on it. */
+export function deviceRevoked(): UnauthorizedException {
+  return new UnauthorizedException({
+    code: DEVICE_REVOKED,
+    message: 'This device has been removed',
+  });
+}
+
+/**
+ * The device the credential names, revoked or not, or null when there is no such device or the
+ * secret is wrong. Runs in the credential's tenant.
+ */
+export async function findDevice(tx: TenantTx, credential: DeviceCredential) {
+  const [device] = await tx
+    .select({
+      id: devices.id,
+      stationId: devices.stationId,
+      secretHash: devices.secretHash,
+      revokedAt: devices.revokedAt,
+    })
+    .from(devices)
+    .where(eq(devices.id, credential.deviceId));
+  if (!device || !sameDigest(device.secretHash, sha256(credential.secret))) return null;
+  return device;
+}
+
 class PinLockedException extends HttpException {
   constructor() {
     super(
@@ -84,15 +110,14 @@ export class DeviceService {
     private readonly audit: AuditService,
   ) {}
 
-  /** The device row, if the credential is right and the device not revoked. Runs in the device's tenant. */
+  /**
+   * The device row, if the credential is right and the device not revoked. Runs in the device's
+   * tenant. A removed device that proves its secret is told so (DEV-02), so the app wipes itself.
+   */
   async assertDevice(tx: TenantTx, credential: DeviceCredential) {
-    const [device] = await tx
-      .select({ id: devices.id, stationId: devices.stationId, secretHash: devices.secretHash })
-      .from(devices)
-      .where(and(eq(devices.id, credential.deviceId), isNull(devices.revokedAt)));
-    if (!device || !sameDigest(device.secretHash, sha256(credential.secret))) {
-      throw new UnauthorizedException('This device is not registered');
-    }
+    const device = await findDevice(tx, credential);
+    if (!device) throw new UnauthorizedException('This device is not registered');
+    if (device.revokedAt) throw deviceRevoked();
     return device;
   }
 

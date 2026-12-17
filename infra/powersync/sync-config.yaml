@@ -1,0 +1,23 @@
+# Sync Streams (DEV-08; docs/ARCHITECTURE.md "Offline and sync rules"; ADR 0003).
+#
+# The replication role reads every tenant's rows, so isolation is enforced here: every query MUST
+# filter on auth.parameter('tenant_id'), the tenant the API signed into the device's token
+# (apps/api test "DEV-08 every sync stream filters on the token tenant" checks it). Station data
+# also filters on auth.parameter('station_ids'). Select columns by name: a new column reaches
+# devices only when it is listed here.
+#
+# A table synced here must also be in the `powersync` publication (a migration adds it).
+
+config:
+  edition: 3
+
+streams:
+  # The business itself: name and the settings the station app uses.
+  tenant:
+    auto_subscribe: true
+    query: SELECT id, name, logo, trading_day_start, currency_display, receipt_footer, device_idle_minutes FROM tenants WHERE id = auth.parameter('tenant_id')
+
+  # The device's own station.
+  station:
+    auto_subscribe: true
+    query: SELECT id, tenant_id, name, archived_at FROM stations WHERE tenant_id = auth.parameter('tenant_id') AND id IN auth.parameter('station_ids')

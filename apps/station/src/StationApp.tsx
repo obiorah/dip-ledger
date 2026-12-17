@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
-import type { StaffSession, StationApi } from './api';
+import { watchForRevocation, type StaffSession, type StationApi } from './api';
 import type { DeviceStore } from './device-store';
 import { useIdleLock } from './idle';
 import { ChangePinScreen } from './screens/ChangePinScreen';
@@ -9,11 +9,13 @@ import { HomeScreen } from './screens/HomeScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { LockScreen } from './screens/LockScreen';
 import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
+import { RemovedScreen } from './screens/RemovedScreen';
 import { SignInScreen } from './screens/SignInScreen';
 import { Screen } from './ui';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
-// (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07).
+// (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
+// wipes itself (DEV-02).
 
 export interface StationServices {
   api: StationApi;
@@ -25,14 +27,30 @@ export interface StationServices {
 type Phase =
   | { kind: 'loading' }
   | { kind: 'register' }
+  | { kind: 'removed'; tenantName: string }
   | { kind: 'sign-in'; device: RegisteredDevice }
   | { kind: 'join'; device: RegisteredDevice }
   | { kind: 'change-pin'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'home'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
 
-export function StationApp({ api, store, Scanner, now = Date.now }: StationServices) {
+export function StationApp({ api: rawApi, store, Scanner, now = Date.now }: StationServices) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
+
+  // DEV-02: the API answers DEVICE_REVOKED to any call from a removed device. Forget the
+  // registration (the credential in secure storage) and every signed-in session, then say why.
+  const api = useMemo(
+    () =>
+      watchForRevocation(rawApi, () => {
+        void store.clear();
+        // TODO(DEV-03): also clear the local PowerSync database once the app keeps tenant data.
+        setPhase((current) => ({
+          kind: 'removed',
+          tenantName: 'device' in current ? current.device.tenantName : 'the business',
+        }));
+      }),
+    [rawApi, store],
+  );
 
   useEffect(() => {
     let live = true;
@@ -80,6 +98,13 @@ export function StationApp({ api, store, Scanner, now = Date.now }: StationServi
               await store.save(device);
               setPhase({ kind: 'sign-in', device });
             }}
+          />
+        );
+      case 'removed':
+        return (
+          <RemovedScreen
+            tenantName={phase.tenantName}
+            onRegisterAgain={() => setPhase({ kind: 'register' })}
           />
         );
       case 'sign-in':

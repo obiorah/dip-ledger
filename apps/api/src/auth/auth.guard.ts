@@ -19,10 +19,21 @@ import {
 } from '@dip-ledger/db';
 import { ROLE_KEYS, type RoleAssignment, type RoleKey } from '@dip-ledger/domain';
 import { TENANT_DATABASE } from '../database/database.module.js';
-import { toHeaders, type ApiRequest, type RequestAuth } from '../common/http.js';
+import {
+  toHeaders,
+  type ApiRequest,
+  type RequestAuth,
+  type RevokedDevice,
+} from '../common/http.js';
+import {
+  DEVICE_CREDENTIAL_HEADER,
+  deviceCredentialFrom,
+  deviceRevoked,
+  findDevice,
+} from '../device/device.service.js';
 import { AUTH } from './auth.tokens.js';
 import type { Auth } from './auth.config.js';
-import { DEVICE_PIN_CHANGE, IS_PUBLIC, USER_SCOPED } from './decorators.js';
+import { DEVICE_PIN_CHANGE, IS_PUBLIC, REVOKED_DEVICE_ALLOWED, USER_SCOPED } from './decorators.js';
 
 /** The session fields we read. Better Auth returns the plugin's name for the active tenant. */
 interface SessionFields {
@@ -53,6 +64,13 @@ export class AuthGuard implements CanActivate {
     if (flag(IS_PUBLIC)) return true;
 
     const request = context.switchToHttp().getRequest<ApiRequest>();
+    if (flag(REVOKED_DEVICE_ALLOWED)) {
+      const revoked = await this.revokedDevice(request);
+      if (revoked) {
+        request.revokedDevice = revoked;
+        return true;
+      }
+    }
     const found = await this.db.withUser(null, () =>
       this.auth.api.getSession({ headers: toHeaders(request.headers) }),
     );
@@ -71,7 +89,8 @@ export class AuthGuard implements CanActivate {
     const tenantId = session.activeOrganizationId ?? null;
 
     const loaded = tenantId ? await this.loadTenantAccess(tenantId, userId, base.deviceId) : null;
-    if (loaded?.deviceRevoked) throw new UnauthorizedException('This device has been removed');
+    // DEV-02: a removed device's session gets the code the app wipes itself on.
+    if (loaded?.deviceRevoked) throw deviceRevoked();
 
     if (!loaded?.membershipId) {
       // PLT-08: no business chosen yet, or the chosen one no longer has this person (PLT-10).
@@ -100,6 +119,22 @@ export class AuthGuard implements CanActivate {
       assignments: loaded.assignments,
     };
     return true;
+  }
+
+  /** DEV-02: the removed device the request's credential proves, if it names one. */
+  private async revokedDevice(request: ApiRequest): Promise<RevokedDevice | null> {
+    if (!request.headers[DEVICE_CREDENTIAL_HEADER]) return null;
+    const credential = deviceCredentialFrom(request);
+    const device = await this.db.withTenant({ tenantId: credential.tenantId, userId: null }, (tx) =>
+      findDevice(tx, credential),
+    );
+    if (!device?.revokedAt) return null;
+    return {
+      tenantId: credential.tenantId,
+      deviceId: device.id,
+      stationId: device.stationId,
+      revokedAt: device.revokedAt,
+    };
   }
 
   private loadTenantAccess(tenantId: string, userId: string, deviceId: string | null) {
