@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from './schema/index.js';
@@ -29,6 +29,13 @@ export interface TenantDatabase {
    */
   withUser<T>(userId: string | null, fn: (tx: TenantTx) => Promise<T>): Promise<T>;
   /**
+   * DEV-01: which tenant a device registration code belongs to, asked before any tenant is known.
+   * Runs with no tenant and no user and with `app.device_code_hash` set, so RLS shows only the
+   * registration row with that hash (policy registration_code_lookup) and nothing else. Returns its
+   * tenant id, or null. The caller then redeems the code inside withTenant.
+   */
+  tenantForRegistrationCode(codeHash: string): Promise<string | null>;
+  /**
    * A Drizzle handle for Better Auth's adapter only. Every query on it runs in the transaction of
    * the withTenant or withUser call it is made inside, and throws outside one, so Better Auth gets
    * no route around the RLS context either.
@@ -40,6 +47,7 @@ export interface TenantDatabase {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /**
  * Connects as the application role. The database handle itself is not exposed: callers get
@@ -90,6 +98,23 @@ export function createTenantDatabase(url: string, options: { max?: number } = {}
         throw new Error('withUser needs a user id (uuid) or null.');
       }
       return run('', userId ?? '', fn);
+    },
+
+    async tenantForRegistrationCode(codeHash) {
+      if (!SHA256_HEX.test(codeHash))
+        throw new Error('tenantForRegistrationCode needs a sha256 digest.');
+      return db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT set_config('app.tenant_id', '', true),
+                     set_config('app.user_id', '', true),
+                     set_config('app.device_code_hash', ${codeHash}, true)`,
+        );
+        const rows = await tx
+          .select({ tenantId: schema.deviceRegistrations.tenantId })
+          .from(schema.deviceRegistrations)
+          .where(eq(schema.deviceRegistrations.codeHash, codeHash));
+        return rows[0]?.tenantId ?? null;
+      });
     },
 
     contextDb,

@@ -45,7 +45,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 8. Secrets live only in environment settings (Dokploy once the VPS exists; local `.env` files are git-ignored). Never commit `.env` files.
 9. Object storage: the API speaks plain S3 (`S3_*` settings) and keeps every object under the tenant's id as a key
    prefix (`<tenant_id>/<path>`), reachable only through short-lived presigned URLs. MinIO is the S3 server for
-   local development and CI only; staging and production point the same settings at the chosen S3 service.
+   local development and CI only. Staging and production point the same settings at a self-provisioned
+   S3-compatible service on the VPS (product still to be chosen; not Backblaze B2). Code uses the S3 API only, with
+   no vendor SDK. Database backups are separate (pgBackRest, CLAUDE.md).
 
 ## Authentication, sessions and roles (PLT-03 to PLT-10, ROLE-01 to ROLE-07; ADR 0002)
 
@@ -173,7 +175,7 @@ gauge_readings.
 - **Quality:** each feature has an eval set under `apps/api/test/ai-evals/<feature>`; prompts, model ids and schemas
   are versioned in `apps/api/src/ai/prompts`; any change re-runs the eval (BR-AI-08).
 - **Phase 1 AI readiness** (NFR-22): append-only ledgers, reason codes as enums (free text only as a note), every
-  price change, reading, void, discount and approval timestamped and attributed, document photos stored in MinIO
+  price change, reading, void, discount and approval timestamped and attributed, document photos stored in object storage
   with `doc_type` and linked record id, kept ≥ 24 months.
 
 ## Coding conventions

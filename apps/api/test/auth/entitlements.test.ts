@@ -62,6 +62,22 @@ async function customPlan(tenantId: string, feature: boolean, users: number | nu
 }
 
 describe('BIL-08 entitlements', () => {
+  it('BIL-01 the first plan versions cost ₦40,000, ₦70,000 and ₦100,000 per station per month, in kobo', async () => {
+    const prices = await withClient(adminUrl, async (admin) => {
+      const result = await admin.query<{ key: string; price: string }>(
+        `SELECT p.key, v.price_per_station_kobo::text AS price
+           FROM plans p JOIN plan_versions v ON v.plan_id = p.id AND v.version = 1
+          ORDER BY p.display_order`,
+      );
+      return result.rows.map((row) => [row.key, BigInt(row.price)]);
+    });
+    expect(prices).toEqual([
+      ['starter', 4_000_000n],
+      ['growth', 7_000_000n],
+      ['enterprise', 10_000_000n],
+    ]);
+  });
+
   it('BIL-08 the seeded plans exist and a Growth trial reports its features and limits', async () => {
     const plans = await withClient(adminUrl, async (admin) => {
       const result = await admin.query<{ key: string }>(

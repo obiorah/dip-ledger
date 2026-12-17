@@ -1,13 +1,24 @@
 import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
-import { changePinInput, deviceSignInInput } from '@dip-ledger/contracts';
+import { changePinInput, deviceSignInInput, registerDeviceInput } from '@dip-ledger/contracts';
 import { parse, type ApiRequest, type TenantAuth } from '../common/http.js';
 import { AllowedBeforePinChange, Public, TenantCaller } from '../auth/decorators.js';
+import { DeviceRegistrationService } from './device-registration.service.js';
 import { DeviceService, deviceCredentialFrom } from './device.service.js';
 
-/** PLT-05 / PLT-06: staff on a registered shared device. */
+/** DEV-01, PLT-05 / PLT-06: the station app's own calls, as a device and as staff on it. */
 @Controller('device')
 export class DeviceController {
-  constructor(private readonly devices: DeviceService) {}
+  constructor(
+    private readonly devices: DeviceService,
+    private readonly registrations: DeviceRegistrationService,
+  ) {}
+
+  /** DEV-01: the one-time code is the proof; the response carries the device credential, once. */
+  @Public()
+  @Post('register')
+  register(@Body() body: unknown) {
+    return this.registrations.register(parse(registerDeviceInput, body));
+  }
 
   /** The device credential header proves the device; staff number and PIN prove the person. */
   @Public()

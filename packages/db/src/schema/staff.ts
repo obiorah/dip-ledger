@@ -131,8 +131,8 @@ export const invitations = pgTable(
 );
 
 /**
- * A registered shared device (PLT-05). Minimal for P1.1: registration and revocation screens (DEV-01)
- * come in P1.2. The device proves itself with its id and a secret, stored hashed.
+ * A registered shared device (PLT-05, DEV-01), bound to one tenant and one station. The device proves
+ * itself with its id and a secret, stored hashed. Revoking sets revoked_at; the row stays (DEV-S4).
  */
 export const devices = pgTable(
   'devices',
@@ -144,6 +144,7 @@ export const devices = pgTable(
     secretHash: text('secret_hash').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: uuid('revoked_by'),
   },
   (table) => [
     unique('devices_tenant_id_id_key').on(table.tenantId, table.id),
@@ -151,6 +152,44 @@ export const devices = pgTable(
       name: 'devices_station_fk',
       columns: [table.tenantId, table.stationId],
       foreignColumns: [stations.tenantId, stations.id],
+    }),
+  ],
+);
+
+/**
+ * DEV-01: a one-time code a manager makes on the web for one station; the app turns it into a
+ * device. Only the code's hash is stored. A code works once, for 15 minutes.
+ */
+export const deviceRegistrations = pgTable(
+  'device_registrations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    /** The name the device gets, e.g. "Pump island tablet". */
+    name: text('name').notNull(),
+    /**
+     * sha256 of the code. Unique across tenants: the app sends only the code, so the code alone must
+     * name one tenant (policy registration_code_lookup).
+     */
+    codeHash: text('code_hash').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    deviceId: uuid('device_id'),
+  },
+  (table) => [
+    unique('device_registrations_code_hash_key').on(table.codeHash),
+    foreignKey({
+      name: 'device_registrations_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'device_registrations_device_fk',
+      columns: [table.tenantId, table.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
     }),
   ],
 );

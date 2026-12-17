@@ -15,6 +15,23 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       }
     },
-    "plugins": [["expo-build-properties", { "android": { "minSdkVersion": 26 } }]]
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Dip Ledger uses the camera to scan the device registration QR code.",
+          "recordAudioAndroid": false
+        }
+      ]
+    ]
   }
 }

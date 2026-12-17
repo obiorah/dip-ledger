@@ -365,6 +365,76 @@ export const ROUTES: Record<string, RouteEntry> = {
     },
   },
 
+  'POST /device/register': {
+    access: 'tenant',
+    // Public: the code alone picks the tenant. A code made in A registers a device in A only, and a
+    // code that names nobody is refused without saying anything about B.
+    crossTenant: async (env) => {
+      const made = await env.ownerA.post('/devices/registration-codes', {
+        stationId: env.a.stationId,
+        name: 'Cross tenant till',
+      });
+      const failures: string[] = [];
+      if (made.status !== 201) failures.push(`could not make A's code: ${made.status}`);
+      const { code } = (await made.json()) as { code: string };
+      const response = await client(env.baseUrl).post('/device/register', { code });
+      const text = await response.text();
+      failures.push(...leaks(text, env.b));
+      if (response.status !== 201 || !text.includes(env.a.tenantId)) {
+        failures.push(`A's code did not register into A: ${response.status} ${text.slice(0, 200)}`);
+      }
+      failures.push(
+        ...(await refused(
+          await client(env.baseUrl).post('/device/register', { code: 'ZZZZ2222' }),
+          env.b,
+          'made-up code',
+        )),
+      );
+      return failures;
+    },
+  },
+
+  'GET /devices': {
+    access: 'tenant',
+    crossTenant: async (env) => clean(await env.ownerA.get('/devices'), env.b, 'GET /devices'),
+  },
+
+  'POST /devices/registration-codes': {
+    access: 'tenant',
+    // A's owner names B's station: refused, and B gets no registration code.
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT count(*) AS value FROM device_registrations WHERE tenant_id = $1',
+        [env.b.tenantId],
+        async () =>
+          refused(
+            await env.ownerA.post('/devices/registration-codes', {
+              stationId: env.b.stationId,
+              name: 'Cross tenant till',
+            }),
+            env.b,
+            "code for B's station",
+          ),
+      ),
+  },
+
+  'POST /devices/:id/revoke': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT row_to_json(d)::text AS value FROM devices d WHERE id = $1',
+        [env.b.device.id],
+        async () =>
+          refused(
+            await env.ownerA.post(`/devices/${env.b.device.id}/revoke`),
+            env.b,
+            "revoke B's device",
+          ),
+      ),
+  },
+
   'GET /audit-log': {
     access: 'tenant',
     crossTenant: async (env) => [
@@ -376,6 +446,19 @@ export const ROUTES: Record<string, RouteEntry> = {
       )),
       ...(await clean(await env.ownerA.get('/audit-log?format=csv'), env.b, 'audit CSV')),
     ],
+  },
+
+  'GET /stations': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const response = await env.ownerA.get('/stations');
+      const text = await response.text();
+      const failures = leaks(text, env.b);
+      if (response.status !== 200 || !text.includes(env.a.stationId)) {
+        failures.push(`A's stations not listed: ${response.status} ${text.slice(0, 200)}`);
+      }
+      return failures;
+    },
   },
 
   'GET /settings': {

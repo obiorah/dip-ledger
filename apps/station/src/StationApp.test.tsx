@@ -1,0 +1,261 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Pressable, Text } from 'react-native';
+import type { RegisteredDevice } from '@dip-ledger/contracts';
+import { ApiError, type StaffSession, type StationApi } from './api';
+import { memoryDeviceStore } from './device-store';
+import { idleFor } from './idle';
+import type { QrScanner } from './screens/RegisterScreen';
+import { StationApp } from './StationApp';
+
+const DEVICE: RegisteredDevice = {
+  tenantId: '0193f5d2-0000-4000-8000-000000000001',
+  tenantName: 'Ade Petroleum',
+  deviceId: '0193f5d2-0000-4000-8000-000000000002',
+  deviceName: 'Pump tablet',
+  stationId: '0193f5d2-0000-4000-8000-000000000003',
+  stationName: 'Ikeja',
+  credential: 'tenant.device.secret',
+};
+
+const SESSION: StaffSession = {
+  token: 'token-1',
+  expiresAt: '2026-12-17T10:00:00.000Z',
+  staffNumber: '0003',
+  name: 'Bisi Ade',
+  mustChangePin: false,
+  idleMinutes: 5,
+};
+
+function fakeApi(overrides: Partial<StationApi> = {}): jest.Mocked<StationApi> {
+  return {
+    registerDevice: jest.fn(async () => DEVICE),
+    signIn: jest.fn(async () => SESSION),
+    redeemInvite: jest.fn(async () => ({ ...SESSION, staffNumber: '0007', name: 'Chidi Okafor' })),
+    changePin: jest.fn(async () => undefined),
+    signOut: jest.fn(async () => undefined),
+    ...overrides,
+  } as jest.Mocked<StationApi>;
+}
+
+/** Stands in for the camera: one button that "scans" the given text. */
+function scannerReading(text: string): QrScanner {
+  return function FakeScanner({ onScanned }) {
+    return (
+      <Pressable accessibilityRole="button" onPress={() => onScanned(text)}>
+        <Text>Fake camera</Text>
+      </Pressable>
+    );
+  };
+}
+
+async function signInAs(staffNumber: string, pin: string) {
+  await fireEvent.changeText(screen.getByLabelText('Staff number'), staffNumber);
+  await fireEvent.changeText(screen.getByLabelText('PIN'), pin);
+  await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+}
+
+describe('DEV-01 registering the device', () => {
+  it('DEV-01 registers with a typed 8-character code and keeps the device', async () => {
+    const api = fakeApi();
+    const store = memoryDeviceStore();
+    await render(<StationApp api={api} store={store} Scanner={scannerReading('')} />);
+
+    expect(await screen.findByText('Register this device')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Device code'), 'abcd-2345');
+    await fireEvent.press(screen.getByRole('button', { name: 'Register' }));
+
+    expect(api.registerDevice).toHaveBeenCalledWith('abcd-2345');
+    expect(await store.load()).toEqual(DEVICE);
+    expect(await screen.findByText('Ikeja · Ade Petroleum')).toBeTruthy();
+  });
+
+  it('DEV-01 registers by scanning the QR code from the web', async () => {
+    const api = fakeApi();
+    const store = memoryDeviceStore();
+    await render(
+      <StationApp api={api} store={store} Scanner={scannerReading('dipledger:device:ABCD2345')} />,
+    );
+    await fireEvent.press(await screen.findByRole('button', { name: 'Scan QR code' }));
+    await fireEvent.press(screen.getByText('Fake camera'));
+
+    expect(api.registerDevice).toHaveBeenCalledWith('dipledger:device:ABCD2345');
+    expect(await store.load()).toEqual(DEVICE);
+  });
+
+  it('DEV-01 ignores a QR code that is not a Dip Ledger device code', async () => {
+    const api = fakeApi();
+    await render(
+      <StationApp
+        api={api}
+        store={memoryDeviceStore()}
+        Scanner={scannerReading('https://example.com')}
+      />,
+    );
+    await fireEvent.press(await screen.findByRole('button', { name: 'Scan QR code' }));
+    await fireEvent.press(screen.getByText('Fake camera'));
+    expect(api.registerDevice).not.toHaveBeenCalled();
+    expect(screen.getByText('That QR code is not a Dip Ledger device code.')).toBeTruthy();
+  });
+
+  it('DEV-01 says so when the code is wrong, used or expired', async () => {
+    const api = fakeApi({
+      registerDevice: jest.fn(async () => {
+        throw new ApiError(400, 'REGISTRATION_CODE_INVALID', 'invalid');
+      }),
+    });
+    const store = memoryDeviceStore();
+    await render(<StationApp api={api} store={store} Scanner={scannerReading('')} />);
+    await fireEvent.changeText(await screen.findByLabelText('Device code'), 'ABCD2345');
+    await fireEvent.press(screen.getByRole('button', { name: 'Register' }));
+    expect(
+      screen.getByText('This code is wrong, used or expired. Ask a manager for a new one.'),
+    ).toBeTruthy();
+    expect(await store.load()).toBeNull();
+  });
+});
+
+describe('PLT-05 staff sign-in on the device', () => {
+  it('PLT-05 signs in with staff number and PIN and shows the home screen', async () => {
+    const api = fakeApi();
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
+    );
+    await screen.findByText('Ikeja · Ade Petroleum');
+    await signInAs('0003', '1357');
+    expect(api.signIn).toHaveBeenCalledWith(DEVICE.credential, '0003', '1357');
+    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+  });
+
+  it('PLT-05 shows the reason for a refused sign-in', async () => {
+    const api = fakeApi({
+      signIn: jest.fn(async () => {
+        throw new ApiError(423, 'PIN_LOCKED', 'locked');
+      }),
+    });
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '9999');
+    expect(
+      screen.getByText('Too many wrong PINs on this device. Ask a manager to unlock you.'),
+    ).toBeTruthy();
+  });
+
+  it('PLT-06 asks for a new PIN after a reset before anything else', async () => {
+    const api = fakeApi({ signIn: jest.fn(async () => ({ ...SESSION, mustChangePin: true })) });
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    expect(screen.getByText('Choose a new PIN')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('Temporary PIN'), '1357');
+    await fireEvent.changeText(screen.getByLabelText('New PIN (4 to 6 digits)'), '2468');
+    await fireEvent.changeText(screen.getByLabelText('New PIN again'), '2468');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save PIN' }));
+    expect(api.changePin).toHaveBeenCalledWith('token-1', '1357', '2468');
+    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+  });
+});
+
+describe('PLT-04 joining with an invite code', () => {
+  async function join(code: string, pin: string, again = pin) {
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'New here? Use your invite code' }),
+    );
+    await fireEvent.changeText(screen.getByLabelText('Invite code'), code);
+    await fireEvent.changeText(screen.getByLabelText('Choose a PIN (4 to 6 digits)'), pin);
+    await fireEvent.changeText(screen.getByLabelText('PIN again'), again);
+    await fireEvent.press(screen.getByRole('button', { name: 'Join' }));
+  }
+
+  it('PLT-04 redeems the code with a chosen PIN, signs in and shows the staff number', async () => {
+    const api = fakeApi();
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
+    );
+    await join('abcd 2345', '2468');
+    expect(api.redeemInvite).toHaveBeenCalledWith(DEVICE.credential, 'abcd 2345', '2468');
+    expect(screen.getByText('Hello, Chidi Okafor')).toBeTruthy();
+    expect(screen.getByText('Your staff number is 0007.')).toBeTruthy();
+  });
+
+  it('PLT-04 will not join until both PINs match', async () => {
+    const api = fakeApi();
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
+    );
+    await join('ABCD2345', '2468', '2469');
+    expect(screen.getByText("The PINs don't match.")).toBeTruthy();
+    expect(api.redeemInvite).not.toHaveBeenCalled();
+  });
+
+  it('PLT-04 says so when the invite code is wrong, used or expired', async () => {
+    const api = fakeApi({
+      redeemInvite: jest.fn(async () => {
+        throw new ApiError(404, null, 'No such invitation');
+      }),
+    });
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
+    );
+    await join('ABCD2345', '2468');
+    expect(
+      screen.getByText('This invite code is wrong, used or expired. Ask a manager for a new one.'),
+    ).toBeTruthy();
+  });
+});
+
+describe('PLT-07 idle lock and switching user', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('PLT-07 locks after the tenant idle minutes, and the same person unlocks with their PIN', async () => {
+    const api = fakeApi({
+      signIn: jest
+        .fn()
+        .mockResolvedValueOnce(SESSION)
+        .mockResolvedValueOnce({ ...SESSION, token: 'token-2' }),
+    });
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+
+    await act(async () => {
+      jest.advanceTimersByTime(4 * 60_000 + 59_000);
+    });
+    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+    await act(async () => {
+      jest.advanceTimersByTime(1_000);
+    });
+    expect(screen.getByText('Locked')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('PIN'), '1357');
+    await fireEvent.press(screen.getByRole('button', { name: 'Unlock' }));
+    expect(api.signIn).toHaveBeenLastCalledWith(DEVICE.credential, '0003', '1357');
+    expect(api.signOut).toHaveBeenCalledWith('token-1');
+    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+  });
+
+  it('PLT-07 switch user ends the session and returns to sign-in', async () => {
+    const api = fakeApi();
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    await fireEvent.press(screen.getByRole('button', { name: 'Lock now' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Switch user' }));
+    expect(api.signOut).toHaveBeenCalledWith('token-1');
+    expect(screen.getByLabelText('Staff number')).toBeTruthy();
+  });
+
+  it('PLT-07 counts idle time across the app being in the background', () => {
+    expect(idleFor(0, 5 * 60_000 - 1, 5)).toBe(false);
+    expect(idleFor(0, 5 * 60_000, 5)).toBe(true);
+  });
+});

@@ -33,8 +33,7 @@ import { hashPin, randomToken, sameDigest, sha256, verifyPin } from '../auth/tok
 /** Header a registered device sends to sign staff in: `<tenant id>.<device id>.<secret>`. */
 export const DEVICE_CREDENTIAL_HEADER = 'x-device-credential';
 
-// TODO(PRD-GAP): the PRD sets the device idle timeout (PLT-07) but not how long a device session may
-// live on the server. Meanwhile 12 hours, about one long shift; the device ends it sooner when idle.
+// PLT-05: a device session lives 12 hours on the server (CTO decision, 16 Dec 2026); the device ends it sooner when idle.
 const DEVICE_SESSION_SECONDS = 12 * 60 * 60;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -170,6 +169,7 @@ export class DeviceService {
 
         // ROLE-01: the person needs a role at this device's station (or company-wide).
         const assignments = await activeAssignments(tx, person.membershipId);
+        // PLT-05: staff need a role at the device's station, or a company-wide one (CTO decision, 16 Dec 2026).
         if (!assignments.some((a) => a.stationId === null || a.stationId === device.stationId)) {
           return 'no-access';
         }

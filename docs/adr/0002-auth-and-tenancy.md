@@ -1,6 +1,6 @@
 # 0002: How Better Auth, tenancy and shared devices fit together
 
-- Status: proposed (for CTO review in the P1.1 PLT-03..14 PR)
+- Status: accepted (CTO, 16 December 2026)
 - Date: 15 December 2026
 
 ## Context

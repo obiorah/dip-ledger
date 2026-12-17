@@ -34,8 +34,8 @@ export function assertMayGrant(
   permission: Permission,
   assignment: RoleAssignment,
 ) {
-  // TODO(PRD-GAP): may a station manager grant station_manager at their own station? The ROLE-02
-  // matrix only says staff.invite / staff.edit is station-scoped for them, so today they may.
+  // ROLE-02: a station manager may grant station roles, Station manager included, at their own
+  // stations (CTO decision, 16 Dec 2026).
   if (effectiveGrant(auth.assignments, permission, assignment.stationId)) return;
   throw new ForbiddenException({
     code: 'PERMISSION_DENIED',
@@ -120,8 +120,7 @@ export async function activeOwnerMemberships(tx: TenantTx): Promise<string[]> {
 }
 
 /** Next free staff number: 0001, 0002, ... */
-// TODO(PRD-GAP): the PRD doesn't say how staff numbers look or who picks them. Meanwhile the API
-// assigns the next 4-digit number in the tenant.
+// PLT-05: staff numbers are 4 digits, numbered per tenant and assigned by the API (CTO decision, 16 Dec 2026).
 export async function nextStaffNumber(tx: TenantTx): Promise<string> {
   const rows = await tx.select({ staffNumber: memberships.staffNumber }).from(memberships);
   const highest = rows
