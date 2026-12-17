@@ -63,6 +63,22 @@ export class StaffController {
     );
   }
 
+  @Post(':membershipId/reactivate')
+  @HttpCode(204)
+  @RequirePermission('staff.edit')
+  reactivate(
+    @TenantCaller() auth: TenantAuth,
+    @Param('membershipId', uuid) membershipId: string,
+    @Body() body: unknown,
+  ) {
+    const reason = (body as { reason?: unknown } | undefined)?.reason;
+    return this.staff.reactivate(
+      auth,
+      membershipId,
+      typeof reason === 'string' ? reason.slice(0, 500) : null,
+    );
+  }
+
   @Post(':membershipId/roles')
   @RequirePermission('staff.edit')
   assignRole(

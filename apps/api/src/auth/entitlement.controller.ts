@@ -19,17 +19,23 @@ export class EntitlementController {
       { tenantId: auth.tenantId, userId: auth.userId },
       (tx) => this.entitlements.load(tx),
     );
+    // bigint as string (BR-NUM: no floats on the wire either); null = unlimited.
+    const wire = (limits: Record<string, bigint | null>) =>
+      Object.fromEntries(
+        Object.entries(limits).map(([key, value]) => [
+          key,
+          value === null ? null : value.toString(),
+        ]),
+      );
     return {
       plan: current.plan,
       status: current.status,
       features: current.entitlements.features,
-      // bigint as string (BR-NUM: no floats on the wire either); null = unlimited.
-      limits: Object.fromEntries(
-        Object.entries(current.entitlements.limits).map(([key, value]) => [
-          key,
-          value === null ? null : value.toString(),
-        ]),
-      ),
+      // BIL-12: the tenant-wide allowance (per-station limits × stations) ...
+      limits: wire(current.entitlements.limits),
+      // ... and the plan's own values, per station where the limit is per station.
+      planLimits: wire(current.planLimits),
+      stations: current.stationCount.toString(),
     };
   }
 }

@@ -10,6 +10,7 @@ import {
   roleChoices,
   roleLabel,
   StaffTable,
+  StatusForm,
 } from '../components/staff';
 
 const stations = [
@@ -50,6 +51,18 @@ describe('staff', () => {
     expect(html).toContain('Pump attendant at Airport Road');
     expect(html).toContain('0003');
     expect(html).toContain('Deactivated 15 Dec 2026, 10:00');
+  });
+
+  it('PLT-10 offers Reactivate for a deactivated person and Deactivate otherwise', () => {
+    const form = (inactive: boolean) =>
+      renderToStaticMarkup(
+        <StatusForm inactive={inactive} reason="" onReason={nothing} onSubmit={nothing} />,
+      );
+    expect(form(true)).toContain('>Reactivate</button>');
+    expect(form(true)).toContain('No new invitation is needed');
+    expect(form(true)).not.toContain('Deactivate');
+    expect(form(false)).toContain('>Deactivate</button>');
+    expect(form(false)).not.toContain('Reactivate');
   });
 
   it('ROLE-03 offers each role only where the PRD allows it', () => {

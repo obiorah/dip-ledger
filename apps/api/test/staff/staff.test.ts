@@ -1,4 +1,4 @@
-// PLT-04 invitations, PLT-09 assignments, PLT-10 deactivation, ROLE-01/02/04/05 roles and permissions.
+// PLT-04 invitations, PLT-09 assignments, PLT-10 deactivation and reactivation, ROLE-01/02/04/05 roles and permissions.
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { withClient } from '@dip-ledger/db/testing';
@@ -320,5 +320,110 @@ describe('PLT-10 ROLE-05 deactivation and permission changes', () => {
       (await owner.post(`/staff/${world.attendant.membershipId}/roles/${id}/revoke`)).status,
     ).toBe(204);
     expect((await attendant.get('/staff')).status).toBe(403);
+  });
+});
+
+describe('PLT-10 reactivation', () => {
+  async function deactivate(owner: ApiClient, world: World): Promise<void> {
+    expect(
+      (await owner.post(`/staff/${world.attendant.membershipId}/deactivate`, { reason: 'Left' }))
+        .status,
+    ).toBe(204);
+  }
+
+  it('PLT-10 a returning person is reactivated, not re-invited, with their roles and PIN', async () => {
+    const { world, owner } = await setup('reactivate');
+    await deactivate(owner, world);
+
+    const response = await owner.post(`/staff/${world.attendant.membershipId}/reactivate`, {
+      reason: 'Came back',
+    });
+    expect(response.status).toBe(204);
+
+    // Same account and roles: they sign in on the web and the device as before.
+    const web = await signIn(baseUrl, world.attendant.email, world.tenantId);
+    expect((await web.get('/me')).status).toBe(200);
+    const device = await client(baseUrl).request(
+      'POST',
+      '/device/sign-in',
+      { staffNumber: world.attendant.staffNumber, pin: world.attendant.pin },
+      { 'x-device-credential': world.device.credential },
+    );
+    expect(device.status).toBe(200);
+
+    const listed = await (await owner.get('/staff')).json();
+    const person = listed.find(
+      (p: { membershipId: string }) => p.membershipId === world.attendant.membershipId,
+    );
+    expect(person.deactivatedAt).toBeNull();
+    expect(person.roles).toHaveLength(1);
+  });
+
+  it('PLT-10 PLT-11 reactivation is audited in the same transaction', async () => {
+    const { world, owner } = await setup('reactivate-audit');
+    await deactivate(owner, world);
+    await owner.post(`/staff/${world.attendant.membershipId}/reactivate`, { reason: 'Came back' });
+    const entry = await withClient(adminUrl, async (admin) => {
+      const result = await admin.query<{
+        user_id: string;
+        before: unknown;
+        after: unknown;
+        reason: string;
+      }>(
+        `SELECT user_id, before, after, reason FROM audit_log
+          WHERE tenant_id = $1 AND action = 'staff.reactivate' AND entity_id = $2`,
+        [world.tenantId, world.attendant.membershipId],
+      );
+      return result.rows;
+    });
+    expect(entry).toEqual([
+      {
+        user_id: world.owner.userId,
+        before: { deactivated: true },
+        after: { deactivated: false },
+        reason: 'Came back',
+      },
+    ]);
+  });
+
+  it('PLT-10 reactivating someone who is active is refused', async () => {
+    const { world, owner } = await setup('reactivate-active');
+    const response = await owner.post(`/staff/${world.attendant.membershipId}/reactivate`);
+    expect(response.status).toBe(409);
+  });
+
+  it('ROLE-02 reactivation needs staff.edit, checked on the server', async () => {
+    const { world, owner } = await setup('reactivate-perm');
+    expect((await owner.post(`/staff/${world.manager.membershipId}/deactivate`)).status).toBe(204);
+    const attendant = await signIn(baseUrl, world.attendant.email, world.tenantId);
+    const response = await attendant.post(`/staff/${world.manager.membershipId}/reactivate`);
+    expect(response.status).toBe(403);
+  });
+
+  it('BIL-12 reactivation is refused when the plan has no room for another user', async () => {
+    const { world, owner } = await setup('reactivate-limit');
+    await deactivate(owner, world);
+    // Fill the Starter allowance (15 per station × 2 stations = 30) with pending invitations.
+    await withClient(adminUrl, (admin) =>
+      admin.query(
+        `UPDATE subscriptions SET plan_version_id = '00000000-0000-4000-8000-000000000101' WHERE tenant_id = $1`,
+        [world.tenantId],
+      ),
+    );
+    let response = await owner.post('/staff/invitations', {
+      name: 'Filler',
+      roles: [{ role: 'pump_attendant', stationId: world.stationId }],
+    });
+    while (response.status === 201) {
+      response = await owner.post('/staff/invitations', {
+        name: 'Filler',
+        roles: [{ role: 'pump_attendant', stationId: world.stationId }],
+      });
+    }
+    expect(await response.text()).toContain('PLAN_LIMIT_REACHED');
+
+    const refused = await owner.post(`/staff/${world.attendant.membershipId}/reactivate`);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain('PLAN_LIMIT_REACHED');
   });
 });

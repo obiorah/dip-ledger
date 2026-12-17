@@ -28,6 +28,7 @@ import {
 import type { ResetPinInput, RoleAssignmentInput, UnlockPinInput } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
+import { EntitlementService } from '../auth/entitlement.service.js';
 import { NO_EMAIL_DOMAIN } from '../mail/mail.service.js';
 import type { TenantAuth } from '../common/http.js';
 import { hashPin } from '../auth/tokens.js';
@@ -47,6 +48,7 @@ export class StaffService {
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly audit: AuditService,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   async list(auth: TenantAuth) {
@@ -113,6 +115,31 @@ export class StaffService {
         entityId: membershipId,
         before: { deactivated: false },
         after: { deactivated: true },
+        reason,
+      });
+    });
+  }
+
+  /**
+   * PLT-10: a returning person is reactivated, not re-invited (CTO decision, 17 Dec 2026). They get
+   * back the same account, roles and PIN they had; every record they made stayed attached anyway.
+   * They count against the users limit again (BIL-12, BR-SUB-04).
+   */
+  async reactivate(auth: TenantAuth, membershipId: string, reason: string | null): Promise<void> {
+    await this.db.withTenant(tenantContext(auth), async (tx) => {
+      const target = await assertMayManage(tx, auth, 'staff.edit', membershipId);
+      if (!target.deactivatedAt) throw new ConflictException('Not deactivated');
+      await this.entitlements.assertWithinLimit(tx, 'users');
+      await tx
+        .update(memberships)
+        .set({ deactivatedAt: null, deactivatedBy: null })
+        .where(eq(memberships.id, membershipId));
+      await this.audit.record(tx, actorOf(auth), {
+        action: 'staff.reactivate',
+        entityType: 'membership',
+        entityId: membershipId,
+        before: { deactivated: true },
+        after: { deactivated: false },
         reason,
       });
     });

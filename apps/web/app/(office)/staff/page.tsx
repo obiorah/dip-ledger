@@ -14,6 +14,7 @@ import {
   roleChoices,
   roleLabel,
   StaffTable,
+  StatusForm,
 } from '../../../components/staff';
 
 /** PLT-04 to PLT-10, ROLE-01 to ROLE-04: staff, their roles and PINs, and invitations. */
@@ -157,7 +158,17 @@ function ManagePerson({
   const deactivate = (event: FormEvent) => {
     event.preventDefault();
     if (!window.confirm(`Deactivate ${person.name}? They are signed out everywhere now.`)) return;
-    void run(() => api.deactivate(person.membershipId, reason), `${person.name} deactivated.`);
+    // The same reason box serves both actions, so it is cleared once one is done.
+    void run(() => api.deactivate(person.membershipId, reason), `${person.name} deactivated.`).then(
+      (ok) => ok && setReason(''),
+    );
+  };
+  const reactivate = (event: FormEvent) => {
+    event.preventDefault();
+    void run(
+      () => api.reactivate(person.membershipId, reason),
+      `${person.name} reactivated. They can sign in again.`,
+    ).then((ok) => ok && setReason(''));
   };
 
   return (
@@ -240,22 +251,14 @@ function ManagePerson({
               <button type="submit">Unlock</button>
             </form>
           ) : null}
-
-          <h3>Deactivate</h3>
-          <form onSubmit={deactivate} className="row">
-            <input
-              aria-label="Reason"
-              placeholder="Reason (optional)"
-              maxLength={500}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
-            <button type="submit" className="danger">
-              Deactivate
-            </button>
-          </form>
         </>
       ) : null}
+      <StatusForm
+        inactive={inactive}
+        reason={reason}
+        onReason={setReason}
+        onSubmit={inactive ? reactivate : deactivate}
+      />
     </section>
   );
 }

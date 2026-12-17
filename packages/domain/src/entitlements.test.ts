@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { effectiveEntitlements, withinLimit } from './entitlements.js';
+import { effectiveEntitlements, tenantLimit, tenantLimits, withinLimit } from './entitlements.js';
 import { isInviteCode, isValidPin, normaliseInviteCode } from './auth-rules.js';
 
 describe('effective entitlements', () => {
@@ -33,6 +33,39 @@ describe('effective entitlements', () => {
     expect(withinLimit(3n, 3n)).toBe(false);
     expect(withinLimit(3n, 5n)).toBe(false);
     expect(withinLimit(null, 1_000_000n)).toBe(true);
+  });
+});
+
+describe('per-station limits', () => {
+  it('BIL-12 multiplies users, devices and the AI cap by the station count', () => {
+    // Growth: 40 users and 8 devices per station; a tenant with 3 stations gets 120 and 24.
+    expect(tenantLimit('users', 40n, 3n)).toBe(120n);
+    expect(tenantLimit('devices', 8n, 3n)).toBe(24n);
+    expect(tenantLimit('ai_monthly_cap_kobo', 500000n, 2n)).toBe(1000000n);
+  });
+
+  it('BIL-12 keeps storage and API calls per tenant, and unlimited stays unlimited', () => {
+    expect(tenantLimit('storage_gb', 25n, 3n)).toBe(25n);
+    expect(tenantLimit('api_calls_per_day', 5000n, 3n)).toBe(5000n);
+    expect(tenantLimit('users', null, 3n)).toBeNull();
+    expect(tenantLimit('stations', null, 3n)).toBeNull();
+  });
+
+  it('BIL-12 counts a tenant with no station yet as one station', () => {
+    expect(tenantLimit('users', 15n, 0n)).toBe(15n);
+    expect(tenantLimit('devices', 3n, 1n)).toBe(3n);
+  });
+
+  it('BIL-12 scales a whole limit set', () => {
+    const starter = {
+      stations: null,
+      users: 15n,
+      devices: 3n,
+      ai_monthly_cap_kobo: 0n,
+      storage_gb: 5n,
+      api_calls_per_day: 0n,
+    };
+    expect(tenantLimits(starter, 2n)).toEqual({ ...starter, users: 30n, devices: 6n });
   });
 });
 

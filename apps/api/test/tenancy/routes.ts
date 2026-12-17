@@ -183,6 +183,33 @@ export const ROUTES: Record<string, RouteEntry> = {
       ),
   },
 
+  'POST /staff/:membershipId/reactivate': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      // B's attendant deactivated first, so a leak would show as them coming back.
+      await withClient(env.adminUrl, (admin) =>
+        admin.query('UPDATE memberships SET deactivated_at = now() WHERE id = $1', [
+          env.b.attendant.membershipId,
+        ]),
+      );
+      try {
+        return await unchanged(env, membershipState, [env.b.attendant.membershipId], async () =>
+          refused(
+            await env.ownerA.post(`/staff/${env.b.attendant.membershipId}/reactivate`),
+            env.b,
+            "reactivate B's attendant",
+          ),
+        );
+      } finally {
+        await withClient(env.adminUrl, (admin) =>
+          admin.query('UPDATE memberships SET deactivated_at = NULL WHERE id = $1', [
+            env.b.attendant.membershipId,
+          ]),
+        );
+      }
+    },
+  },
+
   'POST /staff/:membershipId/roles': {
     access: 'tenant',
     crossTenant: (env) =>

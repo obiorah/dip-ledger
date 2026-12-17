@@ -95,7 +95,10 @@ describe('BIL-08 entitlements', () => {
       status: 'trialing',
       features: { 'forecourt.shifts': true },
     });
-    expect(entitlements.limits.users).toBeNull();
+    // Growth: 40 users and 8 devices per station; the test world has two stations.
+    expect(entitlements.planLimits).toMatchObject({ users: '40', devices: '8' });
+    expect(entitlements.stations).toBe('2');
+    expect(entitlements.limits).toMatchObject({ users: '80', devices: '16', stations: null });
     expect((await owner.get('/entitlement-probe')).status).toBe(200);
   });
 
@@ -122,11 +125,62 @@ describe('BIL-08 entitlements', () => {
 });
 
 describe('BIL-12 plan limits', () => {
+  it('BIL-12 the seeded plans carry the CTO limits, per station unless noted', async () => {
+    const limits = await withClient(adminUrl, async (admin) => {
+      const result = await admin.query<{ plan: string; key: string; value: string | null }>(
+        `SELECT p.key AS plan, l.limit_key AS key, l.value::text AS value
+           FROM plans p
+           JOIN plan_versions v ON v.plan_id = p.id AND v.version = 1
+           JOIN plan_version_limits l ON l.plan_version_id = v.id`,
+      );
+      return Object.fromEntries(result.rows.map((row) => [`${row.plan}.${row.key}`, row.value]));
+    });
+    expect(limits).toEqual({
+      'starter.stations': null,
+      'starter.users': '15',
+      'starter.devices': '3',
+      'starter.storage_gb': '5',
+      'starter.api_calls_per_day': '0',
+      'starter.ai_monthly_cap_kobo': '0',
+      'growth.stations': null,
+      'growth.users': '40',
+      'growth.devices': '8',
+      'growth.storage_gb': '25',
+      'growth.api_calls_per_day': '5000',
+      'growth.ai_monthly_cap_kobo': '0',
+      'enterprise.stations': null,
+      'enterprise.users': null,
+      'enterprise.devices': null,
+      'enterprise.storage_gb': '100',
+      'enterprise.api_calls_per_day': '50000',
+      // TODO(PRD-GAP): Enterprise's AI cap amount is not in the PRD (migration 0005).
+      'enterprise.ai_monthly_cap_kobo': '0',
+    });
+  });
+
+  it('BIL-12 storage and API calls are per tenant, not multiplied by stations', async () => {
+    const world = await createWorld(adminUrl, { label: 'ent-tenant-limits', plan: 'enterprise' });
+    const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+    const entitlements = await (await owner.get('/entitlements')).json();
+    expect(entitlements.limits).toMatchObject({
+      users: null,
+      devices: null,
+      storage_gb: '100',
+      api_calls_per_day: '50000',
+    });
+  });
+
   it('BIL-12 an invitation past the user limit is refused, counting pending invitations', async () => {
     const world = await createWorld(adminUrl, { label: 'ent-limit' });
-    // Three members and two pending invitations: five users counted.
-    await customPlan(world.tenantId, true, 5);
+    // Three members and two pending invitations: five users counted. Three users per station
+    // across the world's two stations allows six.
+    await customPlan(world.tenantId, true, 3);
     const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+    const sixth = await owner.post('/staff/invitations', {
+      name: 'The sixth',
+      roles: [{ role: 'pump_attendant', stationId: world.stationId }],
+    });
+    expect(sixth.status).toBe(201);
     const refused = await owner.post('/staff/invitations', {
       name: 'One too many',
       roles: [{ role: 'pump_attendant', stationId: world.stationId }],
@@ -141,5 +195,22 @@ describe('BIL-12 plan limits', () => {
       roles: [{ role: 'pump_attendant', stationId: world.stationId }],
     });
     expect(allowed.status).toBe(201);
+  });
+
+  it('BIL-12 archiving a station lowers the per-station user allowance', async () => {
+    const world = await createWorld(adminUrl, { label: 'ent-archive' });
+    // Five users counted; three per station allows six with two stations, three with one.
+    await customPlan(world.tenantId, true, 3);
+    await withClient(adminUrl, (admin) =>
+      admin.query('UPDATE stations SET archived_at = now() WHERE id = $1', [world.otherStationId]),
+    );
+    const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+    expect((await (await owner.get('/entitlements')).json()).limits.users).toBe('3');
+    const refused = await owner.post('/staff/invitations', {
+      name: 'No room',
+      roles: [{ role: 'pump_attendant', stationId: world.stationId }],
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain('PLAN_LIMIT_REACHED');
   });
 });
