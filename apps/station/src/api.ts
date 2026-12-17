@@ -1,4 +1,4 @@
-import type { RegisteredDevice } from '@dip-ledger/contracts';
+import { DEVICE_REVOKED, type RegisteredDevice } from '@dip-ledger/contracts';
 
 // The station app's calls to the API (DEV-01, PLT-05, PLT-06). Every URL comes from configuration.
 
@@ -112,6 +112,28 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
   };
 }
 
+/**
+ * DEV-02: calls `onRevoked` (once per refusal) when the API says this device was removed, then
+ * rethrows, so the screen that made the call stops as for any other refusal.
+ */
+export function watchForRevocation(api: StationApi, onRevoked: () => void): StationApi {
+  const watched = {} as Record<string, unknown>;
+  for (const [name, method] of Object.entries(api) as [
+    string,
+    (...args: unknown[]) => Promise<unknown>,
+  ][]) {
+    watched[name] = async (...args: unknown[]) => {
+      try {
+        return await method(...args);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === DEVICE_REVOKED) onRevoked();
+        throw error;
+      }
+    };
+  }
+  return watched as unknown as StationApi;
+}
+
 /** What to tell the person for a failed call. */
 export function messageFor(error: unknown): string {
   if (error instanceof NetworkError) return error.message;
@@ -125,6 +147,8 @@ export function messageFor(error: unknown): string {
         return 'You have no role at this station.';
       case 'REGISTRATION_CODE_INVALID':
         return 'This code is wrong, used or expired. Ask a manager for a new one.';
+      case DEVICE_REVOKED:
+        return 'A manager removed this device.';
       case 'PLAN_LIMIT_REACHED':
         return error.message;
       default:

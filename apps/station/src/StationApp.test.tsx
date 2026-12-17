@@ -259,3 +259,38 @@ describe('PLT-07 idle lock and switching user', () => {
     expect(idleFor(0, 5 * 60_000, 5)).toBe(true);
   });
 });
+
+describe('DEV-02 a removed device', () => {
+  it('DEV-02 wipes its registration when the API says it was removed, and can be registered again', async () => {
+    const api = fakeApi({
+      signIn: jest.fn(async () => {
+        throw new ApiError(401, 'DEVICE_REVOKED', 'This device has been removed');
+      }),
+    });
+    const store = memoryDeviceStore(DEVICE);
+    await render(<StationApp api={api} store={store} Scanner={scannerReading('')} />);
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+
+    expect(await screen.findByText('This device was removed')).toBeTruthy();
+    expect(screen.getByText(/A manager removed this device from Ade Petroleum/)).toBeTruthy();
+    expect(await store.load()).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Register this device again' }));
+    expect(screen.getByText('Register this device')).toBeTruthy();
+  });
+
+  it('DEV-02 keeps the registration on any other refusal', async () => {
+    const api = fakeApi({
+      signIn: jest.fn(async () => {
+        throw new ApiError(401, 'WRONG_PIN', 'Wrong staff number or PIN');
+      }),
+    });
+    const store = memoryDeviceStore(DEVICE);
+    await render(<StationApp api={api} store={store} Scanner={scannerReading('')} />);
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '9999');
+    expect(await screen.findByText('Wrong staff number or PIN.')).toBeTruthy();
+    expect(await store.load()).toEqual(DEVICE);
+  });
+});
