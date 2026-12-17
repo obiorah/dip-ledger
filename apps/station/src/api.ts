@@ -1,0 +1,136 @@
+import type { RegisteredDevice } from '@dip-ledger/contracts';
+
+// The station app's calls to the API (DEV-01, PLT-05, PLT-06). Every URL comes from configuration.
+
+/** A staff session on this device, as POST /device/sign-in returns it. */
+export interface StaffSession {
+  token: string;
+  expiresAt: string;
+  staffNumber: string;
+  name: string;
+  /** PLT-06: the PIN must be changed before anything else. */
+  mustChangePin: boolean;
+  /** PLT-07: lock after this many idle minutes. */
+  idleMinutes: number;
+}
+
+/** A refusal from the API, with its machine-readable code when it sent one. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+/** No answer at all: offline, or the server is down. */
+export class NetworkError extends Error {
+  constructor() {
+    super('No connection to Dip Ledger. Check the network and try again.');
+    this.name = 'NetworkError';
+  }
+}
+
+export interface StationApi {
+  registerDevice(code: string): Promise<RegisteredDevice>;
+  signIn(credential: string, staffNumber: string, pin: string): Promise<StaffSession>;
+  /** PLT-04: a person invited by code joins on this device, choosing their PIN, and is signed in. */
+  redeemInvite(credential: string, code: string, pin: string): Promise<StaffSession>;
+  changePin(token: string, currentPin: string, newPin: string): Promise<void>;
+  signOut(token: string): Promise<void>;
+}
+
+type Fetch = (input: string, init: RequestInit) => Promise<Response>;
+
+export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): StationApi {
+  const call = async (
+    path: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<Response> => {
+    let response: Response;
+    try {
+      response = await fetchImpl(new URL(path, baseUrl).toString(), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new NetworkError();
+    }
+    if (response.ok) return response;
+    let code: string | null = null;
+    let message = `Request failed (${response.status})`;
+    try {
+      const payload = (await response.json()) as { code?: unknown; message?: unknown };
+      if (typeof payload.code === 'string') code = payload.code;
+      if (typeof payload.message === 'string') message = payload.message;
+    } catch {
+      // Not JSON: keep the generic message.
+    }
+    throw new ApiError(response.status, code, message);
+  };
+
+  return {
+    async registerDevice(code) {
+      return (await (await call('/device/register', { code })).json()) as RegisteredDevice;
+    },
+    async signIn(credential, staffNumber, pin) {
+      const response = await call(
+        '/device/sign-in',
+        { staffNumber, pin },
+        { 'x-device-credential': credential },
+      );
+      return (await response.json()) as StaffSession;
+    },
+    async redeemInvite(credential, code, pin) {
+      const response = await call(
+        '/invitations/redeem-code',
+        { code, pin },
+        { 'x-device-credential': credential },
+      );
+      return (await response.json()) as StaffSession;
+    },
+    async changePin(token, currentPin, newPin) {
+      await call(
+        '/device/change-pin',
+        { currentPin, newPin },
+        { authorization: `Bearer ${token}` },
+      );
+    },
+    async signOut(token) {
+      // Best effort: the session also ends on the server after 12 hours.
+      try {
+        await call('/auth/sign-out', {}, { authorization: `Bearer ${token}` });
+      } catch {
+        // Offline or already ended; the app forgets the token either way.
+      }
+    },
+  };
+}
+
+/** What to tell the person for a failed call. */
+export function messageFor(error: unknown): string {
+  if (error instanceof NetworkError) return error.message;
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case 'WRONG_PIN':
+        return 'Wrong staff number or PIN.';
+      case 'PIN_LOCKED':
+        return 'Too many wrong PINs on this device. Ask a manager to unlock you.';
+      case 'NOT_AT_STATION':
+        return 'You have no role at this station.';
+      case 'REGISTRATION_CODE_INVALID':
+        return 'This code is wrong, used or expired. Ask a manager for a new one.';
+      case 'PLAN_LIMIT_REACHED':
+        return error.message;
+      default:
+        if (error.status === 401) return 'This device is not registered. Ask a manager.';
+        return error.message;
+    }
+  }
+  return 'Something went wrong. Try again.';
+}

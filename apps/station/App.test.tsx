@@ -1,7 +1,28 @@
 import { render, screen } from '@testing-library/react-native';
 import App from './App';
 
-it('says hello', async () => {
+jest.mock('expo-camera', () => ({
+  CameraView: () => null,
+  useCameraPermissions: () => [null, jest.fn()],
+}));
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(async () => undefined),
+  deleteItemAsync: jest.fn(async () => undefined),
+}));
+
+afterEach(() => {
+  delete process.env.EXPO_PUBLIC_API_URL;
+});
+
+it('DEV-01 refuses to start without an API address, rather than guess one', async () => {
+  delete process.env.EXPO_PUBLIC_API_URL;
   await render(<App />);
-  expect(screen.getByText('Hello from Dip Ledger station')).toBeTruthy();
+  expect(screen.getByText('Dip Ledger is not configured')).toBeTruthy();
+});
+
+it('DEV-01 starts on the registration screen on a new device', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'http://10.0.2.2:4000';
+  await render(<App />);
+  expect(await screen.findByText('Register this device')).toBeTruthy();
 });
