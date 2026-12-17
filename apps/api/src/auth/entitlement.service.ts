@@ -20,6 +20,7 @@ import {
   effectiveEntitlements,
   isFeatureKey,
   isLimitKey,
+  tenantLimits,
   withinLimit,
   type EffectiveEntitlements,
   type EntitlementSource,
@@ -30,7 +31,15 @@ export interface TenantEntitlements {
   plan: { key: string; name: string; version: number } | null;
   /** BIL-04 status; null when the tenant has no subscription row. */
   status: string | null;
+  /**
+   * Limits are the tenant-wide allowance: per-station limits (users, devices, AI cap) are already
+   * multiplied by the tenant's non-archived stations (BIL-12, CTO decision 17 Dec 2026).
+   */
   entitlements: EffectiveEntitlements;
+  /** The plan's own values, per station where the limit is per station. */
+  planLimits: EffectiveEntitlements['limits'];
+  /** Non-archived stations the per-station limits were multiplied by. */
+  stationCount: bigint;
 }
 
 /**
@@ -56,7 +65,14 @@ export class EntitlementService {
       .innerJoin(plans, eq(plans.id, planVersions.planId));
     if (!subscription) {
       // No subscription: nothing is granted (fail closed).
-      return { plan: null, status: null, entitlements: effectiveEntitlements([]) };
+      const none = effectiveEntitlements([]);
+      return {
+        plan: null,
+        status: null,
+        entitlements: none,
+        planLimits: none.limits,
+        stationCount: await this.usage(tx, 'stations'),
+      };
     }
 
     const features = await tx
@@ -73,10 +89,17 @@ export class EntitlementService {
       if (isFeatureKey(row.featureKey)) source.features[row.featureKey] = row.enabled;
     for (const row of limits) if (isLimitKey(row.limitKey)) source.limits[row.limitKey] = row.value;
 
+    const effective = effectiveEntitlements([source]);
+    const stationCount = await this.usage(tx, 'stations');
     return {
       plan: { key: subscription.key, name: subscription.name, version: subscription.version },
       status: subscription.status,
-      entitlements: effectiveEntitlements([source]),
+      entitlements: {
+        features: effective.features,
+        limits: tenantLimits(effective.limits, stationCount),
+      },
+      planLimits: effective.limits,
+      stationCount,
     };
   }
 
@@ -108,7 +131,10 @@ export class EntitlementService {
     return BigInt(row?.n ?? 0);
   }
 
-  /** BR-SUB-04: refuses to add one more when the plan's limit is reached. */
+  /**
+   * BR-SUB-04: refuses to add one more when the plan's limit is reached. Per-station limits are
+   * checked against the tenant-wide allowance (plan value × stations).
+   */
   async assertWithinLimit(
     tx: TenantTx,
     key: Extract<LimitKey, 'users' | 'stations' | 'devices'>,
@@ -119,7 +145,7 @@ export class EntitlementService {
     if (withinLimit(limit, await this.usage(tx, key), adding)) return;
     throw new ForbiddenException({
       code: 'PLAN_LIMIT_REACHED',
-      message: `Your plan allows ${String(limit)} ${key}. Upgrade or remove one first.`,
+      message: `Your plan allows ${String(limit)} ${key} for your stations. Upgrade or remove one first.`,
     });
   }
 }

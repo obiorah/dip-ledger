@@ -336,9 +336,9 @@ ALTER TABLE plan_versions ADD CONSTRAINT plan_versions_price_check CHECK (price_
 
 -- BIL-01: new platforms start with Starter, Growth and Enterprise. Fixed ids so later migrations
 -- and tests can name them.
--- Prices are set in migration 0003. TODO(PRD-GAP): the PRD gives no plan limits, so every limit is
--- unlimited (null) until the product owner sets them; the AI cap is 0 because AI is a Phase 2
--- add-on (BIL-11). Phase 1 modules are on every plan.
+-- Prices are set in migration 0003. The limits below are placeholders (unlimited, AI cap 0): the
+-- plan limits were set by the CTO on 17 Dec 2026 (BIL-12) and are written by migration 0005.
+-- Phase 1 modules are on every plan.
 INSERT INTO plans (id, key, name, display_order, status) VALUES
   ('00000000-0000-4000-8000-000000000001', 'starter', 'Starter', 1, 'active'),
   ('00000000-0000-4000-8000-000000000002', 'growth', 'Growth', 2, 'active'),
