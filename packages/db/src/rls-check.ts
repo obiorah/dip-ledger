@@ -70,6 +70,14 @@ export const ALLOWED_POLICIES: readonly AllowedPolicy[] = [
   WHERE ((m.user_id = ${CURRENT_USER_ID}) AND (m.deactivated_at IS NULL)))))`,
     reason: 'PLT-08 / ROLE-06: the tenant switcher shows the tenants the user belongs to.',
   },
+  {
+    table: 'device_registrations',
+    name: 'registration_code_lookup',
+    using: `(${NO_TENANT} AND (code_hash = NULLIF(current_setting('app.device_code_hash'::text, true), ''::text)))`,
+    reason:
+      'DEV-01: a new device knows only its code, so the API finds the one registration with that ' +
+      'code hash (TenantDatabase.tenantForRegistrationCode) before it knows the tenant.',
+  },
 ];
 
 export const POLICY_NAME = 'tenant_isolation';

@@ -75,6 +75,17 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       secret_hash: 'x',
     }),
   },
+  device_registrations: {
+    column: 'tenant_id',
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      station_id: need(refs).stationId,
+      name: 'Battery registration',
+      code_hash: randomUUID(),
+      created_by: need(refs).userId,
+      expires_at: new Date(Date.now() + 900_000),
+    }),
+  },
   staff_pins: {
     column: 'tenant_id',
     values: (tenantId, refs) => ({

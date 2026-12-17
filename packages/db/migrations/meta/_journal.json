@@ -29,6 +29,13 @@
       "when": 1797402319812,
       "tag": "0003_plan_prices",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797461028578,
+      "tag": "0004_device_registrations",
+      "breakpoints": true
     }
   ]
 }
