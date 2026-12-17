@@ -50,6 +50,13 @@
       "when": 1797543336769,
       "tag": "0006_addons_and_ai_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797544290956,
+      "tag": "0007_sync_uploads",
+      "breakpoints": true
     }
   ]
 }

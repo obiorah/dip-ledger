@@ -8,3 +8,4 @@ export * from './addons.js';
 export * from './staff.js';
 export * from './audit.js';
 export * from './subscriptions.js';
+export * from './sync.js';

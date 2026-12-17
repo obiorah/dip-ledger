@@ -3,7 +3,14 @@ export * from './schema/index.js';
 export { createTenantDatabase, appRoleProblems } from './tenant.js';
 export { hashPin, sha256, verifyPin } from './secrets.js';
 export type { Schema, TenantContext, TenantDatabase, TenantTx } from './tenant.js';
-export { migrateDatabase, APP_ROLE, OWNER_ROLE } from './migrate.js';
+export {
+  migrateDatabase,
+  APP_ROLE,
+  OWNER_ROLE,
+  REPLICATION_ROLE,
+  SYNC_PUBLICATION,
+  SYNC_STORAGE_ROLE,
+} from './migrate.js';
 export type { MigrateUrls } from './migrate.js';
 export {
   ALLOWED_POLICIES,

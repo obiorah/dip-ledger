@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { APP_ROLE } from './migrate.js';
+import { APP_ROLE, REPLICATION_ROLE, SYNC_PUBLICATION } from './migrate.js';
 
 // Rules enforced here are docs/ARCHITECTURE.md "Tenancy and security rules" 1, 2 and 4 (PLT-01, PLT-02).
 // CI runs this against a freshly migrated database and fails on any finding.
@@ -303,6 +303,41 @@ export async function checkRls(
   const appRole = options.appRole ?? APP_ROLE;
   problems.push(...(await appRoleAttributeProblems(client, appRole)));
   problems.push(...(await privilegeProblems(client, appRole)));
+  problems.push(...(await replicationRoleProblems(client)));
+  return problems;
+}
+
+/**
+ * DEV-02, ADR 0003: PowerSync's replication role bypasses RLS, so it must be able to read only the
+ * tables in the powersync publication and change nothing. Skipped where PowerSync isn't set up.
+ */
+export async function replicationRoleProblems(client: pg.Pool | pg.Client): Promise<string[]> {
+  const role = await client.query<{ rolsuper: boolean }>(
+    `SELECT rolsuper FROM pg_roles WHERE rolname = $1`,
+    [REPLICATION_ROLE],
+  );
+  if (role.rowCount === 0) return [];
+  const problems: string[] = [];
+  if (role.rows[0]!.rolsuper) problems.push(`${REPLICATION_ROLE}: must not be a superuser`);
+  const { rows } = await client.query<{ name: string; published: boolean; privilege: string }>(
+    `SELECT c.relname AS name,
+            EXISTS (SELECT 1 FROM pg_publication_tables p
+                     WHERE p.pubname = $2 AND p.schemaname = n.nspname AND p.tablename = c.relname) AS published,
+            priv.privilege
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+      CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS priv(privilege)
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v')
+        AND has_table_privilege($1, c.oid, priv.privilege)`,
+    [REPLICATION_ROLE, SYNC_PUBLICATION],
+  );
+  for (const row of rows) {
+    if (row.privilege !== 'SELECT') {
+      problems.push(`${row.name}: ${REPLICATION_ROLE} has ${row.privilege}`);
+    } else if (!row.published) {
+      problems.push(`${row.name}: ${REPLICATION_ROLE} can read a table not in the publication`);
+    }
+  }
   return problems;
 }
 

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { migrateDatabase, REPLICATION_ROLE } from './migrate.js';
 import { checkRls, expectedPolicyExpression } from './rls-check.js';
 import { createTestDatabase, withClient, type TestDatabase } from './testing/index.js';
 
@@ -206,3 +207,48 @@ describe('check-rls: auth tables (PLT-08, PLT-12)', () => {
 });
 
 const AUDIT_TENANT = '6a1f0000-0000-4000-8000-00000000a0d1';
+
+describe('check-rls: the PowerSync replication role (DEV-02, ADR 0003)', () => {
+  // The role is cluster-wide: reuse the local stack's password if there is one, so it keeps working.
+  const replicationUrl = () => {
+    const url = new URL(database.ownerUrl);
+    url.username = REPLICATION_ROLE;
+    url.password =
+      new URL(process.env.DATABASE_REPLICATION_URL ?? 'postgresql://x:test_only@h').password ||
+      'test_only';
+    return url.toString();
+  };
+  const canRead = (table: string) =>
+    withClient(database.ownerUrl, async (c) => {
+      const result = await c.query<{ ok: boolean }>(
+        `SELECT has_table_privilege($1, $2, 'SELECT') AS ok`,
+        [REPLICATION_ROLE, table],
+      );
+      return result.rows[0]!.ok;
+    });
+
+  beforeAll(() => migrateDatabase({ ...database, replicationUrl: replicationUrl() }));
+
+  it('DEV-02 may read the published tables and nothing else, and passes the check', async () => {
+    expect(await canRead('stations')).toBe(true);
+    expect(await canRead('tenants')).toBe(true);
+    expect(await canRead('staff_pins')).toBe(false);
+    expect(await canRead('sync_uploads')).toBe(false);
+    expect(await check()).toEqual([]);
+  });
+
+  it('DEV-02 fails when the replication role can read an unpublished table or write any', async () => {
+    await asOwner(`GRANT SELECT ON staff_pins TO ${REPLICATION_ROLE}`);
+    await asOwner(`GRANT INSERT ON stations TO ${REPLICATION_ROLE}`);
+    try {
+      const problems = await check();
+      expect(problems).toContain(
+        `staff_pins: ${REPLICATION_ROLE} can read a table not in the publication`,
+      );
+      expect(problems).toContain(`stations: ${REPLICATION_ROLE} has INSERT`);
+    } finally {
+      await asOwner(`REVOKE SELECT ON staff_pins FROM ${REPLICATION_ROLE}`);
+      await asOwner(`REVOKE INSERT ON stations FROM ${REPLICATION_ROLE}`);
+    }
+  });
+});
