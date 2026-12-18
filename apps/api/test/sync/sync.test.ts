@@ -4,7 +4,13 @@ import { createPublicKey, randomUUID, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { DEVICE_REVOKED, FEATURE_NOT_IN_PLAN, type SyncUploadEntry } from '@dip-ledger/contracts';
+import {
+  CREATOR_CHANGED,
+  DEVICE_REVOKED,
+  FEATURE_NOT_IN_PLAN,
+  type SyncAttentionItem,
+  type SyncUploadEntry,
+} from '@dip-ledger/contracts';
 import { auditLog, type TenantTx } from '@dip-ledger/db';
 import { withClient } from '@dip-ledger/db/testing';
 import {
@@ -407,6 +413,164 @@ describe('records made offline (DEV-03)', () => {
         .then((r) => r.rows),
     );
     expect(row).toEqual({ user_id: null, created_by: world.attendant.userId });
+  });
+});
+
+/** Runs SQL against the test database as the admin role. */
+async function adminQuery(text: string, values: unknown[]) {
+  await withClient(adminUrl, (admin) => admin.query(text, values));
+}
+
+describe("the creator's roles when the record was made (DEV-03, CTO decision 18 Dec 2026)", () => {
+  const hourAgo = () => new Date(Date.now() - 3600_000).toISOString();
+
+  it('DEV-03 holds a record whose creator has been deactivated since, without applying it', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-creator-gone' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const change = entry(world, { createdAt: hourAgo() });
+    await adminQuery('UPDATE memberships SET deactivated_at = now() WHERE id = $1', [
+      world.attendant.membershipId,
+    ]);
+    const manager = await deviceClient(baseUrl, world, world.manager);
+    expect((await upload(manager, [change])).body.results).toEqual([
+      expect.objectContaining({ opId: change.opId, status: 'held', code: CREATOR_CHANGED }),
+    ]);
+    expect(applied).not.toContain(change.opId);
+    expect(await probeRows(world)).toEqual([]);
+    expect(await journal(world)).toEqual([
+      expect.objectContaining({ op_id: change.opId, status: 'held', code: CREATOR_CHANGED }),
+    ]);
+  });
+
+  it('DEV-03 holds a record whose creator has lost the role since', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-creator-demoted' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const change = entry(world, { createdAt: hourAgo() });
+    await adminQuery('UPDATE role_assignments SET revoked_at = now() WHERE membership_id = $1', [
+      world.attendant.membershipId,
+    ]);
+    const manager = await deviceClient(baseUrl, world, world.manager);
+    expect((await upload(manager, [change])).body.results).toEqual([
+      expect.objectContaining({ opId: change.opId, status: 'held', code: CREATOR_CHANGED }),
+    ]);
+    expect(applied).not.toContain(change.opId);
+  });
+
+  it('DEV-03 refuses a record its creator was not allowed to make when they made it', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-creator-not-yet' });
+    await deviceClient(baseUrl, world, world.attendant);
+    // Made before the attendant was given the role (the fixture grants it 30 days ago).
+    const early = entry(world, { createdAt: new Date(Date.now() - 60 * 86_400_000).toISOString() });
+    // Made after the role was taken away and before it was given back.
+    await adminQuery(
+      `UPDATE role_assignments SET revoked_at = now() - interval '2 hours' WHERE membership_id = $1`,
+      [world.attendant.membershipId],
+    );
+    await adminQuery(
+      `INSERT INTO role_assignments (tenant_id, membership_id, role, station_id, created_at)
+       VALUES ($1, $2, 'pump_attendant', $3, now() - interval '30 minutes')`,
+      [world.tenantId, world.attendant.membershipId, world.stationId],
+    );
+    const between = entry(world, { createdAt: hourAgo() });
+    const now = entry(world);
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    expect((await upload(device, [early, between, now])).body.results).toEqual([
+      expect.objectContaining({ opId: early.opId, status: 'rejected', code: 'PERMISSION_DENIED' }),
+      expect.objectContaining({
+        opId: between.opId,
+        status: 'rejected',
+        code: 'PERMISSION_DENIED',
+      }),
+      { opId: now.opId, status: 'applied' },
+    ]);
+  });
+
+  it('DEV-03 applies a record made while the role was held by someone who still holds it', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-creator-same' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const change = entry(world, { createdAt: hourAgo() });
+    const manager = await deviceClient(baseUrl, world, world.manager);
+    expect((await upload(manager, [change])).body.results).toEqual([
+      { opId: change.opId, status: 'applied' },
+    ]);
+  });
+});
+
+describe('device clock and last sync (DEV-04, DEV-S3)', () => {
+  it('DEV-04 records the device clock offset and last sync, and answers with server time', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-clock' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    // The device clock is 7 minutes behind.
+    const before = Date.now();
+    const response = await device.post('/sync/token', {
+      deviceTime: new Date(before - 7 * 60_000).toISOString(),
+    });
+    expect(response.status).toBe(200);
+    const { serverTime } = (await response.json()) as { serverTime: string };
+    expect(Date.parse(serverTime)).toBeGreaterThanOrEqual(before - 1000);
+    expect(Date.parse(serverTime)).toBeLessThanOrEqual(Date.now() + 1000);
+
+    const web = await signIn(baseUrl, world.owner.email, world.tenantId);
+    const devices = (await (await web.get('/devices')).json()) as {
+      id: string;
+      lastSyncedAt: string | null;
+      clockOffsetMs: number | null;
+    }[];
+    const row = devices.find((d) => d.id === world.device.id)!;
+    expect(row.clockOffsetMs).toBeGreaterThanOrEqual(7 * 60_000 - 1000);
+    expect(row.clockOffsetMs).toBeLessThanOrEqual(7 * 60_000 + 10_000);
+    expect(Date.parse(row.lastSyncedAt!)).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  it('DEV-04 keeps the last known offset when a device sends no clock', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-clock-none' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    expect((await device.post('/sync/token')).status).toBe(200);
+    const [row] = await withClient(adminUrl, (admin) =>
+      admin
+        .query(`SELECT clock_offset_ms, last_synced_at FROM devices WHERE id = $1`, [
+          world.device.id,
+        ])
+        .then((r) => r.rows),
+    );
+    expect(row.clock_offset_ms).toBeNull();
+    expect(row.last_synced_at).not.toBeNull();
+  });
+});
+
+describe('needs attention on the web (DEV-09, CTO decision 18 Dec 2026)', () => {
+  it("DEV-09 lists held and refused uploads to the station's managers, not to attendants", async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-attention' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const refused = entry(world, { table: 'probe_managers' });
+    const held = entry(world, { createdAt: new Date(Date.now() - 3600_000).toISOString() });
+    const fine = entry(world);
+    const manager = await deviceClient(baseUrl, world, world.manager);
+    await upload(manager, [refused, fine]);
+    // An attendant may not see the list.
+    const attendant = await signIn(baseUrl, world.attendant.email, world.tenantId);
+    expect((await attendant.get('/sync/attention')).status).toBe(403);
+    await adminQuery('UPDATE memberships SET deactivated_at = now() WHERE id = $1', [
+      world.attendant.membershipId,
+    ]);
+    await upload(manager, [held]);
+
+    for (const person of [world.owner, world.manager]) {
+      const web = await signIn(baseUrl, person.email, world.tenantId);
+      const response = await web.get('/sync/attention');
+      expect(response.status).toBe(200);
+      const items = (await response.json()) as SyncAttentionItem[];
+      expect(items.map((item) => [item.recordId, item.status, item.code])).toEqual([
+        [held.id, 'held', CREATOR_CHANGED],
+        [refused.id, 'rejected', 'PERMISSION_DENIED'],
+      ]);
+      expect(items[0]).toMatchObject({
+        deviceName: 'Tablet',
+        stationName: 'Main',
+        createdBy: world.attendant.userId,
+        createdByName: world.attendant.name,
+      });
+    }
   });
 });
 

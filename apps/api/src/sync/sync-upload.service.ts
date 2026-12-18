@@ -4,7 +4,6 @@ import {
   auditLog,
   devices,
   eq,
-  isNull,
   memberships,
   roleAssignments,
   sql,
@@ -19,8 +18,10 @@ import {
   type RoleAssignment,
 } from '@dip-ledger/domain';
 import {
+  CREATOR_CHANGED,
   DEVICE_REVOKED,
   FEATURE_NOT_IN_PLAN,
+  FROM_REVOKED_DEVICE,
   type SyncUploadEntry,
   type SyncUploadInput,
   type SyncUploadResponse,
@@ -73,6 +74,8 @@ export class SyncUploadService {
         .from(devices)
         .where(eq(devices.id, deviceId));
       if (!device || device.revokedAt) throw deviceRevoked();
+      // DEV-S3: an upload is a sync too.
+      await tx.update(devices).set({ lastSyncedAt: new Date() }).where(eq(devices.id, deviceId));
       const current = await this.entitlements.load(tx);
       return { stationId: device.stationId, features: current.entitlements.features };
     });
@@ -120,7 +123,7 @@ export class SyncUploadService {
           const result: Outcome = madeBefore
             ? {
                 status: 'held',
-                code: 'FROM_REVOKED_DEVICE',
+                code: FROM_REVOKED_DEVICE,
                 reason: 'Made on this device before it was removed. Kept for a manager to review.',
               }
             : {
@@ -148,7 +151,8 @@ export class SyncUploadService {
     if (!handler) {
       return { status: 'rejected', code: 'UNKNOWN_TABLE', reason: `${entry.table} is not synced` };
     }
-    const creator = await this.creator(tx, uploader, entry.createdBy);
+    const madeAt = new Date(entry.createdAt);
+    const creator = await this.creator(tx, uploader, entry.createdBy, madeAt);
     if (!creator) {
       return {
         status: 'rejected',
@@ -157,14 +161,25 @@ export class SyncUploadService {
       };
     }
     // DEV-03: the actor is the creator, so the permission is theirs, at the device's station.
-    // TODO(PRD-GAP): DEV-03: should a queued record be checked against the creator's roles when it
-    // was made, or now? Meanwhile it is checked now: a creator deactivated or demoted since is
-    // refused, and the record stays in the device's "needs attention" list for a manager.
-    if (!effectiveGrant(creator.assignments, handler.permission, uploader.stationId)) {
+    // Decision (CTO, 18 Dec 2026; DEV-03): a queued record is checked against the roles the creator
+    // held when it was made (createdAt, server-corrected per DEV-04). Not allowed then: refused. Allowed
+    // then, but the creator has since been deactivated or lost the role: accepted and held for a
+    // manager to approve, not applied and not refused.
+    if (!effectiveGrant(creator.then, handler.permission, uploader.stationId)) {
       return {
         status: 'rejected',
         code: 'PERMISSION_DENIED',
         reason: `Missing permission ${handler.permission}`,
+      };
+    }
+    if (!effectiveGrant(creator.now, handler.permission, uploader.stationId)) {
+      // TODO(DEV-09): the approve and refuse actions for held records come with the manager review
+      // screen; until then held records are listed under "Needs attention" on the web.
+      return {
+        status: 'held',
+        code: CREATOR_CHANGED,
+        reason:
+          'The person who made this has since been deactivated or lost the role. Kept for a manager to approve.',
       };
     }
     let flag: Outcome | null = null;
@@ -190,9 +205,9 @@ export class SyncUploadService {
       deviceId: uploader.deviceId,
       stationId: uploader.stationId,
       userId: creator.userId,
-      assignments: creator.assignments,
+      assignments: creator.then,
       uploadedBy: uploader.userId,
-      deviceAt: new Date(entry.createdAt),
+      deviceAt: madeAt,
     };
     try {
       // A savepoint: a refused change leaves nothing behind but its journal row.
@@ -207,37 +222,58 @@ export class SyncUploadService {
   }
 
   /**
-   * DEV-03: the staff member who made the record, with their current roles; null unless they are a
-   * member of this tenant who has acted on this device (their device sign-in or invitation is in the
-   * audit log), so a device cannot name anyone else as the creator.
+   * DEV-03: the staff member who made the record, with the roles they held when they made it and
+   * the roles they hold now; null unless they are a member of this tenant who has acted on this
+   * device (their device sign-in or invitation is in the audit log), so a device cannot name anyone
+   * else as the creator.
    */
   private async creator(
     tx: TenantTx,
     uploader: Uploader,
     userId: string,
-  ): Promise<{ userId: string; assignments: RoleAssignment[] } | null> {
-    if (userId === uploader.userId) return { userId, assignments: uploader.assignments };
-    const [seen] = await tx
-      .select({ seq: auditLog.seq })
-      .from(auditLog)
-      .where(and(eq(auditLog.userId, userId), eq(auditLog.deviceId, uploader.deviceId)))
-      .limit(1);
-    if (!seen) return null;
+    madeAt: Date,
+  ): Promise<{ userId: string; then: RoleAssignment[]; now: RoleAssignment[] } | null> {
+    const self = userId === uploader.userId;
+    if (!self) {
+      const [seen] = await tx
+        .select({ seq: auditLog.seq })
+        .from(auditLog)
+        .where(and(eq(auditLog.userId, userId), eq(auditLog.deviceId, uploader.deviceId)))
+        .limit(1);
+      if (!seen) return null;
+    }
     const [membership] = await tx
-      .select({ id: memberships.id })
+      .select({ id: memberships.id, deactivatedAt: memberships.deactivatedAt })
       .from(memberships)
-      .where(and(eq(memberships.userId, userId), isNull(memberships.deactivatedAt)));
-    if (!membership) return { userId, assignments: [] };
+      .where(eq(memberships.userId, userId));
+    if (!membership) return self ? null : { userId, then: [], now: [] };
     const rows = await tx
-      .select({ role: roleAssignments.role, stationId: roleAssignments.stationId })
+      .select({
+        role: roleAssignments.role,
+        stationId: roleAssignments.stationId,
+        createdAt: roleAssignments.createdAt,
+        revokedAt: roleAssignments.revokedAt,
+      })
       .from(roleAssignments)
-      .where(
-        and(eq(roleAssignments.membershipId, membership.id), isNull(roleAssignments.revokedAt)),
-      );
-    const assignments = rows
-      .filter((row): row is RoleAssignment => (ROLE_KEYS as readonly string[]).includes(row.role))
-      .map((row) => ({ role: row.role, stationId: row.stationId }));
-    return { userId, assignments };
+      .where(eq(roleAssignments.membershipId, membership.id));
+    const known = rows.filter((row) => (ROLE_KEYS as readonly string[]).includes(row.role));
+    const role = (row: (typeof known)[number]): RoleAssignment => ({
+      role: row.role as RoleAssignment['role'],
+      stationId: row.stationId,
+    });
+    const activeThen = !membership.deactivatedAt || membership.deactivatedAt > madeAt;
+    const then = activeThen
+      ? known
+          .filter((row) => row.createdAt <= madeAt && (!row.revokedAt || row.revokedAt > madeAt))
+          .map(role)
+      : [];
+    // The uploader's roles now are the ones their session was signed in with.
+    const now = self
+      ? uploader.assignments
+      : membership.deactivatedAt
+        ? []
+        : known.filter((row) => !row.revokedAt).map(role);
+    return { userId, then, now };
   }
 
   /**
