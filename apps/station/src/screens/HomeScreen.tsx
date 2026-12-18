@@ -1,6 +1,7 @@
 import { Text, View } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession } from '../api';
+import { clockWarning } from '../sync/clock';
 import type { SyncSnapshot } from '../sync/local-sync';
 import { Button, Screen, styles } from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
@@ -50,11 +51,17 @@ function SyncStatus({
   onNeedsAttention: () => void;
 }) {
   const state = sync.connected ? 'Online' : 'Offline: work is saved on this device';
+  const clock = clockWarning(sync.clockOffsetMs);
   const last = sync.lastSyncedAt
     ? `Last synced ${formatLagos(sync.lastSyncedAt)}`
     : 'Not synced yet';
   return (
     <View accessibilityLabel="Sync status" style={{ gap: 4 }}>
+      {clock ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {clock}
+        </Text>
+      ) : null}
       <Text style={styles.label}>{state}</Text>
       <Text style={styles.note}>{last}</Text>
       <Text style={styles.note}>

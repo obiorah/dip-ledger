@@ -84,6 +84,29 @@ export interface Device {
   stationName: string;
   createdAt: string;
   revokedAt: string | null;
+  /** DEV-S3: when the device last synced; null if it never has. */
+  lastSyncedAt: string | null;
+  /** DEV-04: server time minus device time at its last sync, in ms; null until known. */
+  clockOffsetMs: number | null;
+}
+
+/** DEV-09: an upload the server held or refused, for the station's managers. */
+export interface AttentionItem {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  stationId: string;
+  stationName: string;
+  table: string;
+  recordId: string;
+  status: 'held' | 'rejected';
+  code: string | null;
+  reason: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  receivedAt: string;
+  fromRevokedDevice: boolean;
 }
 
 export interface RegistrationCode {
@@ -220,6 +243,9 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     createRegistrationCode: (stationId: string, name: string) =>
       json<RegistrationCode>('POST', '/devices/registration-codes', { stationId, name }),
     revokeDevice: (id: string) => json<void>('POST', `/devices/${id}/revoke`),
+
+    // DEV-09.
+    syncAttention: () => json<AttentionItem[]>('GET', '/sync/attention'),
   };
 }
 

@@ -58,5 +58,9 @@ export const deviceSummary = z.object({
   stationName: z.string(),
   createdAt: z.iso.datetime(),
   revokedAt: z.iso.datetime().nullable(),
+  /** DEV-S3: when the device last synced; null if it never has. */
+  lastSyncedAt: z.iso.datetime().nullable(),
+  /** DEV-04: server time minus device time at its last sync, in ms; null until known. */
+  clockOffsetMs: z.number().int().nullable(),
 });
 export type DeviceSummary = z.infer<typeof deviceSummary>;

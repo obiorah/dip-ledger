@@ -1,4 +1,5 @@
 import {
+  bigint,
   foreignKey,
   integer,
   jsonb,
@@ -145,6 +146,13 @@ export const devices = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     revokedBy: uuid('revoked_by'),
+    /** DEV-S3: the last time the device fetched a sync token or uploaded changes. */
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    /**
+     * DEV-04: server time minus device time at the device's last sync, in milliseconds (positive when
+     * the device clock is behind). null until a device sends its clock.
+     */
+    clockOffsetMs: bigint('clock_offset_ms', { mode: 'number' }),
   },
   (table) => [
     unique('devices_tenant_id_id_key').on(table.tenantId, table.id),

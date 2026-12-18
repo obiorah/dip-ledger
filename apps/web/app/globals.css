@@ -199,3 +199,9 @@ tr.selected {
 .ok {
   color: var(--accent);
 }
+
+/* DEV-09: secondary text, e.g. a record id beside its table. */
+.muted {
+  color: var(--muted);
+  font-size: 0.85rem;
+}

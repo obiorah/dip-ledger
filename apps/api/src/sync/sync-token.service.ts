@@ -7,7 +7,7 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import type { SyncToken } from '@dip-ledger/contracts';
+import type { SyncToken, SyncTokenInput } from '@dip-ledger/contracts';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
@@ -29,7 +29,12 @@ export class SyncTokenService {
     private readonly entitlements: EntitlementService,
   ) {}
 
-  async issue(auth: TenantAuth, now = new Date()): Promise<SyncToken> {
+  /**
+   * DEV-04 / DEV-S3: also records when the device last synced and its clock offset from server time
+   * (server time minus the device time it sent; the network delay is small beside the 5-minute
+   * warning). The device works out its own offset from the serverTime in the answer.
+   */
+  async issue(auth: TenantAuth, input: SyncTokenInput = {}, now = new Date()): Promise<SyncToken> {
     const deviceId = auth.deviceId;
     if (!deviceId) {
       throw new ForbiddenException({
@@ -45,6 +50,15 @@ export class SyncTokenService {
           .from(devices)
           .where(eq(devices.id, deviceId));
         if (!row || row.revokedAt) return null;
+        await tx
+          .update(devices)
+          .set({
+            lastSyncedAt: now,
+            ...(input.deviceTime
+              ? { clockOffsetMs: now.getTime() - Date.parse(input.deviceTime) }
+              : {}),
+          })
+          .where(eq(devices.id, deviceId));
         const current = await this.entitlements.load(tx);
         const features: Record<string, boolean> = { ...current.entitlements.features };
         await this.recordHandOver(tx, auth.tenantId, deviceId, features);
@@ -71,6 +85,7 @@ export class SyncTokenService {
       expiresAt: new Date(expiresAt * 1000).toISOString(),
       endpoint: this.settings.endpoint,
       features: device.features,
+      serverTime: now.toISOString(),
     };
   }
 
