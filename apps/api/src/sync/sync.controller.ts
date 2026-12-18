@@ -1,10 +1,16 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
-import { syncUploadInput } from '@dip-ledger/contracts';
-import { AllowsRevokedDevice, Public, TenantCaller } from '../auth/decorators.js';
+import { syncTokenInput, syncUploadInput } from '@dip-ledger/contracts';
+import {
+  AllowsRevokedDevice,
+  Public,
+  RequirePermission,
+  TenantCaller,
+} from '../auth/decorators.js';
 import { parse, type ApiRequest, type TenantAuth } from '../common/http.js';
 import type { SyncSettings } from './sync-keys.js';
 import { SYNC_SETTINGS, SyncTokenService } from './sync-token.service.js';
 import { SyncUploadService } from './sync-upload.service.js';
+import { SyncAttentionService } from './sync-attention.service.js';
 
 /** DEV-02: the station app's sync calls, and the key PowerSync checks its tokens with. */
 @Controller('sync')
@@ -12,6 +18,7 @@ export class SyncController {
   constructor(
     private readonly tokens: SyncTokenService,
     private readonly uploads: SyncUploadService,
+    private readonly attention: SyncAttentionService,
     @Inject(SYNC_SETTINGS) private readonly settings: SyncSettings,
   ) {}
 
@@ -24,8 +31,18 @@ export class SyncController {
 
   @Post('token')
   @HttpCode(200)
-  token(@TenantCaller() auth: TenantAuth) {
-    return this.tokens.issue(auth);
+  token(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.tokens.issue(auth, parse(syncTokenInput, body ?? {}));
+  }
+
+  /**
+   * DEV-09: uploads held or refused at the caller's stations, for the back office "Needs attention"
+   * list. Station scope is applied in the service.
+   */
+  @Get('attention')
+  @RequirePermission('device.register')
+  attentionList(@TenantCaller() auth: TenantAuth) {
+    return this.attention.list(auth);
   }
 
   /** A removed device may still upload, once, what it made before removal (DEV-02). */

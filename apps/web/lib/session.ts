@@ -38,5 +38,7 @@ export function can(me: Me | null, permission: Permission, stationId?: string | 
 export const PAGES: readonly { href: string; label: string; permission: Permission }[] = [
   { href: '/staff', label: 'Staff', permission: 'staff.edit' },
   { href: '/devices', label: 'Devices', permission: 'device.register' },
+  // DEV-09 (CTO decision, 18 Dec 2026): uploads the server held or refused.
+  { href: '/attention', label: 'Needs attention', permission: 'device.register' },
   { href: '/audit', label: 'Audit log', permission: 'audit.log.view' },
 ];

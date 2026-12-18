@@ -1,9 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { AuditEntry, Device, Invitation, StaffMember } from '../lib/api';
+import type { AttentionItem, AuditEntry, Device, Invitation, StaffMember } from '../lib/api';
+import { AttentionTable } from '../components/attention';
 import { auditFilters, AuditTable, EMPTY_AUDIT_FORM } from '../components/audit';
 import { BusinessChooser } from '../components/BusinessChooser';
-import { DeviceTable } from '../components/devices';
+import { clockText, DeviceTable } from '../components/devices';
 import {
   InvitationTable,
   parseRoleChoice,
@@ -127,6 +128,8 @@ describe('devices', () => {
       stationName: 'Main',
       createdAt: '2026-12-16T08:00:00Z',
       revokedAt: null,
+      lastSyncedAt: '2026-12-18T09:30:00Z',
+      clockOffsetMs: 7 * 60_000,
     },
     {
       id: 'd-2',
@@ -135,6 +138,8 @@ describe('devices', () => {
       stationName: 'Airport Road',
       createdAt: '2026-12-01T08:00:00Z',
       revokedAt: '2026-12-10T08:00:00Z',
+      lastSyncedAt: null,
+      clockOffsetMs: null,
     },
     {
       id: 'd-3',
@@ -143,6 +148,8 @@ describe('devices', () => {
       stationName: 'Airport Road',
       createdAt: '2026-12-01T08:00:00Z',
       revokedAt: null,
+      lastSyncedAt: '2026-12-18T09:00:00Z',
+      clockOffsetMs: -20_000,
     },
   ];
 
@@ -157,6 +164,77 @@ describe('devices', () => {
     expect(html).toContain('Pump tablet');
     expect(html).toContain('Revoked 10 Dec 2026, 09:00');
     expect(html.match(/>Revoke</g)).toHaveLength(1);
+  });
+
+  it('DEV-S3 shows when each device last synced', () => {
+    const html = renderToStaticMarkup(
+      <DeviceTable devices={devices} mayRevoke={() => false} onRevoke={nothing} />,
+    );
+    expect(html).toContain('18 Dec 2026, 10:30');
+    expect(html).toContain('Never');
+  });
+
+  it('DEV-04 flags a device clock more than five minutes out', () => {
+    expect(clockText(7 * 60_000)).toBe('7 min behind: set the time on the device');
+    expect(clockText(-6 * 60_000)).toBe('6 min ahead: set the time on the device');
+    expect(clockText(-20_000)).toBe('Correct');
+    expect(clockText(5 * 60_000)).toBe('Correct');
+    expect(clockText(null)).toBe('Not checked yet');
+    const html = renderToStaticMarkup(
+      <DeviceTable devices={devices} mayRevoke={() => false} onRevoke={nothing} />,
+    );
+    expect(html).toContain('<td class="error">7 min behind: set the time on the device</td>');
+  });
+});
+
+describe('needs attention (DEV-09)', () => {
+  const base: AttentionItem = {
+    id: 'a-1',
+    deviceId: 'd-1',
+    deviceName: 'Pump tablet',
+    stationId: 's-1',
+    stationName: 'Main',
+    table: 'shifts',
+    recordId: 'rec-1',
+    status: 'rejected',
+    code: 'PERMISSION_DENIED',
+    reason: 'Missing permission shift.close',
+    createdBy: 'u-2',
+    createdByName: 'Musa Bello',
+    createdAt: '2026-12-18T08:00:00Z',
+    receivedAt: '2026-12-18T09:00:00Z',
+    fromRevokedDevice: false,
+  };
+
+  it('DEV-09 lists held and refused uploads with who made them, where and why', () => {
+    const html = renderToStaticMarkup(
+      <AttentionTable
+        items={[
+          base,
+          {
+            ...base,
+            id: 'a-2',
+            status: 'held',
+            code: 'CREATOR_CHANGED',
+            reason: 'Kept for a manager to approve.',
+          },
+          { ...base, id: 'a-3', status: 'held', fromRevokedDevice: true, createdByName: null },
+        ]}
+      />,
+    );
+    expect(html).toContain('Refused');
+    expect(html).toContain('Missing permission shift.close');
+    expect(html).toContain('Held for approval');
+    expect(html).toContain('Held: from a removed device');
+    expect(html).toContain('Musa Bello');
+    expect(html).toContain('Unknown');
+    expect(html).toContain('18 Dec 2026, 10:00');
+  });
+
+  it('DEV-09 says so when nothing needs attention', () => {
+    expect(renderToStaticMarkup(<AttentionTable items={[]} />)).toContain(
+      'Nothing needs attention',
+    );
   });
 });
 
