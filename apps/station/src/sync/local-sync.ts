@@ -16,6 +16,8 @@ export interface SyncSnapshot {
   attention: AttentionItem[];
   /** The station's name as synced to this device; null before the first download. */
   stationName: string | null;
+  /** DEV-04: server time minus device time at the last sync, in ms; null before the first. */
+  clockOffsetMs: number | null;
 }
 
 export const EMPTY_SNAPSHOT: SyncSnapshot = {
@@ -24,6 +26,7 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   pending: 0,
   attention: [],
   stationName: null,
+  clockOffsetMs: null,
 };
 
 export interface LocalSync {

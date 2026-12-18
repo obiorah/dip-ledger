@@ -40,6 +40,7 @@ function fakeApi(overrides: Partial<StationApi> = {}): jest.Mocked<StationApi> {
       endpoint: 'http://localhost:8080',
       expiresAt: '2026-12-17T10:05:00.000Z',
       features: {},
+      serverTime: '2026-12-17T10:00:00.000Z',
     })),
     syncUpload: jest.fn(async () => ({ results: [], deviceRevoked: false })),
     ...overrides,
@@ -347,6 +348,25 @@ describe('DEV-03 the on-device database', () => {
     await act(async () => local.set({ connected: true, pending: 0 }));
     expect(screen.getByText('Online')).toBeTruthy();
     expect(screen.getByText('Everything is uploaded.')).toBeTruthy();
+  });
+
+  it('DEV-04 warns on the home screen when the device clock is more than five minutes out', async () => {
+    const local = memoryLocalSync({ connected: true, clockOffsetMs: 3 * 60_000 });
+    await render(
+      <StationApp
+        api={fakeApi()}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    await screen.findByText('Online');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await act(async () => local.set({ clockOffsetMs: 7 * 60_000 }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/clock is 7 minutes behind the server/);
   });
 
   it('DEV-02 clears the local database when the device was removed', async () => {

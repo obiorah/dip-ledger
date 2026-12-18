@@ -3,7 +3,7 @@ import { Text } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { isInviteCode, isValidPin } from '@dip-ledger/domain';
 import { ApiError, messageFor, type StaffSession, type StationApi } from '../api';
-import { Button, ErrorText, Field, Screen, styles } from '../ui';
+import { Button, ErrorText, Field, PinField, Screen, styles } from '../ui';
 
 /** PLT-04: someone invited without email types their invite code here and chooses a PIN. */
 export function JoinScreen({
@@ -55,22 +55,8 @@ export function JoinScreen({
         autoCorrect={false}
         maxLength={20}
       />
-      <Field
-        label="Choose a PIN (4 to 6 digits)"
-        value={pin}
-        onChangeText={setPin}
-        keyboardType="number-pad"
-        secureTextEntry
-        maxLength={6}
-      />
-      <Field
-        label="PIN again"
-        value={confirm}
-        onChangeText={setConfirm}
-        keyboardType="number-pad"
-        secureTextEntry
-        maxLength={6}
-      />
+      <PinField label="Choose a PIN (4 to 6 digits)" value={pin} onChangeText={setPin} />
+      <PinField label="PIN again" value={confirm} onChangeText={setConfirm} />
       {mismatch ? <Text style={styles.error}>The PINs don't match.</Text> : null}
       <ErrorText>{error}</ErrorText>
       <Button title="Join" busy={busy} disabled={!ready} onPress={() => void submit()} />

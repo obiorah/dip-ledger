@@ -17,8 +17,24 @@ export const syncToken = z.object({
    * includes; the server records each change it hands over (BR-SUB-09).
    */
   features: z.record(z.string(), z.boolean()),
+  /**
+   * DEV-04: server time when the token was issued. The device works out its clock offset from it
+   * (see clockOffsetMs in @dip-ledger/domain).
+   */
+  serverTime: z.iso.datetime(),
 });
 export type SyncToken = z.infer<typeof syncToken>;
+
+/**
+ * DEV-04: what the device sends with POST /sync/token: its own clock when it asked, so the server can
+ * record the device's offset and show it to the manager (DEV-S3). Optional for older app builds.
+ */
+export const syncTokenInput = z
+  .object({
+    deviceTime: z.iso.datetime({ offset: true }).optional(),
+  })
+  .default({});
+export type SyncTokenInput = z.infer<typeof syncTokenInput>;
 
 /** One local change, as the PowerSync upload queue hands it over. */
 export const syncUploadEntry = z.object({
@@ -32,7 +48,11 @@ export const syncUploadEntry = z.object({
   /** The row's id, generated on the device. */
   id: z.string().trim().min(1).max(200),
   data: z.record(z.string(), z.unknown()).default({}),
-  /** Device time the change was made; decides whether a revoked device's record is accepted (DEV-02). */
+  /**
+   * When the change was made, by the device clock corrected with its last known offset from server
+   * time (DEV-04). Decides whether a revoked device's record is accepted (DEV-02) and which roles
+   * the creator is checked against (DEV-03).
+   */
   createdAt: z.iso.datetime({ offset: true }),
   /**
    * DEV-03: the user id of the staff member signed in on the device when the change was made. The
@@ -53,13 +73,23 @@ export type SyncUploadInput = z.infer<typeof syncUploadInput>;
  */
 export const FEATURE_NOT_IN_PLAN = 'FEATURE_NOT_IN_PLAN';
 
+/** DEV-02: the code on a held change a removed device made before its removal. */
+export const FROM_REVOKED_DEVICE = 'FROM_REVOKED_DEVICE';
+
+/**
+ * DEV-03: the code on a held change whose creator was allowed to make it when it was made, but has
+ * since been deactivated or lost the role. A manager approves or refuses it.
+ */
+export const CREATOR_CHANGED = 'CREATOR_CHANGED';
+
 /**
  * What became of one uploaded change.
  * - applied: written through the domain service. A code, when present, is a flag on an applied
  *   change (FEATURE_NOT_IN_PLAN), not a refusal.
  * - duplicate: this opId was uploaded before; nothing was done again.
- * - held: from a revoked device, made before it was revoked: accepted, flagged "from revoked device"
- *   and kept for a manager to review, not applied (DEV-02).
+ * - held: accepted and kept for a manager to review, not applied: from a revoked device and made
+ *   before it was revoked (FROM_REVOKED_DEVICE, DEV-02), or made by someone who has since been
+ *   deactivated or lost the role (CREATOR_CHANGED, DEV-03).
  * - rejected: refused with a reason; the device keeps it in "needs attention" (DEV-09).
  */
 export const syncUploadResult = z.object({
@@ -76,3 +106,28 @@ export const syncUploadResponse = z.object({
   deviceRevoked: z.boolean(),
 });
 export type SyncUploadResponse = z.infer<typeof syncUploadResponse>;
+
+/**
+ * DEV-09 (CTO decision, 18 Dec 2026): an uploaded change the server held or refused, listed under
+ * "Needs attention" on the web back office for the station's managers. Fed by the upload journal.
+ */
+export const syncAttentionItem = z.object({
+  id: z.uuid(),
+  deviceId: z.uuid(),
+  deviceName: z.string(),
+  stationId: z.uuid(),
+  stationName: z.string(),
+  table: z.string(),
+  recordId: z.string(),
+  status: z.enum(['held', 'rejected']),
+  code: z.string().nullable(),
+  reason: z.string().nullable(),
+  /** Who made it on the device, and their name when they are a member. */
+  createdBy: z.uuid().nullable(),
+  createdByName: z.string().nullable(),
+  /** When it was made (device time, corrected per DEV-04) and when the server received it. */
+  createdAt: z.iso.datetime(),
+  receivedAt: z.iso.datetime(),
+  fromRevokedDevice: z.boolean(),
+});
+export type SyncAttentionItem = z.infer<typeof syncAttentionItem>;

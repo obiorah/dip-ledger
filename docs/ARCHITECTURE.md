@@ -128,10 +128,18 @@ gauge_readings.
 5. Server is the authority for totals: shift results, wet stock, stock on hand and credit balances are
    recomputed on the server from synced records (BR-CRD-06). Device values are previews.
 6. Rejected uploads are kept on the device in a "needs attention" list with the server's reason and reported to
-   the manager (DEV-09). Never drop a record silently.
+   the manager (DEV-09). Never drop a record silently. The manager's notice is the web back office page
+   "Needs attention" (`GET /sync/attention`), read from `sync_uploads`: held and refused uploads at the stations
+   where the user holds `device.register` (CTO decision, 18 Dec 2026). Push notifications come later.
 7. Business logic that the device and server both need (shift maths, wet stock, pricing, credit checks) lives in
    `packages/domain` and is imported by both. Do not duplicate formulas.
-8. Device clock: record offset at each sync; use corrected time for price effective times (DEV-04).
+8. Device clock (DEV-04): `POST /sync/token` takes `{deviceTime}` and answers with `serverTime`. The server
+   stores `devices.last_synced_at` (also touched by uploads) and `devices.clock_offset_ms` (server minus device),
+   shown on the web Devices page (DEV-S3). The app works out its own offset from the round-trip midpoint
+   (`clockOffsetMs` in `packages/domain`), keeps it in the local-only `device_clock` table, warns on the home
+   screen beyond 5 minutes (`CLOCK_WARNING_MS`), and stamps every change's `createdAt` with
+   `correctedTime(deviceNow, offset)`. Price effective times and other time-based rules use `correctedTime`
+   too (BR-PRC-02).
 9. Implementation (DEV-02, ADR 0003):
    - PowerSync replicates the tables in the `powersync` publication as the `powersync_replicator` role
      (REPLICATION, BYPASSRLS, SELECT on published tables only). `infra/powersync/sync-config.yaml` uses Sync
@@ -149,7 +157,9 @@ gauge_readings.
     `{opId, createdAt, createdBy}`. The person who made a record is its audit actor (`audit_log.user_id`), even
     when someone else's session uploads it; `audit_log.uploaded_by` records the uploader and `device_id` the
     device. The upload checks the **creator's** permissions, and only accepts a creator who has signed in on that
-    device before. A refused record goes to the device's local-only `needs_attention` table before its batch is
+    device before. The permissions are the roles the creator held at `createdAt` (CTO decision, 18 Dec 2026):
+    not allowed then, the record is rejected; allowed then but deactivated or without the role now, it is
+    held (`CREATOR_CHANGED`) for a manager to approve. A refused record goes to the device's local-only `needs_attention` table before its batch is
     marked done.
 11. Station app (`apps/station/src/sync`): `LocalSync` is the screens' view of the local database. `save()`
     resolves only after the SQLite commit. The app syncs while someone is signed in (locking keeps syncing) and

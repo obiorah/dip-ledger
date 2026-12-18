@@ -112,8 +112,10 @@ export async function createWorld(
       const assignmentIds: string[] = [];
       for (const role of roles) {
         const result = await admin.query<{ id: string }>(
-          `INSERT INTO role_assignments (tenant_id, membership_id, role, station_id)
-           VALUES ($1, $2, $3, $4) RETURNING id`,
+          // Granted a month ago, so records the tests backdate were made while the role was held
+          // (DEV-03 checks the creator's roles when the record was made).
+          `INSERT INTO role_assignments (tenant_id, membership_id, role, station_id, created_at)
+           VALUES ($1, $2, $3, $4, now() - interval '30 days') RETURNING id`,
           [tenantId, membershipId, role.role, role.stationId],
         );
         assignmentIds.push(result.rows[0]!.id);

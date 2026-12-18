@@ -197,6 +197,8 @@ export class DeviceRegistrationService {
           stationName: stations.name,
           createdAt: devices.createdAt,
           revokedAt: devices.revokedAt,
+          lastSyncedAt: devices.lastSyncedAt,
+          clockOffsetMs: devices.clockOffsetMs,
         })
         .from(devices)
         .innerJoin(stations, eq(stations.id, devices.stationId))
@@ -208,6 +210,7 @@ export class DeviceRegistrationService {
         ...row,
         createdAt: row.createdAt.toISOString(),
         revokedAt: row.revokedAt?.toISOString() ?? null,
+        lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null,
       }));
   }
 

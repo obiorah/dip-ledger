@@ -50,7 +50,8 @@ export interface StationApi {
   changePin(token: string, currentPin: string, newPin: string): Promise<void>;
   signOut(token: string): Promise<void>;
   /** DEV-02: a PowerSync token for the signed-in staff member, with the plan's features. */
-  syncToken(token: string): Promise<SyncToken>;
+  /** DEV-04: `deviceTime` is the device clock when it asked, for the server to record its offset. */
+  syncToken(token: string, deviceTime?: string): Promise<SyncToken>;
   /**
    * DEV-03 / DEV-05: uploads queued changes as the signed-in staff member, or, with only the device
    * credential, a removed device's last upload (DEV-02).
@@ -119,8 +120,10 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
         { authorization: `Bearer ${token}` },
       );
     },
-    async syncToken(token) {
-      const response = await call('/sync/token', {}, { authorization: `Bearer ${token}` });
+    async syncToken(token, deviceTime) {
+      const response = await call('/sync/token', deviceTime ? { deviceTime } : {}, {
+        authorization: `Bearer ${token}`,
+      });
       return (await response.json()) as SyncToken;
     },
     async syncUpload(auth, entries) {

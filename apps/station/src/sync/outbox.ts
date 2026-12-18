@@ -1,4 +1,5 @@
 import type { SyncUploadEntry, SyncUploadResponse } from '@dip-ledger/contracts';
+import { correctedTime } from '@dip-ledger/domain';
 
 // DEV-03 / DEV-05 / DEV-09: what the app does with its local queue of changes, apart from the
 // database itself, so it can be tested without native SQLite.
@@ -7,7 +8,7 @@ import type { SyncUploadEntry, SyncUploadResponse } from '@dip-ledger/contracts'
 export interface ChangeMetadata {
   /** Stable across retries: the server applies a change once per opId (DEV-05). */
   opId: string;
-  /** Device time, ISO 8601 with offset. */
+  /** When it was made: device time corrected with the last known clock offset (DEV-04), ISO 8601. */
   createdAt: string;
   /** The staff member signed in when it was made: the audit actor (DEV-03). */
   createdBy: string;
@@ -36,8 +37,21 @@ export interface AttentionItem {
   data: string;
 }
 
-export function newMetadata(createdBy: string, now: Date, opId: string): ChangeMetadata {
-  return { opId, createdAt: now.toISOString(), createdBy };
+/**
+ * DEV-04: a change is stamped with server-corrected time (the device clock plus its offset from the
+ * last sync), so time-based rules on the server see when it really happened.
+ */
+export function newMetadata(
+  createdBy: string,
+  deviceNow: Date,
+  opId: string,
+  clockOffsetMs: number | null = null,
+): ChangeMetadata {
+  return {
+    opId,
+    createdAt: new Date(correctedTime(deviceNow.getTime(), clockOffsetMs)).toISOString(),
+    createdBy,
+  };
 }
 
 /**

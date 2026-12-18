@@ -11,6 +11,7 @@ import type { StaffSession, StationApi } from '../api';
 import { NetworkError } from '../api';
 import type { LocalSync, SyncSnapshot } from './local-sync';
 import { EMPTY_SNAPSHOT } from './local-sync';
+import { fetchTokenAndClock } from './clock';
 import {
   attentionFrom,
   insertStatement,
@@ -55,7 +56,15 @@ const needs_attention = new Table(
   { localOnly: true },
 );
 
-export const schema = new Schema({ tenants, stations, needs_attention });
+/** DEV-04: the device clock's offset from server time at the last sync. One row; local only. */
+const device_clock = new Table(
+  { offset_ms: column.integer, checked_at: column.text },
+  { localOnly: true },
+);
+
+export const schema = new Schema({ tenants, stations, needs_attention, device_clock });
+
+const CLOCK_ROW = 'clock';
 
 /** Tables the app may write, and their columns (checked by insertStatement). None until P1.3. */
 const WRITABLE: Record<string, readonly string[]> = {};
@@ -121,11 +130,33 @@ async function uploadQueue(
 export function createPowerSyncLocal(api: StationApi): LocalSync {
   const db = new PowerSyncDatabase({ schema, database: { dbFilename: 'dipledger-station.db' } });
   let session: StaffSession | null = null;
+  /** DEV-04: the last known clock offset; undefined until read from the local table. */
+  let offsetMs: number | null | undefined;
+  const knownOffset = async (): Promise<number | null> => {
+    if (offsetMs === undefined) {
+      const row = await db.getOptional<{ offset_ms: number }>(
+        'SELECT offset_ms FROM device_clock WHERE id = ?',
+        [CLOCK_ROW],
+      );
+      offsetMs = row?.offset_ms ?? null;
+    }
+    return offsetMs;
+  };
 
   const connector: PowerSyncBackendConnector = {
     async fetchCredentials() {
       if (!session) return null;
-      const token = await api.syncToken(session.token);
+      const { token, clockOffsetMs } = await fetchTokenAndClock(api, session.token);
+      offsetMs = clockOffsetMs;
+      // Local-only tables are views with triggers: replace the row by deleting it first.
+      await db.writeTransaction(async (tx) => {
+        await tx.execute('DELETE FROM device_clock WHERE id = ?', [CLOCK_ROW]);
+        await tx.execute('INSERT INTO device_clock (id, offset_ms, checked_at) VALUES (?, ?, ?)', [
+          CLOCK_ROW,
+          clockOffsetMs,
+          token.serverTime,
+        ]);
+      });
       return { endpoint: token.endpoint, token: token.token };
     },
     async uploadData(database) {
@@ -148,6 +179,10 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       data: string;
     }>('SELECT * FROM needs_attention ORDER BY created_at');
     const station = await db.getOptional<{ name: string }>('SELECT name FROM stations LIMIT 1');
+    const clock = await db.getOptional<{ offset_ms: number }>(
+      'SELECT offset_ms FROM device_clock WHERE id = ?',
+      [CLOCK_ROW],
+    );
     return {
       connected: status.connected,
       lastSyncedAt: status.lastSyncedAt?.toISOString() ?? null,
@@ -163,6 +198,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         data: row.data,
       })),
       stationName: station?.name ?? null,
+      clockOffsetMs: clock?.offset_ms ?? null,
     };
   };
 
@@ -181,7 +217,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         table,
         id,
         values,
-        newMetadata(createdBy, new Date(), randomId()),
+        newMetadata(createdBy, new Date(), randomId(), await knownOffset()),
       );
       // Committed to SQLite before this resolves (DEV-03).
       await db.writeTransaction((tx) => tx.execute(sql, params));
@@ -198,6 +234,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         }
       }
       await db.disconnectAndClear({ clearLocal: true });
+      offsetMs = undefined;
     },
     watch(onChange) {
       let live = true;
@@ -212,7 +249,10 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       const abort = new AbortController();
       db.onChangeWithCallback(
         { onChange: emit },
-        { tables: ['ps_crud', 'needs_attention', 'stations'], signal: abort.signal },
+        {
+          tables: ['ps_crud', 'needs_attention', 'stations', 'device_clock'],
+          signal: abort.signal,
+        },
       );
       return () => {
         live = false;

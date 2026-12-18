@@ -55,6 +55,7 @@ describe('ROLE-06 showing only what the user may do', () => {
     expect(PAGES.filter((page) => can(manager, page.permission)).map((page) => page.href)).toEqual([
       '/staff',
       '/devices',
+      '/attention',
     ]);
   });
 

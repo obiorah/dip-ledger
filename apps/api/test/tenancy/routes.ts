@@ -568,6 +568,28 @@ export const ROUTES: Record<string, RouteEntry> = {
     },
   },
 
+  'GET /sync/attention': {
+    access: 'tenant',
+    // B has a refused upload; A's owner sees none of it.
+    crossTenant: async (env) => {
+      await withClient(env.adminUrl, (admin) =>
+        admin.query(
+          `INSERT INTO sync_uploads (tenant_id, device_id, op_id, op, table_name, record_id, payload,
+             client_created_at, created_by, status, code, reason)
+           VALUES ($1, $2, $3, 'PUT', 'probe', $4, '{}', now(), $5, 'rejected', 'PERMISSION_DENIED', 'x')`,
+          [
+            env.b.tenantId,
+            env.b.device.id,
+            `cross-tenant-attention-${Date.now()}`,
+            env.b.stationId,
+            env.b.attendant.userId,
+          ],
+        ),
+      );
+      return clean(await env.ownerA.get('/sync/attention'), env.b, 'GET /sync/attention');
+    },
+  },
+
   'POST /sync/upload': {
     access: 'tenant',
     // A's device journals into A only, and a credential pairing A's tenant with B's device is

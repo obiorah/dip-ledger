@@ -71,6 +71,13 @@
       "when": 1797552388434,
       "tag": "0009_platform_ai_cap_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797616934939,
+      "tag": "0010_device_clock_offset",
+      "breakpoints": true
     }
   ]
 }
