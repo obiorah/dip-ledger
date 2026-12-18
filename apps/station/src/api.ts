@@ -1,4 +1,10 @@
-import { DEVICE_REVOKED, type RegisteredDevice } from '@dip-ledger/contracts';
+import {
+  DEVICE_REVOKED,
+  type RegisteredDevice,
+  type SyncToken,
+  type SyncUploadEntry,
+  type SyncUploadResponse,
+} from '@dip-ledger/contracts';
 
 // The station app's calls to the API (DEV-01, PLT-05, PLT-06). Every URL comes from configuration.
 
@@ -6,6 +12,8 @@ import { DEVICE_REVOKED, type RegisteredDevice } from '@dip-ledger/contracts';
 export interface StaffSession {
   token: string;
   expiresAt: string;
+  /** DEV-03: named as the creator of what this person records on the device. */
+  userId: string;
   staffNumber: string;
   name: string;
   /** PLT-06: the PIN must be changed before anything else. */
@@ -41,6 +49,16 @@ export interface StationApi {
   redeemInvite(credential: string, code: string, pin: string): Promise<StaffSession>;
   changePin(token: string, currentPin: string, newPin: string): Promise<void>;
   signOut(token: string): Promise<void>;
+  /** DEV-02: a PowerSync token for the signed-in staff member, with the plan's features. */
+  syncToken(token: string): Promise<SyncToken>;
+  /**
+   * DEV-03 / DEV-05: uploads queued changes as the signed-in staff member, or, with only the device
+   * credential, a removed device's last upload (DEV-02).
+   */
+  syncUpload(
+    auth: { token: string } | { credential: string },
+    entries: SyncUploadEntry[],
+  ): Promise<SyncUploadResponse>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -100,6 +118,18 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
         { currentPin, newPin },
         { authorization: `Bearer ${token}` },
       );
+    },
+    async syncToken(token) {
+      const response = await call('/sync/token', {}, { authorization: `Bearer ${token}` });
+      return (await response.json()) as SyncToken;
+    },
+    async syncUpload(auth, entries) {
+      const headers: Record<string, string> =
+        'token' in auth
+          ? { authorization: `Bearer ${auth.token}` }
+          : { 'x-device-credential': auth.credential };
+      const response = await call('/sync/upload', { entries }, headers);
+      return (await response.json()) as SyncUploadResponse;
     },
     async signOut(token) {
       // Best effort: the session also ends on the server after 12 hours.

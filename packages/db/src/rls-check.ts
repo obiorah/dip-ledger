@@ -55,7 +55,11 @@ export const READ_ONLY_TABLES = [
 ];
 
 /** Append-only tables (ARCHITECTURE rule 6, PLT-12): no UPDATE, DELETE or TRUNCATE for app_user. */
-export const APPEND_ONLY_TABLES = ['audit_log', 'platform_ai_cap_versions'];
+export const APPEND_ONLY_TABLES = [
+  'audit_log',
+  'platform_ai_cap_versions',
+  'device_entitlement_syncs',
+];
 
 /**
  * The only policies allowed besides tenant_isolation, each read-only and each active only when no

@@ -1,13 +1,14 @@
 // DEV-02 only registered, non-revoked devices sync or upload; DEV-05 idempotent uploads; DEV-09
 // refused uploads are kept with their reason. The PowerSync token and its signing key (ADR 0003).
-import { createPublicKey, verify } from 'node:crypto';
+import { createPublicKey, randomUUID, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { DEVICE_REVOKED, type SyncUploadEntry } from '@dip-ledger/contracts';
+import { DEVICE_REVOKED, FEATURE_NOT_IN_PLAN, type SyncUploadEntry } from '@dip-ledger/contracts';
 import { auditLog, type TenantTx } from '@dip-ledger/db';
 import { withClient } from '@dip-ledger/db/testing';
 import {
+  auditActorFor,
   SyncHandlerRegistry,
   SyncRejection,
   type SyncContext,
@@ -37,11 +38,14 @@ beforeAll(async () => {
   // its write was rolled back.
   const probe = async (tx: TenantTx, entry: SyncUploadEntry, context: SyncContext) => {
     applied.push(entry.opId);
+    const actor = auditActorFor(context);
     await tx.insert(auditLog).values({
-      tenantId: context.tenantId,
-      userId: context.userId,
-      deviceId: context.deviceId,
+      tenantId: actor.tenantId,
+      userId: actor.userId,
+      deviceId: actor.deviceId,
+      uploadedBy: actor.uploadedBy,
       stationId: context.stationId,
+      deviceAt: context.deviceAt,
       action: `probe.${entry.opId}`,
       entityType: 'probe',
     });
@@ -50,12 +54,18 @@ beforeAll(async () => {
   };
   registry.register('probe', { permission: 'fuel.sale.record', apply: probe });
   registry.register('probe_managers', { permission: 'device.revoke', apply: probe });
+  registry.register('probe_mart', {
+    permission: 'fuel.sale.record',
+    entitlement: 'mart.pos',
+    apply: probe,
+  });
 });
 
 afterAll(() => app?.close());
 
 let ops = 0;
-function entry(overrides: Partial<SyncUploadEntry> = {}): SyncUploadEntry {
+/** A change made on the world's device; by default the attendant made it, just now. */
+function entry(world: World, overrides: Partial<SyncUploadEntry> = {}): SyncUploadEntry {
   return {
     opId: `op-${Date.now()}-${++ops}`,
     op: 'PUT',
@@ -63,6 +73,7 @@ function entry(overrides: Partial<SyncUploadEntry> = {}): SyncUploadEntry {
     id: `rec-${ops}`,
     data: {},
     createdAt: new Date().toISOString(),
+    createdBy: world.attendant.userId,
     ...overrides,
   };
 }
@@ -113,8 +124,14 @@ describe('sync token (DEV-02, DEV-08)', () => {
     const device = await deviceClient(baseUrl, world, world.attendant);
     const response = await device.post('/sync/token');
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { token: string; expiresAt: string; endpoint: string };
+    const body = (await response.json()) as {
+      token: string;
+      expiresAt: string;
+      endpoint: string;
+      features: Record<string, boolean>;
+    };
     expect(body.endpoint).toBe(process.env.SYNC_URL);
+    expect(body.features).toMatchObject({ 'forecourt.shifts': true, 'mart.pos': true });
 
     const [header, payload, signature] = body.token.split('.') as [string, string, string];
     const decode = (part: string) => JSON.parse(Buffer.from(part, 'base64url').toString());
@@ -148,7 +165,7 @@ describe('sync token (DEV-02, DEV-08)', () => {
     const response = await web.post('/sync/token');
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ code: 'DEVICE_ONLY' });
-    expect((await upload(web, [entry()])).status).toBe(403);
+    expect((await upload(web, [entry(world)])).status).toBe(403);
   });
 });
 
@@ -181,8 +198,8 @@ describe('removed devices (DEV-02)', () => {
   it('DEV-02 accepts and flags records a removed device made before removal, refuses later ones, and applies neither', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-held' });
     await revoke(world, "now() - interval '1 hour'");
-    const before = entry({ createdAt: new Date(Date.now() - 2 * 3600_000).toISOString() });
-    const after = entry({ createdAt: new Date(Date.now() - 1800_000).toISOString() });
+    const before = entry(world, { createdAt: new Date(Date.now() - 2 * 3600_000).toISOString() });
+    const after = entry(world, { createdAt: new Date(Date.now() - 1800_000).toISOString() });
 
     const response = await credentialClient(world).post('/sync/upload', {
       entries: [before, after],
@@ -224,14 +241,16 @@ describe('removed devices (DEV-02)', () => {
 
   it('DEV-02 refuses uploads with no session or a wrong device secret', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-unregistered' });
-    expect((await client(baseUrl).post('/sync/upload', { entries: [entry()] })).status).toBe(401);
+    expect((await client(baseUrl).post('/sync/upload', { entries: [entry(world)] })).status).toBe(
+      401,
+    );
     // A live device still needs a signed-in staff member: the credential alone is not enough.
     expect(
-      (await credentialClient(world).post('/sync/upload', { entries: [entry()] })).status,
+      (await credentialClient(world).post('/sync/upload', { entries: [entry(world)] })).status,
     ).toBe(401);
     await revoke(world);
     const wrong = credentialClient(world, `${world.tenantId}.${world.device.id}.not-the-secret`);
-    expect((await wrong.post('/sync/upload', { entries: [entry()] })).status).toBe(401);
+    expect((await wrong.post('/sync/upload', { entries: [entry(world)] })).status).toBe(401);
     expect(await journal(world)).toEqual([]);
   });
 });
@@ -240,7 +259,7 @@ describe('uploads from a registered device (DEV-05, DEV-09)', () => {
   it('DEV-05 applies an uploaded change once, however often it is re-uploaded', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-once' });
     const device = await deviceClient(baseUrl, world, world.attendant);
-    const change = entry();
+    const change = entry(world);
     const first = await upload(device, [change]);
     expect(first).toEqual({
       status: 200,
@@ -264,10 +283,10 @@ describe('uploads from a registered device (DEV-05, DEV-09)', () => {
   it('DEV-09 keeps a refused change with its reason, rolls back its writes and applies the rest of the batch', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-refused' });
     const device = await deviceClient(baseUrl, world, world.attendant);
-    const refused = entry({ data: { reject: true } });
-    const unknown = entry({ table: 'no_such_table' });
-    const forbidden = entry({ table: 'probe_managers' });
-    const fine = entry();
+    const refused = entry(world, { data: { reject: true } });
+    const unknown = entry(world, { table: 'no_such_table' });
+    const forbidden = entry(world, { table: 'probe_managers' });
+    const fine = entry(world);
     const { body } = await upload(device, [refused, unknown, forbidden, fine]);
     expect(body.results).toEqual([
       {
@@ -299,7 +318,7 @@ describe('uploads from a registered device (DEV-05, DEV-09)', () => {
   it('DEV-02 lets a manager at the station apply what an attendant may not', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-manager' });
     const device = await deviceClient(baseUrl, world, world.manager);
-    const change = entry({ table: 'probe_managers' });
+    const change = entry(world, { table: 'probe_managers', createdBy: world.manager.userId });
     expect((await upload(device, [change])).body.results).toEqual([
       { opId: change.opId, status: 'applied' },
     ]);
@@ -310,6 +329,189 @@ describe('uploads from a registered device (DEV-05, DEV-09)', () => {
     const device = await deviceClient(baseUrl, world, world.attendant);
     expect((await device.post('/sync/upload', { entries: [] })).status).toBe(400);
     expect((await device.post('/sync/upload', { entries: [{ opId: 'x' }] })).status).toBe(400);
+  });
+});
+
+async function auditFor(world: World, opId: string) {
+  return withClient(adminUrl, async (admin) => {
+    const result = await admin.query(
+      `SELECT user_id, uploaded_by, device_id, device_at FROM audit_log
+       WHERE tenant_id = $1 AND action = $2`,
+      [world.tenantId, `probe.${opId}`],
+    );
+    return result.rows;
+  });
+}
+
+describe('records made offline (DEV-03)', () => {
+  it('DEV-03 names the creator as the actor and records the uploader and the device', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-creator' });
+    // The attendant signs in on the device and makes a record; it uploads once the manager has
+    // taken over the device.
+    await deviceClient(baseUrl, world, world.attendant);
+    const madeAt = new Date(Date.now() - 3600_000);
+    const change = entry(world, { createdAt: madeAt.toISOString() });
+    const manager = await deviceClient(baseUrl, world, world.manager);
+    expect((await upload(manager, [change])).body.results).toEqual([
+      { opId: change.opId, status: 'applied' },
+    ]);
+    expect(await auditFor(world, change.opId)).toEqual([
+      {
+        user_id: world.attendant.userId,
+        uploaded_by: world.manager.userId,
+        device_id: world.device.id,
+        device_at: madeAt,
+      },
+    ]);
+    const [row] = await withClient(adminUrl, (admin) =>
+      admin
+        .query(`SELECT user_id, created_by FROM sync_uploads WHERE op_id = $1`, [change.opId])
+        .then((r) => r.rows),
+    );
+    expect(row).toEqual({ user_id: world.manager.userId, created_by: world.attendant.userId });
+  });
+
+  it("DEV-03 checks the creator's permission, not the uploader's", async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-creator-perm' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const manager = await deviceClient(baseUrl, world, world.manager);
+    // A manager may do this; the attendant who made it may not.
+    const change = entry(world, { table: 'probe_managers' });
+    expect((await upload(manager, [change])).body.results).toEqual([
+      expect.objectContaining({ opId: change.opId, status: 'rejected', code: 'PERMISSION_DENIED' }),
+    ]);
+    expect(applied).not.toContain(change.opId);
+  });
+
+  it('DEV-03 refuses a record naming someone who never signed in on this device', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-creator-unknown' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    // The owner exists in the tenant but has never used this device; a stranger is not a member.
+    const owner = entry(world, { createdBy: world.owner.userId });
+    const stranger = entry(world, { createdBy: '0193f5d2-0000-4000-8000-0000000000ff' });
+    expect((await upload(device, [owner, stranger])).body.results).toEqual([
+      expect.objectContaining({ opId: owner.opId, status: 'rejected', code: 'UNKNOWN_CREATOR' }),
+      expect.objectContaining({ opId: stranger.opId, status: 'rejected', code: 'UNKNOWN_CREATOR' }),
+    ]);
+    expect(await probeRows(world)).toEqual([]);
+  });
+
+  it('DEV-02 keeps the creator on a record from a removed device', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-revoked-creator' });
+    await revoke(world, "now() - interval '1 hour'");
+    const before = entry(world, { createdAt: new Date(Date.now() - 2 * 3600_000).toISOString() });
+    await credentialClient(world).post('/sync/upload', { entries: [before] });
+    const [row] = await withClient(adminUrl, (admin) =>
+      admin
+        .query(`SELECT user_id, created_by FROM sync_uploads WHERE op_id = $1`, [before.opId])
+        .then((r) => r.rows),
+    );
+    expect(row).toEqual({ user_id: null, created_by: world.attendant.userId });
+  });
+});
+
+/** Moves the tenant to a new Starter version with mart.pos switched on or off. */
+async function martInPlan(world: World, enabled: boolean) {
+  await withClient(adminUrl, async (admin) => {
+    const version = randomUUID();
+    await admin.query(
+      `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
+       VALUES ($1, '00000000-0000-4000-8000-000000000001',
+               (SELECT max(version) + 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
+      [version],
+    );
+    await admin.query(
+      `INSERT INTO plan_version_features (plan_version_id, feature_key, enabled)
+       VALUES ($1, 'forecourt.shifts', true), ($1, 'mart.pos', $2)`,
+      [version, enabled],
+    );
+    await admin.query('UPDATE subscriptions SET plan_version_id = $1 WHERE tenant_id = $2', [
+      version,
+      world.tenantId,
+    ]);
+  });
+}
+
+async function handOvers(world: World) {
+  return withClient(adminUrl, async (admin) => {
+    const result = await admin.query<{ mart: boolean }>(
+      `SELECT (features ->> 'mart.pos')::boolean AS mart FROM device_entitlement_syncs
+       WHERE tenant_id = $1 AND device_id = $2 ORDER BY synced_at`,
+      [world.tenantId, world.device.id],
+    );
+    return result.rows.map((row) => row.mart);
+  });
+}
+
+describe('a feature removed from the plan (BR-SUB-09, BIL-08)', () => {
+  it('BR-SUB-09 applies and flags a record made before the device was shown the removal, and refuses one made after', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-feature-off' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    await martInPlan(world, true);
+    expect((await device.post('/sync/token')).status).toBe(200);
+    // Asking again with nothing changed records nothing new.
+    expect((await device.post('/sync/token')).status).toBe(200);
+    expect(await handOvers(world)).toEqual([true]);
+
+    // The plan drops the mart while the device is offline: what it makes meanwhile still counts.
+    await martInPlan(world, false);
+    const offline = entry(world, { table: 'probe_mart' });
+    expect((await upload(device, [offline])).body.results).toEqual([
+      expect.objectContaining({
+        opId: offline.opId,
+        status: 'applied',
+        code: FEATURE_NOT_IN_PLAN,
+      }),
+    ]);
+    expect(await probeRows(world)).toEqual([`probe.${offline.opId}`]);
+
+    // The device reconnects and is shown the removal.
+    const token = await device.post('/sync/token');
+    expect(((await token.json()) as { features: Record<string, boolean> }).features).toMatchObject({
+      'mart.pos': false,
+    });
+    expect(await handOvers(world)).toEqual([true, false]);
+    const earlier = entry(world, {
+      table: 'probe_mart',
+      createdAt: new Date(Date.now() - 3600_000).toISOString(),
+    });
+    const later = entry(world, {
+      table: 'probe_mart',
+      createdAt: new Date(Date.now() + 5000).toISOString(),
+    });
+    expect((await upload(device, [earlier, later])).body.results).toEqual([
+      expect.objectContaining({ opId: earlier.opId, status: 'applied', code: FEATURE_NOT_IN_PLAN }),
+      expect.objectContaining({ opId: later.opId, status: 'rejected', code: FEATURE_NOT_IN_PLAN }),
+    ]);
+    expect(applied).not.toContain(later.opId);
+    const flagged = await journal(world);
+    expect(flagged.filter((row) => row.code === FEATURE_NOT_IN_PLAN)).toHaveLength(3);
+
+    // Back in the plan, then out again: only the latest removal counts.
+    await martInPlan(world, true);
+    await device.post('/sync/token');
+    await martInPlan(world, false);
+    const again = entry(world, { table: 'probe_mart' });
+    expect((await upload(device, [again])).body.results).toEqual([
+      expect.objectContaining({ opId: again.opId, status: 'applied', code: FEATURE_NOT_IN_PLAN }),
+    ]);
+  });
+
+  it('BR-SUB-09 the hand-over log is append-only', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-handover-log' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    await device.post('/sync/token');
+    const refused = (statement: string) =>
+      withClient(adminUrl, (admin) =>
+        admin.query(statement).then(
+          () => 'allowed',
+          (error: Error) => error.message,
+        ),
+      );
+    expect(await refused('UPDATE device_entitlement_syncs SET features = features')).toContain(
+      'append-only',
+    );
+    expect(await refused('DELETE FROM device_entitlement_syncs')).toContain('append-only');
   });
 });
 

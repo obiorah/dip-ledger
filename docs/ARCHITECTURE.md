@@ -143,7 +143,18 @@ gauge_readings.
      `SyncRejection` marks the change rejected and keeps its reason.
    - A removed device gets `401 DEVICE_REVOKED` on any call, and the app wipes its tenant data. Its upload
      works without a session: changes made before removal are held and flagged `from_revoked_device`, and
-     later ones are rejected. Neither kind is applied.
+     later ones are rejected. Neither kind is applied. Held records wait for a manager's approval (CTO decision,
+     18 Dec 2026).
+10. Queued records and the audit trail (DEV-03, ADR 0004): every local change carries PowerSync `_metadata`
+    `{opId, createdAt, createdBy}`. The person who made a record is its audit actor (`audit_log.user_id`), even
+    when someone else's session uploads it; `audit_log.uploaded_by` records the uploader and `device_id` the
+    device. The upload checks the **creator's** permissions, and only accepts a creator who has signed in on that
+    device before. A refused record goes to the device's local-only `needs_attention` table before its batch is
+    marked done.
+11. Station app (`apps/station/src/sync`): `LocalSync` is the screens' view of the local database. `save()`
+    resolves only after the SQLite commit. The app syncs while someone is signed in (locking keeps syncing) and
+    disconnects at sign-out; queued changes stay for the next person. On `DEVICE_REVOKED` it makes one last
+    upload with the device credential, then `disconnectAndClear`.
 
 ## Plans and entitlements (PRD BIL-01, BIL-08, BIL-12 to 14, ADM-05, ADM-10 to ADM-12, BR-SUB-04 to 11)
 
@@ -162,8 +173,12 @@ gauge_readings.
   creates), taking the platform-wide value from append-only `platform_ai_cap_versions`. Which version applies to a
   subscription follows BR-SUB-07/08 and is resolved by `platformAiCapFor` in `packages/domain`; with no version set
   the cap is 0.
-- Devices receive effective entitlements in the tenant bucket at sync. Uploads for a feature removed while the device
-  was offline are accepted and flagged, never dropped (BR-SUB-09). Removed features become read-only, never deleted.
+- Devices receive effective entitlements at sync. Uploads for a feature removed while the device was offline are
+  accepted and flagged, never dropped (BR-SUB-09). Removed features become read-only, never deleted.
+- What the device has been shown (BR-SUB-09, ADR 0004): `POST /sync/token` returns the tenant's `features`, and
+  writes a row to append-only `device_entitlement_syncs` whenever they differ from that device's last row. A
+  record for a feature the plan no longer includes is **applied and flagged `FEATURE_NOT_IN_PLAN`** if it was made
+  before the first hand-over that showed the removal, and **rejected** with that code if it was made after.
 
 ## AI rules (PRD BR-AI, AI2, AI3, NFR-22 to 24)
 

@@ -12,6 +12,11 @@ export const syncToken = z.object({
   expiresAt: z.iso.datetime(),
   /** The PowerSync service URL (SYNC_URL). */
   endpoint: z.string(),
+  /**
+   * BIL-08: the tenant's feature switches now. The device keeps them to show only what the plan
+   * includes; the server records each change it hands over (BR-SUB-09).
+   */
+  features: z.record(z.string(), z.boolean()),
 });
 export type SyncToken = z.infer<typeof syncToken>;
 
@@ -29,6 +34,11 @@ export const syncUploadEntry = z.object({
   data: z.record(z.string(), z.unknown()).default({}),
   /** Device time the change was made; decides whether a revoked device's record is accepted (DEV-02). */
   createdAt: z.iso.datetime({ offset: true }),
+  /**
+   * DEV-03: the user id of the staff member signed in on the device when the change was made. The
+   * audit entry names them as the actor, with the uploader and the device beside them.
+   */
+  createdBy: z.uuid(),
 });
 export type SyncUploadEntry = z.infer<typeof syncUploadEntry>;
 
@@ -38,8 +48,15 @@ export const syncUploadInput = z.object({
 export type SyncUploadInput = z.infer<typeof syncUploadInput>;
 
 /**
+ * BR-SUB-09: the code on an applied change for a feature the plan no longer includes, made before the
+ * device was shown the removal.
+ */
+export const FEATURE_NOT_IN_PLAN = 'FEATURE_NOT_IN_PLAN';
+
+/**
  * What became of one uploaded change.
- * - applied: written through the domain service.
+ * - applied: written through the domain service. A code, when present, is a flag on an applied
+ *   change (FEATURE_NOT_IN_PLAN), not a refusal.
  * - duplicate: this opId was uploaded before; nothing was done again.
  * - held: from a revoked device, made before it was revoked: accepted, flagged "from revoked device"
  *   and kept for a manager to review, not applied (DEV-02).

@@ -14,6 +14,11 @@ export const auditLog = pgTable(
     /** null when the system did it (jobs, webhooks). */
     userId: uuid('user_id'),
     deviceId: uuid('device_id'),
+    /**
+     * DEV-03: for a record made offline, the staff member signed in when it was uploaded. user_id is
+     * whoever made it. null when it was not uploaded from a queue.
+     */
+    uploadedBy: uuid('uploaded_by'),
     /** For filtering by station (PLT-13) and limiting a station manager to their stations. */
     stationId: uuid('station_id'),
     action: text('action').notNull(),

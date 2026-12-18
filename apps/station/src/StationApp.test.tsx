@@ -6,6 +6,7 @@ import { memoryDeviceStore } from './device-store';
 import { idleFor } from './idle';
 import type { QrScanner } from './screens/RegisterScreen';
 import { StationApp } from './StationApp';
+import { memoryLocalSync } from './sync/local-sync';
 
 const DEVICE: RegisteredDevice = {
   tenantId: '0193f5d2-0000-4000-8000-000000000001',
@@ -19,6 +20,7 @@ const DEVICE: RegisteredDevice = {
 
 const SESSION: StaffSession = {
   token: 'token-1',
+  userId: '0193f5d2-0000-4000-8000-000000000004',
   expiresAt: '2026-12-17T10:00:00.000Z',
   staffNumber: '0003',
   name: 'Bisi Ade',
@@ -33,6 +35,13 @@ function fakeApi(overrides: Partial<StationApi> = {}): jest.Mocked<StationApi> {
     redeemInvite: jest.fn(async () => ({ ...SESSION, staffNumber: '0007', name: 'Chidi Okafor' })),
     changePin: jest.fn(async () => undefined),
     signOut: jest.fn(async () => undefined),
+    syncToken: jest.fn(async () => ({
+      token: 'sync-token',
+      endpoint: 'http://localhost:8080',
+      expiresAt: '2026-12-17T10:05:00.000Z',
+      features: {},
+    })),
+    syncUpload: jest.fn(async () => ({ results: [], deviceRevoked: false })),
     ...overrides,
   } as jest.Mocked<StationApi>;
 }
@@ -292,5 +301,111 @@ describe('DEV-02 a removed device', () => {
     await signInAs('0003', '9999');
     expect(await screen.findByText('Wrong staff number or PIN.')).toBeTruthy();
     expect(await store.load()).toEqual(DEVICE);
+  });
+});
+
+describe('DEV-03 the on-device database', () => {
+  it('DEV-03 syncs as the signed-in person and stops when they sign out', async () => {
+    const local = memoryLocalSync();
+    await render(
+      <StationApp
+        api={fakeApi()}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    await screen.findByText('Hello, Bisi Ade');
+    expect(local.connectedAs).toBe(SESSION.userId);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Lock now' }));
+    expect(local.connectedAs).toBe(SESSION.userId);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Switch user' }));
+    expect(local.connectedAs).toBeNull();
+  });
+
+  it('DEV-03 says offline work is saved on the device and how much waits to upload', async () => {
+    const local = memoryLocalSync({ connected: false, pending: 2, stationName: 'Ikeja Main' });
+    await render(
+      <StationApp
+        api={fakeApi()}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+
+    expect(await screen.findByText('Offline: work is saved on this device')).toBeTruthy();
+    expect(screen.getByText('2 changes waiting to upload.')).toBeTruthy();
+    expect(screen.getByText('Ikeja Main · Pump tablet')).toBeTruthy();
+
+    await act(async () => local.set({ connected: true, pending: 0 }));
+    expect(screen.getByText('Online')).toBeTruthy();
+    expect(screen.getByText('Everything is uploaded.')).toBeTruthy();
+  });
+
+  it('DEV-02 clears the local database when the device was removed', async () => {
+    const local = memoryLocalSync({ pending: 1 });
+    const api = fakeApi({
+      signIn: jest.fn(async () => {
+        throw new ApiError(401, 'DEVICE_REVOKED', 'This device has been removed');
+      }),
+    });
+    await render(
+      <StationApp
+        api={api}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    expect(await screen.findByText('This device was removed')).toBeTruthy();
+    expect(local.wiped).toBe(1);
+  });
+});
+
+describe('DEV-09 refused changes', () => {
+  it('DEV-09 lists refused changes with the reason, and drops none', async () => {
+    const local = memoryLocalSync({
+      connected: true,
+      attention: [
+        {
+          opId: 'op-1',
+          table: 'shifts',
+          recordId: 'r-1',
+          code: 'PERMISSION_DENIED',
+          reason: 'You do not have permission to open a shift',
+          createdAt: '2026-12-18T09:30:00.000Z',
+          createdBy: SESSION.userId,
+          data: '{}',
+        },
+      ],
+    });
+    await render(
+      <StationApp
+        api={fakeApi()}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Needs attention (1)' }));
+
+    expect(screen.getByText('Needs attention')).toBeTruthy();
+    expect(screen.getByText('You do not have permission to open a shift')).toBeTruthy();
+    expect(screen.getByText('Code: PERMISSION_DENIED')).toBeTruthy();
+    expect(screen.getByText(/shifts · 18 Dec/)).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'Needs attention (1)' })).toBeTruthy();
   });
 });

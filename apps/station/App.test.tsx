@@ -11,6 +11,12 @@ jest.mock('expo-secure-store', () => ({
   deleteItemAsync: jest.fn(async () => undefined),
 }));
 
+// The real on-device database is native (op-sqlite); App only needs to hand one to StationApp.
+jest.mock('./src/sync/powersync', () => {
+  const { memoryLocalSync } = jest.requireActual('./src/sync/local-sync');
+  return { createPowerSyncLocal: () => memoryLocalSync() };
+});
+
 afterEach(() => {
   delete process.env.EXPO_PUBLIC_API_URL;
 });
