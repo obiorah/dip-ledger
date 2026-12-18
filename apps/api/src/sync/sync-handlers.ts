@@ -2,14 +2,36 @@ import { Injectable } from '@nestjs/common';
 import type { TenantTx } from '@dip-ledger/db';
 import type { FeatureKey, Permission, RoleAssignment } from '@dip-ledger/domain';
 import type { SyncUploadEntry } from '@dip-ledger/contracts';
+import type { AuditActor } from '../audit/audit.service.js';
 
-/** Who an upload is applied for: the staff member signed in on the device, at the device's station. */
+/**
+ * Who an upload is applied for, at the device's station. DEV-03 (CTO decision, 18 Dec 2026): the
+ * actor is the staff member who made the record on the device (`userId`, with their roles in
+ * `assignments`); the staff member signed in at upload (`uploadedBy`) and the device are recorded
+ * beside them. Handlers write their audit entries with `auditActorFor(context)`.
+ */
 export interface SyncContext {
   tenantId: string;
   deviceId: string;
   stationId: string;
+  /** The creator: signed in on this device when the record was made. */
   userId: string;
+  /** The creator's role assignments, which the handler's permission is checked against. */
   assignments: RoleAssignment[];
+  /** Signed in when the record was uploaded; the same person when uploaded straight away. */
+  uploadedBy: string;
+  /** Device time the record was made (entry.createdAt). */
+  deviceAt: Date;
+}
+
+/** The audit actor for a change applied from an upload: creator, uploader and device (DEV-03). */
+export function auditActorFor(context: SyncContext): AuditActor {
+  return {
+    tenantId: context.tenantId,
+    userId: context.userId,
+    deviceId: context.deviceId,
+    uploadedBy: context.uploadedBy,
+  };
 }
 
 /**
@@ -19,7 +41,10 @@ export interface SyncContext {
 export interface SyncHandler {
   /** ROLE-02: checked at the device's station before apply runs. */
   permission: Permission;
-  /** BIL-08: when the plan lacks it, the change is held and flagged, never dropped (BR-SUB-09). */
+  /**
+   * BIL-08: when the plan lacks it, a change made before the device was shown the removal is applied
+   * and flagged FEATURE_NOT_IN_PLAN; a later one is refused (BR-SUB-09, CTO decision 18 Dec 2026).
+   */
   entitlement?: FeatureKey;
   apply(tx: TenantTx, entry: SyncUploadEntry, context: SyncContext): Promise<void>;
 }

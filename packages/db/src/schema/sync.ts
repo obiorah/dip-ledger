@@ -1,6 +1,7 @@
 import {
   boolean,
   foreignKey,
+  index,
   jsonb,
   pgTable,
   text,
@@ -33,6 +34,11 @@ export const syncUploads = pgTable(
     clientCreatedAt: timestamp('client_created_at', { withTimezone: true }).notNull(),
     /** The signed-in staff member who uploaded it; null from a revoked device (no session). */
     userId: uuid('user_id'),
+    /**
+     * DEV-03: the staff member signed in when the change was made on the device: the audit actor.
+     * null only on rows journaled before DEV-03.
+     */
+    createdBy: uuid('created_by'),
     /** applied, held or rejected. */
     status: text('status').notNull(),
     code: text('code'),
@@ -45,6 +51,33 @@ export const syncUploads = pgTable(
     unique('sync_uploads_device_op_key').on(table.tenantId, table.deviceId, table.opId),
     foreignKey({
       name: 'sync_uploads_device_fk',
+      columns: [table.tenantId, table.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+  ],
+);
+
+/**
+ * BR-SUB-09 / BIL-08: the entitlements each device was given, one row each time they changed for it
+ * (POST /sync/token hands them over). An upload for a feature the plan no longer has is applied and
+ * flagged when it was made before the device was shown the removal, and refused after. Append-only.
+ */
+export const deviceEntitlementSyncs = pgTable(
+  'device_entitlement_syncs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    deviceId: uuid('device_id').notNull(),
+    /** The device's effective feature switches, as handed over. */
+    features: jsonb('features').$type<Record<string, boolean>>().notNull(),
+    syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('device_entitlement_syncs_device_idx').on(table.tenantId, table.deviceId, table.syncedAt),
+    foreignKey({
+      name: 'device_entitlement_syncs_device_fk',
       columns: [table.tenantId, table.deviceId],
       foreignColumns: [devices.tenantId, devices.id],
     }),

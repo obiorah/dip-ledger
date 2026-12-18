@@ -47,6 +47,8 @@ export interface DeviceCredential {
 export interface DeviceSession {
   token: string;
   expiresAt: string;
+  /** DEV-03: the device names this user as the creator of what they record offline. */
+  userId: string;
   staffNumber: string;
   name: string;
   /** PLT-06: the app must ask for a new PIN before anything else. */
@@ -224,6 +226,7 @@ export class DeviceService {
         );
         return {
           ...token,
+          userId: person.userId,
           staffNumber: person.staffNumber ?? input.staffNumber,
           name: person.name,
           mustChangePin: person.mustChange,

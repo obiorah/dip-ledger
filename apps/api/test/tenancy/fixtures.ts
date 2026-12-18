@@ -146,6 +146,16 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       status: 'applied',
     }),
   },
+  // BR-SUB-09: the entitlements each device was handed.
+  device_entitlement_syncs: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      device_id: need(refs).deviceId,
+      features: '{"mart.pos":true}',
+    }),
+  },
 };
 
 /** Creates the rows a tenant's fixtures point at. Run as the superuser, after the tenant exists. */

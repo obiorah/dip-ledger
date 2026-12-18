@@ -6,6 +6,11 @@ export interface AuditActor {
   tenantId: string;
   userId: string | null;
   deviceId: string | null;
+  /**
+   * DEV-03: for a record made offline and uploaded later, the staff member signed in at upload.
+   * userId stays whoever made it.
+   */
+  uploadedBy?: string | null;
 }
 
 export interface AuditEntry {
@@ -32,6 +37,7 @@ export class AuditService {
       tenantId: actor.tenantId,
       userId: actor.userId,
       deviceId: actor.deviceId,
+      uploadedBy: actor.uploadedBy ?? null,
       stationId: entry.stationId ?? null,
       action: entry.action,
       entityType: entry.entityType,

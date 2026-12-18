@@ -257,31 +257,23 @@ describe('ADM-12 AI monthly cap', () => {
     };
     expect(await aiCap()).toEqual(['0', '0']);
 
-    // No platform-wide value set yet: an add-on that follows it grants nothing (fail closed).
+    // ADM-12: migration 0009 seeds the platform-wide cap at 1,000,000 kobo (₦10,000) per station per
+    // month (CTO decision, 18 Dec 2026); an add-on that follows the platform takes it, per station.
     await buyAddon(world.tenantId, { followsPlatform: true });
-    expect(await aiCap()).toEqual(['0', '0']);
+    expect(await aiCap()).toEqual(['1000000', '2000000']);
 
-    // The admin sets the platform-wide cap; it reaches the add-on, per station.
+    // BR-SUB-07: the admin raises it; that applies to existing subscribers at once.
     await withClient(adminUrl, (admin) =>
       admin.query(
         `INSERT INTO platform_ai_cap_versions (value_kobo, effective_at, reason)
-         VALUES (400000, now() - interval '1 day', 'First platform cap')`,
+         VALUES (1200000, now(), 'Raised')`,
       ),
     );
-    expect(await aiCap()).toEqual(['400000', '800000']);
-
-    // BR-SUB-07: raising it applies to existing subscribers at once.
-    await withClient(adminUrl, (admin) =>
-      admin.query(
-        `INSERT INTO platform_ai_cap_versions (value_kobo, effective_at, reason)
-         VALUES (600000, now(), 'Raised')`,
-      ),
-    );
-    expect(await aiCap()).toEqual(['600000', '1200000']);
+    expect(await aiCap()).toEqual(['1200000', '2400000']);
 
     // An add-on with its own cap overrides the platform value; the most generous source wins.
-    const own = await buyAddon(world.tenantId, { value: 900000 });
-    expect(await aiCap()).toEqual(['900000', '1800000']);
+    const own = await buyAddon(world.tenantId, { value: 1500000 });
+    expect(await aiCap()).toEqual(['1500000', '3000000']);
 
     // BR-SUB-05: a cancelled add-on gives until its period ends, then stops.
     await withClient(adminUrl, (admin) =>
@@ -290,14 +282,14 @@ describe('ADM-12 AI monthly cap', () => {
         [own.subscriptionAddonId],
       ),
     );
-    expect(await aiCap()).toEqual(['900000', '1800000']);
+    expect(await aiCap()).toEqual(['1500000', '3000000']);
     await withClient(adminUrl, (admin) =>
       admin.query(
         `UPDATE subscription_addons SET ends_at = now() - interval '1 second' WHERE id = $1`,
         [own.subscriptionAddonId],
       ),
     );
-    expect(await aiCap()).toEqual(['600000', '1200000']);
+    expect(await aiCap()).toEqual(['1200000', '2400000']);
   });
 
   it('ADM-12 the platform-wide cap is append-only: a change is a new version, never an edit', async () => {

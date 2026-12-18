@@ -260,6 +260,7 @@ export class InvitationService {
         .then((r) => r.rows);
       return {
         ...session,
+        userId,
         staffNumber: joined.staffNumber,
         name,
         mustChangePin: false,

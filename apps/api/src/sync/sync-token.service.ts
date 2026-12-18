@@ -1,9 +1,17 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
-import { devices, eq, type TenantDatabase } from '@dip-ledger/db';
+import {
+  desc,
+  deviceEntitlementSyncs,
+  devices,
+  eq,
+  type TenantDatabase,
+  type TenantTx,
+} from '@dip-ledger/db';
 import type { SyncToken } from '@dip-ledger/contracts';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
+import { EntitlementService } from '../auth/entitlement.service.js';
 import { SYNC_AUDIENCE, SYNC_TOKEN_SECONDS, signJwt, type SyncSettings } from './sync-keys.js';
 
 export const SYNC_SETTINGS = Symbol('SYNC_SETTINGS');
@@ -18,6 +26,7 @@ export class SyncTokenService {
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     @Inject(SYNC_SETTINGS) private readonly settings: SyncSettings,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   async issue(auth: TenantAuth, now = new Date()): Promise<SyncToken> {
@@ -35,11 +44,15 @@ export class SyncTokenService {
           .select({ stationId: devices.stationId, revokedAt: devices.revokedAt })
           .from(devices)
           .where(eq(devices.id, deviceId));
-        return row;
+        if (!row || row.revokedAt) return null;
+        const current = await this.entitlements.load(tx);
+        const features: Record<string, boolean> = { ...current.entitlements.features };
+        await this.recordHandOver(tx, auth.tenantId, deviceId, features);
+        return { stationId: row.stationId, features };
       },
     );
     // AuthGuard has already refused a removed device; this covers a removal in between.
-    if (!device || device.revokedAt) throw deviceRevoked();
+    if (!device) throw deviceRevoked();
 
     const issuedAt = Math.floor(now.getTime() / 1000);
     const expiresAt = issuedAt + SYNC_TOKEN_SECONDS;
@@ -57,6 +70,33 @@ export class SyncTokenService {
       token,
       expiresAt: new Date(expiresAt * 1000).toISOString(),
       endpoint: this.settings.endpoint,
+      features: device.features,
     };
   }
+
+  /**
+   * BR-SUB-09: notes the entitlements this device is being handed when they differ from what it was
+   * last handed, so an upload can tell whether the device knew a feature was gone.
+   */
+  private async recordHandOver(
+    tx: TenantTx,
+    tenantId: string,
+    deviceId: string,
+    features: Record<string, boolean>,
+  ): Promise<void> {
+    const [last] = await tx
+      .select({ features: deviceEntitlementSyncs.features })
+      .from(deviceEntitlementSyncs)
+      .where(eq(deviceEntitlementSyncs.deviceId, deviceId))
+      .orderBy(desc(deviceEntitlementSyncs.syncedAt))
+      .limit(1);
+    if (last && sameFeatures(last.features, features)) return;
+    await tx.insert(deviceEntitlementSyncs).values({ tenantId, deviceId, features });
+  }
+}
+
+function sameFeatures(a: Record<string, boolean>, b: Record<string, boolean>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) if (Boolean(a[key]) !== Boolean(b[key])) return false;
+  return true;
 }
