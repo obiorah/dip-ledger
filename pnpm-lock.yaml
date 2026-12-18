@@ -116,10 +116,10 @@ importers:
         version: 12.6.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(rxjs@7.8.2)
       better-auth:
         specifier: ^1.7.30
-        version: 1.7.30(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))(next@16.5.1(@types/node@24.19.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(pg@8.23.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@5.1.2(@types/node@24.19.5)(jsdom@26.1.0)(vite@8.4.3(@types/node@24.19.5)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))
+        version: 1.7.30(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))(next@16.5.1(@babel/core@7.29.19)(@types/node@24.19.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(pg@8.23.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@5.1.2(@types/node@24.19.5)(jsdom@26.1.0)(vite@8.4.3(@types/node@24.19.5)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
+        version: 0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
       nodemailer:
         specifier: ^7
         version: 7.0.13
@@ -172,6 +172,15 @@ importers:
       '@dip-ledger/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@op-engineering/op-sqlite':
+        specifier: 18.2.5
+        version: 18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
+      '@powersync/common':
+        specifier: ^2.5.1
+        version: 2.5.1
+      '@powersync/react-native':
+        specifier: 2.4.4
+        version: 2.4.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@powersync/common@2.5.1)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
       expo:
         specifier: ~58.1.3
         version: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
@@ -181,6 +190,9 @@ importers:
       expo-camera:
         specifier: ~58.0.15
         version: 58.0.15(@types/emscripten@1.41.6)(expo@58.1.3)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
+      expo-dev-client:
+        specifier: ~58.0.23
+        version: 58.0.23(expo@58.1.3)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))
       expo-secure-store:
         specifier: ~58.0.4
         version: 58.0.4(expo@58.1.3)
@@ -358,7 +370,7 @@ importers:
     dependencies:
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
+        version: 0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -374,7 +386,7 @@ importers:
         version: 8.23.1
       better-auth:
         specifier: ^1.7.30
-        version: 1.7.30(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))(next@16.5.1(@types/node@24.19.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(pg@8.23.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@5.1.2(@types/node@24.19.5)(jsdom@26.1.0)(vite@8.4.3(@types/node@24.19.5)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))
+        version: 1.7.30(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))(next@16.5.1(@babel/core@7.29.19)(@types/node@24.19.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(pg@8.23.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@5.1.2(@types/node@24.19.5)(jsdom@26.1.0)(vite@8.4.3(@types/node@24.19.5)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))
       drizzle-kit:
         specifier: ^0.31.11
         version: 0.31.11
@@ -2489,6 +2501,16 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@op-engineering/op-sqlite@18.2.5':
+    resolution: {integrity: sha512-OLmcM0SQLapP1p5Q6Ck5P+V3N6RsAhBozIG07PbQr+8wgB0gYoFgFjuWZK0JvNBY+UYgYPxkOQDd4rk4naWNGw==}
+    peerDependencies:
+      '@sqlite.org/sqlite-wasm': '*'
+      react: '*'
+      react-native: '*'
+    peerDependenciesMeta:
+      '@sqlite.org/sqlite-wasm':
+        optional: true
+
   '@oxc-project/types@0.154.0':
     resolution: {integrity: sha512-KYOUGQFlLWR+s4QMV2Q9ko38TZm7EdO87Qm7rvZLqk/webse/cDjtyxKhg/47l0byCbs/k46LT8qc4PKjAikzA==}
 
@@ -2578,6 +2600,31 @@ packages:
   '@pkgr/core@0.3.6':
     resolution: {integrity: sha512-SEeaJLb3qBNF/OaXnaR1NmmBbFYk1zC0ZH/52fATcRPLFg/p791YrcyFFy44Bo9sLaGuSuLp5Q6axbb/O+v/RA==}
     engines: {node: ^14.18.0 || >=16.0.0}
+
+  '@powersync/common@2.5.1':
+    resolution: {integrity: sha512-u9ZmcW3X1IIQz5OGGDViEXhDejbrWnepYkb0HWriLxravaAdookVizvVa7UrXDVChkyqztdwM13cCEHn+VD2BA==}
+
+  '@powersync/react-native@2.4.4':
+    resolution: {integrity: sha512-ew6TTelPrlWXwShJyo1h0LJwPts+S6Hk9e0o3XPr4sZWSuD2PtIQz1P63NadGyx56isppm2GX4M/+YrhCHW/Fg==}
+    peerDependencies:
+      '@op-engineering/op-sqlite': '>=17.1.0 <19.0.0'
+      '@powersync/common': ^2.5.1
+      react: '*'
+      react-native: '*'
+
+  '@powersync/react@2.3.1':
+    resolution: {integrity: sha512-jrr7oNLu3ngJWbNu+Z46vIRwPYFaQFNJS4vUzFPSlEZgf7RT9X5UIZXzptqgiWRG0ZRL9EyKq8ZxMEJ+Hi8KRw==}
+    peerDependencies:
+      '@powersync/common': ^2.5.1
+      react: '*'
+
+  '@powersync/shared-internals@1.6.1':
+    resolution: {integrity: sha512-ynrF6g9mrBSnYfcsNX54WL3vaSuAkm2jAvMbKnrZ82PlReU467xP4nyJ+TB4ikgJJztXSVmswS2UQtzU3FirLQ==}
+    peerDependencies:
+      '@powersync/common': ^2.5.1
+    peerDependenciesMeta:
+      '@powersync/common':
+        optional: true
 
   '@react-native/asset-utils@0.88.2':
     resolution: {integrity: sha512-pgCxATgFs5rR7f61ZluwEIW4WDc3qH9HlFqY9NxBO02SgoO9pfhMG/RmDu3TlVLprsfXGLb5hStbd2VEnnARCg==}
@@ -4349,6 +4396,28 @@ packages:
       expo: '*'
       react-native: '*'
 
+  expo-dev-client@58.0.23:
+    resolution: {integrity: sha512-UHzfjCMgTu+ofeLH1obGzAksKE5euIeOjvyCFkMi4ii8HMGGFvKgv9hCV0U5QTnYJh96q+LmvVKjI6OLG65O3Q==}
+    peerDependencies:
+      expo: '*'
+
+  expo-dev-launcher@58.1.1:
+    resolution: {integrity: sha512-K5JWLxyjU899lS8wZQEdpsI51DHL/eTZlF7cz8TAlZlkrR50va5aU84onCFVq1gSxMs9gwC/s07tuzi7QR807w==}
+    peerDependencies:
+      expo: '*'
+      react-native: '*'
+
+  expo-dev-menu-interface@58.0.2:
+    resolution: {integrity: sha512-9InDNbxNWz4cQN7dsvD2+GBd4IFfsnfkWJHMHxwpoa8U3crHxc6oeV5VV4Zgg8uC2IdNjWmhNqtgC2Vdnq/JVg==}
+    peerDependencies:
+      expo: '*'
+
+  expo-dev-menu@58.0.13:
+    resolution: {integrity: sha512-7p1wBpNV8g7hV7GGj8/sllwQi07jJDneZDKZuGpjNL8MIYn7FfjnZbiJIVtP8vZZfb7WHKJFykCbAQCHIM36DQ==}
+    peerDependencies:
+      expo: '*'
+      react-native: '*'
+
   expo-file-system@58.0.18:
     resolution: {integrity: sha512-x8gMl8RBXXyJQQ1LYQj3QzIJEwwyKuu3FSzbUTeQRyk5qBjAZ8BfiDT2qJob45mPx5iBCPzCiQkmw4xeI3SR4Q==}
     peerDependencies:
@@ -4362,11 +4431,19 @@ packages:
       react: '*'
       react-native: '*'
 
+  expo-json-utils@58.0.1:
+    resolution: {integrity: sha512-jNHNElOUPz2/vW3CbDKRn6tTF6eE9wwVbh/Isnqp5c/CdTcONzFVR3YHN3WQ05PnkmieyEqVfeOusOd1X9FDtQ==}
+
   expo-keep-awake@58.0.4:
     resolution: {integrity: sha512-zXJJRBwMpWl2Q2Aj9rksMe1ncz6aphOPqYnG3rTkCFALZiM22xQCqpQqBloDcQ6g4RdGTy++lRnsDX7MWpK1qw==}
     peerDependencies:
       expo: '*'
       react: '*'
+
+  expo-manifests@58.0.1:
+    resolution: {integrity: sha512-fVeJJ71Fj8FJgcAUggn6QIsm7CTxsXFgekLl4pEPHgON6fmcxog63FGO0sisQ3F6yUWFR4nn8iJmgBp1Exs7ew==}
+    peerDependencies:
+      expo: '*'
 
   expo-modules-autolinking@58.1.0:
     resolution: {integrity: sha512-JAegkS+nC4LVEgKMHAnpWhUxs1BYHHaTJnncVW2EQION1bVz0y8/wEglAeGV+oq4BNS1V7s8zCMTZU0hMi28bA==}
@@ -4410,6 +4487,11 @@ packages:
       expo: '*'
       react: '*'
       react-native: '*'
+
+  expo-updates-interface@58.0.1:
+    resolution: {integrity: sha512-OF+3BtMXtUsXWDfpHVNus9yHpx7WjMwjxDfeeN9LQBYSq/UtYmNNHBSfzChYTuqljWFSOAHRfsDykV9EB73Wlg==}
+    peerDependencies:
+      expo: '*'
 
   expo@58.1.3:
     resolution: {integrity: sha512-PPxJMkmJGXoS4CdKCkrkMWwQQSGiP5tvh77/CLf4EofjJD3la1+1h77iAve2kMFBMqo72xNKnofuzrKuT6/rkw==}
@@ -7866,12 +7948,12 @@ snapshots:
       nanostores: 1.5.5
       zod: 4.6.7
 
-  '@better-auth/drizzle-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.2)(drizzle-orm@0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))':
+  '@better-auth/drizzle-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.2)(drizzle-orm@0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))':
     dependencies:
       '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.2
     optionalDependencies:
-      drizzle-orm: 0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
+      drizzle-orm: 0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
 
   '@better-auth/kysely-adapter@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.2)(kysely@0.29.9)':
     dependencies:
@@ -9349,6 +9431,11 @@ snapshots:
   '@noxcturnal/noxcturnal-win32-x64-msvc@0.2.2':
     optional: true
 
+  '@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)':
+    dependencies:
+      react: 19.3.0
+      react-native: 0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0)
+
   '@oxc-project/types@0.154.0': {}
 
   '@oxc-project/types@0.161.0': {}
@@ -9413,6 +9500,26 @@ snapshots:
     optional: true
 
   '@pkgr/core@0.3.6': {}
+
+  '@powersync/common@2.5.1': {}
+
+  '@powersync/react-native@2.4.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@powersync/common@2.5.1)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)':
+    dependencies:
+      '@op-engineering/op-sqlite': 18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
+      '@powersync/common': 2.5.1
+      '@powersync/react': 2.3.1(@powersync/common@2.5.1)(react@19.3.0)
+      '@powersync/shared-internals': 1.6.1(@powersync/common@2.5.1)
+      react: 19.3.0
+      react-native: 0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0)
+
+  '@powersync/react@2.3.1(@powersync/common@2.5.1)(react@19.3.0)':
+    dependencies:
+      '@powersync/common': 2.5.1
+      react: 19.3.0
+
+  '@powersync/shared-internals@1.6.1(@powersync/common@2.5.1)':
+    optionalDependencies:
+      '@powersync/common': 2.5.1
 
   '@react-native/asset-utils@0.88.2': {}
 
@@ -10391,10 +10498,10 @@ snapshots:
 
   baseline-browser-mapping@2.11.44: {}
 
-  better-auth@1.7.30(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))(next@16.5.1(@types/node@24.19.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(pg@8.23.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@5.1.2(@types/node@24.19.5)(jsdom@26.1.0)(vite@8.4.3(@types/node@24.19.5)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))):
+  better-auth@1.7.30(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))(next@16.5.1(@babel/core@7.29.19)(@types/node@24.19.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(pg@8.23.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@5.1.2(@types/node@24.19.5)(jsdom@26.1.0)(vite@8.4.3(@types/node@24.19.5)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))):
     dependencies:
       '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5)
-      '@better-auth/drizzle-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.2)(drizzle-orm@0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))
+      '@better-auth/drizzle-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.2)(drizzle-orm@0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1))
       '@better-auth/kysely-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.2)(kysely@0.29.9)
       '@better-auth/memory-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.2)
       '@better-auth/mongo-adapter': 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.2)
@@ -10412,7 +10519,7 @@ snapshots:
       zod: 4.6.7
     optionalDependencies:
       drizzle-kit: 0.31.11
-      drizzle-orm: 0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
+      drizzle-orm: 0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
       next: 16.5.1(@babel/core@7.29.19)(@types/node@24.19.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       pg: 8.23.1
       react: 19.3.0
@@ -10771,8 +10878,9 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.16
 
-  drizzle-orm@0.45.4(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1):
+  drizzle-orm@0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1):
     optionalDependencies:
+      '@op-engineering/op-sqlite': 18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
       '@types/pg': 8.23.1
       kysely: 0.29.9
       pg: 8.23.1
@@ -11297,6 +11405,35 @@ snapshots:
       - supports-color
       - typescript
 
+  expo-dev-client@58.0.23(expo@58.1.3)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0)):
+    dependencies:
+      expo: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      expo-dev-launcher: 58.1.1(expo@58.1.3)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))
+      expo-dev-menu: 58.0.13(expo@58.1.3)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))
+      expo-dev-menu-interface: 58.0.2(expo@58.1.3)
+      expo-manifests: 58.0.1(expo@58.1.3)
+      expo-updates-interface: 58.0.1(expo@58.1.3)
+    transitivePeerDependencies:
+      - react-native
+
+  expo-dev-launcher@58.1.1(expo@58.1.3)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0)):
+    dependencies:
+      '@expo/schema-utils': 58.0.3
+      expo: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      expo-dev-menu: 58.0.13(expo@58.1.3)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))
+      expo-manifests: 58.0.1(expo@58.1.3)
+      react-native: 0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0)
+
+  expo-dev-menu-interface@58.0.2(expo@58.1.3):
+    dependencies:
+      expo: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+
+  expo-dev-menu@58.0.13(expo@58.1.3)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0)):
+    dependencies:
+      expo: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      expo-dev-menu-interface: 58.0.2(expo@58.1.3)
+      react-native: 0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0)
+
   expo-file-system@58.0.18(expo@58.1.3)(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0)):
     dependencies:
       expo: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
@@ -11308,10 +11445,17 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0)
 
+  expo-json-utils@58.0.1: {}
+
   expo-keep-awake@58.0.4(expo@58.1.3)(react@19.3.0):
     dependencies:
       expo: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
       react: 19.3.0
+
+  expo-manifests@58.0.1(expo@58.1.3):
+    dependencies:
+      expo: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      expo-json-utils: 58.0.1
 
   expo-modules-autolinking@58.1.0(typescript@6.0.3):
     dependencies:
@@ -11359,6 +11503,10 @@ snapshots:
       expo: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
       react: 19.3.0
       react-native: 0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0)
+
+  expo-updates-interface@58.0.1(expo@58.1.3):
+    dependencies:
+      expo: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
 
   expo@58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3):
     dependencies:

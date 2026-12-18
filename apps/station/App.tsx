@@ -3,14 +3,16 @@ import { useMemo } from 'react';
 import { createStationApi } from './src/api';
 import { secureDeviceStore } from './src/device-store';
 import { CameraScanner } from './src/screens/CameraScanner';
+import { createPowerSyncLocal } from './src/sync/powersync';
 import { StationApp } from './src/StationApp';
 import { Screen } from './src/ui';
 
 // The API's URL comes from configuration, never from code: EXPO_PUBLIC_API_URL, inlined by Expo at
-// build time. On the Android emulator the machine's localhost is 10.0.2.2.
+// build time. On a USB phone with `adb reverse` it is http://localhost:4000 (docs/station-device.md).
 export default function App() {
   const apiUrl = process.env.EXPO_PUBLIC_API_URL;
   const api = useMemo(() => (apiUrl ? createStationApi(apiUrl) : null), [apiUrl]);
+  const local = useMemo(() => (api ? createPowerSyncLocal(api) : undefined), [api]);
   if (!api) {
     return (
       <Screen
@@ -23,7 +25,7 @@ export default function App() {
   }
   return (
     <>
-      <StationApp api={api} store={secureDeviceStore} Scanner={CameraScanner} />
+      <StationApp api={api} store={secureDeviceStore} Scanner={CameraScanner} local={local} />
       <StatusBar style="dark" />
     </>
   );

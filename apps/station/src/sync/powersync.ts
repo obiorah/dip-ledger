@@ -1,0 +1,224 @@
+import {
+  column,
+  PowerSyncDatabase,
+  Schema,
+  Table,
+  type AbstractPowerSyncDatabase,
+  type PowerSyncBackendConnector,
+} from '@powersync/react-native';
+import type { RegisteredDevice } from '@dip-ledger/contracts';
+import type { StaffSession, StationApi } from '../api';
+import { NetworkError } from '../api';
+import type { LocalSync, SyncSnapshot } from './local-sync';
+import { EMPTY_SNAPSHOT } from './local-sync';
+import {
+  attentionFrom,
+  insertStatement,
+  newMetadata,
+  toUploadEntries,
+  type AttentionItem,
+  type QueuedChange,
+} from './outbox';
+
+// DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
+// mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is
+// listed in both. Tables the app writes are added with their module (P1.3 shifts, SET); each sets
+// trackMetadata so a change carries who made it and when.
+
+const tenants = new Table({
+  name: column.text,
+  logo: column.text,
+  trading_day_start: column.text,
+  currency_display: column.text,
+  receipt_footer: column.text,
+  device_idle_minutes: column.integer,
+});
+
+const stations = new Table({
+  tenant_id: column.text,
+  name: column.text,
+  archived_at: column.text,
+});
+
+/** DEV-09: changes the server refused. Local only: never uploaded, cleared by a wipe. */
+const needs_attention = new Table(
+  {
+    op_id: column.text,
+    table_name: column.text,
+    record_id: column.text,
+    code: column.text,
+    reason: column.text,
+    created_at: column.text,
+    created_by: column.text,
+    data: column.text,
+  },
+  { localOnly: true },
+);
+
+export const schema = new Schema({ tenants, stations, needs_attention });
+
+/** Tables the app may write, and their columns (checked by insertStatement). None until P1.3. */
+const WRITABLE: Record<string, readonly string[]> = {};
+
+const BATCH = 100;
+
+function randomId(): string {
+  // RFC 4122 v4 from Math.random is enough for an opId: uniqueness per device, not secrecy.
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionItem[]) {
+  if (items.length === 0) return;
+  await db.writeTransaction(async (tx) => {
+    for (const item of items) {
+      await tx.execute(
+        `INSERT INTO needs_attention (id, op_id, table_name, record_id, code, reason, created_at, created_by, data)
+         VALUES (uuid(), ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          item.opId,
+          item.table,
+          item.recordId,
+          item.code,
+          item.reason,
+          item.createdAt,
+          item.createdBy,
+          item.data,
+        ],
+      );
+    }
+  });
+}
+
+/**
+ * Uploads every queued change once. A refused change goes to "needs attention" before the batch is
+ * marked done, so nothing is dropped (offline rule 6). A network failure throws and PowerSync
+ * retries; the server makes the retry a no-op for changes it already has (DEV-05).
+ */
+async function uploadQueue(
+  db: AbstractPowerSyncDatabase,
+  api: StationApi,
+  auth: { token: string } | { credential: string },
+  fallbackCreator: string,
+): Promise<{ deviceRevoked: boolean }> {
+  for (;;) {
+    const batch = await db.getCrudBatch(BATCH);
+    if (!batch) return { deviceRevoked: false };
+    const entries = toUploadEntries(
+      batch.crud as unknown as QueuedChange[],
+      fallbackCreator,
+      new Date(),
+    );
+    const response = await api.syncUpload(auth, entries);
+    await keepForAttention(db, attentionFrom(entries, response));
+    await batch.complete();
+    if (response.deviceRevoked) return { deviceRevoked: true };
+  }
+}
+
+export function createPowerSyncLocal(api: StationApi): LocalSync {
+  const db = new PowerSyncDatabase({ schema, database: { dbFilename: 'dipledger-station.db' } });
+  let session: StaffSession | null = null;
+
+  const connector: PowerSyncBackendConnector = {
+    async fetchCredentials() {
+      if (!session) return null;
+      const token = await api.syncToken(session.token);
+      return { endpoint: token.endpoint, token: token.token };
+    },
+    async uploadData(database) {
+      if (!session) throw new Error('No one is signed in; uploads wait');
+      await uploadQueue(database, api, { token: session.token }, session.userId);
+    },
+  };
+
+  const read = async (): Promise<SyncSnapshot> => {
+    const status = db.currentStatus;
+    const [pending] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
+    const attention = await db.getAll<{
+      op_id: string;
+      table_name: string;
+      record_id: string;
+      code: string;
+      reason: string;
+      created_at: string;
+      created_by: string;
+      data: string;
+    }>('SELECT * FROM needs_attention ORDER BY created_at');
+    const station = await db.getOptional<{ name: string }>('SELECT name FROM stations LIMIT 1');
+    return {
+      connected: status.connected,
+      lastSyncedAt: status.lastSyncedAt?.toISOString() ?? null,
+      pending: pending?.n ?? 0,
+      attention: attention.map((row) => ({
+        opId: row.op_id,
+        table: row.table_name,
+        recordId: row.record_id,
+        code: row.code,
+        reason: row.reason,
+        createdAt: row.created_at,
+        createdBy: row.created_by,
+        data: row.data,
+      })),
+      stationName: station?.name ?? null,
+    };
+  };
+
+  return {
+    async connect(_device: RegisteredDevice, next: StaffSession) {
+      session = next;
+      await db.connect(connector);
+    },
+    async disconnect() {
+      session = null;
+      await db.disconnect();
+    },
+    async save(table, id, values, createdBy) {
+      const { sql, params } = insertStatement(
+        WRITABLE,
+        table,
+        id,
+        values,
+        newMetadata(createdBy, new Date(), randomId()),
+      );
+      // Committed to SQLite before this resolves (DEV-03).
+      await db.writeTransaction((tx) => tx.execute(sql, params));
+    },
+    async wipe(device) {
+      session = null;
+      await db.disconnect();
+      if (device) {
+        try {
+          await uploadQueue(db, api, { credential: device.credential }, '');
+        } catch (error) {
+          // Offline or refused: the records cannot reach the server; they are cleared with the rest.
+          if (!(error instanceof NetworkError)) console.warn('Last upload failed', error);
+        }
+      }
+      await db.disconnectAndClear({ clearLocal: true });
+    },
+    watch(onChange) {
+      let live = true;
+      const emit = () => {
+        void read().then(
+          (snapshot) => live && onChange(snapshot),
+          () => live && onChange(EMPTY_SNAPSHOT),
+        );
+      };
+      emit();
+      const stopStatus = db.registerListener({ statusChanged: emit });
+      const abort = new AbortController();
+      db.onChangeWithCallback(
+        { onChange: emit },
+        { tables: ['ps_crud', 'needs_attention', 'stations'], signal: abort.signal },
+      );
+      return () => {
+        live = false;
+        stopStatus();
+        abort.abort();
+      };
+    },
+  };
+}

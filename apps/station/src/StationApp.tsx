@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { watchForRevocation, type StaffSession, type StationApi } from './api';
@@ -7,20 +7,24 @@ import { useIdleLock } from './idle';
 import { ChangePinScreen } from './screens/ChangePinScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { JoinScreen } from './screens/JoinScreen';
+import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
 import { LockScreen } from './screens/LockScreen';
 import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
 import { RemovedScreen } from './screens/RemovedScreen';
 import { SignInScreen } from './screens/SignInScreen';
+import type { LocalSync, SyncSnapshot } from './sync/local-sync';
 import { Screen } from './ui';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
-// wipes itself (DEV-02).
+// wipes itself (DEV-02). While someone is signed in the device syncs its local database (DEV-03).
 
 export interface StationServices {
   api: StationApi;
   store: DeviceStore;
   Scanner: QrScanner;
+  /** DEV-03: the on-device database. Optional so screens can be previewed without one. */
+  local?: LocalSync;
   now?: () => number;
 }
 
@@ -32,10 +36,21 @@ type Phase =
   | { kind: 'join'; device: RegisteredDevice }
   | { kind: 'change-pin'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'home'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'attention'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
 
-export function StationApp({ api: rawApi, store, Scanner, now = Date.now }: StationServices) {
+export function StationApp({
+  api: rawApi,
+  store,
+  Scanner,
+  local,
+  now = Date.now,
+}: StationServices) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
+  const [sync, setSync] = useState<SyncSnapshot | null>(null);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const wiping = useRef(false);
 
   // DEV-02: the API answers DEVICE_REVOKED to any call from a removed device. Forget the
   // registration (the credential in secure storage) and every signed-in session, then say why.
@@ -43,14 +58,41 @@ export function StationApp({ api: rawApi, store, Scanner, now = Date.now }: Stat
     () =>
       watchForRevocation(rawApi, () => {
         void store.clear();
-        // TODO(DEV-03): also clear the local PowerSync database once the app keeps tenant data.
-        setPhase((current) => ({
+        // Then the local database: one last upload with the device credential (the server keeps
+        // what was made before removal for a manager), then every local table is deleted.
+        const current = phaseRef.current;
+        if (local && !wiping.current) {
+          wiping.current = true;
+          void local
+            .wipe('device' in current ? current.device : null)
+            .finally(() => (wiping.current = false));
+        }
+        setPhase((latest) => ({
           kind: 'removed',
-          tenantName: 'device' in current ? current.device.tenantName : 'the business',
+          tenantName: 'device' in latest ? latest.device.tenantName : 'the business',
         }));
       }),
-    [rawApi, store],
+    [rawApi, store, local],
   );
+
+  // DEV-03: sync as whoever is signed in. Locking keeps the session, so sync carries on; signing
+  // out stops it, and queued changes wait on the device for the next person.
+  const signedInAs =
+    phase.kind === 'home' || phase.kind === 'locked' || phase.kind === 'attention' ? phase : null;
+  const signedInRef = useRef(signedInAs);
+  signedInRef.current = signedInAs;
+  // Reconnect only when the session changes, not on every phase change.
+  const syncToken = signedInAs?.session.token ?? null;
+  useEffect(() => {
+    const current = signedInRef.current;
+    if (!local || !syncToken || !current) return;
+    void local.connect(current.device, current.session).catch(() => undefined);
+    return () => {
+      void local.disconnect().catch(() => undefined);
+    };
+  }, [local, syncToken]);
+
+  useEffect(() => (local ? local.watch(setSync) : undefined), [local]);
 
   useEffect(() => {
     let live = true;
@@ -63,15 +105,15 @@ export function StationApp({ api: rawApi, store, Scanner, now = Date.now }: Stat
   }, [store]);
 
   const lock = useCallback(() => {
-    setPhase((current) => (current.kind === 'home' ? { ...current, kind: 'locked' } : current));
+    setPhase((current) =>
+      current.kind === 'home' || current.kind === 'attention'
+        ? { ...current, kind: 'locked' }
+        : current,
+    );
   }, []);
 
-  const touched = useIdleLock(
-    phase.kind === 'home',
-    phase.kind === 'home' ? phase.session.idleMinutes : 5,
-    lock,
-    now,
-  );
+  const active = phase.kind === 'home' || phase.kind === 'attention';
+  const touched = useIdleLock(active, active ? phase.session.idleMinutes : 5, lock, now);
 
   const signedIn = (device: RegisteredDevice, session: StaffSession) =>
     setPhase({ kind: session.mustChangePin ? 'change-pin' : 'home', device, session });
@@ -139,8 +181,17 @@ export function StationApp({ api: rawApi, store, Scanner, now = Date.now }: Stat
           <HomeScreen
             device={phase.device}
             session={phase.session}
+            sync={local ? sync : null}
             onLock={lock}
             onSwitchUser={() => signOut(phase.device, phase.session)}
+            onNeedsAttention={() => setPhase({ ...phase, kind: 'attention' })}
+          />
+        );
+      case 'attention':
+        return (
+          <NeedsAttentionScreen
+            items={sync?.attention ?? []}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
       case 'locked':

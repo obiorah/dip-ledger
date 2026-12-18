@@ -1,0 +1,78 @@
+# Running the station app on an Android phone over USB
+
+The station app (`apps/station`) is tested on a real Android phone (8.0 or later) connected by USB
+([ADR 0005](adr/0005-station-dev-builds-on-a-usb-phone.md)). The phone reaches Metro, the API and PowerSync on
+this machine through `adb reverse`, so every URL stays `localhost`.
+
+## 1. Install adb (once)
+
+Only Android platform-tools is needed, not Android Studio.
+
+1. Download "SDK Platform-Tools for Windows" from https://developer.android.com/tools/releases/platform-tools.
+2. Unzip it to `%LOCALAPPDATA%\Android\platform-tools` and add that folder to `PATH`.
+3. Check: `adb version`.
+
+## 2. Connect the phone (each session)
+
+1. On the phone: Settings → About phone → tap "Build number" seven times. Then Developer options → USB debugging on.
+2. Plug it in and accept the "Allow USB debugging?" prompt (tick "Always allow").
+3. `adb devices` must list the phone as `device` (not `unauthorized`).
+4. Map the ports (again after every reconnect):
+
+```sh
+adb reverse tcp:8081 tcp:8081   # Metro (METRO_PORT)
+adb reverse tcp:4000 tcp:4000   # API (API_PORT)
+adb reverse tcp:8080 tcp:8080   # PowerSync (POWERSYNC_PORT)
+adb reverse --list
+```
+
+With these, `EXPO_PUBLIC_API_URL=http://localhost:4000` and `SYNC_URL=http://localhost:8080` in `.env` work
+on the phone as they do on the machine.
+
+## 3. Install the development build (when native code changes)
+
+The app uses native modules (op-sqlite for PowerSync), so it runs in a development build, not Expo Go. EAS
+builds it in Expo's cloud from `apps/station/eas.json`:
+
+```sh
+npm install -g eas-cli
+eas login
+cd apps/station
+eas build -p android --profile development
+```
+
+When it finishes, download the APK from the build page and install it:
+
+```sh
+adb install -r path/to/build.apk
+```
+
+Rebuild only after a native dependency or `app.json` changes. JavaScript changes reload from Metro.
+
+## 4. Run
+
+```sh
+pnpm infra:up && pnpm db:migrate && pnpm db:seed
+pnpm dev            # API, web and Metro
+pnpm sync:up        # PowerSync, once the API is up
+```
+
+Open "Dip Ledger" on the phone; the development client connects to Metro at `localhost:8081` (or type
+`http://localhost:8081` in its "Enter URL manually" box). Register the device with a code from the back office
+(Devices → Register a device), then sign in with a staff number and PIN that `pnpm db:seed` printed.
+
+## 5. Screenshots
+
+```sh
+adb exec-out screencap -p > docs/screenshots/<sprint>/<name>.png
+```
+
+Use `exec-out`, not `shell`: `adb shell screencap` rewrites line endings on Windows and corrupts the PNG.
+
+## Troubleshooting
+
+- **"Unable to load script" / no connection to Metro:** the reverse mappings are gone. Run step 2.4 again.
+- **Sign-in says there is no connection:** the API is not running, or port 4000 is not reversed.
+- **Home says "Offline" while the API works:** PowerSync is not running (`pnpm sync:up`) or port 8080 is not
+  reversed.
+- **`unauthorized` in `adb devices`:** unplug, revoke USB debugging authorisations on the phone, plug in again.

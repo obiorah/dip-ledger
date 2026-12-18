@@ -13,7 +13,8 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "permissions": ["android.permission.CAMERA"]
     },
     "plugins": [
       [
@@ -32,6 +33,12 @@
           "recordAudioAndroid": false
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "32c82d79-223a-4ffb-84fe-85fea5968bf8"
+      }
+    },
+    "owner": "brunze"
   }
 }

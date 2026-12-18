@@ -1,0 +1,109 @@
+import type { RegisteredDevice } from '@dip-ledger/contracts';
+import type { StaffSession } from '../api';
+import type { AttentionItem } from './outbox';
+
+// DEV-03: the station app's local database and its sync, as the screens see it. The real one is
+// PowerSync on SQLite (powersync.ts); tests and previews use memoryLocalSync.
+
+export interface SyncSnapshot {
+  /** Connected to the sync service now. */
+  connected: boolean;
+  /** Last time a full download finished; null before the first. */
+  lastSyncedAt: string | null;
+  /** Changes saved on this device and not yet uploaded. */
+  pending: number;
+  /** DEV-09: changes the server refused, kept here for a manager. */
+  attention: AttentionItem[];
+  /** The station's name as synced to this device; null before the first download. */
+  stationName: string | null;
+}
+
+export const EMPTY_SNAPSHOT: SyncSnapshot = {
+  connected: false,
+  lastSyncedAt: null,
+  pending: 0,
+  attention: [],
+  stationName: null,
+};
+
+export interface LocalSync {
+  /** Start syncing as this staff member on this device (uploads carry their session). */
+  connect(device: RegisteredDevice, session: StaffSession): Promise<void>;
+  /** Stop syncing; local data and queued changes stay. */
+  disconnect(): Promise<void>;
+  /**
+   * DEV-03: save one record on the device. Resolves only once it is committed to local SQLite, so
+   * a screen that awaits it may confirm: the record survives the app being killed or the device
+   * restarting, and uploads when there is a connection.
+   */
+  save(
+    table: string,
+    id: string,
+    values: Readonly<Record<string, unknown>>,
+    createdBy: string,
+  ): Promise<void>;
+  /**
+   * DEV-02: the device was removed. Send what is queued one last time (the server keeps what was
+   * made before removal for a manager), then delete every local table.
+   */
+  wipe(device: RegisteredDevice | null): Promise<void>;
+  /** Calls `onChange` now and whenever the snapshot changes; returns the unsubscribe. */
+  watch(onChange: (snapshot: SyncSnapshot) => void): () => void;
+}
+
+/** For tests and previews: keeps everything in memory. */
+export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync & {
+  saved: {
+    table: string;
+    id: string;
+    values: Readonly<Record<string, unknown>>;
+    createdBy: string;
+  }[];
+  connectedAs: string | null;
+  wiped: number;
+  set(next: Partial<SyncSnapshot>): void;
+} {
+  let snapshot: SyncSnapshot = { ...EMPTY_SNAPSHOT, ...initial };
+  const listeners = new Set<(snapshot: SyncSnapshot) => void>();
+  const emit = () => listeners.forEach((listener) => listener(snapshot));
+  const fake = {
+    saved: [] as {
+      table: string;
+      id: string;
+      values: Readonly<Record<string, unknown>>;
+      createdBy: string;
+    }[],
+    connectedAs: null as string | null,
+    wiped: 0,
+    set(next: Partial<SyncSnapshot>) {
+      snapshot = { ...snapshot, ...next };
+      emit();
+    },
+    async connect(_device: RegisteredDevice, session: StaffSession) {
+      fake.connectedAs = session.userId;
+    },
+    async disconnect() {
+      fake.connectedAs = null;
+    },
+    async save(
+      table: string,
+      id: string,
+      values: Readonly<Record<string, unknown>>,
+      createdBy: string,
+    ) {
+      fake.saved.push({ table, id, values, createdBy });
+      fake.set({ pending: snapshot.pending + 1 });
+    },
+    async wipe() {
+      fake.wiped += 1;
+      fake.connectedAs = null;
+      fake.set({ ...EMPTY_SNAPSHOT });
+    },
+    watch(onChange: (snapshot: SyncSnapshot) => void) {
+      listeners.add(onChange);
+      onChange(snapshot);
+      return () => listeners.delete(onChange);
+    },
+  };
+  return fake;
+}

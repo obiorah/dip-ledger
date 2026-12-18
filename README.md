@@ -42,6 +42,8 @@ against the API's `GET /sync/jwks`, so start the API too. The container reaches 
 Podman for Windows `pnpm sync:up` looks up the Windows address each time, so rerun it after WSL restarts. See [ADR 0003](docs/adr/0003-powersync-replication-and-sync-tokens.md).
 
 To run the station app on its own, with Expo's keyboard shortcuts: `pnpm --filter station dev`.
+To run it on an Android phone over USB (adb reverse, the EAS development build, screenshots), see
+[docs/station-device.md](docs/station-device.md).
 
 `pnpm db:seed` creates two demo businesses, Sunrise Fuels and Harbour Petroleum, and prints their logins. The
 password for every demo login is `dipledger-demo`. It also prints the device header and the staff PINs for trying
