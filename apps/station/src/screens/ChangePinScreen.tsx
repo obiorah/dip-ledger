@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import { isValidPin } from '@dip-ledger/domain';
 import { ApiError, messageFor, type StaffSession, type StationApi } from '../api';
-import { Button, ErrorText, Field, Screen, styles } from '../ui';
+import { Button, ErrorText, PinField, Screen, styles } from '../ui';
 
 /** PLT-06: after a manager resets a PIN, the staff member chooses a new one before anything else. */
 export function ChangePinScreen({
@@ -48,30 +48,9 @@ export function ChangePinScreen({
 
   return (
     <Screen title="Choose a new PIN" subtitle={`${session.name}, your PIN was reset by a manager.`}>
-      <Field
-        label="Temporary PIN"
-        value={currentPin}
-        onChangeText={setCurrentPin}
-        keyboardType="number-pad"
-        secureTextEntry
-        maxLength={6}
-      />
-      <Field
-        label="New PIN (4 to 6 digits)"
-        value={newPin}
-        onChangeText={setNewPin}
-        keyboardType="number-pad"
-        secureTextEntry
-        maxLength={6}
-      />
-      <Field
-        label="New PIN again"
-        value={confirm}
-        onChangeText={setConfirm}
-        keyboardType="number-pad"
-        secureTextEntry
-        maxLength={6}
-      />
+      <PinField label="Temporary PIN" value={currentPin} onChangeText={setCurrentPin} />
+      <PinField label="New PIN (4 to 6 digits)" value={newPin} onChangeText={setNewPin} />
+      <PinField label="New PIN again" value={confirm} onChangeText={setConfirm} />
       {mismatch ? <Text style={styles.error}>The new PINs don't match.</Text> : null}
       <ErrorText>{error}</ErrorText>
       <Button title="Save PIN" busy={busy} disabled={!ready} onPress={() => void submit()} />

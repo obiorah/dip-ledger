@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { isValidPin } from '@dip-ledger/domain';
 import { messageFor, type StaffSession, type StationApi } from '../api';
-import { Button, ErrorText, Field, Screen } from '../ui';
+import { Button, ErrorText, PinField, Screen } from '../ui';
 
 /**
  * PLT-07: the device locked after the idle timeout. The same person unlocks with their PIN, checked
@@ -42,15 +42,7 @@ export function LockScreen({
 
   return (
     <Screen title="Locked" subtitle={`${session.name} (${session.staffNumber})`}>
-      <Field
-        label="PIN"
-        value={pin}
-        onChangeText={setPin}
-        keyboardType="number-pad"
-        secureTextEntry
-        maxLength={6}
-        autoFocus
-      />
+      <PinField label="PIN" value={pin} onChangeText={setPin} autoFocus />
       <ErrorText>{error}</ErrorText>
       <Button
         title="Unlock"
