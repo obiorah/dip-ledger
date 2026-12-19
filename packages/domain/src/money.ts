@@ -29,6 +29,15 @@ export function lineAmountKobo(quantity: bigint, unitPriceKobo: bigint): bigint 
 }
 
 /**
+ * SHF-03: the quantity an amount of money buys, in thousandths, rounded half-up once. The amount stays as
+ * the customer paid it; only the quantity is worked out.
+ */
+export function quantityForAmount(amountKobo: bigint, unitPriceKobo: bigint): bigint {
+  if (unitPriceKobo <= 0n) throw new RangeError('A price must be above zero');
+  return divideHalfUp(amountKobo * THOUSANDTHS, unitPriceKobo);
+}
+
+/**
  * Typed text as an integer count of its smallest place, or null when it is not a plain number with at
  * most `decimals` places. Extra places are refused, not rounded: the person typed something we cannot store.
  */
