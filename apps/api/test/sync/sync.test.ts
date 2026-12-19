@@ -753,12 +753,21 @@ describe('sync config (DEV-08, ADR 0003)', () => {
 
   it('DEV-08 every sync stream filters on the device station, apart from company-wide tables', () => {
     // Add a table here only when every station of the business should have all of its rows.
-    const companyWide = ['tenants'];
+    const companyWide = [
+      'tenants',
+      'products',
+      'product_units',
+      'product_variants',
+      'barcodes',
+      'product_categories',
+    ];
     const queries = streamQueries();
     expect(queries.length).toBeGreaterThan(0);
     for (const query of queries) {
       const table = /\bFROM\s+(\w+)/i.exec(query)?.[1] ?? '';
       if (companyWide.includes(table)) continue;
+      // SET-10: company prices belong to no station.
+      if (table === 'prices' && /\bstation_id IS NULL$/.test(query)) continue;
       expect(query, query).toMatch(/\b(station_)?id\s+IN\s+auth\.parameter\('station_ids'\)/);
     }
   });

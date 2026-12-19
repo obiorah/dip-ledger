@@ -46,11 +46,13 @@ import {
   type DeviceSession,
 } from '../device/device.service.js';
 import {
+  activeAssignments,
   actorOf,
   assertMayGrant,
   assertStationExists,
   nextStaffNumber,
   tenantContext,
+  permissionsAt,
 } from './staff-access.js';
 
 export interface CreatedInvitation {
@@ -265,6 +267,10 @@ export class InvitationService {
         name,
         mustChangePin: false,
         idleMinutes: tenant?.idle ?? 5,
+        permissions: permissionsAt(
+          await activeAssignments(tx, joined.membershipId),
+          device.stationId,
+        ),
       };
     });
   }

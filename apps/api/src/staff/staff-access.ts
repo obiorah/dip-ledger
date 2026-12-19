@@ -10,6 +10,7 @@ import {
 } from '@dip-ledger/db';
 import {
   effectiveGrant,
+  PERMISSIONS,
   stationsWithPermission,
   type Permission,
   type RoleAssignment,
@@ -44,6 +45,14 @@ export function assertMayGrant(
         ? 'Only a company-wide role can grant company-wide roles'
         : 'You can only manage staff at your own stations',
   });
+}
+
+/** What a person may do at one station, so a device can hide the rest. The server still checks. */
+export function permissionsAt(
+  assignments: readonly RoleAssignment[],
+  stationId: string,
+): Permission[] {
+  return PERMISSIONS.filter((permission) => effectiveGrant(assignments, permission, stationId));
 }
 
 export async function activeAssignments(

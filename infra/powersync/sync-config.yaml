@@ -21,3 +21,32 @@ streams:
   station:
     auto_subscribe: true
     query: SELECT id, tenant_id, name, archived_at FROM stations WHERE tenant_id = auth.parameter('tenant_id') AND id IN auth.parameter('station_ids')
+
+  # SET-01 to SET-07, SET-14: the station's tanks, pumps and nozzles. Archived rows come too, because
+  # older records on the device still name them.
+  forecourt:
+    auto_subscribe: true
+    queries:
+      - SELECT id, tenant_id, station_id, product_id, name, capacity_milli, low_level_milli, low_level_percent, dead_stock_milli, archived_at FROM tanks WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+      - SELECT id, tenant_id, station_id, tank_id, dip_mm, volume_milli FROM tank_calibration_rows WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+      - SELECT id, tenant_id, station_id, name, out_of_service_at, out_of_service_reason, service_changed_at, archived_at FROM pumps WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+      - SELECT id, tenant_id, station_id, pump_id, tank_id, name, meter_reading, archived_at FROM nozzles WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+
+  # SET-02, SET-07: the catalogue is the same at every station; reorder levels are the station's own.
+  catalogue:
+    auto_subscribe: true
+    queries:
+      - SELECT id, tenant_id, kind, name, unit, preset_key, category_id, brand, sku, vat_status, track_expiry, archived_at FROM products WHERE tenant_id = auth.parameter('tenant_id')
+      - SELECT id, tenant_id, product_id, name, factor_milli, archived_at FROM product_units WHERE tenant_id = auth.parameter('tenant_id')
+      - SELECT id, tenant_id, product_id, size, grade, colour, archived_at FROM product_variants WHERE tenant_id = auth.parameter('tenant_id')
+      - SELECT id, tenant_id, product_id, code FROM barcodes WHERE tenant_id = auth.parameter('tenant_id')
+      - SELECT id, tenant_id, name, archived_at FROM product_categories WHERE tenant_id = auth.parameter('tenant_id')
+      - SELECT id, tenant_id, station_id, product_id, level_milli FROM product_reorder_levels WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+
+  # SET-10 to SET-13, BR-PRC-02: company prices and the station's own, future ones included, so a price
+  # takes effect on time offline. Another station's prices never reach the device.
+  prices:
+    auto_subscribe: true
+    queries:
+      - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND station_id IS NULL
+      - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')

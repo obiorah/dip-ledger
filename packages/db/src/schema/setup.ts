@@ -30,7 +30,7 @@ const tenantId = () =>
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => at('created_at').notNull().defaultNow();
 
-/** SET-07: the tenant's own product fields, at most 10 (checked by the API and a trigger). */
+/** SET-07: the tenant's own product fields, at most 10 in use (checked by the API). */
 export const productCustomFields = pgTable(
   'product_custom_fields',
   {
