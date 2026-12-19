@@ -1,5 +1,5 @@
 import type { SyncUploadEntry, SyncUploadResponse } from '@dip-ledger/contracts';
-import { correctedTime } from '@dip-ledger/domain';
+import { correctedTime, isUuidV7 } from '@dip-ledger/domain';
 
 // DEV-03 / DEV-05 / DEV-09: what the app does with its local queue of changes, apart from the
 // database itself, so it can be tested without native SQLite.
@@ -125,6 +125,7 @@ function readMetadata(raw: string | undefined): ChangeMetadata | null {
 /**
  * DEV-03: the statement that saves one record locally. Table and column names come from the app's
  * own schema, never from input, and are checked against it; values are always parameters.
+ * DEV-05: the record's id is a UUIDv7 made on the device.
  */
 export function insertStatement(
   schema: Readonly<Record<string, readonly string[]>>,
@@ -135,6 +136,7 @@ export function insertStatement(
 ): { sql: string; params: unknown[] } {
   const columns = schema[table];
   if (!columns) throw new Error(`${table} is not a local table`);
+  if (!isUuidV7(id)) throw new Error(`${id} is not a UUIDv7 record id`);
   const names = Object.keys(values);
   for (const name of names) {
     if (!columns.includes(name)) throw new Error(`${table} has no column ${name}`);

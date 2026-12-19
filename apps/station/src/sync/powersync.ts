@@ -7,11 +7,13 @@ import {
   type PowerSyncBackendConnector,
 } from '@powersync/react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
+import { correctedTime } from '@dip-ledger/domain';
 import type { StaffSession, StationApi } from '../api';
 import { NetworkError } from '../api';
 import type { LocalSync, SyncSnapshot } from './local-sync';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
+import { newId } from './ids';
 import {
   attentionFrom,
   insertStatement,
@@ -70,14 +72,6 @@ const CLOCK_ROW = 'clock';
 const WRITABLE: Record<string, readonly string[]> = {};
 
 const BATCH = 100;
-
-function randomId(): string {
-  // RFC 4122 v4 from Math.random is enough for an opId: uniqueness per device, not secrecy.
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
-  });
-}
 
 async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionItem[]) {
   if (items.length === 0) return;
@@ -211,16 +205,22 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       session = null;
       await db.disconnect();
     },
-    async save(table, id, values, createdBy) {
+    async save(table, values, createdBy) {
+      const offset = await knownOffset();
+      const now = new Date();
+      // DEV-05: the record id and the change's opId are UUIDv7s made here, at corrected time.
+      const at = correctedTime(now.getTime(), offset);
+      const id = newId(at);
       const { sql, params } = insertStatement(
         WRITABLE,
         table,
         id,
         values,
-        newMetadata(createdBy, new Date(), randomId(), await knownOffset()),
+        newMetadata(createdBy, now, newId(at), offset),
       );
       // Committed to SQLite before this resolves (DEV-03).
       await db.writeTransaction((tx) => tx.execute(sql, params));
+      return id;
     },
     async wipe(device) {
       session = null;

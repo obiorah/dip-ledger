@@ -7,8 +7,10 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { devices } from './staff.js';
 import { tenants } from './tenants.js';
 
@@ -49,6 +51,12 @@ export const syncUploads = pgTable(
   },
   (table) => [
     unique('sync_uploads_device_op_key').on(table.tenantId, table.deviceId, table.opId),
+    // DEV-05: a record is created once. A second PUT of the same record id, under a new opId or from
+    // another device, conflicts here while the first is applied or held, and is a duplicate. A
+    // refused PUT leaves the index, so a corrected re-upload of the record can still apply.
+    uniqueIndex('sync_uploads_record_put_key')
+      .on(table.tenantId, table.tableName, table.recordId)
+      .where(sql`${table.op} = 'PUT' AND ${table.status} IN ('applied', 'held')`),
     foreignKey({
       name: 'sync_uploads_device_fk',
       columns: [table.tenantId, table.deviceId],

@@ -1,6 +1,6 @@
 // DEV-02 only registered, non-revoked devices sync or upload; DEV-05 idempotent uploads; DEV-09
 // refused uploads are kept with their reason. The PowerSync token and its signing key (ADR 0003).
-import { createPublicKey, randomUUID, verify } from 'node:crypto';
+import { createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -8,11 +8,13 @@ import {
   CREATOR_CHANGED,
   DEVICE_REVOKED,
   FEATURE_NOT_IN_PLAN,
+  INVALID_RECORD_ID,
   type SyncAttentionItem,
   type SyncUploadEntry,
 } from '@dip-ledger/contracts';
 import { auditLog, type TenantTx } from '@dip-ledger/db';
 import { withClient } from '@dip-ledger/db/testing';
+import { uuidv7 } from '@dip-ledger/domain';
 import {
   auditActorFor,
   SyncHandlerRegistry,
@@ -76,7 +78,7 @@ function entry(world: World, overrides: Partial<SyncUploadEntry> = {}): SyncUplo
     opId: `op-${Date.now()}-${++ops}`,
     op: 'PUT',
     table: 'probe',
-    id: `rec-${ops}`,
+    id: uuidv7(Date.now(), randomBytes(10)),
     data: {},
     createdAt: new Date().toISOString(),
     createdBy: world.attendant.userId,
@@ -284,6 +286,57 @@ describe('uploads from a registered device (DEV-05, DEV-09)', () => {
         user_id: world.attendant.userId,
       },
     ]);
+  });
+
+  it('DEV-05 applies a record once when it is re-uploaded under a new opId', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-record-once' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const change = entry(world);
+    const again = { ...change, opId: `${change.opId}-retry` };
+    expect((await upload(device, [change])).body.results).toEqual([
+      { opId: change.opId, status: 'applied' },
+    ]);
+    expect((await upload(device, [again])).body.results).toEqual([
+      { opId: again.opId, status: 'duplicate' },
+    ]);
+    expect(applied.filter((id) => id === change.opId || id === again.opId)).toEqual([change.opId]);
+    expect(await probeRows(world)).toEqual([`probe.${change.opId}`]);
+    expect((await journal(world)).map((row) => row.op_id)).toEqual([change.opId]);
+  });
+
+  it('DEV-05 refuses a new record whose id is not a UUIDv7 made on the device, and keeps the refusal', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-bad-id' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const v4 = entry(world, { id: randomUUID() });
+    const madeUp = entry(world, { id: 'shift-1' });
+    const fine = entry(world);
+    const { body } = await upload(device, [v4, madeUp, fine]);
+    expect(body.results).toEqual([
+      expect.objectContaining({ opId: v4.opId, status: 'rejected', code: INVALID_RECORD_ID }),
+      expect.objectContaining({ opId: madeUp.opId, status: 'rejected', code: INVALID_RECORD_ID }),
+      { opId: fine.opId, status: 'applied' },
+    ]);
+    expect(applied).not.toContain(v4.opId);
+    expect(applied).not.toContain(madeUp.opId);
+    expect((await journal(world)).map((row) => [row.op_id, row.status, row.code])).toEqual([
+      [v4.opId, 'rejected', INVALID_RECORD_ID],
+      [madeUp.opId, 'rejected', INVALID_RECORD_ID],
+      [fine.opId, 'applied', null],
+    ]);
+  });
+
+  it('DEV-05 lets a corrected re-upload of a refused record apply', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-record-retry' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const refused = entry(world, { data: { reject: true } });
+    const corrected = { ...refused, opId: `${refused.opId}-fixed`, data: {} };
+    expect((await upload(device, [refused])).body.results).toEqual([
+      expect.objectContaining({ opId: refused.opId, status: 'rejected' }),
+    ]);
+    expect((await upload(device, [corrected])).body.results).toEqual([
+      { opId: corrected.opId, status: 'applied' },
+    ]);
+    expect(await probeRows(world)).toEqual([`probe.${corrected.opId}`]);
   });
 
   it('DEV-09 keeps a refused change with its reason, rolls back its writes and applies the rest of the batch', async () => {
