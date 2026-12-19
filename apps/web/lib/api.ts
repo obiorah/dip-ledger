@@ -1,7 +1,26 @@
 // The back office's client for apps/api. The browser calls the API directly with the session cookie
 // (CORS with credentials; in staging and production the cookie is shared across *.dipledger.com).
 // Every check here is for the user's convenience only: the API checks permissions on every call.
-import type { Permission, RoleAssignment, RoleKey } from '@dip-ledger/domain';
+import type { Permission, RoleAssignment, RoleKey, RowProblem } from '@dip-ledger/domain';
+import {
+  historyQuery,
+  type CatalogueOptions,
+  type CataloguePage,
+  type CurrentPrices,
+  type FuelProduct,
+  type ImportCheck,
+  type Item,
+  type ItemInput,
+  type MeterReset,
+  type NozzleInput,
+  type PriceHistory,
+  type PriceHistoryFilters,
+  type SetPrice,
+  type StationDetails,
+  type StationInput,
+  type StationSetup,
+  type TankInput,
+} from './setup';
 
 export type Fetch = typeof fetch;
 
@@ -124,6 +143,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    /** SET-03, SET-08: what is wrong, by row and column. */
+    readonly problems: RowProblem[] = [],
   ) {
     super(message);
     this.name = 'ApiError';
@@ -137,11 +158,26 @@ async function errorFrom(response: Response): Promise<ApiError> {
   } catch {
     body = undefined;
   }
-  const record = (body ?? {}) as { code?: unknown; message?: unknown };
+  const record = (body ?? {}) as {
+    code?: unknown;
+    message?: unknown;
+    issues?: { message: string }[];
+    problems?: RowProblem[];
+  };
   const code = typeof record.code === 'string' ? record.code : undefined;
   const raw = Array.isArray(record.message) ? record.message.join('; ') : record.message;
-  const message = typeof raw === 'string' && raw ? raw : defaultMessage(response.status);
-  return new ApiError(response.status, message, code);
+  // A refused form: say which values are wrong rather than "Invalid request".
+  const issues = Array.isArray(record.issues)
+    ? [...new Set(record.issues.map((issue) => issue.message))].join('; ')
+    : '';
+  const message =
+    issues || (typeof raw === 'string' && raw ? raw : defaultMessage(response.status));
+  return new ApiError(
+    response.status,
+    message,
+    code,
+    Array.isArray(record.problems) ? record.problems : [],
+  );
 }
 
 function defaultMessage(status: number): string {
@@ -176,11 +212,16 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
   const root = baseUrl.replace(/\/+$/, '');
 
   async function call(method: string, path: string, body?: unknown): Promise<Response> {
+    // SET-08: a file goes as it is; everything else is JSON.
+    const file = body instanceof Blob;
     const response = await fetchImpl(`${root}${path}`, {
       method,
       credentials: 'include',
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers:
+        body === undefined
+          ? {}
+          : { 'content-type': file ? 'application/octet-stream' : 'application/json' },
+      body: body === undefined || file ? body : JSON.stringify(body),
     });
     if (!response.ok) throw await errorFrom(response);
     return response;
@@ -246,6 +287,99 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
 
     // DEV-09.
     syncAttention: () => json<AttentionItem[]>('GET', '/sync/attention'),
+
+    // SET-01, SET-03 to SET-06, SET-14.
+    stationDetails: () =>
+      json<{ stations: StationDetails[]; mayEdit: boolean }>('GET', '/stations/details'),
+    stationSetup: (id: string) => json<StationSetup>('GET', `/stations/${id}`),
+    createStation: (input: StationInput) => json<{ id: string }>('POST', '/stations', input),
+    updateStation: (id: string, input: Partial<StationInput> & { archived?: boolean }) =>
+      json<void>('PATCH', `/stations/${id}`, input),
+    createTank: (stationId: string, input: TankInput & { productId: string }) =>
+      json<{ id: string }>('POST', `/stations/${stationId}/tanks`, input),
+    updateTank: (id: string, input: Partial<TankInput> & { archived?: boolean }) =>
+      json<void>('PATCH', `/tanks/${id}`, input),
+    setCalibration: (tankId: string, rows: { dipMm: number; volumeMilli: string }[]) =>
+      json<void>('PUT', `/tanks/${tankId}/calibration`, { rows }),
+    createPump: (stationId: string, input: { name: string; nozzles: NozzleInput[] }) =>
+      json<{ id: string }>('POST', `/stations/${stationId}/pumps`, input),
+    updatePump: (id: string, input: { name?: string; archived?: boolean }) =>
+      json<void>('PATCH', `/pumps/${id}`, input),
+    setPumpService: (id: string, outOfService: boolean, reason: string | null) =>
+      json<void>('POST', `/pumps/${id}/service`, { outOfService, reason }),
+    addNozzle: (pumpId: string, input: NozzleInput) =>
+      json<{ id: string }>('POST', `/pumps/${pumpId}/nozzles`, input),
+    updateNozzle: (id: string, input: { name?: string; tankId?: string; archived?: boolean }) =>
+      json<void>('PATCH', `/nozzles/${id}`, input),
+    meterResets: (nozzleId: string) =>
+      json<MeterReset[]>('GET', `/nozzles/${nozzleId}/meter-resets`),
+    resetMeter: (
+      nozzleId: string,
+      input: { oldFinal: string; newStart: string; reason: string; photoKey: string | null },
+    ) => json<{ id: string }>('POST', `/nozzles/${nozzleId}/meter-resets`, input),
+    /** SET-05: the photo goes straight to storage; its key goes with the reset. */
+    uploadMeterPhoto: async (photo: File): Promise<string> => {
+      const { key, uploadUrl } = await json<{ key: string; uploadUrl: string }>(
+        'POST',
+        '/meter-resets/photo-upload',
+        { contentType: photo.type },
+      );
+      const stored = await fetchImpl(uploadUrl, {
+        method: 'PUT',
+        headers: { 'content-type': photo.type },
+        body: photo,
+      });
+      if (!stored.ok) throw new ApiError(stored.status, 'The photo could not be uploaded.');
+      return key;
+    },
+
+    // SET-02, SET-07 to SET-09.
+    fuelProducts: () => json<{ products: FuelProduct[]; mayEdit: boolean }>('GET', '/products'),
+    createFuelProduct: (input: { name: string; unit: string }) =>
+      json<{ id: string }>('POST', '/products', input),
+    updateFuelProduct: (id: string, input: { name?: string; archived?: boolean }) =>
+      json<void>('PATCH', `/products/${id}`, input),
+    catalogue: (query: { q: string; categoryId: string; archived: boolean; offset: number }) => {
+      const params = new URLSearchParams({
+        archived: String(query.archived),
+        offset: String(query.offset),
+      });
+      if (query.q.trim()) params.set('q', query.q.trim());
+      if (query.categoryId) params.set('categoryId', query.categoryId);
+      return json<CataloguePage>('GET', `/catalogue?${params.toString()}`);
+    },
+    catalogueOptions: () => json<CatalogueOptions>('GET', '/catalogue/options'),
+    catalogueItem: (id: string) => json<Item>('GET', `/catalogue/${id}`),
+    createItem: (input: ItemInput) => json<{ id: string }>('POST', '/catalogue', input),
+    updateItem: (id: string, input: Partial<Omit<ItemInput, 'unit'>> & { archived?: boolean }) =>
+      json<void>('PATCH', `/catalogue/${id}`, input),
+    createCategory: (name: string) => json<unknown>('POST', '/catalogue/categories', { name }),
+    updateCategory: (id: string, input: { name?: string; archived?: boolean }) =>
+      json<void>('PATCH', `/catalogue/categories/${id}`, input),
+    loadStarterCategories: (keys: string[]) =>
+      json<unknown>('POST', '/catalogue/categories/starter', { keys }),
+    createCustomField: (name: string) =>
+      json<unknown>('POST', '/catalogue/custom-fields', { name }),
+    updateCustomField: (id: string, input: { name?: string; archived?: boolean }) =>
+      json<void>('PATCH', `/catalogue/custom-fields/${id}`, input),
+    importTemplate: async () => (await call('GET', '/catalogue/import/template')).blob(),
+    checkImport: (file: Blob) => json<ImportCheck>('POST', '/catalogue/import/check', file),
+    importItems: (file: Blob) => json<{ created: number }>('POST', '/catalogue/import', file),
+
+    // SET-10 to SET-13.
+    prices: (productId?: string) =>
+      json<CurrentPrices>('GET', `/prices${productId ? `?productId=${productId}` : ''}`),
+    setPrice: (input: SetPrice) => json<{ ids: string[] }>('POST', '/prices', input),
+    returnToCompanyPrice: (productId: string, unitId: string | null, stationId: string) =>
+      json<{ priceKobo: string }>('POST', '/prices/return-to-company', {
+        productId,
+        unitId,
+        stationId,
+      }),
+    priceHistory: (filters: PriceHistoryFilters) =>
+      json<PriceHistory>('GET', `/prices/history${historyQuery(filters)}`),
+    priceHistoryCsv: async (filters: PriceHistoryFilters) =>
+      (await call('GET', `/prices/history${historyQuery(filters, 'csv')}`)).blob(),
   };
 }
 
