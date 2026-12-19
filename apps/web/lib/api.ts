@@ -107,6 +107,10 @@ export interface Device {
   lastSyncedAt: string | null;
   /** DEV-04: server time minus device time at its last sync, in ms; null until known. */
   clockOffsetMs: number | null;
+  /** DEV-10: what the device reported at its last contact; null until it reports. */
+  pendingUploads: number | null;
+  appVersion: string | null;
+  batteryPercent: number | null;
 }
 
 /** DEV-09: an upload the server held or refused, for the station's managers. */
@@ -126,6 +130,8 @@ export interface AttentionItem {
   createdAt: string;
   receivedAt: string;
   fromRevokedDevice: boolean;
+  /** What the record says. */
+  data: Record<string, unknown>;
 }
 
 export interface RegistrationCode {
@@ -287,6 +293,10 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
 
     // DEV-09.
     syncAttention: () => json<AttentionItem[]>('GET', '/sync/attention'),
+    approveHeld: (id: string, reason: string) =>
+      json<void>('POST', `/sync/attention/${id}/approve`, reason ? { reason } : {}),
+    refuseHeld: (id: string, reason: string) =>
+      json<void>('POST', `/sync/attention/${id}/refuse`, { reason }),
 
     // SET-01, SET-03 to SET-06, SET-14.
     stationDetails: () =>

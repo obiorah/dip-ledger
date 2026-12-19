@@ -6,6 +6,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  smallint,
   text,
   timestamp,
   unique,
@@ -169,6 +170,10 @@ export const devices = pgTable(
      * the device clock is behind). null until a device sends its clock.
      */
     clockOffsetMs: bigint('clock_offset_ms', { mode: 'number' }),
+    /** DEV-10: what the device reported at its last contact. null until it reports. */
+    pendingUploads: integer('pending_uploads'),
+    appVersion: text('app_version'),
+    batteryPercent: smallint('battery_percent'),
   },
   (table) => [
     unique('devices_tenant_id_id_key').on(table.tenantId, table.id),

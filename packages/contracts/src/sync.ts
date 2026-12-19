@@ -5,6 +5,16 @@ import { z } from 'zod';
 /** The error code the API answers a removed device with, on any device call. The app then wipes itself. */
 export const DEVICE_REVOKED = 'DEVICE_REVOKED';
 
+/** DEV-12: the header with the station app's version (major.minor.patch), sent on every call. */
+export const APP_VERSION_HEADER = 'x-app-version';
+
+/**
+ * DEV-12: the code an upload from a too old app build is refused with (426), as a whole: nothing in it
+ * is recorded or lost. The device keeps its changes and uploads them after the update. The body also
+ * carries `minimumAppVersion`.
+ */
+export const APP_UPDATE_REQUIRED = 'APP_UPDATE_REQUIRED';
+
 /** What the station app gets to connect to PowerSync. */
 export const syncToken = z.object({
   /** A short-lived JWT for the PowerSync service. */
@@ -22,8 +32,23 @@ export const syncToken = z.object({
    * (see clockOffsetMs in @dip-ledger/domain).
    */
   serverTime: z.iso.datetime(),
+  /** DEV-12: the oldest app version that may upload; null when there is no minimum. */
+  minimumAppVersion: z.string().nullable(),
 });
 export type SyncToken = z.infer<typeof syncToken>;
+
+/**
+ * DEV-10: how the device is doing, sent with every sync call for the Devices page. Optional there for
+ * older app builds.
+ */
+export const deviceStatus = z.object({
+  appVersion: z.string().trim().min(1).max(50),
+  /** Whole percent; null when the device cannot tell. */
+  batteryPercent: z.number().int().min(0).max(100).nullable(),
+  /** Changes still on the device and not uploaded: on an upload, those left after this batch. */
+  pendingUploads: z.number().int().min(0).max(2_147_483_647),
+});
+export type DeviceStatus = z.infer<typeof deviceStatus>;
 
 /**
  * DEV-04: what the device sends with POST /sync/token: its own clock when it asked, so the server can
@@ -32,6 +57,7 @@ export type SyncToken = z.infer<typeof syncToken>;
 export const syncTokenInput = z
   .object({
     deviceTime: z.iso.datetime({ offset: true }).optional(),
+    status: deviceStatus.optional(),
   })
   .default({});
 export type SyncTokenInput = z.infer<typeof syncTokenInput>;
@@ -69,6 +95,7 @@ export type SyncUploadEntry = z.infer<typeof syncUploadEntry>;
 
 export const syncUploadInput = z.object({
   entries: z.array(syncUploadEntry).min(1).max(500),
+  status: deviceStatus.optional(),
 });
 export type SyncUploadInput = z.infer<typeof syncUploadInput>;
 
@@ -86,6 +113,11 @@ export const FROM_REVOKED_DEVICE = 'FROM_REVOKED_DEVICE';
  * since been deactivated or lost the role. A manager approves or refuses it.
  */
 export const CREATOR_CHANGED = 'CREATOR_CHANGED';
+
+/**
+ * DEV-09: the code on a held change a manager looked at and refused. The reason is the manager's.
+ */
+export const REFUSED_BY_MANAGER = 'REFUSED_BY_MANAGER';
 
 /** DEV-05: the code on a refused new record whose id is not a UUIDv7 made on the device. */
 export const INVALID_RECORD_ID = 'INVALID_RECORD_ID';
@@ -138,5 +170,35 @@ export const syncAttentionItem = z.object({
   createdAt: z.iso.datetime(),
   receivedAt: z.iso.datetime(),
   fromRevokedDevice: z.boolean(),
+  /** What the record says, so a manager can judge a held one before deciding. */
+  data: z.record(z.string(), z.unknown()),
 });
 export type SyncAttentionItem = z.infer<typeof syncAttentionItem>;
+
+/** DEV-09: POST /sync/attention/:id/approve. The held change is applied, with an optional note. */
+export const syncApproveInput = z
+  .object({ reason: z.string().trim().max(500).optional() })
+  .default({});
+
+/** DEV-09: POST /sync/attention/:id/refuse. The reason reaches the device and the audit log. */
+export const syncRefuseInput = z.object({
+  reason: z.string().trim().min(3, 'Give a reason').max(500),
+});
+
+/** DEV-09: POST /sync/decisions: a device asks what became of the changes it was told are held. */
+export const syncDecisionsInput = z.object({
+  opIds: z.array(z.string().trim().min(1).max(200)).min(1).max(500),
+});
+
+/** Only this device's own changes are answered; one that is still held says so. */
+export const syncDecisions = z.object({
+  decisions: z.array(
+    z.object({
+      opId: z.string(),
+      status: z.enum(['applied', 'held', 'rejected']),
+      code: z.string().optional(),
+      reason: z.string().optional(),
+    }),
+  ),
+});
+export type SyncDecisions = z.infer<typeof syncDecisions>;

@@ -2,8 +2,11 @@ import type { SyncUploadResponse } from '@dip-ledger/contracts';
 import {
   attentionFrom,
   insertStatement,
+  isHeld,
   newMetadata,
+  settleHeld,
   toUploadEntries,
+  withFirstOutcome,
   type QueuedChange,
 } from './outbox';
 
@@ -112,5 +115,44 @@ describe('DEV-09 refused changes are kept', () => {
     ]);
     expect(items[0]?.data).toBe(JSON.stringify({ pump_id: 'p-1' }));
     expect(items[0]?.createdBy).toBe(ATTENDANT);
+  });
+
+  it('DEV-09 takes an approved change off the list and keeps a refused one with the reason', () => {
+    expect(
+      settleHeld([
+        { opId: 'op-a', status: 'applied' },
+        {
+          opId: 'op-b',
+          status: 'rejected',
+          code: 'REFUSED_BY_MANAGER',
+          reason: 'Counted twice',
+        },
+        { opId: 'op-c', status: 'held', code: 'CREATOR_CHANGED' },
+      ]),
+    ).toEqual({
+      approved: ['op-a'],
+      refused: [{ opId: 'op-b', code: 'REFUSED_BY_MANAGER', reason: 'Counted twice' }],
+    });
+    expect(isHeld({ code: 'CREATOR_CHANGED' })).toBe(true);
+    expect(isHeld({ code: 'REFUSED_BY_MANAGER' })).toBe(false);
+  });
+
+  it('DEV-09 still lists a refused change when the first answer was lost and the retry is a duplicate', () => {
+    const sent = toUploadEntries([queued()], ATTENDANT, NOW);
+    const retry: SyncUploadResponse = {
+      deviceRevoked: false,
+      results: [{ opId: 'op-abc', status: 'duplicate' }],
+    };
+    expect(attentionFrom(sent, retry)).toEqual([]);
+    const restored = withFirstOutcome(retry, [
+      { opId: 'op-abc', status: 'rejected', code: 'PERMISSION_DENIED', reason: 'Not allowed' },
+    ]);
+    expect(attentionFrom(sent, restored)).toEqual([
+      expect.objectContaining({ opId: 'op-abc', code: 'PERMISSION_DENIED', reason: 'Not allowed' }),
+    ]);
+    // Applied the first time: nothing to show.
+    expect(
+      attentionFrom(sent, withFirstOutcome(retry, [{ opId: 'op-abc', status: 'applied' }])),
+    ).toEqual([]);
   });
 });

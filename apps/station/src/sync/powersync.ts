@@ -6,14 +6,22 @@ import {
   type AbstractPowerSyncDatabase,
   type PowerSyncBackendConnector,
 } from '@powersync/react-native';
-import type { RegisteredDevice } from '@dip-ledger/contracts';
-import { correctedTime } from '@dip-ledger/domain';
+import {
+  CREATOR_CHANGED,
+  FROM_REVOKED_DEVICE,
+  type RegisteredDevice,
+  type SyncUploadResponse,
+} from '@dip-ledger/contracts';
+import { appVersionSupported, correctedTime } from '@dip-ledger/domain';
 import type { StaffSession, StationApi } from '../api';
-import { NetworkError } from '../api';
+import { NetworkError, updateRequiredBy } from '../api';
+import { APP_VERSION } from '../app-version';
 import type { LocalSync, SyncSnapshot } from './local-sync';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
+import { readDeviceStatus } from './device-status';
 import { newId } from './ids';
+import { UploadBatch } from './upload-batch';
 import { inOrder } from './in-order';
 import {
   fuelPrices,
@@ -29,7 +37,9 @@ import {
   attentionFrom,
   insertStatement,
   newMetadata,
+  settleHeld,
   toUploadEntries,
+  withFirstOutcome,
   type AttentionItem,
   type QueuedChange,
 } from './outbox';
@@ -170,7 +180,7 @@ const pump_service_events = new Table(
   { trackMetadata: true },
 );
 
-/** DEV-09: changes the server refused. Local only: never uploaded, cleared by a wipe. */
+/** DEV-09: changes the server refused or held. Local only: never uploaded, cleared by a wipe. */
 const needs_attention = new Table(
   {
     op_id: column.text,
@@ -217,12 +227,20 @@ const WRITABLE: Record<string, readonly string[]> = {
   pump_service_events: ['pump_id', 'out_of_service', 'reason'],
 };
 
-const BATCH = 100;
+const batchSize = new UploadBatch();
+
+/** Changes not uploaded yet. */
+async function countPending(db: AbstractPowerSyncDatabase): Promise<number> {
+  const [row] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
+  return row?.n ?? 0;
+}
 
 async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionItem[]) {
   if (items.length === 0) return;
   await db.writeTransaction(async (tx) => {
     for (const item of items) {
+      // Kept once, also when the app stopped between this and marking the batch done.
+      await tx.execute('DELETE FROM needs_attention WHERE op_id = ?', [item.opId]);
       await tx.execute(
         `INSERT INTO needs_attention (id, op_id, table_name, record_id, code, reason, created_at, created_by, data)
          VALUES (uuid(), ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -242,6 +260,35 @@ async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionI
 }
 
 /**
+ * DEV-09: asks what managers decided about the changes held here, and updates the device's list.
+ * Asked at every sync token, so at each connect and every few minutes while online.
+ */
+async function refreshHeld(db: AbstractPowerSyncDatabase, api: StationApi, token: string) {
+  const held = await db.getAll<{ op_id: string }>(
+    'SELECT op_id FROM needs_attention WHERE code IN (?, ?) ORDER BY created_at LIMIT 500',
+    [CREATOR_CHANGED, FROM_REVOKED_DEVICE],
+  );
+  if (held.length === 0) return;
+  const answer = await api.syncDecisions(
+    token,
+    held.map((row) => row.op_id),
+  );
+  const { approved, refused } = settleHeld(answer.decisions);
+  await db.writeTransaction(async (tx) => {
+    for (const opId of approved) {
+      await tx.execute('DELETE FROM needs_attention WHERE op_id = ?', [opId]);
+    }
+    for (const item of refused) {
+      await tx.execute('UPDATE needs_attention SET code = ?, reason = ? WHERE op_id = ?', [
+        item.code,
+        item.reason,
+        item.opId,
+      ]);
+    }
+  });
+}
+
+/**
  * Uploads every queued change once. A refused change goes to "needs attention" before the batch is
  * marked done, so nothing is dropped (offline rule 6). A network failure throws and PowerSync
  * retries; the server makes the retry a no-op for changes it already has (DEV-05).
@@ -253,14 +300,31 @@ async function uploadQueue(
   fallbackCreator: string,
 ): Promise<{ deviceRevoked: boolean }> {
   for (;;) {
-    const batch = await db.getCrudBatch(BATCH);
+    const batch = await db.getCrudBatch(batchSize.size);
     if (!batch) return { deviceRevoked: false };
     const entries = toUploadEntries(
       batch.crud as unknown as QueuedChange[],
       fallbackCreator,
       new Date(),
     );
-    const response = await api.syncUpload(auth, entries);
+    // DEV-10: the server shows the manager what is left after this batch.
+    const left = Math.max(0, (await countPending(db)) - entries.length);
+    let response: SyncUploadResponse;
+    try {
+      response = await api.syncUpload(auth, entries, await readDeviceStatus(left));
+    } catch (error) {
+      batchSize.failed(error);
+      throw error;
+    }
+    batchSize.succeeded();
+    const repeated = response.results.filter((result) => result.status === 'duplicate');
+    if ('token' in auth && repeated.length > 0) {
+      const { decisions } = await api.syncDecisions(
+        auth.token,
+        repeated.map((result) => result.opId),
+      );
+      response = withFirstOutcome(response, decisions);
+    }
     await keepForAttention(db, attentionFrom(entries, response));
     await batch.complete();
     if (response.deviceRevoked) return { deviceRevoked: true };
@@ -272,6 +336,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   let session: StaffSession | null = null;
   /** DEV-04: the last known clock offset; undefined until read from the local table. */
   let offsetMs: number | null | undefined;
+  /** DEV-12: the minimum app version when this build is older. Worked out again at every token. */
+  let updateRequired: string | null = null;
   const knownOffset = async (): Promise<number | null> => {
     if (offsetMs === undefined) {
       const row = await db.getOptional<{ offset_ms: number }>(
@@ -286,8 +352,16 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   const connector: PowerSyncBackendConnector = {
     async fetchCredentials() {
       if (!session) return null;
-      const { token, clockOffsetMs } = await fetchTokenAndClock(api, session.token);
+      const sessionToken = session.token;
+      const { token, clockOffsetMs } = await fetchTokenAndClock(
+        api,
+        sessionToken,
+        await readDeviceStatus(await countPending(db)),
+      );
       offsetMs = clockOffsetMs;
+      updateRequired = appVersionSupported(APP_VERSION, token.minimumAppVersion)
+        ? null
+        : token.minimumAppVersion;
       // Local-only tables are views with triggers: replace the row by deleting it first.
       await db.writeTransaction(async (tx) => {
         await tx.execute('DELETE FROM device_clock WHERE id = ?', [CLOCK_ROW]);
@@ -297,11 +371,20 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
           token.serverTime,
         ]);
       });
+      // Never delays or fails the sync; the next token asks again.
+      void refreshHeld(db, api, session.token).catch(() => undefined);
       return { endpoint: token.endpoint, token: token.token };
     },
     async uploadData(database) {
       if (!session) throw new Error('No one is signed in; uploads wait');
-      await uploadQueue(database, api, { token: session.token }, session.userId);
+      // DEV-12: a too old build keeps its queue; the server would refuse the upload as a whole.
+      if (updateRequired) throw new Error('Update the app to upload');
+      try {
+        await uploadQueue(database, api, { token: session.token }, session.userId);
+      } catch (error) {
+        updateRequired = updateRequiredBy(error);
+        throw error;
+      }
     },
   };
 
@@ -323,7 +406,6 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
 
   const read = async (): Promise<SyncSnapshot> => {
     const status = db.currentStatus;
-    const [pending] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
     const attention = await db.getAll<{
       op_id: string;
       table_name: string;
@@ -362,7 +444,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       connected: status.connected,
       syncing: status.uploading || status.downloading,
       lastSyncedAt: status.lastSyncedAt?.toISOString() ?? null,
-      pending: pending?.n ?? 0,
+      pending: await countPending(db),
       attention: attention.map((row) => ({
         opId: row.op_id,
         table: row.table_name,
@@ -375,6 +457,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       })),
       stationName: station?.name ?? null,
       clockOffsetMs: clock?.offset_ms ?? null,
+      updateRequired,
       fuel: fuelPrices(fuel, priceRows),
       pumps: pumpStates(pumpRows, nozzleRows, pumpEvents),
     };
@@ -439,6 +522,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       }
       await db.disconnectAndClear({ clearLocal: true });
       offsetMs = undefined;
+      updateRequired = null;
     },
     watch(onChange) {
       let live = true;

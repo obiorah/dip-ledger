@@ -3,6 +3,9 @@ import { clockOffsetExceeds } from '@dip-ledger/domain';
 import type { Device, RegistrationCode } from '../lib/api';
 import { formatLagos } from '../lib/time';
 
+/** DEV-10: the device has not reported it, or cannot tell. */
+const UNKNOWN = 'Not known';
+
 export function DeviceTable({
   devices,
   mayRevoke,
@@ -21,6 +24,9 @@ export function DeviceTable({
           <th>Station</th>
           <th>Registered</th>
           <th>Last synced</th>
+          <th>Waiting to upload</th>
+          <th>App version</th>
+          <th>Battery</th>
           <th>Clock</th>
           <th>Status</th>
           <th />
@@ -33,6 +39,9 @@ export function DeviceTable({
             <td>{device.stationName}</td>
             <td>{formatLagos(device.createdAt)}</td>
             <td>{device.lastSyncedAt ? formatLagos(device.lastSyncedAt) : 'Never'}</td>
+            <td>{device.pendingUploads ?? UNKNOWN}</td>
+            <td>{device.appVersion ?? UNKNOWN}</td>
+            <td>{device.batteryPercent === null ? UNKNOWN : `${device.batteryPercent}%`}</td>
             <td className={clockOffsetExceeds(device.clockOffsetMs) ? 'error' : undefined}>
               {clockText(device.clockOffsetMs)}
             </td>

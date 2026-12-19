@@ -1,0 +1,276 @@
+import {
+  ApiError,
+  messageFor,
+  NetworkError,
+  watchServerContact,
+  type StaffSession,
+  type StationApi,
+} from './api';
+import { createStaffSignIn, recordContact } from './offline-sign-in';
+import { memoryStaffVault } from './staff-vault';
+
+const HOUR = 3_600_000;
+const CREDENTIAL = 'tenant.device-1.secret';
+const SESSION: StaffSession = {
+  token: 'token-1',
+  userId: 'user-1',
+  expiresAt: '2026-12-19T20:00:00.000Z',
+  staffNumber: '0003',
+  name: 'Bisi Ade',
+  mustChangePin: false,
+  idleMinutes: 5,
+};
+
+/** A server with one person, whose PIN and state the test can change, and a switch for the network. */
+function setUp() {
+  const clock = { now: Date.UTC(2026, 11, 19, 8) };
+  const now = () => clock.now;
+  const server = { reachable: true, pin: '1357', mustChange: false, refusal: '' };
+  const signIn = jest.fn(async (_credential: string, _staffNumber: string, pin: string) => {
+    if (!server.reachable) throw new NetworkError();
+    if (server.refusal) throw new ApiError(403, server.refusal, 'refused');
+    if (pin !== server.pin) throw new ApiError(401, 'WRONG_PIN', 'wrong');
+    return { ...SESSION, mustChangePin: server.mustChange };
+  });
+  const raw = {
+    signIn,
+    redeemInvite: jest.fn(async () => ({ ...SESSION, staffNumber: '0007' })),
+    changePin: jest.fn(async () => undefined),
+    syncToken: jest.fn(async () => {
+      if (!server.reachable) throw new NetworkError();
+      return {};
+    }),
+  } as unknown as StationApi;
+  const vault = memoryStaffVault();
+  const api = watchServerContact(raw, recordContact(vault, now));
+  const start = () => createStaffSignIn(api, vault, 2, now);
+  return { clock, server, signIn, vault, start, staff: start() };
+}
+
+const failureOf = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) => messageFor(error),
+  );
+
+describe('DEV-07 signing in with a PIN while offline', () => {
+  it('DEV-07 signs in offline someone who has signed in on this device online, also after a restart', async () => {
+    const { server, start, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+
+    expect(await staff.api.signIn(CREDENTIAL, '0003', '1357')).toMatchObject({
+      token: '',
+      userId: 'user-1',
+      name: 'Bisi Ade',
+      idleMinutes: 5,
+    });
+    expect(await start().api.signIn(CREDENTIAL, ' 0003 ', '1357')).toMatchObject({ token: '' });
+  });
+
+  it('DEV-07 tells someone new to the device that they need a connection', async () => {
+    const { server, staff } = setUp();
+    server.reachable = false;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(
+      /^Could not reach the server\..*once you have signed in on this device with one\.$/,
+    );
+  });
+
+  it('PLT-05 never keeps the PIN itself, and salts each hash', async () => {
+    const { vault, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    await staff.forget('nobody');
+    const first = vault.records.get('0003')!;
+    expect(JSON.stringify(first)).not.toContain('1357');
+    expect(first.salt).toMatch(/^[0-9a-f]{32}$/);
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    await staff.forget('nobody');
+    expect(vault.records.get('0003')!.hash).not.toBe(first.hash);
+  });
+
+  it('PLT-05 five wrong PINs offline lock the person, even with the right PIN and after a restart', async () => {
+    const { server, start, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '0000'))).toBe(
+        'Wrong staff number or PIN.',
+      );
+    }
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '0000'))).toMatch(
+      /^Too many wrong/,
+    );
+    expect(await failureOf(start().api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(
+      /^Too many wrong/,
+    );
+  });
+
+  it('PLT-05 tells the server once about wrong PINs typed offline', async () => {
+    const { server, signIn, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    await failureOf(staff.api.signIn(CREDENTIAL, '0003', '0000'));
+    await failureOf(staff.api.signIn(CREDENTIAL, '0003', '0000'));
+    server.reachable = true;
+    await failureOf(staff.api.signIn(CREDENTIAL, '0003', '0000'));
+    expect(signIn).toHaveBeenLastCalledWith(CREDENTIAL, '0003', '0000', 2);
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    expect(signIn).toHaveBeenLastCalledWith(CREDENTIAL, '0003', '1357');
+  });
+
+  it('PLT-05 wrong PINs typed online count towards the offline lock', async () => {
+    const { server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    for (let i = 0; i < 4; i++) await failureOf(staff.api.signIn(CREDENTIAL, '0003', '0000'));
+    server.reachable = false;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '0000'))).toMatch(
+      /^Too many wrong/,
+    );
+  });
+
+  it('PLT-05 someone the server locked cannot sign in by going offline', async () => {
+    const { server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.refusal = 'PIN_LOCKED';
+    await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'));
+    server.reachable = false;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(
+      /^Too many wrong/,
+    );
+  });
+
+  it('DEV-07 does not use what was kept under another registration', async () => {
+    const { server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    expect(await failureOf(staff.api.signIn('tenant.device-2.secret', '0003', '1357'))).toMatch(
+      /^Could not reach/,
+    );
+  });
+
+  it('PLT-04 someone who joined with an invite code can sign in offline afterwards', async () => {
+    const { server, staff } = setUp();
+    await staff.api.redeemInvite(CREDENTIAL, 'ABCD2345', '2468');
+    server.reachable = false;
+    expect((await staff.api.signIn(CREDENTIAL, '0007', '2468')).token).toBe('');
+  });
+});
+
+describe('DEV-07 the 72-hour limit on signing in offline', () => {
+  const TOO_LONG = /^This device has not reached the server for more than 72 hours\. Connect it/;
+
+  it('DEV-07 signs in up to 72 hours after the last contact, and not after, also after a restart', async () => {
+    const { clock, server, start, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    clock.now += 72 * HOUR;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+    clock.now += 1;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+    expect(await failureOf(start().api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+
+    server.reachable = true;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('token-1');
+    server.reachable = false;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+  });
+
+  it('DEV-07 counts from when the device last reached the server, not from the sign-in', async () => {
+    const { clock, server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    clock.now += 71 * HOUR;
+    await staff.api.syncToken('token-1');
+    server.reachable = false;
+    clock.now += 71 * HOUR;
+    await expect(staff.api.syncToken('token-1')).rejects.toBeInstanceOf(NetworkError);
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+    clock.now += 2 * HOUR;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+  });
+
+  it('PLT-10 a refused sign-in does not start the 72 hours again', async () => {
+    const { clock, server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    clock.now += 71 * HOUR;
+    await failureOf(staff.api.signIn(CREDENTIAL, '0003', '0000'));
+    server.reachable = false;
+    clock.now += 2 * HOUR;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+  });
+
+  it('DEV-07 setting the clock back does not stretch the limit', async () => {
+    const { clock, server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    clock.now += 70 * HOUR;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    clock.now -= 60 * HOUR;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(
+      /^This device's clock was set back\. Connect it/,
+    );
+  });
+
+  it('PLT-05 a try after the limit is not counted as a wrong PIN', async () => {
+    const { clock, server, vault, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    clock.now += 73 * HOUR;
+    await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'));
+    expect(vault.records.get('0003')).toMatchObject({ failures: 0, unreported: 0 });
+  });
+});
+
+describe('DEV-07 when the connection returns', () => {
+  it('DEV-07 repeats the sign-in with the server, once', async () => {
+    const { server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    expect(await staff.resume()).toBeNull();
+    server.reachable = false;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    await expect(staff.resume()).rejects.toBeInstanceOf(NetworkError);
+    server.reachable = true;
+    expect(await staff.resume()).toMatchObject({ token: 'token-1' });
+    expect(await staff.resume()).toBeNull();
+  });
+
+  it('DEV-07 forgets the held PIN when the person signs out', async () => {
+    const { server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    staff.signedOut();
+    server.reachable = true;
+    expect(await staff.resume()).toBeNull();
+  });
+
+  it('PLT-06 PLT-10 a PIN the server no longer accepts stops working offline too', async () => {
+    const { server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = true;
+    server.pin = '9182'; // Reset by a manager; a deactivated person gets the same answer.
+    expect(await failureOf(staff.resume())).toBe('Wrong staff number or PIN.');
+    server.reachable = false;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(/^Could not/);
+  });
+
+  it('PLT-06 a temporary PIN never works offline, and the new one does', async () => {
+    const { server, staff } = setUp();
+    server.mustChange = true;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(/^Could not/);
+    await staff.api.changePin('token-1', '1357', '2468');
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '2468')).token).toBe('');
+  });
+
+  it('DEV-02 forgets everyone when the device is removed', async () => {
+    const { server, vault, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    await staff.clear();
+    expect(vault.records.size).toBe(0);
+    server.reachable = false;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(/^Could not/);
+  });
+});

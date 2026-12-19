@@ -42,8 +42,10 @@ function fakeApi(overrides: Partial<StationApi> = {}): jest.Mocked<StationApi> {
       expiresAt: '2026-12-17T10:05:00.000Z',
       features: {},
       serverTime: '2026-12-17T10:00:00.000Z',
+      minimumAppVersion: null,
     })),
     syncUpload: jest.fn(async () => ({ results: [], deviceRevoked: false })),
+    syncDecisions: jest.fn(async () => ({ decisions: [] })),
     ...overrides,
   } as jest.Mocked<StationApi>;
 }
@@ -411,6 +413,31 @@ describe('DEV-03 the on-device database', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('DEV-12 asks for the update when this build is too old to upload, and keeps the work', async () => {
+    const local = memoryLocalSync({ connected: true, pending: 3, updateRequired: '0.9.0' });
+    local.nextSync = async () => 'failed';
+    await render(
+      <StationApp
+        api={fakeApi()}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    const notice = /uploads need 0\.9\.0 or later.*stays saved on this device/;
+    expect((await screen.findByRole('alert')).props.children).toMatch(notice);
+    expect(screen.getByText('3 changes waiting to upload.')).toBeTruthy();
+    // "Sync now" can't upload either: the update notice says why, not "could not sync".
+    await fireEvent.press(screen.getByRole('button', { name: 'Sync now' }));
+    expect(screen.queryByText(/Could not sync/)).toBeNull();
+
+    // Updated, or the minimum lowered: the notice goes.
+    await act(async () => local.set({ updateRequired: null }));
+    expect(screen.queryByText(notice)).toBeNull();
+  });
+
   it('DEV-04 warns on the home screen when the device clock is more than five minutes out', async () => {
     const local = memoryLocalSync({ connected: true, clockOffsetMs: 3 * 60_000 });
     await render(
@@ -467,6 +494,16 @@ describe('DEV-09 refused changes', () => {
           createdBy: SESSION.userId,
           data: '{}',
         },
+        {
+          opId: 'op-2',
+          table: 'fuel_sales',
+          recordId: 'r-2',
+          code: 'CREATOR_CHANGED',
+          reason: 'The person who made this has since lost the role.',
+          createdAt: '2026-12-18T09:40:00.000Z',
+          createdBy: SESSION.userId,
+          data: '{}',
+        },
       ],
     });
     await render(
@@ -479,15 +516,18 @@ describe('DEV-09 refused changes', () => {
     );
     await screen.findByLabelText('Staff number');
     await signInAs('0003', '1357');
-    await fireEvent.press(await screen.findByRole('button', { name: 'Needs attention (1)' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Needs attention (2)' }));
 
     expect(screen.getByText('Needs attention')).toBeTruthy();
     expect(screen.getByText('You do not have permission to open a shift')).toBeTruthy();
     expect(screen.getByText('Code: PERMISSION_DENIED')).toBeTruthy();
-    expect(screen.getByText(/shifts · 18 Dec/)).toBeTruthy();
+    expect(screen.getByText(/Shifts · 18 Dec/)).toBeTruthy();
+    expect(screen.getByText('Refused')).toBeTruthy();
+    expect(screen.getByText(/Fuel sales · 18 Dec/)).toBeTruthy();
+    expect(screen.getByText('Waiting for a manager')).toBeTruthy();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByRole('button', { name: 'Needs attention (1)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Needs attention (2)' })).toBeTruthy();
   });
 });
 

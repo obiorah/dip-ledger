@@ -212,6 +212,8 @@ export function client(
   ) => {
     const all: Record<string, string> = {
       origin: process.env.APP_URL ?? 'http://localhost:3000',
+      // DEV-12: a current app build, whatever minimum another test file sets in the shared database.
+      'x-app-version': '99.0.0',
       ...headers,
     };
     if (cookies.size > 0) all.cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');

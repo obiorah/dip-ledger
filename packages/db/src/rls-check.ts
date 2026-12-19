@@ -38,6 +38,7 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'platform_ai_cap_versions',
     'Platform-wide AI monthly cap (ADM-12), one value for every tenant. app_user may only read it.',
   ],
+  ['min_app_versions', 'Minimum station app version (DEV-12, ADM-09). app_user may only read it.'],
 ]);
 
 /** Platform tables app_user may read but never change. */
@@ -52,12 +53,14 @@ export const READ_ONLY_TABLES = [
   'addon_version_features',
   'addon_version_limits',
   'platform_ai_cap_versions',
+  'min_app_versions',
 ];
 
 /** Append-only tables (ARCHITECTURE rule 6, PLT-12): no UPDATE, DELETE or TRUNCATE for app_user. */
 export const APPEND_ONLY_TABLES = [
   'audit_log',
   'platform_ai_cap_versions',
+  'min_app_versions',
   'device_entitlement_syncs',
   'meter_resets',
   'pump_service_events',
