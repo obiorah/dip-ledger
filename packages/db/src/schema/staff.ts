@@ -43,6 +43,8 @@ export const stations = pgTable(
     latitude: numeric('latitude', { precision: 9, scale: 6 }),
     longitude: numeric('longitude', { precision: 9, scale: 6 }),
     nmdpraLicenceNo: text('nmdpra_licence_no'),
+    /** BR-SHF-11: how attendants record sales here, 'per_transaction' or 'totals'. */
+    recordingMode: text('recording_mode').notNull().default('per_transaction'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

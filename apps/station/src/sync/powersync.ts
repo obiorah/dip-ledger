@@ -32,6 +32,16 @@ import {
   type PumpEventRow,
   type PumpRow,
 } from './station-setup';
+import {
+  nozzleStates,
+  shiftStates,
+  type RecordingMode,
+  type SaleRow,
+  type ShiftNozzleLink,
+  type ShiftNozzleRow,
+  type ShiftRow,
+  type VoidRow,
+} from './shifts';
 import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-now';
 import {
   attentionFrom,
@@ -61,6 +71,7 @@ const tenants = new Table({
 const stations = new Table({
   tenant_id: column.text,
   name: column.text,
+  recording_mode: column.text,
   archived_at: column.text,
 });
 
@@ -108,7 +119,7 @@ const nozzles = new Table({
   pump_id: column.text,
   tank_id: column.text,
   name: column.text,
-  meter_reading: column.integer,
+  meter_reading: column.text,
   archived_at: column.text,
 });
 const products = new Table(
@@ -186,6 +197,71 @@ const pump_service_events = new Table(
   { trackMetadata: true },
 );
 
+// SHF-01 to SHF-06: the station's open shifts. Written here, uploaded, and replaced by the server's copy
+// when it comes down; a closed shift leaves the device. Amounts and quantities are kept as text.
+const shifts = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    attendant_id: column.text,
+    mode: column.text,
+    status: column.text,
+    opened_at: column.text,
+    trading_day: column.text,
+    /** Uploaded with the shift, as JSON. Never synced down: the server's copy is `shift_nozzles`. */
+    nozzles: column.text,
+  },
+  { trackMetadata: true },
+);
+const shift_nozzles = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    nozzle_id: column.text,
+    product_id: column.text,
+    opening_meter: column.text,
+  },
+  { indexes: { shift: ['shift_id'] } },
+);
+const fuel_sales = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    nozzle_id: column.text,
+    product_id: column.text,
+    entered_as: column.text,
+    quantity_milli: column.text,
+    unit_price_kobo: column.text,
+    amount_kobo: column.text,
+    method: column.text,
+    reference: column.text,
+    sold_at: column.text,
+  },
+  { indexes: { shift: ['shift_id'] }, trackMetadata: true },
+);
+const fuel_sale_voids = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    sale_id: column.text,
+    reason: column.text,
+    note: column.text,
+    approved_by: column.text,
+    voided_at: column.text,
+  },
+  { indexes: { sale: ['sale_id'] }, trackMetadata: true },
+);
+/** SHF-01: who a manager can open a shift for. */
+const station_attendants = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  user_id: column.text,
+  name: column.text,
+});
+
 /** DEV-09: changes the server refused or held. Local only: never uploaded, cleared by a wipe. */
 const needs_attention = new Table(
   {
@@ -223,6 +299,11 @@ export const schema = new Schema({
   product_reorder_levels,
   prices,
   pump_service_events,
+  shifts,
+  shift_nozzles,
+  fuel_sales,
+  fuel_sale_voids,
+  station_attendants,
   needs_attention,
   device_clock,
 });
@@ -232,6 +313,20 @@ const CLOCK_ROW = 'clock';
 /** Tables the app may write, and their columns (checked by insertStatement). */
 const WRITABLE: Record<string, readonly string[]> = {
   pump_service_events: ['pump_id', 'out_of_service', 'reason'],
+  shifts: ['attendant_id', 'mode', 'status', 'opened_at', 'nozzles'],
+  fuel_sales: [
+    'shift_id',
+    'nozzle_id',
+    'product_id',
+    'entered_as',
+    'quantity_milli',
+    'unit_price_kobo',
+    'amount_kobo',
+    'method',
+    'reference',
+    'sold_at',
+  ],
+  fuel_sale_voids: ['sale_id', 'reason', 'note', 'approved_by', 'voided_at'],
 };
 
 const batchSize = new UploadBatch();
@@ -423,7 +518,9 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       created_by: string;
       data: string;
     }>('SELECT * FROM needs_attention ORDER BY created_at');
-    const station = await db.getOptional<{ name: string }>('SELECT name FROM stations LIMIT 1');
+    const station = await db.getOptional<{ name: string; recording_mode: string | null }>(
+      'SELECT name, recording_mode FROM stations LIMIT 1',
+    );
     const clock = await db.getOptional<{ offset_ms: number }>(
       'SELECT offset_ms FROM device_clock WHERE id = ?',
       [CLOCK_ROW],
@@ -447,6 +544,33 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     const pumpEvents = await db.getAll<PumpEventRow>(
       'SELECT pump_id, out_of_service, reason FROM pump_service_events ORDER BY id',
     );
+    const pumps = pumpStates(pumpRows, nozzleRows, pumpEvents);
+    const shiftNozzleRows = await db.getAll<ShiftNozzleRow>(
+      `SELECT n.id, n.name, n.pump_id, n.meter_reading, p.name AS pump_name,
+              t.product_id, f.name AS product_name, f.unit
+         FROM nozzles n
+         JOIN pumps p ON p.id = n.pump_id
+         JOIN tanks t ON t.id = n.tank_id
+         JOIN products f ON f.id = t.product_id
+        WHERE n.archived_at IS NULL AND p.archived_at IS NULL
+        ORDER BY p.name, n.name`,
+    );
+    const shiftRows = await db.getAll<ShiftRow>(
+      `SELECT id, attendant_id, mode, opened_at, nozzles FROM shifts WHERE status = 'open'`,
+    );
+    const shiftLinks = await db.getAll<ShiftNozzleLink>(
+      'SELECT shift_id, nozzle_id FROM shift_nozzles',
+    );
+    const saleRows = await db.getAll<SaleRow>(
+      `SELECT id, shift_id, nozzle_id, product_id, quantity_milli, amount_kobo, method, reference, sold_at
+         FROM fuel_sales`,
+    );
+    const voidRows = await db.getAll<VoidRow>('SELECT sale_id, reason FROM fuel_sale_voids');
+    const attendants = (
+      await db.getAll<{ user_id: string; name: string }>(
+        'SELECT user_id, name FROM station_attendants ORDER BY name',
+      )
+    ).map((row) => ({ userId: row.user_id, name: row.name }));
     return {
       connected: status.connected,
       syncing: status.uploading || status.downloading,
@@ -466,7 +590,11 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       clockOffsetMs: clock?.offset_ms ?? null,
       updateRequired,
       fuel: fuelPrices(fuel, priceRows),
-      pumps: pumpStates(pumpRows, nozzleRows, pumpEvents),
+      pumps,
+      recordingMode: (station?.recording_mode ?? null) as RecordingMode | null,
+      nozzles: nozzleStates(shiftNozzleRows, pumps),
+      shifts: shiftStates(shiftRows, shiftLinks, saleRows, voidRows, attendants),
+      attendants,
     };
   };
 
@@ -508,7 +636,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         WRITABLE,
         table,
         id,
-        values,
+        typeof values === 'function' ? values(new Date(at)) : values,
         newMetadata(createdBy, now, newId(at), offset),
       );
       // Committed to SQLite before this resolves (DEV-03).
@@ -562,6 +690,12 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
             'pumps',
             'nozzles',
             'pump_service_events',
+            'tanks',
+            'shifts',
+            'shift_nozzles',
+            'fuel_sales',
+            'fuel_sale_voids',
+            'station_attendants',
           ],
           signal: abort.signal,
         },

@@ -1,8 +1,9 @@
 import type { RegisteredDevice } from '@dip-ledger/contracts';
-import type { PriceRecord } from '@dip-ledger/domain';
+import { correctedTime, type PriceRecord } from '@dip-ledger/domain';
 import type { StaffSession } from '../api';
 import type { AttentionItem } from './outbox';
 import { newId } from './ids';
+import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './shifts';
 import type { SyncResult } from './sync-now';
 
 // DEV-03: the station app's local database and its sync, as the screens see it. The real one is
@@ -24,6 +25,10 @@ export interface PumpState {
   outOfService: boolean;
   reason: string | null;
 }
+
+/** The columns of a new record, or how to make them from when it is saved (server-corrected time). */
+export type SaveValues =
+  Readonly<Record<string, unknown>> | ((at: Date) => Readonly<Record<string, unknown>>);
 
 export interface SyncSnapshot {
   /** Connected to the sync service now. */
@@ -47,6 +52,12 @@ export interface SyncSnapshot {
   updateRequired: string | null;
   fuel: FuelPrices[];
   pumps: PumpState[];
+  /** SET-04: how this station records sales; null before the first download. */
+  recordingMode: RecordingMode | null;
+  nozzles: NozzleState[];
+  /** SHF-01: the station's open shifts with their sales, made here or downloaded. */
+  shifts: ShiftState[];
+  attendants: AttendantState[];
 }
 
 export const EMPTY_SNAPSHOT: SyncSnapshot = {
@@ -60,6 +71,10 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   updateRequired: null,
   fuel: [],
   pumps: [],
+  recordingMode: null,
+  nozzles: [],
+  shifts: [],
+  attendants: [],
 };
 
 export interface LocalSync {
@@ -78,11 +93,7 @@ export interface LocalSync {
    * restarting, and uploads when there is a connection.
    * DEV-05: the record gets a new UUIDv7 id made on the device, which is returned.
    */
-  save(
-    table: string,
-    values: Readonly<Record<string, unknown>>,
-    createdBy: string,
-  ): Promise<string>;
+  save(table: string, values: SaveValues, createdBy: string): Promise<string>;
   /** PLT-10: whether this person was deactivated, by the list downloaded at the last sync. */
   isDeactivated(userId: string): Promise<boolean>;
   /**
@@ -135,8 +146,10 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
     async disconnect() {
       fake.connectedAs = null;
     },
-    async save(table: string, values: Readonly<Record<string, unknown>>, createdBy: string) {
+    async save(table: string, given: SaveValues, createdBy: string) {
       const id = newId();
+      const at = new Date(correctedTime(Date.now(), snapshot.clockOffsetMs));
+      const values = typeof given === 'function' ? given(at) : given;
       fake.saved.push({ table, id, values, createdBy });
       fake.set({ pending: snapshot.pending + 1 });
       return id;

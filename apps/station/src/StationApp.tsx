@@ -9,10 +9,16 @@ import {
   type SyncRefusals,
 } from './api';
 import type { DeviceStore } from './device-store';
+import { t } from './i18n';
 import { useIdleLock } from './idle';
+import type { Permission } from '@dip-ledger/domain';
 import { createStaffSignIn, isOfflineSession, signInRefused } from './offline-sign-in';
 import { ChangePinScreen } from './screens/ChangePinScreen';
 import { HomeScreen } from './screens/HomeScreen';
+import { OpenShiftScreen } from './screens/OpenShiftScreen';
+import { SalesScreen } from './screens/SalesScreen';
+import { SellScreen } from './screens/SellScreen';
+import { ShiftsScreen } from './screens/ShiftsScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
 import { PumpsScreen } from './screens/PumpsScreen';
@@ -21,9 +27,15 @@ import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
 import { RemovedScreen } from './screens/RemovedScreen';
 import { SignInScreen } from './screens/SignInScreen';
 import { memoryStaffVault, type StaffVault } from './staff-vault';
-import type { LocalSync, SyncSnapshot } from './sync/local-sync';
+import {
+  EMPTY_SNAPSHOT,
+  type LocalSync,
+  type SaveValues,
+  type SyncSnapshot,
+} from './sync/local-sync';
+import { sellingShifts } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
-import { Screen } from './ui';
+import { Button, Screen } from './ui';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -56,11 +68,28 @@ type Phase =
   | { kind: 'home'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'attention'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'pumps'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'shifts'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'open-shift'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'sell'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'sales'; device: RegisteredDevice; session: StaffSession; shiftId: string }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
 
+const OPEN_KINDS = ['home', 'attention', 'pumps', 'shifts', 'open-shift', 'sell', 'sales'] as const;
+type OpenKind = (typeof OPEN_KINDS)[number];
+
 /** A signed-in person's screen is showing: the idle lock applies (PLT-07). */
-function isOpen(phase: Phase): phase is Extract<Phase, { kind: 'home' | 'attention' | 'pumps' }> {
-  return phase.kind === 'home' || phase.kind === 'attention' || phase.kind === 'pumps';
+function isOpen(phase: Phase): phase is Extract<Phase, { kind: OpenKind }> {
+  return (OPEN_KINDS as readonly string[]).includes(phase.kind);
+}
+
+/**
+ * Who manages this station's shifts: they see every shift here and approve voids (SHF-06). Attendants
+ * hold the shift permissions too, for their own records, so those can't tell the two apart.
+ */
+const MANAGES_SHIFTS: Permission = 'shift.variance.approve.tier1';
+
+function may(session: StaffSession, permission: Permission): boolean {
+  return session.permissions?.includes(permission) ?? false;
 }
 
 export function StationApp({
@@ -258,6 +287,13 @@ export function StationApp({
     setPhase({ kind: 'sign-in', device });
   };
 
+  /** DEV-03: saves on the device, or says why not; the screen that was saving shows it. */
+  const save = async (table: string, values: SaveValues, session: StaffSession) => {
+    if (!local) throw new Error('This device has no local database.');
+    return local.save(table, values, session.userId);
+  };
+  const data = sync ?? EMPTY_SNAPSHOT;
+
   const screen = (() => {
     switch (phase.kind) {
       case 'loading':
@@ -323,6 +359,8 @@ export function StationApp({
             onSyncNow={syncNow}
             onNeedsAttention={() => setPhase({ ...phase, kind: 'attention' })}
             onPumps={() => setPhase({ ...phase, kind: 'pumps' })}
+            onShifts={() => setPhase({ ...phase, kind: 'shifts' })}
+            onSell={() => setPhase({ ...phase, kind: 'sell' })}
             now={now}
           />
         );
@@ -337,18 +375,130 @@ export function StationApp({
         return (
           <PumpsScreen
             pumps={sync?.pumps ?? []}
-            mayChange={phase.session.permissions?.includes('pump.service.set') ?? false}
-            onChange={async (pump, outOfService, reason) => {
-              if (!local) throw new Error('This device has no local database.');
-              await local.save(
+            mayChange={may(phase.session, 'pump.service.set')}
+            onChange={(pump, outOfService, reason) =>
+              save(
                 'pump_service_events',
                 { pump_id: pump.id, out_of_service: outOfService ? 1 : 0, reason },
-                phase.session.userId,
-              );
-            }}
+                phase.session,
+              )
+            }
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
+      case 'shifts': {
+        const wholeStation = may(phase.session, MANAGES_SHIFTS);
+        return (
+          <ShiftsScreen
+            shifts={data.shifts.filter(
+              (shift) => wholeStation || shift.attendantId === phase.session.userId,
+            )}
+            nozzles={data.nozzles}
+            wholeStation={wholeStation}
+            mayOpen={may(phase.session, 'shift.open')}
+            onOpen={() => setPhase({ ...phase, kind: 'open-shift' })}
+            onSales={(shift) => setPhase({ ...phase, kind: 'sales', shiftId: shift.id })}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      }
+      case 'open-shift':
+        return (
+          <OpenShiftScreen
+            self={{ userId: phase.session.userId, name: phase.session.name }}
+            attendants={data.attendants}
+            forOthers={may(phase.session, MANAGES_SHIFTS)}
+            nozzles={data.nozzles}
+            shifts={data.shifts}
+            onOpen={async (attendantId, nozzles) => {
+              await save(
+                'shifts',
+                (at) => ({
+                  attendant_id: attendantId,
+                  mode: data.recordingMode ?? 'per_transaction',
+                  status: 'open',
+                  opened_at: at.toISOString(),
+                  nozzles: JSON.stringify(nozzles),
+                }),
+                phase.session,
+              );
+              setPhase((current) =>
+                current.kind === 'open-shift' ? { ...current, kind: 'shifts' } : current,
+              );
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'shifts' })}
+          />
+        );
+      case 'sell':
+        return (
+          <SellScreen
+            shifts={sellingShifts(data.shifts, phase.session.userId)}
+            nozzles={data.nozzles}
+            fuel={data.fuel}
+            stationId={phase.device.stationId}
+            clockOffsetMs={data.clockOffsetMs}
+            onSell={(sale) =>
+              save(
+                'fuel_sales',
+                (at) => ({
+                  shift_id: sale.shiftId,
+                  nozzle_id: sale.nozzle.id,
+                  product_id: sale.nozzle.productId,
+                  entered_as: sale.enteredAs,
+                  quantity_milli: sale.quantityMilli.toString(),
+                  unit_price_kobo: sale.unitPriceKobo.toString(),
+                  amount_kobo: sale.amountKobo.toString(),
+                  method: sale.method,
+                  reference: sale.reference,
+                  sold_at: at.toISOString(),
+                }),
+                phase.session,
+              )
+            }
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+            now={now}
+          />
+        );
+      case 'sales': {
+        const shift = data.shifts.find((each) => each.id === phase.shiftId);
+        const back = () => setPhase({ ...phase, kind: 'shifts' });
+        // Closed on another device, or refused by the server, while its sales were showing.
+        if (!shift)
+          return (
+            <Screen title={t('sales.title')} subtitle={t('sales.gone')}>
+              <Button title={t('common.back')} variant="secondary" onPress={back} />
+            </Screen>
+          );
+        return (
+          <SalesScreen
+            shift={shift}
+            nozzles={data.nozzles}
+            isManager={may(phase.session, MANAGES_SHIFTS)}
+            clockOffsetMs={data.clockOffsetMs}
+            checkManager={async (staffNumber, pin) => {
+              const manager = await staff.check(phase.device.credential, staffNumber, pin);
+              if (manager.mustChangePin) throw new Error(t('approve.mustChangePin'));
+              if (!may(manager, MANAGES_SHIFTS)) throw new Error(t('approve.notManager'));
+              return manager.userId;
+            }}
+            onVoid={(sale, reason, note, approvedBy) =>
+              save(
+                'fuel_sale_voids',
+                (at) => ({
+                  sale_id: sale.id,
+                  reason,
+                  note,
+                  approved_by: approvedBy,
+                  voided_at: at.toISOString(),
+                }),
+                phase.session,
+              )
+            }
+            onBack={back}
+            now={now}
+          />
+        );
+      }
       case 'locked':
         return (
           <LockScreen

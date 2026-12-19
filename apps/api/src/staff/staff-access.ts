@@ -1,6 +1,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
   and,
+  auditLog,
   eq,
   isNull,
   memberships,
@@ -11,6 +12,7 @@ import {
 import {
   effectiveGrant,
   PERMISSIONS,
+  ROLE_KEYS,
   stationsWithPermission,
   type Permission,
   type RoleAssignment,
@@ -64,6 +66,56 @@ export async function activeAssignments(
     .from(roleAssignments)
     .where(and(eq(roleAssignments.membershipId, membershipId), isNull(roleAssignments.revokedAt)));
   return rows.map((row) => ({ role: row.role as RoleKey, stationId: row.stationId }));
+}
+
+/** DEV-03: a member's roles at a moment, and the ones they hold now; null for someone not in the tenant. */
+export async function rolesAt(
+  tx: TenantTx,
+  userId: string,
+  at: Date,
+): Promise<{ then: RoleAssignment[]; now: RoleAssignment[] } | null> {
+  const [membership] = await tx
+    .select({ id: memberships.id, deactivatedAt: memberships.deactivatedAt })
+    .from(memberships)
+    .where(eq(memberships.userId, userId));
+  if (!membership) return null;
+  const rows = await tx
+    .select({
+      role: roleAssignments.role,
+      stationId: roleAssignments.stationId,
+      createdAt: roleAssignments.createdAt,
+      revokedAt: roleAssignments.revokedAt,
+    })
+    .from(roleAssignments)
+    .where(eq(roleAssignments.membershipId, membership.id));
+  const known = rows.filter((row) => (ROLE_KEYS as readonly string[]).includes(row.role));
+  const role = (row: (typeof known)[number]): RoleAssignment => ({
+    role: row.role as RoleKey,
+    stationId: row.stationId,
+  });
+  const activeThen = !membership.deactivatedAt || membership.deactivatedAt > at;
+  return {
+    then: activeThen
+      ? known
+          .filter((row) => row.createdAt <= at && (!row.revokedAt || row.revokedAt > at))
+          .map(role)
+      : [],
+    now: membership.deactivatedAt ? [] : known.filter((row) => !row.revokedAt).map(role),
+  };
+}
+
+/** DEV-03: this person has signed in on this device, so a record from it may name them. */
+export async function hasUsedDevice(
+  tx: TenantTx,
+  userId: string,
+  deviceId: string,
+): Promise<boolean> {
+  const [seen] = await tx
+    .select({ seq: auditLog.seq })
+    .from(auditLog)
+    .where(and(eq(auditLog.userId, userId), eq(auditLog.deviceId, deviceId)))
+    .limit(1);
+  return seen !== undefined;
 }
 
 /**

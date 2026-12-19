@@ -25,6 +25,13 @@ export interface TenantRefs {
   tankId: string;
   pumpId: string;
   nozzleId: string;
+  /** A member with no other fixture row. */
+  attendantId: string;
+  /** A shift whose nozzle has been released, with a sale (SHF-01, SHF-03). */
+  shiftId: string;
+  saleId: string;
+  /** A shift with no nozzles yet, for the shift_nozzles fixture row. */
+  emptyShiftId: string;
 }
 
 export interface TableFixture {
@@ -282,6 +289,44 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       created_by: need(refs).userId,
     }),
   },
+  shifts: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => shiftRow(tenantId, need(refs), randomUUID()),
+  },
+  shift_nozzles: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => shiftNozzleRow(tenantId, need(refs), need(refs).emptyShiftId),
+  },
+  fuel_sales: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => saleRow(tenantId, need(refs), randomUUID()),
+  },
+  fuel_sale_voids: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: need(refs).stationId,
+      shift_id: need(refs).shiftId,
+      sale_id: need(refs).saleId,
+      reason: 'wrong_amount',
+      created_by: need(refs).userId,
+      voided_at: '2026-12-19T09:01:00Z',
+    }),
+  },
+  station_attendants: {
+    column: 'tenant_id',
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      station_id: need(refs).stationId,
+      user_id: need(refs).attendantId,
+      name: 'Battery attendant',
+    }),
+  },
   // Only ends_at and ended_by can be updated, so moving a price to another tenant is refused.
   prices: {
     column: 'tenant_id',
@@ -296,6 +341,43 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
     }),
   },
 };
+
+const shiftRow = (tenantId: string, refs: TenantRefs, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  attendant_id: refs.userId,
+  mode: 'per_transaction',
+  opened_at: '2026-12-19T06:00:00Z',
+  trading_day: '2026-12-19',
+  created_by: refs.userId,
+});
+const shiftNozzleRow = (tenantId: string, refs: TenantRefs, shiftId: string) => ({
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  shift_id: shiftId,
+  nozzle_id: refs.nozzleId,
+  tank_id: refs.tankId,
+  product_id: refs.fuelProductId,
+  opening_meter: '100.00',
+  previous_meter: '100.00',
+});
+const saleRow = (tenantId: string, refs: TenantRefs, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  shift_id: refs.shiftId,
+  nozzle_id: refs.nozzleId,
+  product_id: refs.fuelProductId,
+  entered_as: 'litres',
+  quantity_milli: '10000',
+  unit_price_kobo: '95000',
+  amount_kobo: '950000',
+  method: 'cash',
+  sold_at: '2026-12-19T09:00:00Z',
+  trading_day: '2026-12-19',
+  created_by: refs.userId,
+});
 
 /** Creates the rows a tenant's fixtures point at. Run as the superuser, after the tenant exists. */
 export async function createRefs(admin: AdminClient, tenantId: string): Promise<TenantRefs> {
@@ -313,9 +395,13 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     deviceId: randomUUID(),
     subscriptionId: randomUUID(),
     addonVersionId: randomUUID(),
+    attendantId: randomUUID(),
+    shiftId: randomUUID(),
+    saleId: randomUUID(),
+    emptyShiftId: randomUUID(),
     ...(await createForecourt(admin, tenantId, stationId)),
   };
-  for (const userId of [refs.userId, refs.spareUserId]) {
+  for (const userId of [refs.userId, refs.spareUserId, refs.attendantId]) {
     await admin.query('INSERT INTO users (id, name, email) VALUES ($1, $2, $3)', [
       userId,
       'Battery user',
@@ -331,6 +417,23 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     'INSERT INTO devices (id, tenant_id, station_id, name, secret_hash) VALUES ($1, $2, $3, $4, $5)',
     [refs.deviceId, tenantId, refs.stationId, 'Ref device', 'x'],
   );
+  await admin.query('INSERT INTO memberships (tenant_id, user_id) VALUES ($1, $2)', [
+    tenantId,
+    refs.attendantId,
+  ]);
+  const insert = (table: string, row: Record<string, unknown>) =>
+    admin.query(
+      `INSERT INTO ${table} (${Object.keys(row).join(', ')})
+       VALUES (${Object.keys(row).map((_, i) => `$${i + 1}`)})`,
+      Object.values(row),
+    );
+  await insert('shifts', shiftRow(tenantId, refs, refs.shiftId));
+  await insert('shifts', shiftRow(tenantId, refs, refs.emptyShiftId));
+  await insert('shift_nozzles', {
+    ...shiftNozzleRow(tenantId, refs, refs.shiftId),
+    released_at: '2026-12-19T17:00:00Z',
+  });
+  await insert('fuel_sales', saleRow(tenantId, refs, refs.saleId));
   const addonId = randomUUID();
   await admin.query(
     `INSERT INTO addons (id, key, name, display_order, status) VALUES ($1, $2, 'Battery add-on', 99, 'active')`,

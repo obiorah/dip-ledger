@@ -18,6 +18,7 @@ import { lagosInstant } from '../lib/time';
 import { FuelProductTable, ImportResult } from '../components/catalogue';
 import { ItemForm } from '../components/ItemForm';
 import { PriceHistoryTable, PriceTable, ReturnDialog, ScheduledPrices } from '../components/prices';
+import { StationForm } from '../components/StationForm';
 import { PumpTable, StationTable, TankTable } from '../components/stations';
 
 const nothing = () => undefined;
@@ -69,6 +70,7 @@ describe('stations, tanks and pumps', () => {
             lga: 'Ikeja',
             gps: null,
             nmdpraLicenceNo: null,
+            recordingMode: 'per_transaction',
             archived: true,
           },
         ]}
@@ -77,6 +79,28 @@ describe('stations, tanks and pumps', () => {
     expect(html).toContain('IKJ');
     expect(html).toContain('/stations/s-1');
     expect(html).toContain('Archived');
+  });
+
+  it('BR-SHF-11 the station form shows how sales are recorded, each sale unless set otherwise', () => {
+    const station = {
+      id: 's-1',
+      name: 'Ikeja',
+      code: 'IKJ',
+      address: '1 Allen Avenue',
+      state: 'Lagos',
+      lga: 'Ikeja',
+      gps: null,
+      nmdpraLicenceNo: null,
+      recordingMode: 'totals' as const,
+      archived: false,
+    };
+    const set = renderToStaticMarkup(
+      <StationForm station={station} submitLabel="Save" onSubmit={nothing} />,
+    );
+    expect(set).toMatch(/<option value="totals" selected="">/);
+    expect(set).toContain('A change applies to shifts opened after it.');
+    const fresh = renderToStaticMarkup(<StationForm submitLabel="Add" onSubmit={nothing} />);
+    expect(fresh).toMatch(/<option value="per_transaction" selected="">/);
   });
 
   it('SET-03 shows capacity, alert, dead stock and the dip chart', () => {

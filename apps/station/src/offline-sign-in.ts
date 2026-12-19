@@ -61,6 +61,11 @@ export interface StaffSignIn {
    * the server or the network answered.
    */
   resume(): Promise<StaffSession | null>;
+  /**
+   * SHF-06: checks another person's PIN, such as a manager's, while someone stays signed in. The same
+   * checks and lock as a sign-in, and the server decides when it can be reached.
+   */
+  check(credential: string, staffNumber: string, pin: string): Promise<StaffSession>;
   /** Nobody is signed in any more: forget the PIN held for `resume`. */
   signedOut(): void;
   /** PLT-10: the server ended this person's session, so they may not sign in offline either. */
@@ -110,6 +115,7 @@ export function createStaffSignIn(
         staffNumber: session.staffNumber,
         name: session.name,
         idleMinutes: session.idleMinutes,
+        permissions: session.permissions,
         salt,
         iterations,
         hash: await hashPin(pin, salt, iterations),
@@ -206,6 +212,7 @@ export function createStaffSignIn(
         name: record.name,
         mustChangePin: false,
         idleMinutes: record.idleMinutes,
+        permissions: record.permissions,
       };
     });
 
@@ -248,6 +255,20 @@ export function createStaffSignIn(
       } catch (error) {
         if (signInRefused(error) && held === using) held = null;
         throw error;
+      }
+    },
+    async check(credential, typedNumber, pin) {
+      const staffNumber = typedNumber.trim();
+      const before = changing;
+      try {
+        const session = await online(credential, staffNumber, pin);
+        void server.signOut(session.token);
+        return session;
+      } catch (error) {
+        if (!serverUnreachable(error)) throw error;
+        return await offline(credential, staffNumber, pin);
+      } finally {
+        changing = before;
       }
     },
     signedOut() {
