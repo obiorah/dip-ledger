@@ -136,7 +136,17 @@ gauge_readings.
    the manager (DEV-09). Never drop a record silently. The manager's notice is the web back office page
    "Needs attention" (`GET /sync/attention`), read from `sync_uploads`: held and refused uploads at the stations
    where the user holds `sync.attention.view` (owner company-wide, station manager at own stations; CTO
-   decision, 18 Dec 2026). Push notifications come later.
+   decision, 18 Dec 2026). Push notifications come later. The same people decide held uploads there:
+   - `POST /sync/attention/:id/approve` applies the change through its module's handler, as its creator, with
+     the same checks as an upload except that the creator may have left or lost the role since. If it cannot be
+     applied the answer is `409 CANNOT_APPLY` and it stays held.
+   - `POST /sync/attention/:id/refuse` needs a reason. The change is never applied and stays listed
+     (`REFUSED_BY_MANAGER`).
+   - Both write an audit entry (`sync.approve`, `sync.refuse`) in the same transaction. Nobody approves their own
+     record except the owner, labelled "owner self-approved" (BR-APR-04).
+   - The device asks `POST /sync/decisions` about its held changes at every sync token: an approved one leaves its
+     list, a refused one shows the manager's reason. It also asks about every "duplicate" answer, so a refusal
+     whose first answer was lost is still listed.
 7. Business logic that the device and server both need (shift maths, wet stock, pricing, credit checks) lives in
    `packages/domain` and is imported by both. Do not duplicate formulas.
 8. Device clock (DEV-04): `POST /sync/token` takes `{deviceTime}` and answers with `serverTime`. The server
@@ -183,6 +193,12 @@ gauge_readings.
     resolves only after the SQLite commit. The app syncs while someone is signed in (locking keeps syncing) and
     disconnects at sign-out; queued changes stay for the next person. On `DEVICE_REVOKED` it makes one last
     upload with the device credential, then `disconnectAndClear`.
+12. Working offline for 72 hours (DEV-07, ADR 0006): every station call to the API, answer included, has 20 seconds
+    (`API_TIMEOUT_MS`; CTO decision, 19 Dec 2026), then "Could not reach the server". Staff who have signed in on a
+    device online can sign in and unlock on it offline (`offline-sign-in.ts`) for up to 72 hours after the device
+    last reached the server (`OFFLINE_SIGN_IN_LIMIT_MS`; CTO decision, 19 Dec 2026); the server confirms or refuses it
+    when the connection returns. An upload that cannot get through halves the next batch (`upload-batch.ts`), so a
+    slow network still makes progress. Screens read local tables only and must never wait for the API.
 
 ## Expo account
 

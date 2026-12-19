@@ -1,5 +1,22 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
-import { APP_VERSION_HEADER, syncTokenInput, syncUploadInput } from '@dip-ledger/contracts';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+} from '@nestjs/common';
+import {
+  APP_VERSION_HEADER,
+  syncApproveInput,
+  syncDecisionsInput,
+  syncRefuseInput,
+  syncTokenInput,
+  syncUploadInput,
+} from '@dip-ledger/contracts';
 import {
   AllowsRevokedDevice,
   Public,
@@ -43,6 +60,37 @@ export class SyncController {
   @RequirePermission('sync.attention.view')
   attentionList(@TenantCaller() auth: TenantAuth) {
     return this.attention.list(auth);
+  }
+
+  /** DEV-09: apply a held upload. The station and the maker are checked in the service. */
+  @Post('attention/:id/approve')
+  @HttpCode(204)
+  @RequirePermission('sync.attention.view')
+  async approve(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    await this.attention.approve(auth, id, parse(syncApproveInput, body ?? {}).reason);
+  }
+
+  /** DEV-09: refuse a held upload, with a reason. */
+  @Post('attention/:id/refuse')
+  @HttpCode(204)
+  @RequirePermission('sync.attention.view')
+  async refuse(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    await this.attention.refuse(auth, id, parse(syncRefuseInput, body).reason);
+  }
+
+  /** DEV-09: a device asks what managers decided about the changes it was told are held. */
+  @Post('decisions')
+  @HttpCode(200)
+  decisions(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.attention.decisions(auth, parse(syncDecisionsInput, body).opIds);
   }
 
   /** A removed device may still upload, once, what it made before removal (DEV-02). */

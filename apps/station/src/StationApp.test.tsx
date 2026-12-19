@@ -45,6 +45,7 @@ function fakeApi(overrides: Partial<StationApi> = {}): jest.Mocked<StationApi> {
       minimumAppVersion: null,
     })),
     syncUpload: jest.fn(async () => ({ results: [], deviceRevoked: false })),
+    syncDecisions: jest.fn(async () => ({ decisions: [] })),
     ...overrides,
   } as jest.Mocked<StationApi>;
 }
@@ -493,6 +494,16 @@ describe('DEV-09 refused changes', () => {
           createdBy: SESSION.userId,
           data: '{}',
         },
+        {
+          opId: 'op-2',
+          table: 'fuel_sales',
+          recordId: 'r-2',
+          code: 'CREATOR_CHANGED',
+          reason: 'The person who made this has since lost the role.',
+          createdAt: '2026-12-18T09:40:00.000Z',
+          createdBy: SESSION.userId,
+          data: '{}',
+        },
       ],
     });
     await render(
@@ -505,14 +516,17 @@ describe('DEV-09 refused changes', () => {
     );
     await screen.findByLabelText('Staff number');
     await signInAs('0003', '1357');
-    await fireEvent.press(await screen.findByRole('button', { name: 'Needs attention (1)' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Needs attention (2)' }));
 
     expect(screen.getByText('Needs attention')).toBeTruthy();
     expect(screen.getByText('You do not have permission to open a shift')).toBeTruthy();
     expect(screen.getByText('Code: PERMISSION_DENIED')).toBeTruthy();
-    expect(screen.getByText(/shifts · 18 Dec/)).toBeTruthy();
+    expect(screen.getByText(/Shifts · 18 Dec/)).toBeTruthy();
+    expect(screen.getByText('Refused')).toBeTruthy();
+    expect(screen.getByText(/Fuel sales · 18 Dec/)).toBeTruthy();
+    expect(screen.getByText('Waiting for a manager')).toBeTruthy();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByRole('button', { name: 'Needs attention (1)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Needs attention (2)' })).toBeTruthy();
   });
 });

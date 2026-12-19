@@ -5,6 +5,7 @@ export * from './entitlements.js';
 export * from './auth-rules.js';
 export * from './app-version.js';
 export * from './clock.js';
+export * from './offline-sign-in.js';
 export * from './ids.js';
 export * from './money.js';
 export * from './trading-day.js';

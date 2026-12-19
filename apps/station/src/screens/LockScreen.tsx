@@ -7,7 +7,7 @@ import { Button, ErrorText, Screen } from '../ui';
 
 /**
  * PLT-07: the device locked after the idle timeout. The same person unlocks with their PIN, checked
- * by the server like a sign-in (wrong PINs count towards the lockout), or someone else takes over.
+ * like a sign-in (wrong PINs count towards the lockout), or someone else takes over.
  */
 export function LockScreen({
   api,

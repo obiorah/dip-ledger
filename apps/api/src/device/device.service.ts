@@ -158,8 +158,12 @@ export class DeviceService {
           );
         if (lockout?.lockedAt) return 'locked';
 
-        if (!(await verifyPin(input.pin, person.pinHash))) {
-          const failed = (lockout?.failedCount ?? 0) + 1;
+        // DEV-07: wrong PINs typed while the device was offline count first. Five in all lock the
+        // person, even if the PIN is right this time.
+        const before = (lockout?.failedCount ?? 0) + (input.failedOffline ?? 0);
+        const lockedOffline = before >= MAX_FAILED_PINS;
+        if (lockedOffline || !(await verifyPin(input.pin, person.pinHash))) {
+          const failed = lockedOffline ? before : before + 1;
           const locked = failed >= MAX_FAILED_PINS;
           await tx
             .insert(pinLockouts)
@@ -187,7 +191,9 @@ export class DeviceService {
                 entityType: 'membership',
                 entityId: person.membershipId,
                 stationId: device.stationId,
-                reason: `${MAX_FAILED_PINS} wrong PINs`,
+                reason: lockedOffline
+                  ? `${MAX_FAILED_PINS} wrong PINs, the last while the device was offline`
+                  : `${MAX_FAILED_PINS} wrong PINs`,
               },
             );
           }
