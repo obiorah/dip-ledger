@@ -26,12 +26,26 @@ export const syncToken = z.object({
 export type SyncToken = z.infer<typeof syncToken>;
 
 /**
+ * DEV-10: how the device is doing, sent with every sync call for the Devices page. Optional there for
+ * older app builds.
+ */
+export const deviceStatus = z.object({
+  appVersion: z.string().trim().min(1).max(50),
+  /** Whole percent; null when the device cannot tell. */
+  batteryPercent: z.number().int().min(0).max(100).nullable(),
+  /** Changes still on the device and not uploaded: on an upload, those left after this batch. */
+  pendingUploads: z.number().int().min(0).max(2_147_483_647),
+});
+export type DeviceStatus = z.infer<typeof deviceStatus>;
+
+/**
  * DEV-04: what the device sends with POST /sync/token: its own clock when it asked, so the server can
  * record the device's offset and show it to the manager (DEV-S3). Optional for older app builds.
  */
 export const syncTokenInput = z
   .object({
     deviceTime: z.iso.datetime({ offset: true }).optional(),
+    status: deviceStatus.optional(),
   })
   .default({});
 export type SyncTokenInput = z.infer<typeof syncTokenInput>;
@@ -69,6 +83,7 @@ export type SyncUploadEntry = z.infer<typeof syncUploadEntry>;
 
 export const syncUploadInput = z.object({
   entries: z.array(syncUploadEntry).min(1).max(500),
+  status: deviceStatus.optional(),
 });
 export type SyncUploadInput = z.infer<typeof syncUploadInput>;
 

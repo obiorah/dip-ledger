@@ -88,6 +88,10 @@ export interface Device {
   lastSyncedAt: string | null;
   /** DEV-04: server time minus device time at its last sync, in ms; null until known. */
   clockOffsetMs: number | null;
+  /** DEV-10: what the device reported at its last contact; null until it reports. */
+  pendingUploads: number | null;
+  appVersion: string | null;
+  batteryPercent: number | null;
 }
 
 /** DEV-09: an upload the server held or refused, for the station's managers. */

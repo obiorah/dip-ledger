@@ -1,5 +1,6 @@
 import {
   DEVICE_REVOKED,
+  type DeviceStatus,
   type RegisteredDevice,
   type SyncToken,
   type SyncUploadEntry,
@@ -50,8 +51,11 @@ export interface StationApi {
   changePin(token: string, currentPin: string, newPin: string): Promise<void>;
   signOut(token: string): Promise<void>;
   /** DEV-02: a PowerSync token for the signed-in staff member, with the plan's features. */
-  /** DEV-04: `deviceTime` is the device clock when it asked, for the server to record its offset. */
-  syncToken(token: string, deviceTime?: string): Promise<SyncToken>;
+  /**
+   * DEV-04: `deviceTime` is the device clock when it asked, for the server to record its offset.
+   * DEV-10: `status` is shown to the manager on the web.
+   */
+  syncToken(token: string, deviceTime?: string, status?: DeviceStatus): Promise<SyncToken>;
   /**
    * DEV-03 / DEV-05: uploads queued changes as the signed-in staff member, or, with only the device
    * credential, a removed device's last upload (DEV-02).
@@ -59,6 +63,7 @@ export interface StationApi {
   syncUpload(
     auth: { token: string } | { credential: string },
     entries: SyncUploadEntry[],
+    status?: DeviceStatus,
   ): Promise<SyncUploadResponse>;
 }
 
@@ -120,18 +125,22 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
         { authorization: `Bearer ${token}` },
       );
     },
-    async syncToken(token, deviceTime) {
-      const response = await call('/sync/token', deviceTime ? { deviceTime } : {}, {
-        authorization: `Bearer ${token}`,
-      });
+    async syncToken(token, deviceTime, status) {
+      const response = await call(
+        '/sync/token',
+        { deviceTime, status },
+        {
+          authorization: `Bearer ${token}`,
+        },
+      );
       return (await response.json()) as SyncToken;
     },
-    async syncUpload(auth, entries) {
+    async syncUpload(auth, entries, status) {
       const headers: Record<string, string> =
         'token' in auth
           ? { authorization: `Bearer ${auth.token}` }
           : { 'x-device-credential': auth.credential };
-      const response = await call('/sync/upload', { entries }, headers);
+      const response = await call('/sync/upload', { entries, status }, headers);
       return (await response.json()) as SyncUploadResponse;
     },
     async signOut(token) {

@@ -147,6 +147,9 @@ gauge_readings.
    screen beyond 5 minutes (`CLOCK_WARNING_MS`), and stamps every change's `createdAt` with
    `correctedTime(deviceNow, offset)`. Price effective times and other time-based rules use `correctedTime`
    too (BR-PRC-02).
+   DEV-10: the token request and every upload also carry `status` (`deviceStatus` in `packages/contracts`:
+   app version, battery percent, pending uploads; on an upload, those left after the batch), stored on
+   `devices` and shown on the same page. An older build that sends none leaves the last values.
    DEV-06: sync runs by itself while someone is signed in and PowerSync retries after a lost connection. The
    home screen's `SyncIndicator` shows online state, pending uploads, last full sync and "Sync now", which
    reconnects so the upload queue and the download are both tried at once.

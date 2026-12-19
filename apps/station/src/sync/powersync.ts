@@ -13,6 +13,7 @@ import { NetworkError } from '../api';
 import type { LocalSync, SyncSnapshot } from './local-sync';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
+import { readDeviceStatus } from './device-status';
 import { newId } from './ids';
 import { inOrder } from './in-order';
 import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-now';
@@ -75,6 +76,12 @@ const WRITABLE: Record<string, readonly string[]> = {};
 
 const BATCH = 100;
 
+/** Changes not uploaded yet. */
+async function countPending(db: AbstractPowerSyncDatabase): Promise<number> {
+  const [row] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
+  return row?.n ?? 0;
+}
+
 async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionItem[]) {
   if (items.length === 0) return;
   await db.writeTransaction(async (tx) => {
@@ -116,7 +123,9 @@ async function uploadQueue(
       fallbackCreator,
       new Date(),
     );
-    const response = await api.syncUpload(auth, entries);
+    // DEV-10: the server shows the manager what is left after this batch.
+    const left = Math.max(0, (await countPending(db)) - entries.length);
+    const response = await api.syncUpload(auth, entries, await readDeviceStatus(left));
     await keepForAttention(db, attentionFrom(entries, response));
     await batch.complete();
     if (response.deviceRevoked) return { deviceRevoked: true };
@@ -142,7 +151,12 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   const connector: PowerSyncBackendConnector = {
     async fetchCredentials() {
       if (!session) return null;
-      const { token, clockOffsetMs } = await fetchTokenAndClock(api, session.token);
+      const sessionToken = session.token;
+      const { token, clockOffsetMs } = await fetchTokenAndClock(
+        api,
+        sessionToken,
+        await readDeviceStatus(await countPending(db)),
+      );
       offsetMs = clockOffsetMs;
       // Local-only tables are views with triggers: replace the row by deleting it first.
       await db.writeTransaction(async (tx) => {
@@ -179,7 +193,6 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
 
   const read = async (): Promise<SyncSnapshot> => {
     const status = db.currentStatus;
-    const [pending] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
     const attention = await db.getAll<{
       op_id: string;
       table_name: string;
@@ -199,7 +212,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       connected: status.connected,
       syncing: status.uploading || status.downloading,
       lastSyncedAt: status.lastSyncedAt?.toISOString() ?? null,
-      pending: pending?.n ?? 0,
+      pending: await countPending(db),
       attention: attention.map((row) => ({
         opId: row.op_id,
         table: row.table_name,
