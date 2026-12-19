@@ -85,6 +85,13 @@
       "when": 1797628748106,
       "tag": "0011_sync_uploads_record_put_key",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797666823666,
+      "tag": "0012_ai_addon_seed",
+      "breakpoints": true
     }
   ]
 }
