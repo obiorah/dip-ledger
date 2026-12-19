@@ -33,9 +33,14 @@ import type { RevokedDevice, TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
-import { SyncHandlerRegistry, SyncRejection, type SyncContext } from './sync-handlers.js';
+import {
+  SyncHandlerRegistry,
+  SyncRejection,
+  type SyncContext,
+  type SyncHandler,
+} from './sync-handlers.js';
 
-type Outcome = Omit<SyncUploadResult, 'opId'>;
+export type Outcome = Omit<SyncUploadResult, 'opId'>;
 
 /** The live device an upload comes from, and who is signed in on it now. */
 interface Uploader {
@@ -44,6 +49,15 @@ interface Uploader {
   stationId: string;
   userId: string;
   assignments: RoleAssignment[];
+}
+
+/** Where an upload came from; nobody is signed in on a removed device. */
+type Origin = Pick<Uploader, 'tenantId' | 'deviceId' | 'stationId'> & { userId: string | null };
+
+interface Creator {
+  userId: string;
+  then: RoleAssignment[];
+  now: RoleAssignment[];
 }
 
 /**
@@ -143,49 +157,28 @@ export class SyncUploadService {
     return { results, deviceRevoked: true };
   }
 
+  /**
+   * DEV-09: applies a held change after a manager approved it, as its creator and with every check an
+   * upload gets except that the creator may have left or changed role since. A refusal means nothing
+   * was written.
+   */
+  async applyApproved(tx: TenantTx, origin: Origin, entry: SyncUploadEntry): Promise<Outcome> {
+    const checked = await this.check(tx, origin, entry, null);
+    if ('refusal' in checked) return checked.refusal;
+    const { entitlements } = await this.entitlements.load(tx);
+    return this.run(tx, origin, entry, entitlements.features, checked);
+  }
+
   private async apply(
     tx: TenantTx,
     uploader: Uploader,
     entry: SyncUploadEntry,
     features: Record<string, boolean>,
   ): Promise<Outcome> {
-    // DEV-05: a record made on a device has a UUIDv7 made there; the id is what makes a re-upload
-    // of the record a no-op, so a record without one is refused, never given a server id.
-    if (entry.op === 'PUT' && !isUuidV7(entry.id)) {
-      return {
-        status: 'rejected',
-        code: INVALID_RECORD_ID,
-        reason: 'A new record needs a UUIDv7 id made on the device',
-      };
-    }
-    const handler = this.registry.get(entry.table);
-    if (!handler) {
-      return { status: 'rejected', code: 'UNKNOWN_TABLE', reason: `${entry.table} is not synced` };
-    }
-    const madeAt = new Date(entry.createdAt);
-    const creator = await this.creator(tx, uploader, entry.createdBy, madeAt);
-    if (!creator) {
-      return {
-        status: 'rejected',
-        code: 'UNKNOWN_CREATOR',
-        reason: 'The person who made this record has never signed in on this device',
-      };
-    }
-    // DEV-03: the actor is the creator, so the permission is theirs, at the device's station.
-    // Decision (CTO, 18 Dec 2026; DEV-03): a queued record is checked against the roles the creator
-    // held when it was made (createdAt, server-corrected per DEV-04). Not allowed then: refused. Allowed
-    // then, but the creator has since been deactivated or lost the role: accepted and held for a
-    // manager to approve, not applied and not refused.
-    if (!effectiveGrant(creator.then, handler.permission, uploader.stationId)) {
-      return {
-        status: 'rejected',
-        code: 'PERMISSION_DENIED',
-        reason: `Missing permission ${handler.permission}`,
-      };
-    }
-    if (!effectiveGrant(creator.now, handler.permission, uploader.stationId)) {
-      // TODO(DEV-09): the approve and refuse actions for held records come with the manager review
-      // screen; until then held records are listed under "Needs attention" on the web.
+    const checked = await this.check(tx, uploader, entry, uploader.assignments);
+    if ('refusal' in checked) return checked.refusal;
+    if (!effectiveGrant(checked.creator.now, checked.handler.permission, uploader.stationId)) {
+      // DEV-09: a manager approves or refuses it (SyncAttentionService).
       return {
         status: 'held',
         code: CREATOR_CHANGED,
@@ -193,6 +186,54 @@ export class SyncUploadService {
           'The person who made this has since been deactivated or lost the role. Kept for a manager to approve.',
       };
     }
+    return this.run(tx, uploader, entry, features, checked);
+  }
+
+  /** DEV-03 / DEV-05: whether the creator was allowed to make this change when they made it. */
+  private async check(
+    tx: TenantTx,
+    uploader: Origin,
+    entry: SyncUploadEntry,
+    /** The roles the signed-in uploader's session has; null when there is no session. */
+    sessionRoles: RoleAssignment[] | null,
+  ): Promise<{ refusal: Outcome } | { handler: SyncHandler; creator: Creator }> {
+    const refuse = (code: string, reason: string) => ({
+      refusal: { status: 'rejected', code, reason } as const,
+    });
+    // DEV-05: a record made on a device has a UUIDv7 made there; the id is what makes a re-upload
+    // of the record a no-op, so a record without one is refused, never given a server id.
+    if (entry.op === 'PUT' && !isUuidV7(entry.id)) {
+      return refuse(INVALID_RECORD_ID, 'A new record needs a UUIDv7 id made on the device');
+    }
+    const handler = this.registry.get(entry.table);
+    if (!handler) return refuse('UNKNOWN_TABLE', `${entry.table} is not synced`);
+    const madeAt = new Date(entry.createdAt);
+    const creator = await this.creator(tx, uploader, entry.createdBy, madeAt, sessionRoles);
+    if (!creator) {
+      return refuse(
+        'UNKNOWN_CREATOR',
+        'The person who made this record has never signed in on this device',
+      );
+    }
+    // DEV-03: the actor is the creator, so the permission is theirs, at the device's station.
+    // Decision (CTO, 18 Dec 2026; DEV-03): a queued record is checked against the roles the creator
+    // held when it was made (createdAt, server-corrected per DEV-04). Not allowed then: refused. Allowed
+    // then, but the creator has since been deactivated or lost the role: accepted and held for a
+    // manager to approve, not applied and not refused.
+    if (!effectiveGrant(creator.then, handler.permission, uploader.stationId)) {
+      return refuse('PERMISSION_DENIED', `Missing permission ${handler.permission}`);
+    }
+    return { handler, creator };
+  }
+
+  /** Writes a change through its module's handler, or refuses it, leaving nothing written. */
+  private async run(
+    tx: TenantTx,
+    uploader: Origin,
+    entry: SyncUploadEntry,
+    features: Record<string, boolean>,
+    { handler, creator }: { handler: SyncHandler; creator: Creator },
+  ): Promise<Outcome> {
     let flag: Outcome | null = null;
     if (handler.entitlement && !features[handler.entitlement]) {
       // BR-SUB-09 / BIL-08 (CTO decision, 18 Dec 2026): made before the device was shown the
@@ -218,7 +259,7 @@ export class SyncUploadService {
       userId: creator.userId,
       assignments: creator.then,
       uploadedBy: uploader.userId,
-      deviceAt: madeAt,
+      deviceAt: new Date(entry.createdAt),
     };
     try {
       // A savepoint: a refused change leaves nothing behind but its journal row.
@@ -240,10 +281,11 @@ export class SyncUploadService {
    */
   private async creator(
     tx: TenantTx,
-    uploader: Uploader,
+    uploader: Origin,
     userId: string,
     madeAt: Date,
-  ): Promise<{ userId: string; then: RoleAssignment[]; now: RoleAssignment[] } | null> {
+    sessionRoles: RoleAssignment[] | null,
+  ): Promise<Creator | null> {
     const self = userId === uploader.userId;
     if (!self) {
       const [seen] = await tx
@@ -279,11 +321,12 @@ export class SyncUploadService {
           .map(role)
       : [];
     // The uploader's roles now are the ones their session was signed in with.
-    const now = self
-      ? uploader.assignments
-      : membership.deactivatedAt
-        ? []
-        : known.filter((row) => !row.revokedAt).map(role);
+    const now =
+      self && sessionRoles
+        ? sessionRoles
+        : membership.deactivatedAt
+          ? []
+          : known.filter((row) => !row.revokedAt).map(role);
     return { userId, then, now };
   }
 

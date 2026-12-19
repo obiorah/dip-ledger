@@ -1,4 +1,10 @@
-import type { SyncUploadEntry, SyncUploadResponse } from '@dip-ledger/contracts';
+import {
+  CREATOR_CHANGED,
+  FROM_REVOKED_DEVICE,
+  type SyncDecisions,
+  type SyncUploadEntry,
+  type SyncUploadResponse,
+} from '@dip-ledger/contracts';
 import { correctedTime, isUuidV7 } from '@dip-ledger/domain';
 
 // DEV-03 / DEV-05 / DEV-09: what the app does with its local queue of changes, apart from the
@@ -24,7 +30,7 @@ export interface QueuedChange {
   metadata?: string;
 }
 
-/** A change the server refused, kept on the device for a manager (DEV-09). Never dropped. */
+/** A change the server refused or held, kept on the device for a manager (DEV-09). Never dropped. */
 export interface AttentionItem {
   opId: string;
   table: string;
@@ -103,6 +109,48 @@ export function attentionFrom(
     });
   }
   return items;
+}
+
+/**
+ * A lost answer makes the retry come back as "duplicate", which does not say the change was refused
+ * or held the first time. This puts the first outcome back, so it still reaches "needs attention".
+ */
+export function withFirstOutcome(
+  response: SyncUploadResponse,
+  decisions: SyncDecisions['decisions'],
+): SyncUploadResponse {
+  const first = new Map(decisions.map((decision) => [decision.opId, decision]));
+  return {
+    ...response,
+    results: response.results.map((result) =>
+      result.status === 'duplicate' ? (first.get(result.opId) ?? result) : result,
+    ),
+  };
+}
+
+/** Held for a manager to decide, rather than refused. */
+export function isHeld(item: Pick<AttentionItem, 'code'>): boolean {
+  return item.code === CREATOR_CHANGED || item.code === FROM_REVOKED_DEVICE;
+}
+
+/**
+ * DEV-09: what managers' decisions change in the device's list. An approved change is on the server,
+ * so it leaves the list; a refused one stays, with the manager's reason.
+ */
+export function settleHeld(decisions: SyncDecisions['decisions']): {
+  approved: string[];
+  refused: { opId: string; code: string; reason: string }[];
+} {
+  return {
+    approved: decisions.filter((d) => d.status === 'applied').map((d) => d.opId),
+    refused: decisions
+      .filter((d) => d.status === 'rejected')
+      .map((d) => ({
+        opId: d.opId,
+        code: d.code ?? 'REJECTED',
+        reason: d.reason ?? 'Refused by a manager',
+      })),
+  };
 }
 
 function readMetadata(raw: string | undefined): ChangeMetadata | null {
