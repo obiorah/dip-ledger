@@ -9,3 +9,4 @@ export * from './staff.js';
 export * from './audit.js';
 export * from './subscriptions.js';
 export * from './sync.js';
+export * from './setup.js';

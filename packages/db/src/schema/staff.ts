@@ -1,8 +1,10 @@
+import { sql } from 'drizzle-orm';
 import {
   bigint,
   foreignKey,
   integer,
   jsonb,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -22,17 +24,31 @@ const tenantId = () =>
     .notNull()
     .references(() => tenants.id);
 
-/** Minimal for P1.1, so role assignments can name a station. Station setup (STN) extends it in P1.2. */
+/** SET-01. `archived_at` is its status: active, or archived and hidden from selection (SET-14). */
 export const stations = pgTable(
   'stations',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     tenantId: tenantId(),
     name: text('name').notNull(),
+    /** Short and unique in the tenant, e.g. IKJ. The default only keeps it unique until one is chosen. */
+    code: text('code')
+      .notNull()
+      .default(sql`'S' || upper(substr(md5(random()::text), 1, 7))`),
+    address: text('address'),
+    state: text('state'),
+    lga: text('lga'),
+    /** GPS in degrees. A position, not a quantity: nothing is calculated from it. */
+    latitude: numeric('latitude', { precision: 9, scale: 6 }),
+    longitude: numeric('longitude', { precision: 9, scale: 6 }),
+    nmdpraLicenceNo: text('nmdpra_licence_no'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [unique('stations_tenant_id_id_key').on(table.tenantId, table.id)],
+  (table) => [
+    unique('stations_tenant_id_id_key').on(table.tenantId, table.id),
+    unique('stations_tenant_id_code_key').on(table.tenantId, table.code),
+  ],
 );
 
 /**

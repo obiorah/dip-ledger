@@ -59,6 +59,9 @@ export const APPEND_ONLY_TABLES = [
   'audit_log',
   'platform_ai_cap_versions',
   'device_entitlement_syncs',
+  'meter_resets',
+  'pump_service_events',
+  'prices',
 ];
 
 /**
