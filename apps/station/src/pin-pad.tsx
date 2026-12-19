@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AccessibilityInfo, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
-import { PIN_MAX_LENGTH, PIN_MIN_LENGTH } from '@dip-ledger/domain';
+import { PIN_MAX_LENGTH } from '@dip-ledger/domain';
 import { colors, styles as ui } from './ui';
 
 /** One PIN the pad fills in, such as "PIN" or "New PIN again". */
@@ -13,21 +13,20 @@ export interface PinSlot {
 const DELETE = 'delete';
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', DELETE] as const;
 
-/** How many digits the count is out of: 4, or 6 once a longer PIN is being typed. */
-function pinTarget(length: number): number {
-  return length <= PIN_MIN_LENGTH ? PIN_MIN_LENGTH : PIN_MAX_LENGTH;
-}
-
-/** What a screen reader says for a PIN: how many digits it has, never which. */
-export function pinCount(length: number): string {
-  return `${length} of ${pinTarget(length)}`;
+/** What a screen reader says for a PIN: how many digits it has, never which, and no total. */
+function pinCount(length: number): string {
+  return `${length} entered`;
 }
 
 /**
  * PLT-05 (CTO decision, 18 Dec 2026): PINs are typed on this on-screen pad, never the system
  * keyboard and never a text input. With no text field there is nothing for Android autofill or a
  * password manager to read, fill or offer to save, and no keyboard to learn the digits. A screen
- * reader hears "Digit entered, 2 of 4" as each digit goes in, and never the digit itself.
+ * reader hears "Digit entered, 2 entered" as each digit goes in, and never the digit itself. No
+ * total is given, so PINs of 4 to 6 digits are all announced the same way.
+ *
+ * Accepted (CTO decision, 19 Dec 2026): each key is labelled with its digit, so TalkBack reads a key
+ * aloud when it is touched, as on any ATM keypad. Without that the pad could not be used by ear.
  *
  * A screen with several PINs (choose and confirm) shows each as dots; tapping one makes it the PIN
  * the pad fills in.
@@ -58,7 +57,7 @@ export function PinEntry({ slots }: { slots: PinSlot[] }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={slot.label}
-              accessibilityValue={{ text: `${pinCount(slot.value.length)} digits entered` }}
+              accessibilityValue={{ text: pinCount(slot.value.length) }}
               accessibilityState={{ selected }}
               accessibilityHint={slots.length > 1 ? 'The pad below fills in this PIN' : undefined}
               onPress={() => {

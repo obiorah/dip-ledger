@@ -95,7 +95,7 @@ describe('PLT-05 no autofill or password saving on a shared device', () => {
     );
   });
 
-  it('PLT-05 a screen reader hears "Digit entered, N of 4" and never the digit', async () => {
+  it('PLT-05 a screen reader hears "Digit entered, N entered" and never the digit', async () => {
     const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
     announce.mockClear();
     await signIn();
@@ -103,15 +103,15 @@ describe('PLT-05 no autofill or password saving on a shared device', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Delete digit' }));
 
     expect(announce.mock.calls.map(([text]) => text)).toEqual([
-      'Digit entered, 1 of 4',
-      'Digit entered, 2 of 4',
-      'Digit entered, 3 of 4',
-      'Digit entered, 4 of 4',
-      'Digit deleted, 3 of 4',
+      'Digit entered, 1 entered',
+      'Digit entered, 2 entered',
+      'Digit entered, 3 entered',
+      'Digit entered, 4 entered',
+      'Digit deleted, 3 entered',
     ]);
     // The PIN display gives only its count; the dots are hidden from the screen reader.
     expect(screen.getByRole('button', { name: 'PIN' }).props.accessibilityValue).toEqual({
-      text: '3 of 4 digits entered',
+      text: '3 entered',
     });
     expect(screen.getByTestId('PIN dots', { includeHiddenElements: true }).props).toMatchObject({
       importantForAccessibility: 'no-hide-descendants',
@@ -119,12 +119,12 @@ describe('PLT-05 no autofill or password saving on a shared device', () => {
     announce.mockRestore();
   });
 
-  it('PLT-05 a sixth digit counts out of 6', async () => {
+  it('PLT-05 announces a 6-digit PIN the same way, with no total', async () => {
     const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
     announce.mockClear();
     await signIn();
-    await enterPin('PIN', '13579');
-    expect(announce).toHaveBeenLastCalledWith('Digit entered, 5 of 6');
+    await enterPin('PIN', '135790');
+    expect(announce).toHaveBeenLastCalledWith('Digit entered, 6 entered');
     announce.mockRestore();
   });
 
@@ -135,9 +135,9 @@ describe('PLT-05 no autofill or password saving on a shared device', () => {
 
     expect(
       screen.getByRole('button', { name: 'Choose a PIN (4 to 6 digits)' }).props.accessibilityValue,
-    ).toEqual({ text: '4 of 4 digits entered' });
+    ).toEqual({ text: '4 entered' });
     expect(screen.getByRole('button', { name: 'PIN again' }).props.accessibilityValue).toEqual({
-      text: '2 of 4 digits entered',
+      text: '2 entered',
     });
     expect(screen.getByRole('button', { name: 'PIN again' }).props.accessibilityState).toEqual(
       expect.objectContaining({ selected: true }),
