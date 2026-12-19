@@ -278,9 +278,11 @@ export function watchSyncRefusals(
   };
   return {
     ...api,
-    syncToken: (token, deviceTime) => watched(token, api.syncToken(token, deviceTime)),
-    syncUpload: (auth, entries) =>
-      watched('token' in auth ? auth.token : null, api.syncUpload(auth, entries)),
+    // Every argument is passed on: a later one (DEV-10 status) must not be lost here.
+    syncToken: (...args) => watched(args[0], api.syncToken(...args)),
+    syncUpload: (...args) =>
+      watched('token' in args[0] ? args[0].token : null, api.syncUpload(...args)),
+    syncDecisions: (...args) => watched(args[0], api.syncDecisions(...args)),
   };
 }
 
