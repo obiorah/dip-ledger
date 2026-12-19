@@ -631,6 +631,47 @@ describe('device clock and last sync (DEV-04, DEV-S3)', () => {
   });
 });
 
+describe('what a device reports (DEV-10)', () => {
+  it('DEV-10 shows the manager pending uploads, app version and battery at last contact', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-status' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const web = await signIn(baseUrl, world.owner.email, world.tenantId);
+    const listed = async () => {
+      const devices = (await (await web.get('/devices')).json()) as Record<string, unknown>[];
+      const row = devices.find((d) => d.id === world.device.id)!;
+      return [row.pendingUploads, row.appVersion, row.batteryPercent];
+    };
+    expect(await listed()).toEqual([null, null, null]);
+
+    const atToken = { appVersion: '0.1.0', batteryPercent: 64, pendingUploads: 2 };
+    expect((await device.post('/sync/token', { status: atToken })).status).toBe(200);
+    expect(await listed()).toEqual([2, '0.1.0', 64]);
+
+    // The upload says what is left after it.
+    const afterUpload = { appVersion: '0.1.0', batteryPercent: null, pendingUploads: 0 };
+    const response = await device.post('/sync/upload', {
+      entries: [entry(world), entry(world)],
+      status: afterUpload,
+    });
+    expect(response.status).toBe(200);
+    expect(await listed()).toEqual([0, '0.1.0', null]);
+
+    // An older build reports nothing: the last known values stay.
+    expect((await device.post('/sync/token')).status).toBe(200);
+    expect(await listed()).toEqual([0, '0.1.0', null]);
+  });
+
+  it('DEV-10 refuses a battery level or count that cannot be right', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-status-bad' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const good = { appVersion: '0.1.0', batteryPercent: 64, pendingUploads: 2 };
+    for (const bad of [{ batteryPercent: 101 }, { pendingUploads: -1 }, { appVersion: '' }]) {
+      const response = await device.post('/sync/token', { status: { ...good, ...bad } });
+      expect(response.status).toBe(400);
+    }
+  });
+});
+
 describe('needs attention on the web (DEV-09, CTO decision 18 Dec 2026)', () => {
   it("DEV-09 lists held and refused uploads to the station's managers, not to attendants", async () => {
     const world = await createWorld(adminUrl, { label: 'sync-attention' });

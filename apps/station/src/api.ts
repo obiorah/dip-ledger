@@ -1,5 +1,6 @@
 import {
   DEVICE_REVOKED,
+  type DeviceStatus,
   type RegisteredDevice,
   type SyncDecisions,
   type SyncToken,
@@ -80,8 +81,11 @@ export interface StationApi {
   changePin(token: string, currentPin: string, newPin: string): Promise<void>;
   signOut(token: string): Promise<void>;
   /** DEV-02: a PowerSync token for the signed-in staff member, with the plan's features. */
-  /** DEV-04: `deviceTime` is the device clock when it asked, for the server to record its offset. */
-  syncToken(token: string, deviceTime?: string): Promise<SyncToken>;
+  /**
+   * DEV-04: `deviceTime` is the device clock when it asked, for the server to record its offset.
+   * DEV-10: `status` is shown to the manager on the web.
+   */
+  syncToken(token: string, deviceTime?: string, status?: DeviceStatus): Promise<SyncToken>;
   /**
    * DEV-03 / DEV-05: uploads queued changes as the signed-in staff member, or, with only the device
    * credential, a removed device's last upload (DEV-02).
@@ -89,6 +93,7 @@ export interface StationApi {
   syncUpload(
     auth: { token: string } | { credential: string },
     entries: SyncUploadEntry[],
+    status?: DeviceStatus,
   ): Promise<SyncUploadResponse>;
   /** DEV-09: what managers decided about changes of this device that the server held. */
   syncDecisions(token: string, opIds: string[]): Promise<SyncDecisions>;
@@ -166,16 +171,14 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
         { authorization: `Bearer ${token}` },
       );
     },
-    syncToken: (token, deviceTime) =>
-      call<SyncToken>('/sync/token', deviceTime ? { deviceTime } : {}, {
-        authorization: `Bearer ${token}`,
-      }),
-    async syncUpload(auth, entries) {
+    syncToken: (token, deviceTime, status) =>
+      call<SyncToken>('/sync/token', { deviceTime, status }, { authorization: `Bearer ${token}` }),
+    async syncUpload(auth, entries, status) {
       const headers: Record<string, string> =
         'token' in auth
           ? { authorization: `Bearer ${auth.token}` }
           : { 'x-device-credential': auth.credential };
-      return call<SyncUploadResponse>('/sync/upload', { entries }, headers);
+      return call<SyncUploadResponse>('/sync/upload', { entries, status }, headers);
     },
     syncDecisions: (token, opIds) =>
       call<SyncDecisions>('/sync/decisions', { opIds }, { authorization: `Bearer ${token}` }),
@@ -275,9 +278,11 @@ export function watchSyncRefusals(
   };
   return {
     ...api,
-    syncToken: (token, deviceTime) => watched(token, api.syncToken(token, deviceTime)),
-    syncUpload: (auth, entries) =>
-      watched('token' in auth ? auth.token : null, api.syncUpload(auth, entries)),
+    // Every argument is passed on: a later one (DEV-10 status) must not be lost here.
+    syncToken: (...args) => watched(args[0], api.syncToken(...args)),
+    syncUpload: (...args) =>
+      watched('token' in args[0] ? args[0].token : null, api.syncUpload(...args)),
+    syncDecisions: (...args) => watched(args[0], api.syncDecisions(...args)),
   };
 }
 
