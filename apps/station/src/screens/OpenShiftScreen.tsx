@@ -46,7 +46,10 @@ export function OpenShiftScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const inShift = new Set(shifts.flatMap((shift) => shift.nozzleIds));
+  // SHF-11: the nozzles of a shift that only waits for approval are free.
+  const inShift = new Set(
+    shifts.filter((shift) => shift.status === 'open').flatMap((shift) => shift.nozzleIds),
+  );
   // A nozzle taken by another device while this screen was open drops out of the choice.
   const chosen = nozzles.flatMap((nozzle) => {
     const entry = entries[nozzle.id];

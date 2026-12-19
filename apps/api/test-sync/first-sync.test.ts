@@ -65,12 +65,15 @@ function open(token: string, signal?: AbortSignal): Promise<Response> {
   });
 }
 
-/** Everything an empty device downloads before its first sync is complete. */
+/**
+ * What an empty device holds when its first sync is complete. The stream is a history: a row that changed
+ * comes once per change, so operations are applied in order, bucket by bucket, as a device does.
+ */
 async function firstSync(token: string): Promise<Row[]> {
   const stop = new AbortController();
   const response = await open(token, stop.signal);
   expect(response.status).toBe(200);
-  const rows: Row[] = [];
+  const held = new Map<string, Row>();
   const decoder = new TextDecoder();
   let pending = '';
   try {
@@ -81,20 +84,23 @@ async function firstSync(token: string): Promise<Row[]> {
       for (const line of lines.filter(Boolean)) {
         const message = JSON.parse(line) as {
           data?: {
+            bucket: string;
             data: { op: string; object_type: string; object_id: string; data: string }[];
           };
           checkpoint_complete?: unknown;
         };
         for (const op of message.data?.data ?? []) {
+          const key = `${message.data!.bucket} ${op.object_type} ${op.object_id}`;
+          if (op.op === 'REMOVE') held.delete(key);
           if (op.op === 'PUT') {
-            rows.push({
+            held.set(key, {
               table: op.object_type,
               id: op.object_id,
               data: JSON.parse(op.data) as Record<string, unknown>,
             });
           }
         }
-        if (message.checkpoint_complete) return rows;
+        if (message.checkpoint_complete) return [...held.values()];
       }
     }
   } finally {
@@ -195,6 +201,41 @@ describe('DEV-08 what a device downloads', () => {
           .map((p) => p.user_id)
           .sort(),
       );
+    }
+  });
+
+  it('SHF-11 gives a station its open and waiting shifts with their counts, and no closed shift', async () => {
+    const tables = ['shifts', 'shift_nozzles', 'fuel_sales', 'shift_declarations'] as const;
+    for (const station of stations) {
+      const rows = await firstSync(tokenFor(station.tenant_id, [station.id]));
+      const wanted = await withClient(process.env.DATABASE_ADMIN_URL!, async (admin) => {
+        const ids = async (table: (typeof tables)[number]) => {
+          const result = await admin.query<{ id: string }>(
+            table === 'shifts'
+              ? `SELECT id FROM shifts WHERE station_id = $1 AND status <> 'closed'`
+              : `SELECT r.id FROM ${table} r JOIN shifts s ON s.id = r.shift_id
+                 WHERE s.station_id = $1 AND s.status = ANY ($2)`,
+            table === 'shifts'
+              ? [station.id]
+              : [
+                  station.id,
+                  {
+                    shift_nozzles: ['open', 'pending_approval'],
+                    fuel_sales: ['open'],
+                    shift_declarations: ['pending_approval'],
+                  }[table],
+                ],
+          );
+          return result.rows.map((row) => row.id).sort();
+        };
+        return Object.fromEntries(
+          await Promise.all(tables.map(async (table) => [table, await ids(table)] as const)),
+        );
+      });
+      for (const table of tables) {
+        const sent = rows.filter((r) => r.table === table).map((r) => r.id);
+        expect(sent.sort(), table).toEqual(wanted[table]);
+      }
     }
   });
 

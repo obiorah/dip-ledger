@@ -13,12 +13,15 @@ import { t } from './i18n';
 import { useIdleLock } from './idle';
 import type { Permission } from '@dip-ledger/domain';
 import { createStaffSignIn, isOfflineSession, signInRefused } from './offline-sign-in';
+import { varianceText } from './screens/CashFigures';
 import { ChangePinScreen } from './screens/ChangePinScreen';
+import { CloseShiftScreen, type ShiftCount } from './screens/CloseShiftScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { OpenShiftScreen } from './screens/OpenShiftScreen';
 import { SalesScreen } from './screens/SalesScreen';
 import { SellScreen } from './screens/SellScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
+import { VarianceScreen } from './screens/VarianceScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
 import { PumpsScreen } from './screens/PumpsScreen';
@@ -33,7 +36,7 @@ import {
   type SaveValues,
   type SyncSnapshot,
 } from './sync/local-sync';
-import { sellingShifts } from './sync/shifts';
+import { sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
 import { Button, Screen } from './ui';
 
@@ -44,6 +47,9 @@ import { Button, Screen } from './ui';
 
 /** DEV-07: how long after a failed try an offline sign-in is tried with the server again. */
 export const RESUME_AFTER_MS = 15_000;
+
+/** PLT-07: how long a sign-out at shift close waits for the closing to upload. */
+export const SEND_CLOSING_MS = 5_000;
 
 export interface StationServices {
   api: StationApi;
@@ -72,9 +78,23 @@ type Phase =
   | { kind: 'open-shift'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'sell'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'sales'; device: RegisteredDevice; session: StaffSession; shiftId: string }
+  | { kind: 'close-shift'; device: RegisteredDevice; session: StaffSession; shiftId: string }
+  | { kind: 'variance'; device: RegisteredDevice; session: StaffSession; shiftId: string }
+  /** PLT-07: an attendant closed their shift; it uploads, then they are signed out. */
+  | { kind: 'ending'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
 
-const OPEN_KINDS = ['home', 'attention', 'pumps', 'shifts', 'open-shift', 'sell', 'sales'] as const;
+const OPEN_KINDS = [
+  'home',
+  'attention',
+  'pumps',
+  'shifts',
+  'open-shift',
+  'sell',
+  'sales',
+  'close-shift',
+  'variance',
+] as const;
 type OpenKind = (typeof OPEN_KINDS)[number];
 
 /** A signed-in person's screen is showing: the idle lock applies (PLT-07). */
@@ -147,7 +167,8 @@ export function StationApp({
 
   // DEV-03: sync as whoever is signed in. Locking keeps the session, so sync carries on; signing
   // out stops it, and queued changes wait on the device for the next person.
-  const signedInAs = phase.kind === 'locked' || isOpen(phase) ? phase : null;
+  const signedInAs =
+    phase.kind === 'locked' || phase.kind === 'ending' || isOpen(phase) ? phase : null;
   const signedInRef = useRef(signedInAs);
   signedInRef.current = signedInAs;
   // Reconnect only when the session changes, not on every phase change.
@@ -281,10 +302,10 @@ export function StationApp({
   const signedIn = (device: RegisteredDevice, session: StaffSession) =>
     setPhase({ kind: session.mustChangePin ? 'change-pin' : 'home', device, session });
 
-  const signOut = (device: RegisteredDevice, session: StaffSession) => {
+  const signOut = (device: RegisteredDevice, session: StaffSession, notice?: string) => {
     staff.signedOut();
     if (!isOfflineSession(session)) void api.signOut(session.token);
-    setPhase({ kind: 'sign-in', device });
+    setPhase({ kind: 'sign-in', device, notice });
   };
 
   /** DEV-03: saves on the device, or says why not; the screen that was saving shows it. */
@@ -293,6 +314,67 @@ export function StationApp({
     return local.save(table, values, session.userId);
   };
   const data = sync ?? EMPTY_SNAPSHOT;
+
+  /** SHF-09, SHF-10, SHF-12: saves a closing, or a recount of one that was sent back. */
+  const saveCount = async (
+    current: { device: RegisteredDevice; session: StaffSession },
+    shift: ShiftState,
+    count: ShiftCount,
+  ) => {
+    const { device, session } = current;
+    const { closingMeters, ...money } = count;
+    await save(
+      closingMeters ? 'shift_closings' : 'shift_declarations',
+      (at) => ({
+        shift_id: shift.id,
+        ...(closingMeters ? { nozzles: JSON.stringify(closingMeters) } : {}),
+        declared_cash_kobo: money.declaredCashKobo.toString(),
+        cash_count: money.cashCount ? JSON.stringify(money.cashCount) : null,
+        card_kobo: money.cardKobo?.toString() ?? null,
+        transfer_kobo: money.transferKobo?.toString() ?? null,
+        expected_cash_kobo: money.expectedCashKobo.toString(),
+        // For this device until the server's copy comes; the server works these out itself.
+        expected_sales_kobo: money.expectedSalesKobo.toString(),
+        variance_kobo: money.varianceKobo.toString(),
+        band: money.band,
+        declared_at: at.toISOString(),
+        created_by: session.userId,
+      }),
+      session,
+    );
+    if (shift.attendantId !== session.userId || may(session, MANAGES_SHIFTS)) {
+      setPhase({ kind: 'shifts', device, session });
+      return;
+    }
+    // PLT-07: closing their own shift ends an attendant's session. Uploads stop with it, so a device
+    // that is online sends the closing first; it is already saved either way.
+    const ending: Phase = { kind: 'ending', device, session };
+    setPhase(ending);
+    // Known at once, so the check below holds before the next render too.
+    phaseRef.current = ending;
+    if (local && data.connected && !isOfflineSession(session)) {
+      let timer: ReturnType<typeof setTimeout>;
+      const limit = new Promise((resolve) => (timer = setTimeout(resolve, SEND_CLOSING_MS)));
+      await Promise.race([local.syncNow().catch(() => undefined), limit]);
+      clearTimeout(timer!);
+    }
+    // Removed or signed out by the server meanwhile.
+    if (phaseRef.current.kind !== 'ending') return;
+    signOut(
+      device,
+      session,
+      t(money.band === 'automatic' ? 'close.signedOut' : 'close.signedOutWaiting', {
+        variance: varianceText(money.varianceKobo),
+      }),
+    );
+  };
+
+  /** The shift left this device (closed elsewhere, or refused by the server) while its screen showed. */
+  const shiftGone = (title: string, back: () => void) => (
+    <Screen title={title} subtitle={t('sales.gone')}>
+      <Button title={t('common.back')} variant="secondary" onPress={back} />
+    </Screen>
+  );
 
   const screen = (() => {
     switch (phase.kind) {
@@ -398,6 +480,9 @@ export function StationApp({
             mayOpen={may(phase.session, 'shift.open')}
             onOpen={() => setPhase({ ...phase, kind: 'open-shift' })}
             onSales={(shift) => setPhase({ ...phase, kind: 'sales', shiftId: shift.id })}
+            mayClose={may(phase.session, 'shift.close')}
+            onClose={(shift) => setPhase({ ...phase, kind: 'close-shift', shiftId: shift.id })}
+            onVariance={(shift) => setPhase({ ...phase, kind: 'variance', shiftId: shift.id })}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
@@ -462,13 +547,7 @@ export function StationApp({
       case 'sales': {
         const shift = data.shifts.find((each) => each.id === phase.shiftId);
         const back = () => setPhase({ ...phase, kind: 'shifts' });
-        // Closed on another device, or refused by the server, while its sales were showing.
-        if (!shift)
-          return (
-            <Screen title={t('sales.title')} subtitle={t('sales.gone')}>
-              <Button title={t('common.back')} variant="secondary" onPress={back} />
-            </Screen>
-          );
+        if (shift?.status !== 'open') return shiftGone(t('sales.title'), back);
         return (
           <SalesScreen
             shift={shift}
@@ -499,6 +578,55 @@ export function StationApp({
           />
         );
       }
+      case 'close-shift': {
+        const shift = data.shifts.find((each) => each.id === phase.shiftId);
+        const back = () => setPhase({ ...phase, kind: 'shifts' });
+        if (!shift) return shiftGone(t('close.title'), back);
+        return (
+          <CloseShiftScreen
+            shift={shift}
+            nozzles={data.nozzles}
+            fuel={data.fuel}
+            stationId={phase.device.stationId}
+            limits={data.varianceLimits}
+            clockOffsetMs={data.clockOffsetMs}
+            onSubmit={(count) => saveCount(phase, shift, count)}
+            onBack={back}
+            now={now}
+          />
+        );
+      }
+      case 'variance': {
+        const shift = data.shifts.find((each) => each.id === phase.shiftId);
+        const back = () => setPhase({ ...phase, kind: 'shifts' });
+        if (shift?.status !== 'pending_approval') return shiftGone(t('variance.title'), back);
+        return (
+          <VarianceScreen
+            shift={shift}
+            step={varianceStep(
+              shift,
+              phase.session.userId,
+              may(phase.session, 'shift.variance.approve.tier2'),
+            )}
+            onDecide={async (declarationId, decision, comment) => {
+              await save(
+                'shift_decisions',
+                { shift_id: shift.id, declaration_id: declarationId, decision, comment },
+                phase.session,
+              );
+              if (decision === 'approve') back();
+            }}
+            onRecount={() => setPhase({ ...phase, kind: 'close-shift' })}
+            onBack={back}
+          />
+        );
+      }
+      case 'ending':
+        return (
+          <Screen title={t('close.ending')} subtitle={t('close.sending')}>
+            {null}
+          </Screen>
+        );
       case 'locked':
         return (
           <LockScreen

@@ -148,6 +148,7 @@ const declaration = {
 
 /** SHF-09: one nozzle's closing meter. */
 export const shiftClosingNozzle = z.object({ nozzle_id: id, closing_meter: meter });
+export type ShiftClosingNozzle = z.input<typeof shiftClosingNozzle>;
 
 /** SHF-09: a row of `shift_closings` from a device. Its first declaration gets the same id. */
 export const shiftClosingUpload = z.object({

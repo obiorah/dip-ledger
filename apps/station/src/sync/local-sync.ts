@@ -1,5 +1,10 @@
 import type { RegisteredDevice } from '@dip-ledger/contracts';
-import { correctedTime, type PriceRecord } from '@dip-ledger/domain';
+import {
+  correctedTime,
+  DEFAULT_VARIANCE_THRESHOLDS,
+  type PriceRecord,
+  type VarianceThresholds,
+} from '@dip-ledger/domain';
 import type { StaffSession } from '../api';
 import type { AttentionItem } from './outbox';
 import { newId } from './ids';
@@ -55,7 +60,9 @@ export interface SyncSnapshot {
   /** SET-04: how this station records sales; null before the first download. */
   recordingMode: RecordingMode | null;
   nozzles: NozzleState[];
-  /** SHF-01: the station's open shifts with their sales, made here or downloaded. */
+  /** BR-SHF-08: the business's limits for a cash variance. */
+  varianceLimits: VarianceThresholds;
+  /** SHF-01, SHF-11: the station's open and waiting shifts, made here or downloaded. */
   shifts: ShiftState[];
   attendants: AttendantState[];
 }
@@ -73,6 +80,7 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   pumps: [],
   recordingMode: null,
   nozzles: [],
+  varianceLimits: DEFAULT_VARIANCE_THRESHOLDS,
   shifts: [],
   attendants: [],
 };

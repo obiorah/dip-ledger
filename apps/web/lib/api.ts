@@ -1,6 +1,11 @@
 // The back office's client for apps/api. The browser calls the API directly with the session cookie
 // (CORS with credentials; in staging and production the cookie is shared across *.dipledger.com).
 // Every check here is for the user's convenience only: the API checks permissions on every call.
+import type {
+  ShiftApproval,
+  UpdateSettingsInput,
+  VarianceDecisionInput,
+} from '@dip-ledger/contracts';
 import type { Permission, RoleAssignment, RoleKey, RowProblem } from '@dip-ledger/domain';
 import {
   historyQuery,
@@ -297,6 +302,17 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       json<void>('POST', `/sync/attention/${id}/approve`, reason ? { reason } : {}),
     refuseHeld: (id: string, reason: string) =>
       json<void>('POST', `/sync/attention/${id}/refuse`, { reason }),
+
+    // SHF-11, SHF-12, BR-SHF-08.
+    shiftApprovals: () => json<ShiftApproval[]>('GET', '/shifts/approvals'),
+    decideVariance: (declarationId: string, input: VarianceDecisionInput) =>
+      json<void>('POST', `/shifts/approvals/${declarationId}/decision`, input),
+    settings: () =>
+      json<Required<Pick<UpdateSettingsInput, 'varianceTier1Kobo' | 'varianceTier2Kobo'>>>(
+        'GET',
+        '/settings',
+      ),
+    updateSettings: (input: UpdateSettingsInput) => json<unknown>('PATCH', '/settings', input),
 
     // SET-01, SET-03 to SET-06, SET-14.
     stationDetails: () =>
