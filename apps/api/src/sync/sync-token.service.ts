@@ -12,6 +12,7 @@ import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
+import { minimumAppVersionNow } from './app-version.js';
 import { SYNC_AUDIENCE, SYNC_TOKEN_SECONDS, signJwt, type SyncSettings } from './sync-keys.js';
 
 export const SYNC_SETTINGS = Symbol('SYNC_SETTINGS');
@@ -30,7 +31,7 @@ export class SyncTokenService {
   ) {}
 
   /**
-   * DEV-04 / DEV-S3: also records when the device last synced and its clock offset from server time
+   * DEV-04 / DEV-S3 / DEV-10: also records when the device last synced and its clock offset from server time
    * (server time minus the device time it sent; the network delay is small beside the 5-minute
    * warning). The device works out its own offset from the serverTime in the answer.
    */
@@ -57,12 +58,18 @@ export class SyncTokenService {
             ...(input.deviceTime
               ? { clockOffsetMs: now.getTime() - Date.parse(input.deviceTime) }
               : {}),
+            // DEV-10: pending uploads, app version and battery, as the device reports them.
+            ...input.status,
           })
           .where(eq(devices.id, deviceId));
         const current = await this.entitlements.load(tx);
         const features: Record<string, boolean> = { ...current.entitlements.features };
         await this.recordHandOver(tx, auth.tenantId, deviceId, features);
-        return { stationId: row.stationId, features };
+        return {
+          stationId: row.stationId,
+          features,
+          minimumAppVersion: await minimumAppVersionNow(tx, now),
+        };
       },
     );
     // AuthGuard has already refused a removed device; this covers a removal in between.
@@ -86,6 +93,7 @@ export class SyncTokenService {
       endpoint: this.settings.endpoint,
       features: device.features,
       serverTime: now.toISOString(),
+      minimumAppVersion: device.minimumAppVersion,
     };
   }
 

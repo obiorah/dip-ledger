@@ -120,6 +120,9 @@ importers:
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@op-engineering/op-sqlite@18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
       nodemailer:
         specifier: ^7
         version: 7.0.13
@@ -172,6 +175,9 @@ importers:
       '@dip-ledger/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@noble/hashes':
+        specifier: ^2.5.0
+        version: 2.5.0
       '@op-engineering/op-sqlite':
         specifier: 18.2.5
         version: 18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
@@ -184,6 +190,9 @@ importers:
       expo:
         specifier: ~58.1.3
         version: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      expo-battery:
+        specifier: ~58.0.4
+        version: 58.0.4(expo@58.1.3)(react@19.3.0)
       expo-build-properties:
         specifier: ~58.0.0
         version: 58.0.12(expo@58.1.3)
@@ -4377,6 +4386,12 @@ packages:
       react: '*'
       react-native: '*'
 
+  expo-battery@58.0.4:
+    resolution: {integrity: sha512-yX5n2pAUxY95wfL1CU20E5ZDoIA8P8qV1vMf6yZ6e31gMAUEBSpSbnjKJiA5hflIhWg2V3NsnrDSQGXXXJS43Q==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
+
   expo-build-properties@58.0.12:
     resolution: {integrity: sha512-Wrs1X1iz0kigrBBDs3qILxvXmANccvbsjpR937KqX0Qq7ON6ISk2uJyfz7Tb7/GFhDuJ6MAfW0jR+oryYdOhcg==}
     peerDependencies:
@@ -4582,6 +4597,9 @@ packages:
 
   fetch-nodeshim@0.4.12:
     resolution: {integrity: sha512-DxrjbMfYLxVX6jxRDewznK5LqRftGWVt+BWCmz/07iQZ4YswOOiIclmyWfzACC9/f/lShnBqVky+HBMSrVvy0g==}
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   file-entry-cache@8.0.0:
     resolution: {integrity: sha512-XXTUwCvisa5oacNGRP9SfNtYBNAMi+RPwBFmblZEF7N7swHYQS6/Zfk7SRwx4D5j3CH211YNRco1DEMNVfZCnQ==}
@@ -11387,6 +11405,11 @@ snapshots:
       - supports-color
       - typescript
 
+  expo-battery@58.0.4(expo@58.1.3)(react@19.3.0):
+    dependencies:
+      expo: 58.1.3(@babel/core@7.29.19)(@expo/dom-webview@58.0.2)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      react: 19.3.0
+
   expo-build-properties@58.0.12(expo@58.1.3):
     dependencies:
       '@expo/schema-utils': 58.0.3
@@ -11641,6 +11664,8 @@ snapshots:
       picomatch: 4.0.7
 
   fetch-nodeshim@0.4.12: {}
+
+  fflate@0.8.4: {}
 
   file-entry-cache@8.0.0:
     dependencies:

@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm';
 import { loadRootEnv, requireEnv } from '../src/env.js';
 import { hashPin, sha256 } from '../src/secrets.js';
 import { createTenantDatabase, type TenantTx } from '../src/tenant.js';
+import { seedMart, seedStationSetup, type StationSetup } from './seed-setup.js';
 
 loadRootEnv();
 const db = createTenantDatabase(requireEnv('DATABASE_URL'), { max: 2 });
@@ -30,6 +31,7 @@ interface Business {
   name: string;
   slug: string;
   stations: Record<string, string>;
+  setup: StationSetup[];
   device?: { id: string; station: string; secret: string };
   people: Person[];
 }
@@ -51,6 +53,10 @@ const businesses: Business[] = [
     name: 'Sunrise Fuels Ltd (demo)',
     slug: 'sunrise-fuels-demo',
     stations: { ikeja: id(101), lekki: id(102) },
+    setup: [
+      { id: id(101), code: 'IKJ', address: '1 Demo Avenue', state: 'Lagos', lga: 'Ikeja' },
+      { id: id(102), code: 'LEK', address: '2 Demo Road', state: 'Lagos', lga: 'Eti-Osa' },
+    ],
     device: { id: id(110), station: 'ikeja', secret: 'demo-device-secret-sunrise' },
     people: [
       {
@@ -84,6 +90,7 @@ const businesses: Business[] = [
     name: 'Harbour Petroleum (demo)',
     slug: 'harbour-petroleum-demo',
     stations: { apapa: id(201) },
+    setup: [{ id: id(201), code: 'APP', address: '3 Demo Street', state: 'Lagos', lga: 'Apapa' }],
     people: [
       {
         id: id(4),
@@ -151,6 +158,10 @@ async function seedBusiness(tx: TenantTx, business: Business, passwordHash: stri
         ON CONFLICT (membership_id) DO NOTHING`);
     }
   }
+  const owner = business.people[0]!.id;
+  await seedStationSetup(tx, business.id, owner, business.setup);
+  // A pilot-sized catalogue (SET-08), so the first-sync test measures a real load (DEV-08).
+  if (business.device) await seedMart(tx, business.id, owner);
 }
 
 function titleCase(value: string): string {

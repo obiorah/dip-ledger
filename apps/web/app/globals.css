@@ -97,6 +97,11 @@ button.link,
   border-color: transparent;
 }
 
+td button.link {
+  margin: 0 0.75rem 0 0;
+  padding: 0;
+}
+
 button.danger {
   background: var(--danger);
   border-color: var(--danger);
@@ -114,7 +119,8 @@ button.danger {
 }
 
 input,
-select {
+select,
+textarea {
   font: inherit;
   padding: 0.4rem 0.5rem;
   border: 1px solid var(--line);
@@ -200,6 +206,19 @@ tr.selected {
 
 .ok {
   color: var(--accent);
+}
+
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.stack label.check {
+  flex-direction: row;
+  align-items: center;
 }
 
 /* DEV-09: secondary text, e.g. a record id beside its table. */

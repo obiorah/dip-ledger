@@ -48,6 +48,11 @@ export type RedeemInviteCodeInput = z.infer<typeof redeemInviteCodeInput>;
 export const deviceSignInInput = z.object({
   staffNumber: z.string().trim().min(1).max(20),
   pin,
+  /**
+   * DEV-07 / PLT-05: wrong PINs typed for this person on this device while it was offline, not yet
+   * reported. They count towards the five that lock the person on the device.
+   */
+  failedOffline: z.number().int().min(0).max(100).optional(),
 });
 export type DeviceSignInInput = z.infer<typeof deviceSignInInput>;
 

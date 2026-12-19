@@ -17,6 +17,12 @@ export function lagosDayEnd(day: string): string {
   return lagosDayStart(next.toISOString().slice(0, 10));
 }
 
+/** A `datetime-local` value, meant as Lagos time, as an ISO string with offset (SET-10). */
+export function lagosInstant(local: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) throw new Error('Choose a date and time.');
+  return `${local}:00+01:00`;
+}
+
 const display = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Africa/Lagos',
   day: 'numeric',

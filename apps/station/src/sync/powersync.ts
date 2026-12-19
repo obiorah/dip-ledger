@@ -6,28 +6,47 @@ import {
   type AbstractPowerSyncDatabase,
   type PowerSyncBackendConnector,
 } from '@powersync/react-native';
-import type { RegisteredDevice } from '@dip-ledger/contracts';
-import { correctedTime } from '@dip-ledger/domain';
+import {
+  CREATOR_CHANGED,
+  FROM_REVOKED_DEVICE,
+  type RegisteredDevice,
+  type SyncUploadResponse,
+} from '@dip-ledger/contracts';
+import { appVersionSupported, correctedTime } from '@dip-ledger/domain';
 import type { StaffSession, StationApi } from '../api';
-import { NetworkError } from '../api';
+import { NetworkError, updateRequiredBy } from '../api';
+import { APP_VERSION } from '../app-version';
 import type { LocalSync, SyncSnapshot } from './local-sync';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
+import { readDeviceStatus } from './device-status';
 import { newId } from './ids';
+import { UploadBatch } from './upload-batch';
 import { inOrder } from './in-order';
+import {
+  fuelPrices,
+  pumpStates,
+  type NozzleRow,
+  type PriceRow,
+  type ProductRow,
+  type PumpEventRow,
+  type PumpRow,
+} from './station-setup';
 import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-now';
 import {
   attentionFrom,
   insertStatement,
   newMetadata,
+  settleHeld,
   toUploadEntries,
+  withFirstOutcome,
   type AttentionItem,
   type QueuedChange,
 } from './outbox';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
 // mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is
-// listed in both. Tables the app writes are added with their module (P1.3 shifts, SET); each sets
+// listed in both. Tables the app writes are added with their module; each sets
 // trackMetadata so a change carries who made it and when.
 
 const tenants = new Table({
@@ -45,7 +64,123 @@ const stations = new Table({
   archived_at: column.text,
 });
 
-/** DEV-09: changes the server refused. Local only: never uploaded, cleared by a wipe. */
+// SET-01 to SET-13: station setup, the catalogue and prices. Amounts are read back as text, so they
+// never pass through a floating-point number (BR-NUM-01).
+const tanks = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  product_id: column.text,
+  name: column.text,
+  capacity_milli: column.integer,
+  low_level_milli: column.integer,
+  low_level_percent: column.integer,
+  dead_stock_milli: column.integer,
+  archived_at: column.text,
+});
+const tank_calibration_rows = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    tank_id: column.text,
+    dip_mm: column.integer,
+    volume_milli: column.integer,
+  },
+  { indexes: { tank: ['tank_id', 'dip_mm'] } },
+);
+const pumps = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  name: column.text,
+  out_of_service_at: column.text,
+  out_of_service_reason: column.text,
+  service_changed_at: column.text,
+  archived_at: column.text,
+});
+const nozzles = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  pump_id: column.text,
+  tank_id: column.text,
+  name: column.text,
+  meter_reading: column.integer,
+  archived_at: column.text,
+});
+const products = new Table(
+  {
+    tenant_id: column.text,
+    kind: column.text,
+    name: column.text,
+    unit: column.text,
+    preset_key: column.text,
+    category_id: column.text,
+    brand: column.text,
+    sku: column.text,
+    vat_status: column.text,
+    track_expiry: column.integer,
+    archived_at: column.text,
+  },
+  { indexes: { kind: ['kind'] } },
+);
+const product_units = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    name: column.text,
+    factor_milli: column.integer,
+    archived_at: column.text,
+  },
+  { indexes: { product: ['product_id'] } },
+);
+const product_variants = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    size: column.text,
+    grade: column.text,
+    colour: column.text,
+    archived_at: column.text,
+  },
+  { indexes: { product: ['product_id'] } },
+);
+const barcodes = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    code: column.text,
+  },
+  { indexes: { code: ['code'] } },
+);
+const product_categories = new Table({
+  tenant_id: column.text,
+  name: column.text,
+  archived_at: column.text,
+});
+const product_reorder_levels = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  product_id: column.text,
+  level_milli: column.integer,
+});
+const prices = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    unit_id: column.text,
+    station_id: column.text,
+    price_kobo: column.integer,
+    effective_at: column.text,
+    ends_at: column.text,
+  },
+  { indexes: { product: ['product_id'] } },
+);
+
+/** SET-06: written here and uploaded, never synced down: the server's answer is on the pump. */
+const pump_service_events = new Table(
+  { pump_id: column.text, out_of_service: column.integer, reason: column.text },
+  { trackMetadata: true },
+);
+
+/** DEV-09: changes the server refused or held. Local only: never uploaded, cleared by a wipe. */
 const needs_attention = new Table(
   {
     op_id: column.text,
@@ -66,19 +201,46 @@ const device_clock = new Table(
   { localOnly: true },
 );
 
-export const schema = new Schema({ tenants, stations, needs_attention, device_clock });
+export const schema = new Schema({
+  tenants,
+  stations,
+  tanks,
+  tank_calibration_rows,
+  pumps,
+  nozzles,
+  products,
+  product_units,
+  product_variants,
+  barcodes,
+  product_categories,
+  product_reorder_levels,
+  prices,
+  pump_service_events,
+  needs_attention,
+  device_clock,
+});
 
 const CLOCK_ROW = 'clock';
 
-/** Tables the app may write, and their columns (checked by insertStatement). None until P1.3. */
-const WRITABLE: Record<string, readonly string[]> = {};
+/** Tables the app may write, and their columns (checked by insertStatement). */
+const WRITABLE: Record<string, readonly string[]> = {
+  pump_service_events: ['pump_id', 'out_of_service', 'reason'],
+};
 
-const BATCH = 100;
+const batchSize = new UploadBatch();
+
+/** Changes not uploaded yet. */
+async function countPending(db: AbstractPowerSyncDatabase): Promise<number> {
+  const [row] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
+  return row?.n ?? 0;
+}
 
 async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionItem[]) {
   if (items.length === 0) return;
   await db.writeTransaction(async (tx) => {
     for (const item of items) {
+      // Kept once, also when the app stopped between this and marking the batch done.
+      await tx.execute('DELETE FROM needs_attention WHERE op_id = ?', [item.opId]);
       await tx.execute(
         `INSERT INTO needs_attention (id, op_id, table_name, record_id, code, reason, created_at, created_by, data)
          VALUES (uuid(), ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -98,6 +260,35 @@ async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionI
 }
 
 /**
+ * DEV-09: asks what managers decided about the changes held here, and updates the device's list.
+ * Asked at every sync token, so at each connect and every few minutes while online.
+ */
+async function refreshHeld(db: AbstractPowerSyncDatabase, api: StationApi, token: string) {
+  const held = await db.getAll<{ op_id: string }>(
+    'SELECT op_id FROM needs_attention WHERE code IN (?, ?) ORDER BY created_at LIMIT 500',
+    [CREATOR_CHANGED, FROM_REVOKED_DEVICE],
+  );
+  if (held.length === 0) return;
+  const answer = await api.syncDecisions(
+    token,
+    held.map((row) => row.op_id),
+  );
+  const { approved, refused } = settleHeld(answer.decisions);
+  await db.writeTransaction(async (tx) => {
+    for (const opId of approved) {
+      await tx.execute('DELETE FROM needs_attention WHERE op_id = ?', [opId]);
+    }
+    for (const item of refused) {
+      await tx.execute('UPDATE needs_attention SET code = ?, reason = ? WHERE op_id = ?', [
+        item.code,
+        item.reason,
+        item.opId,
+      ]);
+    }
+  });
+}
+
+/**
  * Uploads every queued change once. A refused change goes to "needs attention" before the batch is
  * marked done, so nothing is dropped (offline rule 6). A network failure throws and PowerSync
  * retries; the server makes the retry a no-op for changes it already has (DEV-05).
@@ -109,14 +300,31 @@ async function uploadQueue(
   fallbackCreator: string,
 ): Promise<{ deviceRevoked: boolean }> {
   for (;;) {
-    const batch = await db.getCrudBatch(BATCH);
+    const batch = await db.getCrudBatch(batchSize.size);
     if (!batch) return { deviceRevoked: false };
     const entries = toUploadEntries(
       batch.crud as unknown as QueuedChange[],
       fallbackCreator,
       new Date(),
     );
-    const response = await api.syncUpload(auth, entries);
+    // DEV-10: the server shows the manager what is left after this batch.
+    const left = Math.max(0, (await countPending(db)) - entries.length);
+    let response: SyncUploadResponse;
+    try {
+      response = await api.syncUpload(auth, entries, await readDeviceStatus(left));
+    } catch (error) {
+      batchSize.failed(error);
+      throw error;
+    }
+    batchSize.succeeded();
+    const repeated = response.results.filter((result) => result.status === 'duplicate');
+    if ('token' in auth && repeated.length > 0) {
+      const { decisions } = await api.syncDecisions(
+        auth.token,
+        repeated.map((result) => result.opId),
+      );
+      response = withFirstOutcome(response, decisions);
+    }
     await keepForAttention(db, attentionFrom(entries, response));
     await batch.complete();
     if (response.deviceRevoked) return { deviceRevoked: true };
@@ -128,6 +336,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   let session: StaffSession | null = null;
   /** DEV-04: the last known clock offset; undefined until read from the local table. */
   let offsetMs: number | null | undefined;
+  /** DEV-12: the minimum app version when this build is older. Worked out again at every token. */
+  let updateRequired: string | null = null;
   const knownOffset = async (): Promise<number | null> => {
     if (offsetMs === undefined) {
       const row = await db.getOptional<{ offset_ms: number }>(
@@ -142,8 +352,16 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   const connector: PowerSyncBackendConnector = {
     async fetchCredentials() {
       if (!session) return null;
-      const { token, clockOffsetMs } = await fetchTokenAndClock(api, session.token);
+      const sessionToken = session.token;
+      const { token, clockOffsetMs } = await fetchTokenAndClock(
+        api,
+        sessionToken,
+        await readDeviceStatus(await countPending(db)),
+      );
       offsetMs = clockOffsetMs;
+      updateRequired = appVersionSupported(APP_VERSION, token.minimumAppVersion)
+        ? null
+        : token.minimumAppVersion;
       // Local-only tables are views with triggers: replace the row by deleting it first.
       await db.writeTransaction(async (tx) => {
         await tx.execute('DELETE FROM device_clock WHERE id = ?', [CLOCK_ROW]);
@@ -153,11 +371,20 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
           token.serverTime,
         ]);
       });
+      // Never delays or fails the sync; the next token asks again.
+      void refreshHeld(db, api, session.token).catch(() => undefined);
       return { endpoint: token.endpoint, token: token.token };
     },
     async uploadData(database) {
       if (!session) throw new Error('No one is signed in; uploads wait');
-      await uploadQueue(database, api, { token: session.token }, session.userId);
+      // DEV-12: a too old build keeps its queue; the server would refuse the upload as a whole.
+      if (updateRequired) throw new Error('Update the app to upload');
+      try {
+        await uploadQueue(database, api, { token: session.token }, session.userId);
+      } catch (error) {
+        updateRequired = updateRequiredBy(error);
+        throw error;
+      }
     },
   };
 
@@ -179,7 +406,6 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
 
   const read = async (): Promise<SyncSnapshot> => {
     const status = db.currentStatus;
-    const [pending] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
     const attention = await db.getAll<{
       op_id: string;
       table_name: string;
@@ -195,11 +421,30 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       'SELECT offset_ms FROM device_clock WHERE id = ?',
       [CLOCK_ROW],
     );
+    // SET-10: fuel only; mart prices are looked up when needed, not held in every snapshot.
+    const fuel = await db.getAll<ProductRow>(
+      `SELECT id, name, unit FROM products WHERE kind = 'fuel' AND archived_at IS NULL ORDER BY name`,
+    );
+    const priceRows = await db.getAll<PriceRow>(
+      `SELECT product_id, station_id, CAST(price_kobo AS TEXT) AS price_kobo, effective_at, ends_at
+         FROM prices
+        WHERE unit_id IS NULL AND product_id IN (SELECT id FROM products WHERE kind = 'fuel')`,
+    );
+    const pumpRows = await db.getAll<PumpRow>(
+      `SELECT id, name, out_of_service_at, out_of_service_reason
+         FROM pumps WHERE archived_at IS NULL ORDER BY name`,
+    );
+    const nozzleRows = await db.getAll<NozzleRow>(
+      'SELECT pump_id, name FROM nozzles WHERE archived_at IS NULL ORDER BY name',
+    );
+    const pumpEvents = await db.getAll<PumpEventRow>(
+      'SELECT pump_id, out_of_service, reason FROM pump_service_events ORDER BY id',
+    );
     return {
       connected: status.connected,
       syncing: status.uploading || status.downloading,
       lastSyncedAt: status.lastSyncedAt?.toISOString() ?? null,
-      pending: pending?.n ?? 0,
+      pending: await countPending(db),
       attention: attention.map((row) => ({
         opId: row.op_id,
         table: row.table_name,
@@ -212,6 +457,9 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       })),
       stationName: station?.name ?? null,
       clockOffsetMs: clock?.offset_ms ?? null,
+      updateRequired,
+      fuel: fuelPrices(fuel, priceRows),
+      pumps: pumpStates(pumpRows, nozzleRows, pumpEvents),
     };
   };
 
@@ -274,6 +522,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       }
       await db.disconnectAndClear({ clearLocal: true });
       offsetMs = undefined;
+      updateRequired = null;
     },
     watch(onChange) {
       let live = true;
@@ -289,7 +538,17 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       db.onChangeWithCallback(
         { onChange: emit },
         {
-          tables: ['ps_crud', 'needs_attention', 'stations', 'device_clock'],
+          tables: [
+            'ps_crud',
+            'needs_attention',
+            'stations',
+            'device_clock',
+            'products',
+            'prices',
+            'pumps',
+            'nozzles',
+            'pump_service_events',
+          ],
           signal: abort.signal,
         },
       );

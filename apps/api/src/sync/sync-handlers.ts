@@ -18,8 +18,11 @@ export interface SyncContext {
   userId: string;
   /** The creator's role assignments, which the handler's permission is checked against. */
   assignments: RoleAssignment[];
-  /** Signed in when the record was uploaded; the same person when uploaded straight away. */
-  uploadedBy: string;
+  /**
+   * Signed in when the record was uploaded; the same person when uploaded straight away;
+   * null from a removed device, which uploads without a session (DEV-02).
+   */
+  uploadedBy: string | null;
   /** Device time the record was made (entry.createdAt). */
   deviceAt: Date;
 }

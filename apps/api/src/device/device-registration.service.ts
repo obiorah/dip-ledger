@@ -199,6 +199,9 @@ export class DeviceRegistrationService {
           revokedAt: devices.revokedAt,
           lastSyncedAt: devices.lastSyncedAt,
           clockOffsetMs: devices.clockOffsetMs,
+          pendingUploads: devices.pendingUploads,
+          appVersion: devices.appVersion,
+          batteryPercent: devices.batteryPercent,
         })
         .from(devices)
         .innerJoin(stations, eq(stations.id, devices.stationId))

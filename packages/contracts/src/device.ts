@@ -62,5 +62,9 @@ export const deviceSummary = z.object({
   lastSyncedAt: z.iso.datetime().nullable(),
   /** DEV-04: server time minus device time at its last sync, in ms; null until known. */
   clockOffsetMs: z.number().int().nullable(),
+  /** DEV-10: what the device reported at its last contact; null until an app that reports it syncs. */
+  pendingUploads: z.number().int().nullable(),
+  appVersion: z.string().nullable(),
+  batteryPercent: z.number().int().nullable(),
 });
 export type DeviceSummary = z.infer<typeof deviceSummary>;

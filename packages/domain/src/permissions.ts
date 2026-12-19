@@ -78,6 +78,11 @@ const MATRIX = {
   'station.setup': { owner: C, station_manager: q(S, 'view_only'), accountant: q(C, 'view_only') },
   'product.catalogue.manage': { owner: C, accountant: C },
   'price.set': { owner: C },
+  // SET-10 (CTO decision, 19 Dec 2026): end a station's own price now, so the company price applies.
+  // TODO(PRD-GAP): the matrix has no row for this, nor for SET-S4 below. Should it gain both?
+  'price.station.end': { owner: C, station_manager: S },
+  // SET-S4: a manager takes a pump out of service, though station.setup only lets them look.
+  'pump.service.set': { owner: C, station_manager: S },
   'shift.open': { owner: C, station_manager: S, pump_attendant: q(O, 'own_nozzles') },
   'shift.close': { owner: C, station_manager: S, pump_attendant: q(O, 'own_nozzles') },
   'fuel.sale.record': { owner: C, station_manager: S, pump_attendant: O },

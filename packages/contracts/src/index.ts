@@ -4,3 +4,4 @@ export * from './settings.js';
 export * from './audit.js';
 export * from './device.js';
 export * from './sync.js';
+export * from './setup.js';
