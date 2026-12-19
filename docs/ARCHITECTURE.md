@@ -8,9 +8,12 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 - Money: `bigint` kobo. Column suffix `_kobo`. In TS use `bigint` or a branded `Kobo` type; never `number` for money.
 - Volume: `bigint` millilitres, suffix `_ml`. Other units: `bigint` thousandths of base unit, suffix `_milli`.
 - Meter readings: stored as entered (`numeric(14,2)` litres) and converted to ml for arithmetic.
-- Amount = qty × price, integer maths, rounded half-up to kobo once per line (`packages/domain/money.ts`).
+- Amount = qty × price, integer maths, rounded half-up to kobo once per line (`lineAmountKobo` in
+  `packages/domain/src/money.ts`). Read typed amounts with `parseNaira`, `parseQuantity` and `meterReadingToMl`,
+  which refuse extra decimal places; never use `Number()` or `parseFloat` on them.
 - Time: `timestamptz` in UTC, suffix `_at`. Display in Africa/Lagos. Every record has a `trading_day` (date)
-  computed from the tenant's day-start time.
+  computed from the tenant's day-start time (`tradingDayOf`, `trading-day.ts`).
+- Price in force: `priceInForce` (`prices.ts`, BR-PRC-01, 02). On a device, pass the corrected time.
 - No floating point in any stored value or business calculation.
 
 ## Tenancy and security rules
