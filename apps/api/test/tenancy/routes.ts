@@ -124,6 +124,30 @@ async function decideHeldOfB(env: TwoTenants, decision: 'approve' | 'refuse'): P
   );
 }
 
+/** A shift of B's whose cash variance waits for a decision (SHF-11). Gives its declaration. */
+async function pendingShiftOfB({ adminUrl, b }: TwoTenants): Promise<string> {
+  const [shiftId, declarationId] = [randomUUID(), randomUUID()];
+  await withClient(adminUrl, async (admin) => {
+    await admin.query(
+      `INSERT INTO shifts (id, tenant_id, station_id, attendant_id, mode, status, opened_at, trading_day, created_by)
+       VALUES ($1, $2, $3, $4, 'totals', 'pending_approval', now(), current_date, $4)`,
+      [shiftId, b.tenantId, b.stationId, b.attendant.userId],
+    );
+    await admin.query(
+      `INSERT INTO shift_closings (id, tenant_id, station_id, shift_id, version, closed_at, expected_sales_kobo, created_by)
+       VALUES ($1, $2, $3, $4, 1, now(), 500000, $5)`,
+      [declarationId, b.tenantId, b.stationId, shiftId, b.attendant.userId],
+    );
+    await admin.query(
+      `INSERT INTO shift_declarations (id, tenant_id, station_id, shift_id, closing_id, attempt, card_kobo, transfer_kobo,
+         expected_sales_kobo, expected_cash_kobo, declared_cash_kobo, variance_kobo, band, declared_at, created_by)
+       VALUES ($1, $2, $3, $4, $1, 1, 0, 0, 500000, 500000, 0, -500000, 'manager', now(), $5)`,
+      [declarationId, b.tenantId, b.stationId, shiftId, b.attendant.userId],
+    );
+  });
+  return declarationId;
+}
+
 const membershipState = `SELECT row_to_json(m)::text AS value FROM (
   SELECT m.deactivated_at, (SELECT json_agg(r ORDER BY r.id) FROM role_assignments r WHERE r.membership_id = m.id) AS roles,
          (SELECT row_to_json(p) FROM staff_pins p WHERE p.membership_id = m.id) AS pin,
@@ -726,6 +750,48 @@ export const ROUTES: Record<string, RouteEntry> = {
         failures.push(`token claims are not A's: ${claims}`);
       }
       return failures;
+    },
+  },
+
+  'GET /shifts/approvals': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      await pendingShiftOfB(env);
+      return [
+        ...(await clean(await env.ownerA.get('/shifts/approvals'), env.b, 'GET /shifts/approvals')),
+        ...(await clean(
+          await env.managerA.get('/shifts/approvals'),
+          env.b,
+          'GET /shifts/approvals (mgr)',
+        )),
+      ];
+    },
+  },
+
+  'POST /shifts/approvals/:declarationId/decision': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const id = await pendingShiftOfB(env);
+      const what = 'POST /shifts/approvals/:declarationId/decision';
+      return unchanged(
+        env,
+        `SELECT s.status || (SELECT count(*) FROM shift_decisions) AS value
+         FROM shift_declarations d JOIN shifts s ON s.id = d.shift_id WHERE d.id = $1`,
+        [id],
+        async () => {
+          const failures: string[] = [];
+          for (const caller of [env.ownerA, env.managerA]) {
+            const response = await caller.post(`/shifts/approvals/${id}/decision`, {
+              decision: 'approve',
+              comment: 'Not mine',
+            });
+            if (response.status !== 404)
+              failures.push(`${what}: expected 404, got ${response.status}`);
+            failures.push(...(await refused(response, env.b, what)));
+          }
+          return failures;
+        },
+      );
     },
   },
 

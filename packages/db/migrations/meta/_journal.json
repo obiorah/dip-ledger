@@ -134,6 +134,13 @@
       "when": 1797701983501,
       "tag": "0018_shifts_and_sales",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797705527428,
+      "tag": "0019_shift_close",
+      "breakpoints": true
     }
   ]
 }

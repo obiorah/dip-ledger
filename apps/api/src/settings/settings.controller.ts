@@ -43,12 +43,22 @@ export class SettingsController {
   @RequirePermission('company.settings.manage')
   update(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     const input = parse(updateSettingsInput, body);
+    const { varianceTier1Kobo, varianceTier2Kobo, ...rest } = input;
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       const before = await read(tx);
       if (Object.keys(input).length === 0) return before;
       await tx
         .update(tenants)
-        .set({ ...input, updatedAt: new Date() })
+        .set({
+          ...rest,
+          ...(varianceTier1Kobo && varianceTier2Kobo
+            ? {
+                varianceTier1Kobo: BigInt(varianceTier1Kobo),
+                varianceTier2Kobo: BigInt(varianceTier2Kobo),
+              }
+            : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(tenants.id, auth.tenantId));
       const after = await read(tx);
       const changed = Object.keys(input) as (keyof typeof input)[];
@@ -108,8 +118,15 @@ async function read(tx: Parameters<Parameters<TenantDatabase['withTenant']>[1]>[
       currencyDisplay: tenants.currencyDisplay,
       receiptFooter: tenants.receiptFooter,
       deviceIdleMinutes: tenants.deviceIdleMinutes,
+      varianceTier1Kobo: tenants.varianceTier1Kobo,
+      varianceTier2Kobo: tenants.varianceTier2Kobo,
     })
     .from(tenants);
   if (!tenant) throw new Error('The active tenant is not visible');
-  return { ...tenant, tradingDayStart: tenant.tradingDayStart.slice(0, 5) };
+  return {
+    ...tenant,
+    tradingDayStart: tenant.tradingDayStart.slice(0, 5),
+    varianceTier1Kobo: tenant.varianceTier1Kobo.toString(),
+    varianceTier2Kobo: tenant.varianceTier2Kobo.toString(),
+  };
 }

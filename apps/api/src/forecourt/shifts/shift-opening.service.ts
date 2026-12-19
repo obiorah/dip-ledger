@@ -12,7 +12,7 @@ import {
   tanks,
   type TenantTx,
 } from '@dip-ledger/db';
-import { effectiveGrant, meterReadingToMl } from '@dip-ledger/domain';
+import { effectiveGrant, meterReadingToMl, priceInForce } from '@dip-ledger/domain';
 import { shiftOpening } from '@dip-ledger/contracts';
 import { AuditService } from '../../audit/audit.service.js';
 import { rolesAt } from '../../staff/staff-access.js';
@@ -22,7 +22,7 @@ import {
   SyncRejection,
   type SyncContext,
 } from '../../sync/sync-handlers.js';
-import { newRecord, tradingDayAt } from './shift-records.js';
+import { newRecord, pricesAt, tradingDayAt } from './shift-records.js';
 
 type Opening = (typeof shiftOpening)['_output'];
 
@@ -165,6 +165,21 @@ export class ShiftOpeningService implements OnModuleInit {
       throw new SyncRejection(
         'OUT_OF_SERVICE',
         `${broken.map(label).join(', ')} is out of service.`,
+      );
+    // TODO(PRD-GAP): may a shift open on a product with no price? Its sales would have no value and the
+    // shift could never close (BR-SHF-04), so it is refused.
+    const prices = await pricesAt(
+      tx,
+      rows.map((row) => row.productId),
+      context.stationId,
+    );
+    const unpriced = rows.filter(
+      (row) => !priceInForce(prices, row.productId, context.stationId, context.deviceAt),
+    );
+    if (unpriced.length > 0)
+      throw new SyncRejection(
+        'NO_PRICE',
+        `${unpriced.map(label).join(', ')} has no price yet. Set one first.`,
       );
     const held = await tx
       .select({ nozzleId: shiftNozzles.nozzleId })

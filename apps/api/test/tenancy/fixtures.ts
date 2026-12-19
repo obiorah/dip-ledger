@@ -30,6 +30,8 @@ export interface TenantRefs {
   /** A shift whose nozzle has been released, with a sale (SHF-01, SHF-03). */
   shiftId: string;
   saleId: string;
+  /** The closing of that shift, and its first declaration, which has the same id (SHF-09, SHF-10). */
+  closingId: string;
   /** A shift with no nozzles yet, for the shift_nozzles fixture row. */
   emptyShiftId: string;
 }
@@ -318,6 +320,49 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       voided_at: '2026-12-19T09:01:00Z',
     }),
   },
+  shift_closings: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => closingRow(tenantId, need(refs), randomUUID(), 2),
+  },
+  shift_closing_segments: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      station_id: need(refs).stationId,
+      shift_id: need(refs).shiftId,
+      closing_id: need(refs).closingId,
+      nozzle_id: need(refs).nozzleId,
+      segment: 0,
+      starts_at: '2026-12-19T06:00:00Z',
+      price_kobo: '95000',
+      end_meter: '110.00',
+      returned_milli: '0',
+      sold_milli: '10000',
+      value_kobo: '950000',
+    }),
+  },
+  shift_declarations: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => declarationRow(tenantId, need(refs), randomUUID(), 2),
+  },
+  shift_decisions: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: need(refs).stationId,
+      shift_id: need(refs).shiftId,
+      declaration_id: need(refs).closingId,
+      decision: 'approve',
+      comment: 'Battery',
+      decided_by: need(refs).userId,
+      decided_at: '2026-12-19T17:05:00Z',
+    }),
+  },
   station_attendants: {
     column: 'tenant_id',
     values: (tenantId, refs) => ({
@@ -379,6 +424,34 @@ const saleRow = (tenantId: string, refs: TenantRefs, id: string) => ({
   created_by: refs.userId,
 });
 
+const closingRow = (tenantId: string, refs: TenantRefs, id: string, version: number) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  shift_id: refs.shiftId,
+  version,
+  closed_at: '2026-12-19T17:00:00Z',
+  expected_sales_kobo: '950000',
+  created_by: refs.userId,
+});
+const declarationRow = (tenantId: string, refs: TenantRefs, id: string, attempt: number) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  shift_id: refs.shiftId,
+  closing_id: refs.closingId,
+  attempt,
+  card_kobo: '0',
+  transfer_kobo: '0',
+  expected_sales_kobo: '950000',
+  expected_cash_kobo: '950000',
+  declared_cash_kobo: '450000',
+  variance_kobo: '-500000',
+  band: 'manager',
+  declared_at: '2026-12-19T17:00:00Z',
+  created_by: refs.userId,
+});
+
 /** Creates the rows a tenant's fixtures point at. Run as the superuser, after the tenant exists. */
 export async function createRefs(admin: AdminClient, tenantId: string): Promise<TenantRefs> {
   const stationId = randomUUID();
@@ -399,6 +472,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     shiftId: randomUUID(),
     saleId: randomUUID(),
     emptyShiftId: randomUUID(),
+    closingId: randomUUID(),
     ...(await createForecourt(admin, tenantId, stationId)),
   };
   for (const userId of [refs.userId, refs.spareUserId, refs.attendantId]) {
@@ -434,6 +508,8 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     released_at: '2026-12-19T17:00:00Z',
   });
   await insert('fuel_sales', saleRow(tenantId, refs, refs.saleId));
+  await insert('shift_closings', closingRow(tenantId, refs, refs.closingId, 1));
+  await insert('shift_declarations', declarationRow(tenantId, refs, refs.closingId, 1));
   const addonId = randomUUID();
   await admin.query(
     `INSERT INTO addons (id, key, name, display_order, status) VALUES ($1, $2, 'Battery add-on', 99, 'active')`,

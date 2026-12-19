@@ -4,6 +4,8 @@ import {
   boolean,
   foreignKey,
   index,
+  integer,
+  jsonb,
   numeric,
   date,
   pgTable,
@@ -17,7 +19,7 @@ import { nozzles, products, tanks } from './setup.js';
 import { memberships, stations } from './staff.js';
 import { tenants } from './tenants.js';
 
-// Forecourt shifts and fuel sales (SHF-01 to SHF-06). Devices create these rows offline, so ids,
+// Forecourt shifts and fuel sales (SHF-01 to SHF-12). Devices create these rows offline, so ids,
 // `opened_at`, `sold_at` and `voided_at` come from the device (its server-corrected time, DEV-04) and
 // `received_at` from the server. Sales and voids are append-only (hard rule 4).
 
@@ -197,6 +199,183 @@ export const fuelSaleVoids = pgTable(
       name: 'fuel_sale_voids_shift_fk',
       columns: [table.tenantId, table.stationId, table.shiftId],
       foreignColumns: [shifts.tenantId, shifts.stationId, shifts.id],
+    }),
+  ],
+);
+
+/**
+ * SHF-09: a shift's closing: when, and what the meters say was sold. Append-only; a corrected shift gets
+ * another version (SHF-17), and the highest one counts.
+ */
+export const shiftClosings = pgTable(
+  'shift_closings',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    shiftId: uuid('shift_id').notNull(),
+    version: integer('version').notNull(),
+    closedAt: at('closed_at').notNull(),
+    /** BR-SHF-04. */
+    expectedSalesKobo: bigint('expected_sales_kobo', { mode: 'bigint' }).notNull(),
+    /** BR-SHF-05: an interim reading was entered late. */
+    latePriceReading: boolean('late_price_reading').notNull().default(false),
+    createdBy: uuid('created_by').notNull(),
+    deviceId: uuid('device_id'),
+    receivedAt: at('received_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('shift_closings_version_key').on(table.tenantId, table.shiftId, table.version),
+    unique('shift_closings_tenant_id_station_id_id_key').on(
+      table.tenantId,
+      table.stationId,
+      table.shiftId,
+      table.id,
+    ),
+    foreignKey({
+      name: 'shift_closings_shift_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId],
+      foreignColumns: [shifts.tenantId, shifts.stationId, shifts.id],
+    }),
+  ],
+);
+
+/**
+ * BR-SHF-02, BR-SHF-04: what each nozzle sold in a closing, one row per price. The last row's end_meter is
+ * the nozzle's closing meter.
+ */
+export const shiftClosingSegments = pgTable(
+  'shift_closing_segments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    shiftId: uuid('shift_id').notNull(),
+    closingId: uuid('closing_id').notNull(),
+    nozzleId: uuid('nozzle_id').notNull(),
+    /** 0 from the opening; one more for each price change. */
+    segment: integer('segment').notNull(),
+    startsAt: at('starts_at').notNull(),
+    priceKobo: bigint('price_kobo', { mode: 'bigint' }).notNull(),
+    endMeter: numeric('end_meter', { precision: 14, scale: 2 }).notNull(),
+    /** SHF-08: pumped for a test and poured back. */
+    returnedMilli: bigint('returned_milli', { mode: 'bigint' }).notNull(),
+    soldMilli: bigint('sold_milli', { mode: 'bigint' }).notNull(),
+    valueKobo: bigint('value_kobo', { mode: 'bigint' }).notNull(),
+    /** BR-SHF-05: the reading that starts this segment was entered late. */
+    estimated: boolean('estimated').notNull().default(false),
+  },
+  (table) => [
+    unique('shift_closing_segments_key').on(
+      table.tenantId,
+      table.closingId,
+      table.nozzleId,
+      table.segment,
+    ),
+    foreignKey({
+      name: 'shift_closing_segments_closing_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId, table.closingId],
+      foreignColumns: [
+        shiftClosings.tenantId,
+        shiftClosings.stationId,
+        shiftClosings.shiftId,
+        shiftClosings.id,
+      ],
+    }),
+    foreignKey({
+      name: 'shift_closing_segments_nozzle_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId, table.nozzleId],
+      foreignColumns: [
+        shiftNozzles.tenantId,
+        shiftNozzles.stationId,
+        shiftNozzles.shiftId,
+        shiftNozzles.nozzleId,
+      ],
+    }),
+  ],
+);
+
+/**
+ * SHF-10, SHF-12: the cash declared for a closing. The first one has the closing's own id, because a device
+ * makes both at once; a recount after a rejection adds another and leaves the first as it was.
+ */
+export const shiftDeclarations = pgTable(
+  'shift_declarations',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    shiftId: uuid('shift_id').notNull(),
+    closingId: uuid('closing_id').notNull(),
+    attempt: integer('attempt').notNull(),
+    /** BR-SHF-06: from the recorded sales, or in totals mode as entered (SHF-07). */
+    cardKobo: bigint('card_kobo', { mode: 'bigint' }).notNull(),
+    transferKobo: bigint('transfer_kobo', { mode: 'bigint' }).notNull(),
+    expectedSalesKobo: bigint('expected_sales_kobo', { mode: 'bigint' }).notNull(),
+    expectedCashKobo: bigint('expected_cash_kobo', { mode: 'bigint' }).notNull(),
+    declaredCashKobo: bigint('declared_cash_kobo', { mode: 'bigint' }).notNull(),
+    /** SHF-10: how many of each note and the coins in kobo, when counted that way. */
+    cashCount: jsonb('cash_count'),
+    /** BR-SHF-07. */
+    varianceKobo: bigint('variance_kobo', { mode: 'bigint' }).notNull(),
+    /** BR-SHF-08: who had to accept it under the settings of that moment. */
+    band: text('band').notNull(),
+    declaredAt: at('declared_at').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    deviceId: uuid('device_id'),
+    receivedAt: at('received_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('shift_declarations_attempt_key').on(table.tenantId, table.closingId, table.attempt),
+    unique('shift_declarations_tenant_id_station_id_id_key').on(
+      table.tenantId,
+      table.stationId,
+      table.shiftId,
+      table.id,
+    ),
+    foreignKey({
+      name: 'shift_declarations_closing_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId, table.closingId],
+      foreignColumns: [
+        shiftClosings.tenantId,
+        shiftClosings.stationId,
+        shiftClosings.shiftId,
+        shiftClosings.id,
+      ],
+    }),
+  ],
+);
+
+/** SHF-12: a variance accepted or sent back, with who, why and when. At most one per declaration. */
+export const shiftDecisions = pgTable(
+  'shift_decisions',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    shiftId: uuid('shift_id').notNull(),
+    declarationId: uuid('declaration_id').notNull(),
+    decision: text('decision').notNull(),
+    comment: text('comment').notNull(),
+    /** BR-APR-04: an owner accepted a variance of their own. */
+    selfApproved: boolean('self_approved').notNull().default(false),
+    decidedBy: uuid('decided_by').notNull(),
+    decidedAt: at('decided_at').notNull(),
+    /** null when decided in the back office. */
+    deviceId: uuid('device_id'),
+    receivedAt: at('received_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('shift_decisions_declaration_key').on(table.tenantId, table.declarationId),
+    foreignKey({
+      name: 'shift_decisions_declaration_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId, table.declarationId],
+      foreignColumns: [
+        shiftDeclarations.tenantId,
+        shiftDeclarations.stationId,
+        shiftDeclarations.shiftId,
+        shiftDeclarations.id,
+      ],
     }),
   ],
 );
