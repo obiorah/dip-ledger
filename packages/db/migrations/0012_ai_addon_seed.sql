@@ -3,9 +3,14 @@
 -- new price is a new addon_versions row, never an edit here or a constant in code.
 -- TODO(ADM-05): the admin console screen that edits add-on prices (P1.8).
 --
--- Draft, so it cannot be bought before the AI features exist (Phase 2). Sold on Starter and Growth;
--- Enterprise includes AI (BR-AI-05). Its cap follows the platform-wide one (ADM-12). Feature keys are
--- added by the migrations that ship the AI features (BIL-12).
+-- Decision (CTO, 19 Dec 2026; BIL-11): there is one AI add-on at one price, and no separate AI3 add-on.
+-- Which AI features a station gets is decided by its plan's entitlements: AI2 features for add-on
+-- holders on Starter and Growth; AI3 features only on Growth (with the add-on) and Enterprise, which
+-- includes AI (BR-AI-05). The add-on stays a draft with no feature keys for now; the migrations that
+-- ship the AI features add them (BIL-12), and must not give AI3 to Starter through the add-on.
+--
+-- Draft, so it cannot be bought before the AI features exist (Phase 2). Its cap follows the
+-- platform-wide one (ADM-12).
 --
 -- Reversible while no subscription_addons row points at it: delete these rows, children first.
 INSERT INTO addons (id, key, name, display_order, status) VALUES
