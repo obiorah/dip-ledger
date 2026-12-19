@@ -22,12 +22,12 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { MAX_FAILED_PINS } from '@dip-ledger/domain';
+import { MAX_FAILED_PINS, type Permission } from '@dip-ledger/domain';
 import { DEVICE_REVOKED, type ChangePinInput, type DeviceSignInInput } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { ApiRequest, TenantAuth } from '../common/http.js';
-import { activeAssignments } from '../staff/staff-access.js';
+import { activeAssignments, permissionsAt } from '../staff/staff-access.js';
 import { hashPin, randomToken, sameDigest, sha256, verifyPin } from '../auth/tokens.js';
 
 /** Header a registered device sends to sign staff in: `<tenant id>.<device id>.<secret>`. */
@@ -55,6 +55,8 @@ export interface DeviceSession {
   mustChangePin: boolean;
   /** PLT-07: the tenant's idle timeout for shared devices. */
   idleMinutes: number;
+  /** What they may do at the device's station, so the app can hide the rest. */
+  permissions: Permission[];
 }
 
 export function deviceCredentialFrom(request: ApiRequest): DeviceCredential {
@@ -237,6 +239,7 @@ export class DeviceService {
           name: person.name,
           mustChangePin: person.mustChange,
           idleMinutes: tenant?.idle ?? 5,
+          permissions: permissionsAt(assignments, device.stationId),
         };
       },
     );

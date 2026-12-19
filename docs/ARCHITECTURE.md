@@ -7,6 +7,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 
 - Money: `bigint` kobo. Column suffix `_kobo`. In TS use `bigint` or a branded `Kobo` type; never `number` for money.
 - Volume: `bigint` millilitres, suffix `_ml`. Other units: `bigint` thousandths of base unit, suffix `_milli`.
+- A tank's quantities (capacity, alert, dead stock, dip chart) and an item's packs and reorder levels are in
+  thousandths of the product's own unit, suffix `_milli`: for a fuel sold by the litre that is millilitres, for
+  LPG it is grams (SET-02, SET-03).
 - Meter readings: stored as entered (`numeric(14,2)` litres) and converted to ml for arithmetic.
 - Amount = qty × price, integer maths, rounded half-up to kobo once per line (`lineAmountKobo` in
   `packages/domain/src/money.ts`). Read typed amounts with `parseNaira`, `parseQuantity` and `meterReadingToMl`,
@@ -14,6 +17,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 - Time: `timestamptz` in UTC, suffix `_at`. Display in Africa/Lagos. Every record has a `trading_day` (date)
   computed from the tenant's day-start time (`tradingDayOf`, `trading-day.ts`).
 - Price in force: `priceInForce` (`prices.ts`, BR-PRC-01, 02). On a device, pass the corrected time.
+  Prices are append-only. Two prices for the same product, pack, scope and time are refused (a unique key, with
+  a clear message). Only a station price can have an end; "Return to company price" sets it to now, and the
+  company price applies after it. The end is the one thing a trigger lets change on a price.
 - No floating point in any stored value or business calculation.
 
 ## Tenancy and security rules

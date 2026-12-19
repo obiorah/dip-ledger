@@ -62,6 +62,9 @@ export const APPEND_ONLY_TABLES = [
   'platform_ai_cap_versions',
   'min_app_versions',
   'device_entitlement_syncs',
+  'meter_resets',
+  'pump_service_events',
+  'prices',
 ];
 
 /**

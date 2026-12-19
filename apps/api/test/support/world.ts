@@ -194,6 +194,8 @@ export interface ApiClient {
   get(path: string): Promise<Response>;
   post(path: string, body?: unknown): Promise<Response>;
   patch(path: string, body?: unknown): Promise<Response>;
+  /** Sends a file as the request body (SET-08). */
+  upload(path: string, file: Uint8Array): Promise<Response>;
 }
 
 /** An HTTP client that keeps cookies, as a browser on APP_URL would. */
@@ -216,11 +218,13 @@ export function client(
     };
     if (cookies.size > 0) all.cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');
     if (auth.bearer) all.authorization = `Bearer ${auth.bearer}`;
-    if (body !== undefined) all['content-type'] = 'application/json';
+    const file = body instanceof Uint8Array;
+    if (body !== undefined)
+      all['content-type'] = file ? 'application/octet-stream' : 'application/json';
     const response = await fetch(new URL(path, baseUrl), {
       method,
       headers: all,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : file ? Buffer.from(body) : JSON.stringify(body),
     });
     for (const line of response.headers.getSetCookie()) {
       const [pair] = line.split(';');
@@ -238,6 +242,7 @@ export function client(
     get: (path) => request('GET', path),
     post: (path, body) => request('POST', path, body ?? {}),
     patch: (path, body) => request('PATCH', path, body ?? {}),
+    upload: (path, file) => request('POST', path, file),
   };
 }
 
