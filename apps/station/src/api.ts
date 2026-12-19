@@ -11,6 +11,7 @@ import {
 
 /** A staff session on this device, as POST /device/sign-in returns it. */
 export interface StaffSession {
+  /** DEV-07: empty while signed in offline, until the server has confirmed the sign-in. */
   token: string;
   expiresAt: string;
   /** DEV-03: named as the creator of what this person records on the device. */
@@ -35,17 +36,45 @@ export class ApiError extends Error {
   }
 }
 
-/** No answer at all: offline, or the server is down. */
+/** No answer at all: offline, the server is down, or no full answer within the time limit. */
 export class NetworkError extends Error {
   constructor() {
-    super('No connection to Dip Ledger. Check the network and try again.');
+    super('Could not reach the server. Check the network and try again.');
     this.name = 'NetworkError';
   }
 }
 
+/** DEV-07: someone cannot sign in or go on without the server. The message is for that person. */
+export class OfflineSignInError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'OfflineSignInError';
+  }
+}
+
+/** Decision (CTO, 19 Dec 2026; DEV-07): every call to the API gets 20 seconds, answer included. */
+export const API_TIMEOUT_MS = 20_000;
+
+/**
+ * DEV-07: the server was not reached: no answer, or only a gateway's word that the API behind it is
+ * down. Anything else is the server's own decision and is never overridden on the device.
+ */
+export function serverUnreachable(error: unknown): boolean {
+  return (
+    error instanceof NetworkError ||
+    (error instanceof ApiError && error.status >= 502 && error.status <= 504)
+  );
+}
+
 export interface StationApi {
   registerDevice(code: string): Promise<RegisteredDevice>;
-  signIn(credential: string, staffNumber: string, pin: string): Promise<StaffSession>;
+  /** DEV-07: `failedOffline` is the wrong PINs typed for this person while offline, not yet reported. */
+  signIn(
+    credential: string,
+    staffNumber: string,
+    pin: string,
+    failedOffline?: number,
+  ): Promise<StaffSession>;
   /** PLT-04: a person invited by code joins on this device, choosing their PIN, and is signed in. */
   redeemInvite(credential: string, code: string, pin: string): Promise<StaffSession>;
   changePin(token: string, currentPin: string, newPin: string): Promise<void>;
@@ -68,54 +97,68 @@ export interface StationApi {
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
 export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): StationApi {
-  const call = async (
+  /** Posts and reads the whole answer (null when it has no body) inside the time limit. */
+  const call = async <T>(
     path: string,
     body: unknown,
     headers: Record<string, string> = {},
-  ): Promise<Response> => {
-    let response: Response;
-    try {
-      response = await fetchImpl(new URL(path, baseUrl).toString(), {
+  ): Promise<T> => {
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        // Rejected here as well as aborted: the limit holds even if the abort is ignored.
+        reject(new NetworkError());
+        abort.abort();
+      }, API_TIMEOUT_MS);
+    });
+    const exchange = async () => {
+      const response = await fetchImpl(new URL(path, baseUrl).toString(), {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...headers },
         body: JSON.stringify(body),
+        signal: abort.signal,
       });
+      return { ok: response.ok, status: response.status, text: await response.text() };
+    };
+    let answer: { ok: boolean; status: number; text: string };
+    try {
+      answer = await Promise.race([exchange(), timeout]);
     } catch {
       throw new NetworkError();
+    } finally {
+      clearTimeout(timer);
     }
-    if (response.ok) return response;
-    let code: string | null = null;
-    let message = `Request failed (${response.status})`;
+    let payload: unknown = null;
     try {
-      const payload = (await response.json()) as { code?: unknown; message?: unknown };
-      if (typeof payload.code === 'string') code = payload.code;
-      if (typeof payload.message === 'string') message = payload.message;
+      payload = answer.text ? JSON.parse(answer.text) : null;
     } catch {
-      // Not JSON: keep the generic message.
+      // Not JSON, such as a network's own sign-in page: not an answer from the API.
+      if (answer.ok) throw new NetworkError();
     }
-    throw new ApiError(response.status, code, message);
+    if (answer.ok) return payload as T;
+    const { code, message } = (payload ?? {}) as { code?: unknown; message?: unknown };
+    throw new ApiError(
+      answer.status,
+      typeof code === 'string' ? code : null,
+      typeof message === 'string' ? message : `Request failed (${answer.status})`,
+    );
   };
 
   return {
-    async registerDevice(code) {
-      return (await (await call('/device/register', { code })).json()) as RegisteredDevice;
-    },
-    async signIn(credential, staffNumber, pin) {
-      const response = await call(
+    registerDevice: (code) => call<RegisteredDevice>('/device/register', { code }),
+    signIn: (credential, staffNumber, pin, failedOffline = 0) =>
+      call<StaffSession>(
         '/device/sign-in',
-        { staffNumber, pin },
+        { staffNumber, pin, ...(failedOffline > 0 ? { failedOffline } : {}) },
         { 'x-device-credential': credential },
-      );
-      return (await response.json()) as StaffSession;
-    },
-    async redeemInvite(credential, code, pin) {
-      const response = await call(
+      ),
+    redeemInvite: (credential, code, pin) =>
+      call<StaffSession>(
         '/invitations/redeem-code',
         { code, pin },
         { 'x-device-credential': credential },
-      );
-      return (await response.json()) as StaffSession;
-    },
+      ),
     async changePin(token, currentPin, newPin) {
       await call(
         '/device/change-pin',
@@ -123,28 +166,19 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
         { authorization: `Bearer ${token}` },
       );
     },
-    async syncToken(token, deviceTime) {
-      const response = await call('/sync/token', deviceTime ? { deviceTime } : {}, {
+    syncToken: (token, deviceTime) =>
+      call<SyncToken>('/sync/token', deviceTime ? { deviceTime } : {}, {
         authorization: `Bearer ${token}`,
-      });
-      return (await response.json()) as SyncToken;
-    },
+      }),
     async syncUpload(auth, entries) {
       const headers: Record<string, string> =
         'token' in auth
           ? { authorization: `Bearer ${auth.token}` }
           : { 'x-device-credential': auth.credential };
-      const response = await call('/sync/upload', { entries }, headers);
-      return (await response.json()) as SyncUploadResponse;
+      return call<SyncUploadResponse>('/sync/upload', { entries }, headers);
     },
-    async syncDecisions(token, opIds) {
-      const response = await call(
-        '/sync/decisions',
-        { opIds },
-        { authorization: `Bearer ${token}` },
-      );
-      return (await response.json()) as SyncDecisions;
-    },
+    syncDecisions: (token, opIds) =>
+      call<SyncDecisions>('/sync/decisions', { opIds }, { authorization: `Bearer ${token}` }),
     async signOut(token) {
       // Best effort: the session also ends on the server after 12 hours.
       try {
@@ -178,9 +212,78 @@ export function watchForRevocation(api: StationApi, onRevoked: () => void): Stat
   return watched as unknown as StationApi;
 }
 
+/**
+ * DEV-07: calls `onReached` after every call the API accepted, before its answer is passed on. Offline
+ * sign-in is allowed for 72 hours from then. Refusals do not count: a deactivated person's tries must
+ * not keep the device going. `signOut` hides its failures, so it does not count either.
+ */
+export function watchServerContact(api: StationApi, onReached: () => Promise<void>): StationApi {
+  const watched = {} as Record<string, unknown>;
+  for (const [name, method] of Object.entries(api) as [
+    string,
+    (...args: unknown[]) => Promise<unknown>,
+  ][]) {
+    watched[name] = async (...args: unknown[]) => {
+      const answer = await method(...args);
+      if (name !== 'signOut') {
+        await onReached().catch((error: unknown) =>
+          console.warn('Server contact not recorded', error),
+        );
+      }
+      return answer;
+    };
+  }
+  return watched as unknown as StationApi;
+}
+
+/** A 401 to a sync call, and the session token it was made with (null: only the device credential). */
+export type SyncRefusal = { error: ApiError; token: string | null };
+
+export interface SyncRefusals {
+  report(refusal: SyncRefusal): void;
+  /** Returns the unsubscribe. */
+  listen(listener: (refusal: SyncRefusal) => void): () => void;
+}
+
+/** Carries refusals from the sync code, which is made outside the app's screens, to the app. */
+export function createSyncRefusals(): SyncRefusals {
+  const listeners = new Set<(refusal: SyncRefusal) => void>();
+  return {
+    report: (refusal) => listeners.forEach((listener) => listener(refusal)),
+    listen(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+}
+
+/**
+ * PLT-10 / DEV-07: calls `onRefused` when a sync call is answered 401, then rethrows. Sync runs outside the screens, so
+ * this is how the app learns that a session or the device itself was ended on the server.
+ */
+export function watchSyncRefusals(
+  api: StationApi,
+  onRefused: (refusal: SyncRefusal) => void,
+): StationApi {
+  const watched = async <T>(token: string | null, work: Promise<T>): Promise<T> => {
+    try {
+      return await work;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) onRefused({ error, token });
+      throw error;
+    }
+  };
+  return {
+    ...api,
+    syncToken: (token, deviceTime) => watched(token, api.syncToken(token, deviceTime)),
+    syncUpload: (auth, entries) =>
+      watched('token' in auth ? auth.token : null, api.syncUpload(auth, entries)),
+  };
+}
+
 /** What to tell the person for a failed call. */
 export function messageFor(error: unknown): string {
-  if (error instanceof NetworkError) return error.message;
+  if (error instanceof NetworkError || error instanceof OfflineSignInError) return error.message;
   if (error instanceof ApiError) {
     switch (error.code) {
       case 'WRONG_PIN':
@@ -196,6 +299,7 @@ export function messageFor(error: unknown): string {
       case 'PLAN_LIMIT_REACHED':
         return error.message;
       default:
+        if (serverUnreachable(error)) return new NetworkError().message;
         if (error.status === 401) return 'This device is not registered. Ask a manager.';
         return error.message;
     }

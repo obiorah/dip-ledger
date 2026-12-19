@@ -6,7 +6,12 @@ import {
   type AbstractPowerSyncDatabase,
   type PowerSyncBackendConnector,
 } from '@powersync/react-native';
-import { CREATOR_CHANGED, FROM_REVOKED_DEVICE, type RegisteredDevice } from '@dip-ledger/contracts';
+import {
+  CREATOR_CHANGED,
+  FROM_REVOKED_DEVICE,
+  type RegisteredDevice,
+  type SyncUploadResponse,
+} from '@dip-ledger/contracts';
 import { correctedTime } from '@dip-ledger/domain';
 import type { StaffSession, StationApi } from '../api';
 import { NetworkError } from '../api';
@@ -14,6 +19,7 @@ import type { LocalSync, SyncSnapshot } from './local-sync';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
 import { newId } from './ids';
+import { UploadBatch } from './upload-batch';
 import { inOrder } from './in-order';
 import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-now';
 import {
@@ -75,7 +81,7 @@ const CLOCK_ROW = 'clock';
 /** Tables the app may write, and their columns (checked by insertStatement). None until P1.3. */
 const WRITABLE: Record<string, readonly string[]> = {};
 
-const BATCH = 100;
+const batchSize = new UploadBatch();
 
 async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionItem[]) {
   if (items.length === 0) return;
@@ -142,14 +148,21 @@ async function uploadQueue(
   fallbackCreator: string,
 ): Promise<{ deviceRevoked: boolean }> {
   for (;;) {
-    const batch = await db.getCrudBatch(BATCH);
+    const batch = await db.getCrudBatch(batchSize.size);
     if (!batch) return { deviceRevoked: false };
     const entries = toUploadEntries(
       batch.crud as unknown as QueuedChange[],
       fallbackCreator,
       new Date(),
     );
-    let response = await api.syncUpload(auth, entries);
+    let response: SyncUploadResponse;
+    try {
+      response = await api.syncUpload(auth, entries);
+    } catch (error) {
+      batchSize.failed(error);
+      throw error;
+    }
+    batchSize.succeeded();
     const repeated = response.results.filter((result) => result.status === 'duplicate');
     if ('token' in auth && repeated.length > 0) {
       const { decisions } = await api.syncDecisions(

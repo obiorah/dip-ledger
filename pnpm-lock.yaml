@@ -172,6 +172,9 @@ importers:
       '@dip-ledger/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@noble/hashes':
+        specifier: ^2.5.0
+        version: 2.5.0
       '@op-engineering/op-sqlite':
         specifier: 18.2.5
         version: 18.2.5(react-native@0.88.2(@babel/core@7.29.19)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)

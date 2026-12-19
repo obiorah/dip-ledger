@@ -1,0 +1,256 @@
+import { MAX_FAILED_PINS, offlineSignInState } from '@dip-ledger/domain';
+import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import {
+  ApiError,
+  NetworkError,
+  OfflineSignInError,
+  serverUnreachable,
+  type StaffSession,
+  type StationApi,
+} from './api';
+import type { StaffRecord, StaffVault } from './staff-vault';
+import { randomBytes } from './sync/ids';
+
+// DEV-07 (ADR 0006): staff sign in and unlock with their PIN while the device is offline. The server
+// decides whenever it can be reached. When it cannot, the PIN is checked against what the device kept
+// from that person's last online sign-in on it, with the same five-wrong-PINs lock (PLT-05). When the
+// connection returns the sign-in is repeated with the server, which may refuse it (PLT-06, PLT-10).
+//
+// CTO decision, 19 Dec 2026: a person's first sign-in on a device needs a connection, and so does every
+// sign-in more than 72 hours after the device last reached the server (recorded by `recordContact`).
+
+/** Slows down guessing; the keystore is the real protection (ADR 0006). */
+const PIN_ITERATIONS = 1_000;
+
+const SIGN_IN_REFUSALS = ['WRONG_PIN', 'PIN_LOCKED', 'NOT_AT_STATION'];
+
+/** The server answered the sign-in itself, and said no. */
+export function signInRefused(error: unknown): boolean {
+  return error instanceof ApiError && SIGN_IN_REFUSALS.includes(error.code ?? '');
+}
+
+/** Signed in on the device alone: there is no server session, so nothing syncs yet. */
+export function isOfflineSession(session: StaffSession): boolean {
+  return session.token === '';
+}
+
+async function hashPin(pin: string, salt: string, iterations: number): Promise<string> {
+  return bytesToHex(
+    await pbkdf2Async(sha256, utf8ToBytes(pin), hexToBytes(salt), { c: iterations, dkLen: 32 }),
+  );
+}
+
+const matches = async (record: StaffRecord, pin: string) =>
+  (await hashPin(pin, record.salt, record.iterations)) === record.hash;
+
+const deviceIdOf = (credential: string) => credential.split('.')[1] ?? '';
+
+/** For `watchServerContact`: the server answered now, so the 72 hours start again. */
+export function recordContact(vault: StaffVault, now: () => number = Date.now) {
+  return () => vault.setContact({ reachedAt: now(), seenAt: now() });
+}
+
+export interface StaffSignIn {
+  /** The API with `signIn` working offline too, and PINs kept for that as people sign in. */
+  api: StationApi;
+  /**
+   * Repeats an offline sign-in with the server. Null when nobody is signed in offline. Throws what
+   * the server or the network answered.
+   */
+  resume(): Promise<StaffSession | null>;
+  /** Nobody is signed in any more: forget the PIN held for `resume`. */
+  signedOut(): void;
+  /** PLT-10: the server ended this person's session, so they may not sign in offline either. */
+  forget(staffNumber: string): Promise<void>;
+  /** DEV-02: forget everyone. */
+  clear(): Promise<void>;
+}
+
+export function createStaffSignIn(
+  server: StationApi,
+  vault: StaffVault,
+  iterations = PIN_ITERATIONS,
+  now: () => number = Date.now,
+): StaffSignIn {
+  /** The PIN of whoever is signed in offline, in memory only, to sign in with the server later. */
+  let held: { credential: string; staffNumber: string; pin: string } | null = null;
+  /** PLT-06: signed in with a temporary PIN; kept for offline use only once it has been changed. */
+  let changing: { credential: string; session: StaffSession } | null = null;
+
+  // One vault operation at a time, so two attempts are always two failures.
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = last.then(work, work);
+    last = next.catch(() => undefined);
+    return next;
+  };
+  /** Keeping a record must never stop someone the server has let in. */
+  const inBackground = (work: () => Promise<void>) => {
+    void inTurn(work).catch((error: unknown) => console.warn('Offline sign-in not updated', error));
+  };
+
+  const recordFor = async (credential: string, staffNumber: string) => {
+    const record = await vault.get(staffNumber);
+    return record?.deviceId === deviceIdOf(credential) ? record : null;
+  };
+
+  const keep = (credential: string, session: StaffSession, pin: string) =>
+    inBackground(async () => {
+      // Removed first: if the new one cannot be made, an old PIN must not go on working.
+      await vault.remove(session.staffNumber);
+      const salt = bytesToHex(randomBytes(16));
+      await vault.put({
+        deviceId: deviceIdOf(credential),
+        userId: session.userId,
+        staffNumber: session.staffNumber,
+        name: session.name,
+        idleMinutes: session.idleMinutes,
+        salt,
+        iterations,
+        hash: await hashPin(pin, salt, iterations),
+        failures: 0,
+        unreported: 0,
+        locked: false,
+      });
+    });
+
+  const refused = (credential: string, staffNumber: string, pin: string, code: string | null) =>
+    inBackground(async () => {
+      const record = await recordFor(credential, staffNumber);
+      if (!record) return;
+      if (code === 'PIN_LOCKED') {
+        await vault.put({ ...record, locked: true, unreported: 0 });
+      } else if (code === 'NOT_AT_STATION' || (await matches(record, pin))) {
+        // The PIN that was right is refused now: it was reset, or the person was deactivated or
+        // has no role here (PLT-06, PLT-10).
+        await vault.remove(staffNumber);
+      } else {
+        await vault.put({ ...record, failures: record.failures + 1, unreported: 0 });
+      }
+    });
+
+  const online = async (credential: string, staffNumber: string, pin: string) => {
+    const unreported = await inTurn(
+      async () => (await recordFor(credential, staffNumber))?.unreported ?? 0,
+    ).catch(() => 0);
+    try {
+      const session = await (unreported > 0
+        ? server.signIn(credential, staffNumber, pin, unreported)
+        : server.signIn(credential, staffNumber, pin));
+      if (session.mustChangePin) {
+        changing = { credential, session };
+        inBackground(() => vault.remove(session.staffNumber));
+      } else {
+        keep(credential, session, pin);
+      }
+      return session;
+    } catch (error) {
+      if (error instanceof ApiError && signInRefused(error)) {
+        refused(credential, staffNumber, pin, error.code);
+      }
+      throw error;
+    }
+  };
+
+  const offline = (credential: string, staffNumber: string, pin: string) =>
+    inTurn(async (): Promise<StaffSession> => {
+      const record = await recordFor(credential, staffNumber);
+      if (!record) {
+        throw new OfflineSignInError(
+          `${new NetworkError().message} You can sign in here without a connection once you have signed in on this device with one.`,
+        );
+      }
+      const contact = await vault.contact();
+      const deviceNow = now();
+      const state = offlineSignInState(contact, deviceNow);
+      if (!contact || state !== 'allowed') {
+        throw new OfflineSignInError(
+          state === 'clock-set-back'
+            ? "This device's clock was set back. Connect it to the network to sign in. What was recorded on it is kept."
+            : 'This device has not reached the server for more than 72 hours. Connect it to the network to sign in. What was recorded on it is kept.',
+        );
+      }
+      if (deviceNow > contact.seenAt) await vault.setContact({ ...contact, seenAt: deviceNow });
+      const locked = () =>
+        new OfflineSignInError(
+          'Too many wrong PINs on this device. Ask a manager to unlock you, then sign in with a connection.',
+        );
+      if (record.locked || record.failures >= MAX_FAILED_PINS) throw locked();
+      // Counted before the PIN is checked, so closing the app does not give another try.
+      const counted = {
+        ...record,
+        failures: record.failures + 1,
+        unreported: record.unreported + 1,
+      };
+      await vault.put(counted);
+      if (!(await matches(record, pin))) {
+        if (counted.failures >= MAX_FAILED_PINS) throw locked();
+        throw new ApiError(401, 'WRONG_PIN', 'Wrong staff number or PIN');
+      }
+      await vault.put({ ...record, failures: 0, unreported: 0 });
+      return {
+        token: '',
+        expiresAt: '',
+        userId: record.userId,
+        staffNumber: record.staffNumber,
+        name: record.name,
+        mustChangePin: false,
+        idleMinutes: record.idleMinutes,
+      };
+    });
+
+  return {
+    api: {
+      ...server,
+      async signIn(credential, typedNumber, pin) {
+        const staffNumber = typedNumber.trim();
+        try {
+          const session = await online(credential, staffNumber, pin);
+          held = null;
+          return session;
+        } catch (error) {
+          if (!serverUnreachable(error)) throw error;
+          const session = await offline(credential, staffNumber, pin);
+          held = { credential, staffNumber, pin };
+          return session;
+        }
+      },
+      async redeemInvite(credential, code, pin) {
+        const session = await server.redeemInvite(credential, code, pin);
+        keep(credential, session, pin);
+        return session;
+      },
+      async changePin(token, currentPin, newPin) {
+        await server.changePin(token, currentPin, newPin);
+        if (changing?.session.token === token) {
+          keep(changing.credential, changing.session, newPin);
+          changing = null;
+        }
+      },
+    },
+    async resume() {
+      const using = held;
+      if (!using) return null;
+      try {
+        const session = await online(using.credential, using.staffNumber, using.pin);
+        if (held === using) held = null;
+        return session;
+      } catch (error) {
+        if (signInRefused(error) && held === using) held = null;
+        throw error;
+      }
+    },
+    signedOut() {
+      held = null;
+      changing = null;
+    },
+    forget: (staffNumber) => inTurn(() => vault.remove(staffNumber)),
+    clear() {
+      held = null;
+      changing = null;
+      return inTurn(() => vault.clear());
+    },
+  };
+}

@@ -9,11 +9,14 @@ import { Button, ErrorText, PrivateField, Screen } from '../ui';
 export function SignInScreen({
   api,
   device,
+  notice = null,
   onSignedIn,
   onJoin,
 }: {
   api: StationApi;
   device: RegisteredDevice;
+  /** Why the last person was signed out, when it was not their doing. */
+  notice?: string | null;
   onSignedIn: (session: StaffSession) => void;
   /** PLT-04: open the invite-code screen. */
   onJoin: () => void;
@@ -21,7 +24,7 @@ export function SignInScreen({
   const [staffNumber, setStaffNumber] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(notice);
 
   const submit = async () => {
     setBusy(true);
