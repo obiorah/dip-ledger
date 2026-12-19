@@ -9,7 +9,15 @@ import { StorageModule } from './storage/storage.module.js';
 import { SyncModule } from './sync/sync.module.js';
 
 @Module({
-  imports: [DatabaseModule, StorageModule, AuthModule, StaffModule, SyncModule, SetupModule, ShiftsModule],
+  imports: [
+    DatabaseModule,
+    StorageModule,
+    AuthModule,
+    StaffModule,
+    SyncModule,
+    SetupModule,
+    ShiftsModule,
+  ],
   controllers: [AppController],
 })
 export class AppModule {}

@@ -76,7 +76,7 @@ export const en = {
   'sales.line': '{litres} {unit} · {method}',
   'sales.reference': 'Reference: {reference}',
   'sales.voided': 'Voided: {reason}',
-  'sales.void': 'Void the ₦{amount} sale at {time}',
+  'sales.void': 'Void ₦{amount}',
   'sales.why': 'Why void this sale?',
   'sales.managerNeeded':
     'More than 2 minutes have passed, so a manager must approve this with their PIN.',

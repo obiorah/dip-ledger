@@ -357,7 +357,7 @@ describe('SHF-06 voiding a sale on the device', () => {
     await press('Shifts');
     expect(screen.getByText('1 sale · ₦4,750.00')).toBeTruthy();
     await press(/^Sales of /);
-    await press(/^Void the ₦4,750\.00 sale/);
+    await press(/^Void ₦4,750\.00$/);
     return app;
   };
 
@@ -415,7 +415,7 @@ describe('SHF-06 voiding a sale on the device', () => {
     await approve();
     expect(local.saved).toHaveLength(1);
     network.up = false;
-    await press(/^Void the ₦4,750\.00 sale/);
+    await press(/^Void ₦4,750\.00$/);
     await choose('Other');
     await approve();
     expect(local.saved[1]!.values).toMatchObject({ approved_by: TUNDE });
@@ -443,7 +443,7 @@ describe('SHF-06 voiding a sale on the device', () => {
     expect(screen.getByText('0 sales · ₦0.00')).toBeTruthy();
     await press(/^Sales of /);
     expect(screen.getByText('Voided: Wrong amount')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Void the/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Void ₦/ })).toBeNull();
   });
 });
 

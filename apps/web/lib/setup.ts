@@ -14,6 +14,9 @@ import {
   type VatStatus,
 } from '@dip-ledger/domain';
 
+/** BR-SHF-11: how the station records its sales. */
+export type RecordingMode = 'per_transaction' | 'totals';
+
 export interface StationDetails {
   id: string;
   name: string;
@@ -23,6 +26,7 @@ export interface StationDetails {
   lga: string | null;
   gps: { latitude: string; longitude: string } | null;
   nmdpraLicenceNo: string | null;
+  recordingMode: RecordingMode;
   archived: boolean;
 }
 
@@ -34,6 +38,7 @@ export interface StationInput {
   lga: string;
   gps: { latitude: string; longitude: string } | null;
   nmdpraLicenceNo: string | null;
+  recordingMode: RecordingMode;
 }
 
 export interface Tank {

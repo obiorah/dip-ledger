@@ -171,7 +171,7 @@ export function SalesScreen({
               </>
             ) : (
               <Button
-                title={t('sales.void', { amount, time })}
+                title={t('sales.void', { amount })}
                 variant="secondary"
                 disabled={busy}
                 onPress={() => start(sale)}
