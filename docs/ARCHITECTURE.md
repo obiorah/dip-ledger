@@ -142,7 +142,8 @@ gauge_readings.
    the manager (DEV-09). Never drop a record silently. The manager's notice is the web back office page
    "Needs attention" (`GET /sync/attention`), read from `sync_uploads`: held and refused uploads at the stations
    where the user holds `sync.attention.view` (owner company-wide, station manager at own stations; CTO
-   decision, 18 Dec 2026). Push notifications come later. The same people decide held uploads there:
+   decision, 18 Dec 2026). Push notifications come later. Deciding held uploads there needs
+   `sync.attention.decide` (same roles; CTO decision, 19 Dec 2026):
    - `POST /sync/attention/:id/approve` applies the change through its module's handler, as its creator, with
      the same checks as an upload except that the creator may have left or lost the role since. If it cannot be
      applied the answer is `409 CANNOT_APPLY` and it stays held.

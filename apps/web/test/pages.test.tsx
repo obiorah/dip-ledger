@@ -240,6 +240,7 @@ describe('needs attention (DEV-09)', () => {
           },
           { ...base, id: 'a-3', status: 'held', fromRevokedDevice: true, createdByName: null },
         ]}
+        mayDecide={() => true}
         onDecide={nothing}
       />,
     );
@@ -253,13 +254,19 @@ describe('needs attention (DEV-09)', () => {
   });
 
   it('DEV-09 offers approve and refuse on held records only, and shows what the record says', () => {
-    const html = (item: AttentionItem) =>
-      renderToStaticMarkup(<AttentionTable items={[item]} onDecide={nothing} />);
+    const html = (item: AttentionItem, mayDecide = true) =>
+      renderToStaticMarkup(
+        <AttentionTable items={[item]} mayDecide={() => mayDecide} onDecide={nothing} />,
+      );
     expect(html(base)).not.toContain('Approve');
     expect(html(base)).toContain('Opening meter milli: 1250000');
     const held = html({ ...base, status: 'held', code: 'CREATOR_CHANGED' });
     expect(held).toContain('>Approve</button>');
     expect(held).toContain('>Refuse</button>');
+    // Without sync.attention.decide the same record is only shown.
+    const looking = html({ ...base, status: 'held', code: 'CREATOR_CHANGED' }, false);
+    expect(looking).toContain('Held for approval');
+    expect(looking).not.toContain('<button');
   });
 
   it('DEV-09 needs a reason to refuse, not to approve', () => {
@@ -273,9 +280,9 @@ describe('needs attention (DEV-09)', () => {
   });
 
   it('DEV-09 says so when nothing needs attention', () => {
-    expect(renderToStaticMarkup(<AttentionTable items={[]} onDecide={nothing} />)).toContain(
-      'Nothing needs attention',
-    );
+    expect(
+      renderToStaticMarkup(<AttentionTable items={[]} mayDecide={() => true} onDecide={nothing} />),
+    ).toContain('Nothing needs attention');
   });
 });
 

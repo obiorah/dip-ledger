@@ -30,6 +30,7 @@ beforeAll(async () => {
     a,
     b,
     ownerA: await signIn(baseUrl, a.owner.email, a.tenantId),
+    managerA: await signIn(baseUrl, a.manager.email, a.tenantId),
     deviceA: await deviceClient(baseUrl, a, a.attendant),
   };
 });
@@ -82,6 +83,19 @@ it('PLT-01 public routes return no tenant data', async () => {
     expect(response.status).toBeLessThan(500);
     const text = await response.text();
     expect([...leaks(text, env.a), ...leaks(text, env.b)]).toEqual([]);
+  }
+});
+
+it('ROLE-01 only holders of price.station.end, pump.service.set and sync.attention.decide may use them', async () => {
+  // A's attendant holds none of the three. The guard answers before any lookup.
+  const id = env.a.stationId;
+  for (const [path, body] of [
+    ['/prices/return-to-company', { productId: id, stationId: id }],
+    [`/pumps/${id}/service`, { outOfService: true, reason: 'x' }],
+    [`/sync/attention/${id}/approve`, {}],
+    [`/sync/attention/${id}/refuse`, { reason: 'Not mine' }],
+  ] as const) {
+    expect([path, (await env.deviceA.post(path, body)).status]).toEqual([path, 403]);
   }
 });
 

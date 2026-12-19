@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import type { AttentionItem } from '../../../lib/api';
+import { can } from '../../../lib/session';
 import { api } from '../../../components/api-client';
+import { useOffice } from '../../../components/BackOffice';
 import { AttentionTable, DecisionForm } from '../../../components/attention';
 
 /**
@@ -12,6 +14,7 @@ import { AttentionTable, DecisionForm } from '../../../components/attention';
  * TODO(DEV-09): push notifications to station managers come later; this page is the notice for now.
  */
 export default function AttentionPage() {
+  const { me } = useOffice();
   const [items, setItems] = useState<AttentionItem[] | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [deciding, setDeciding] = useState<{
@@ -86,6 +89,7 @@ export default function AttentionPage() {
       {items ? (
         <AttentionTable
           items={items}
+          mayDecide={(item) => can(me, 'sync.attention.decide', item.stationId)}
           onDecide={(item, decision) => setDeciding({ item, decision })}
         />
       ) : message ? null : (
