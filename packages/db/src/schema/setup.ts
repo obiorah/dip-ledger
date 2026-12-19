@@ -210,7 +210,9 @@ export const tanks = pgTable(
     lowLevelMilli: bigint('low_level_milli', { mode: 'bigint' }),
     lowLevelPercent: integer('low_level_percent'),
     /** What can't be pumped out. */
-    deadStockMilli: bigint('dead_stock_milli', { mode: 'bigint' }).notNull().default(sql`0`),
+    deadStockMilli: bigint('dead_stock_milli', { mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
     createdAt: createdAt(),
     archivedAt: at('archived_at'),
   },
