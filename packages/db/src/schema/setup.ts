@@ -371,9 +371,10 @@ export const meterResets = pgTable(
 );
 
 /**
- * SET-10 to SET-13, BR-PRC-01: prices are added, never edited; the history is the table. Only the end
- * of a station price may be set afterwards (CTO decision, 19 Dec 2026). A second price for the same
- * product, unit, scope and effective time is refused by prices_scope_effective_at_key.
+ * SET-10 to SET-13, BR-PRC-01: prices are added, never edited; the history is the table. Afterwards only
+ * a station price may be given an end, and a price that has not started may be cancelled (CTO decisions,
+ * 19 Dec 2026). A second price for the same product, unit, scope and effective time is refused by
+ * prices_scope_effective_at_key, which is in migration 0016: cancelled prices do not count.
  */
 export const prices = pgTable(
   'prices',
@@ -392,11 +393,11 @@ export const prices = pgTable(
     endedBy: uuid('ended_by'),
     setBy: uuid('set_by').notNull(),
     setAt: at('set_at').notNull().defaultNow(),
+    /** Set together, and only before effectiveAt. The price then never applies. */
+    cancelledAt: at('cancelled_at'),
+    cancelledBy: uuid('cancelled_by'),
   },
   (table) => [
-    unique('prices_scope_effective_at_key')
-      .on(table.tenantId, table.productId, table.unitId, table.stationId, table.effectiveAt)
-      .nullsNotDistinct(),
     foreignKey({
       name: 'prices_product_fk',
       columns: [table.tenantId, table.productId],

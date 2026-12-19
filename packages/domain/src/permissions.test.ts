@@ -56,6 +56,17 @@ describe('default permissions matrix', () => {
     }
   });
 
+  it.each(['sync.attention.decide', 'price.station.end', 'pump.service.set'] as const)(
+    'ROLE-01 grants %s to the owner company-wide and the station manager at own stations only',
+    (permission) => {
+      expect(roleGrant('owner', permission)).toEqual({ scope: 'company' });
+      expect(roleGrant('station_manager', permission)).toEqual({ scope: 'station' });
+      for (const role of ['pump_attendant', 'mart_cashier', 'storekeeper', 'accountant'] as const) {
+        expect(roleGrant(role, permission)).toBeUndefined();
+      }
+    },
+  );
+
   it('PLT-09 gives every role at least one permission', () => {
     for (const role of ROLE_KEYS) expect(rolePermissions(role).length).toBeGreaterThan(0);
   });

@@ -44,9 +44,9 @@ streams:
       - SELECT id, tenant_id, station_id, product_id, level_milli FROM product_reorder_levels WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
 
   # SET-10 to SET-13, BR-PRC-02: company prices and the station's own, future ones included, so a price
-  # takes effect on time offline. Another station's prices never reach the device.
+  # takes effect on time offline. Another station's prices and cancelled ones never reach the device.
   prices:
     auto_subscribe: true
     queries:
-      - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND station_id IS NULL
-      - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+      - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND cancelled_at IS NULL AND station_id IS NULL
+      - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND cancelled_at IS NULL AND station_id IN auth.parameter('station_ids')

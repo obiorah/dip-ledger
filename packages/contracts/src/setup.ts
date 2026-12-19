@@ -236,11 +236,15 @@ export const setPriceInput = z
   });
 export type SetPriceInput = z.input<typeof setPriceInput>;
 
-/** SET-10 (CTO decision, 19 Dec 2026): ends the station's own price now. */
+/**
+ * SET-10 (CTO decisions, 19 Dec 2026): ends the station's own price now and cancels its scheduled ones.
+ */
 export const returnToCompanyPriceInput = z.strictObject({
   productId: z.uuid(),
   unitId: z.uuid().nullable().default(null),
   stationId: z.uuid(),
+  /** The station's scheduled prices the person was shown and agreed to cancel: exactly those there are. */
+  scheduledIds: z.array(z.uuid()).max(500).default([]),
 });
 export type ReturnToCompanyPriceInput = z.input<typeof returnToCompanyPriceInput>;
 

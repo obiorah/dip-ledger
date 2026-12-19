@@ -72,16 +72,20 @@ const MATRIX = {
   'staff.invite': { owner: C, station_manager: S },
   'staff.edit': { owner: C, station_manager: S },
   'device.register': { owner: C, station_manager: S },
-  // DEV-09 (CTO decision, 18 Dec 2026): review uploads the server held or refused (Needs attention).
+  // DEV-09 (CTO decision, 18 Dec 2026): see uploads the server held or refused (Needs attention).
+  // Looking only: deciding has its own permission (CTO decision, 19 Dec 2026).
   'sync.attention.view': { owner: C, station_manager: S },
+  // DEV-09 (CTO decision, 19 Dec 2026): approve or refuse a held upload.
+  'sync.attention.decide': { owner: C, station_manager: S },
   'device.revoke': { owner: C, station_manager: S },
   'station.setup': { owner: C, station_manager: q(S, 'view_only'), accountant: q(C, 'view_only') },
   'product.catalogue.manage': { owner: C, accountant: C },
   'price.set': { owner: C },
   // SET-10 (CTO decision, 19 Dec 2026): end a station's own price now, so the company price applies.
-  // TODO(PRD-GAP): the matrix has no row for this, nor for SET-S4 below. Should it gain both?
+  // A row of its own: a station manager may end a station price without being able to set one.
   'price.station.end': { owner: C, station_manager: S },
-  // SET-S4: a manager takes a pump out of service, though station.setup only lets them look.
+  // SET-S4 (CTO decision, 19 Dec 2026): take a pump out of service and back. A row of its own, because
+  // station.setup only lets a station manager look.
   'pump.service.set': { owner: C, station_manager: S },
   'shift.open': { owner: C, station_manager: S, pump_attendant: q(O, 'own_nozzles') },
   'shift.close': { owner: C, station_manager: S, pump_attendant: q(O, 'own_nozzles') },
