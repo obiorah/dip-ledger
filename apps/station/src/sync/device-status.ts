@@ -1,11 +1,8 @@
 import { requireOptionalNativeModule } from 'expo';
 import type { DeviceStatus } from '@dip-ledger/contracts';
-import { expo } from '../../app.json';
+import { APP_VERSION } from '../app-version';
 
 // DEV-10: what the device reports about itself at every sync, for the web Devices page.
-
-/** The APK's version: updates come as a new APK (DEV-12), so it is the version in app.json. */
-export const APP_VERSION = expo.version;
 
 /**
  * expo-battery's native part, or null in an APK built before it was added. Importing the package

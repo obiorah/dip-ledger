@@ -42,6 +42,7 @@ function fakeApi(overrides: Partial<StationApi> = {}): jest.Mocked<StationApi> {
       expiresAt: '2026-12-17T10:05:00.000Z',
       features: {},
       serverTime: '2026-12-17T10:00:00.000Z',
+      minimumAppVersion: null,
     })),
     syncUpload: jest.fn(async () => ({ results: [], deviceRevoked: false })),
     syncDecisions: jest.fn(async () => ({ decisions: [] })),
@@ -410,6 +411,31 @@ describe('DEV-03 the on-device database', () => {
     );
     expect(screen.getByText('Online')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('DEV-12 asks for the update when this build is too old to upload, and keeps the work', async () => {
+    const local = memoryLocalSync({ connected: true, pending: 3, updateRequired: '0.9.0' });
+    local.nextSync = async () => 'failed';
+    await render(
+      <StationApp
+        api={fakeApi()}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    const notice = /uploads need 0\.9\.0 or later.*stays saved on this device/;
+    expect((await screen.findByRole('alert')).props.children).toMatch(notice);
+    expect(screen.getByText('3 changes waiting to upload.')).toBeTruthy();
+    // "Sync now" can't upload either: the update notice says why, not "could not sync".
+    await fireEvent.press(screen.getByRole('button', { name: 'Sync now' }));
+    expect(screen.queryByText(/Could not sync/)).toBeNull();
+
+    // Updated, or the minimum lowered: the notice goes.
+    await act(async () => local.set({ updateRequired: null }));
+    expect(screen.queryByText(notice)).toBeNull();
   });
 
   it('DEV-04 warns on the home screen when the device clock is more than five minutes out', async () => {

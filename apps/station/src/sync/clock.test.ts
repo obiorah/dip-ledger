@@ -9,6 +9,7 @@ const TOKEN: SyncToken = {
   expiresAt: '2026-12-18T10:12:00.000Z',
   features: {},
   serverTime: '2026-12-18T10:07:00.200Z',
+  minimumAppVersion: null,
 };
 
 const STATUS = { appVersion: '0.1.0', batteryPercent: 80, pendingUploads: 3 };

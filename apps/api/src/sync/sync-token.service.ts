@@ -12,6 +12,7 @@ import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
+import { minimumAppVersionNow } from './app-version.js';
 import { SYNC_AUDIENCE, SYNC_TOKEN_SECONDS, signJwt, type SyncSettings } from './sync-keys.js';
 
 export const SYNC_SETTINGS = Symbol('SYNC_SETTINGS');
@@ -64,7 +65,11 @@ export class SyncTokenService {
         const current = await this.entitlements.load(tx);
         const features: Record<string, boolean> = { ...current.entitlements.features };
         await this.recordHandOver(tx, auth.tenantId, deviceId, features);
-        return { stationId: row.stationId, features };
+        return {
+          stationId: row.stationId,
+          features,
+          minimumAppVersion: await minimumAppVersionNow(tx, now),
+        };
       },
     );
     // AuthGuard has already refused a removed device; this covers a removal in between.
@@ -88,6 +93,7 @@ export class SyncTokenService {
       endpoint: this.settings.endpoint,
       features: device.features,
       serverTime: now.toISOString(),
+      minimumAppVersion: device.minimumAppVersion,
     };
   }
 

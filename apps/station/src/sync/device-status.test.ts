@@ -1,5 +1,6 @@
 import { deviceStatus } from '@dip-ledger/contracts';
-import { APP_VERSION, readDeviceStatus } from './device-status';
+import { APP_VERSION } from '../app-version';
+import { readDeviceStatus } from './device-status';
 
 const level = (value: number) => ({ getBatteryLevelAsync: async () => value });
 

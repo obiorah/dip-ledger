@@ -10,6 +10,7 @@ import {
   Req,
 } from '@nestjs/common';
 import {
+  APP_VERSION_HEADER,
   syncApproveInput,
   syncDecisionsInput,
   syncRefuseInput,
@@ -102,6 +103,11 @@ export class SyncController {
     const auth = req.auth;
     if (!auth?.tenantId || !auth.membershipId)
       throw new Error('AuthGuard let a non-tenant caller in');
-    return this.uploads.fromDevice(auth as TenantAuth, input);
+    const version = req.headers[APP_VERSION_HEADER];
+    return this.uploads.fromDevice(
+      auth as TenantAuth,
+      input,
+      typeof version === 'string' ? version : null,
+    );
   }
 }

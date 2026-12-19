@@ -99,6 +99,13 @@
       "when": 1797676174228,
       "tag": "0013_device_status",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797692961095,
+      "tag": "0014_min_app_versions",
+      "breakpoints": true
     }
   ]
 }

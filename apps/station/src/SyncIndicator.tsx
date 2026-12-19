@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
+import { APP_VERSION } from './app-version';
 import { formatLagos } from './screens/NeedsAttentionScreen';
 import { clockWarning } from './sync/clock';
 import type { SyncSnapshot } from './sync/local-sync';
@@ -55,6 +56,13 @@ export function SyncIndicator({
   return (
     <View accessibilityLabel="Sync status" style={{ gap: 4 }}>
       <ErrorText>{clock}</ErrorText>
+      <ErrorText>
+        {sync.updateRequired
+          ? `Update Dip Ledger: this is version ${APP_VERSION}, and uploads need ${sync.updateRequired} ` +
+            'or later. Ask a manager for the new app and install it over this one. Your work stays ' +
+            'saved on this device and uploads after the update.'
+          : null}
+      </ErrorText>
       <Text accessibilityLiveRegion="polite" style={styles.label}>
         {state}
       </Text>
@@ -67,7 +75,7 @@ export function SyncIndicator({
           : `${sync.pending} change${sync.pending === 1 ? '' : 's'} waiting to upload.`}
       </Text>
       <ErrorText>
-        {failedSince?.lastSyncedAt === sync.lastSyncedAt && !busy
+        {failedSince?.lastSyncedAt === sync.lastSyncedAt && !busy && !sync.updateRequired
           ? 'Could not sync. Your work is saved on this device and uploads by itself when there is a connection.'
           : null}
       </ErrorText>

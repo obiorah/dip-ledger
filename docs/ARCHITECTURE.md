@@ -163,6 +163,12 @@ gauge_readings.
    DEV-06: sync runs by itself while someone is signed in and PowerSync retries after a lost connection. The
    home screen's `SyncIndicator` shows online state, pending uploads, last full sync and "Sync now", which
    reconnects so the upload queue and the download are both tried at once.
+   Minimum app version (DEV-12, ADM-09): the app sends its version (`app.json`) as `x-app-version` on every call.
+   `min_app_versions` is platform data with effective dates, append-only; a null version ends the minimum. Until
+   the admin console has the setting, `pnpm db:min-app-version` adds the row. `POST /sync/upload` from an older
+   build, or one that sends no version, gets 426 `APP_UPDATE_REQUIRED` before anything is journaled, so the queue
+   stays on the device. `POST /sync/token` still works and returns `minimumAppVersion`, so the app can say why its
+   work waits. A removed device's last upload is exempt: it is only held, and the device wipes itself after it.
 9. Implementation (DEV-02, ADR 0003):
    - PowerSync replicates the tables in the `powersync` publication as the `powersync_replicator` role
      (REPLICATION, BYPASSRLS, SELECT on published tables only). `infra/powersync/sync-config.yaml` uses Sync

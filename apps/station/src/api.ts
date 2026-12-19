@@ -1,4 +1,6 @@
 import {
+  APP_UPDATE_REQUIRED,
+  APP_VERSION_HEADER,
   DEVICE_REVOKED,
   type DeviceStatus,
   type RegisteredDevice,
@@ -7,6 +9,7 @@ import {
   type SyncUploadEntry,
   type SyncUploadResponse,
 } from '@dip-ledger/contracts';
+import { APP_VERSION } from './app-version';
 
 // The station app's calls to the API (DEV-01, PLT-05, PLT-06). Every URL comes from configuration.
 
@@ -31,6 +34,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string | null,
     message: string,
+    /** DEV-12: with APP_UPDATE_REQUIRED, the oldest version that may upload. */
+    readonly minimumAppVersion: string | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -120,7 +125,11 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
     const exchange = async () => {
       const response = await fetchImpl(new URL(path, baseUrl).toString(), {
         method: 'POST',
-        headers: { 'content-type': 'application/json', ...headers },
+        headers: {
+          'content-type': 'application/json',
+          [APP_VERSION_HEADER]: APP_VERSION,
+          ...headers,
+        },
         body: JSON.stringify(body),
         signal: abort.signal,
       });
@@ -142,11 +151,16 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
       if (answer.ok) throw new NetworkError();
     }
     if (answer.ok) return payload as T;
-    const { code, message } = (payload ?? {}) as { code?: unknown; message?: unknown };
+    const { code, message, minimumAppVersion } = (payload ?? {}) as {
+      code?: unknown;
+      message?: unknown;
+      minimumAppVersion?: unknown;
+    };
     throw new ApiError(
       answer.status,
       typeof code === 'string' ? code : null,
       typeof message === 'string' ? message : `Request failed (${answer.status})`,
+      typeof minimumAppVersion === 'string' ? minimumAppVersion : null,
     );
   };
 
@@ -213,6 +227,13 @@ export function watchForRevocation(api: StationApi, onRevoked: () => void): Stat
     };
   }
   return watched as unknown as StationApi;
+}
+
+/** DEV-12: the oldest version that may upload, when this error says this build is older; else null. */
+export function updateRequiredBy(error: unknown): string | null {
+  return error instanceof ApiError && error.code === APP_UPDATE_REQUIRED
+    ? error.minimumAppVersion
+    : null;
 }
 
 /**

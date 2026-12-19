@@ -5,6 +5,16 @@ import { z } from 'zod';
 /** The error code the API answers a removed device with, on any device call. The app then wipes itself. */
 export const DEVICE_REVOKED = 'DEVICE_REVOKED';
 
+/** DEV-12: the header with the station app's version (major.minor.patch), sent on every call. */
+export const APP_VERSION_HEADER = 'x-app-version';
+
+/**
+ * DEV-12: the code an upload from a too old app build is refused with (426), as a whole: nothing in it
+ * is recorded or lost. The device keeps its changes and uploads them after the update. The body also
+ * carries `minimumAppVersion`.
+ */
+export const APP_UPDATE_REQUIRED = 'APP_UPDATE_REQUIRED';
+
 /** What the station app gets to connect to PowerSync. */
 export const syncToken = z.object({
   /** A short-lived JWT for the PowerSync service. */
@@ -22,6 +32,8 @@ export const syncToken = z.object({
    * (see clockOffsetMs in @dip-ledger/domain).
    */
   serverTime: z.iso.datetime(),
+  /** DEV-12: the oldest app version that may upload; null when there is no minimum. */
+  minimumAppVersion: z.string().nullable(),
 });
 export type SyncToken = z.infer<typeof syncToken>;
 
