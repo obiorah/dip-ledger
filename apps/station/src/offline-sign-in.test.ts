@@ -43,8 +43,10 @@ function setUp() {
   } as unknown as StationApi;
   const vault = memoryStaffVault();
   const api = watchServerContact(raw, recordContact(vault, now));
-  const start = () => createStaffSignIn(api, vault, 2, now);
-  return { clock, server, signIn, vault, start, staff: start() };
+  const deactivated = new Set<string>();
+  const start = () =>
+    createStaffSignIn(api, vault, async (userId) => deactivated.has(userId), 2, now);
+  return { clock, deactivated, server, signIn, vault, start, staff: start() };
 }
 
 const failureOf = (work: Promise<unknown>) =>
@@ -153,6 +155,36 @@ describe('DEV-07 signing in with a PIN while offline', () => {
     await staff.api.redeemInvite(CREDENTIAL, 'ABCD2345', '2468');
     server.reachable = false;
     expect((await staff.api.signIn(CREDENTIAL, '0007', '2468')).token).toBe('');
+  });
+});
+
+describe('PLT-10 the synced list of deactivated staff', () => {
+  it('PLT-10 refuses the offline sign-in of someone on the list, also within the 72 hours, and counts no wrong PIN', async () => {
+    const { deactivated, server, start, staff, vault } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+    deactivated.add('user-1');
+    for (const one of [staff, start()]) {
+      expect(await failureOf(one.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(
+        /^Your account was deactivated\./,
+      );
+    }
+    expect(vault.records.get('0003')!.failures).toBe(0);
+  });
+
+  it('PLT-10 refuses nobody else', async () => {
+    const { deactivated, server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    deactivated.add('user-2');
+    server.reachable = false;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+  });
+
+  it('PLT-10 the server decides when it can be reached, so a reactivated person signs in again', async () => {
+    const { deactivated, staff } = setUp();
+    deactivated.add('user-1');
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('token-1');
   });
 });
 

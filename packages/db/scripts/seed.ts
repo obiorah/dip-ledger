@@ -23,6 +23,8 @@ interface Person {
   email: string | null;
   staffNumber: string;
   pin?: string;
+  /** PLT-10: has left, so devices must refuse their offline sign-in. */
+  deactivated?: boolean;
   roles: { role: string; station: string | null }[];
 }
 
@@ -82,6 +84,14 @@ const businesses: Business[] = [
         pin: '1234',
         roles: [{ role: 'pump_attendant', station: 'ikeja' }],
       },
+      {
+        id: id(5),
+        name: 'Grace Effiong',
+        email: null,
+        staffNumber: '0008',
+        deactivated: true,
+        roles: [{ role: 'pump_attendant', station: 'ikeja' }],
+      },
       shared,
     ],
   },
@@ -137,8 +147,9 @@ async function seedBusiness(tx: TenantTx, business: Business, passwordHash: stri
         WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE user_id = ${person.id} AND provider_id = 'credential')`);
     }
     const membership = await tx.execute<{ id: string }>(sql`
-      INSERT INTO memberships (tenant_id, user_id, staff_number)
-      VALUES (${business.id}, ${person.id}, ${person.staffNumber})
+      INSERT INTO memberships (tenant_id, user_id, staff_number, deactivated_at, deactivated_by)
+      VALUES (${business.id}, ${person.id}, ${person.staffNumber},
+              ${person.deactivated ? sql`now()` : null}, ${person.deactivated ? business.people[0]!.id : null})
       ON CONFLICT (tenant_id, user_id) DO UPDATE SET staff_number = memberships.staff_number
       RETURNING id`);
     const membershipId = membership.rows[0]!.id;
@@ -179,7 +190,9 @@ try {
   for (const business of businesses) {
     console.log(`\n${business.name} (${business.id})`);
     for (const person of business.people) {
-      const login = person.email ?? `staff number ${person.staffNumber}, PIN ${person.pin}`;
+      const login = person.deactivated
+        ? 'deactivated'
+        : (person.email ?? `staff number ${person.staffNumber}, PIN ${person.pin}`);
       const roles = person.roles.map((r) => (r.station ? `${r.role}@${r.station}` : r.role));
       console.log(`  ${person.name.padEnd(16)} ${roles.join(', ').padEnd(26)} ${login}`);
     }

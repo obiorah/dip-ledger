@@ -64,6 +64,12 @@ const stations = new Table({
   archived_at: column.text,
 });
 
+/** PLT-10: people deactivated in the business; they may not sign in here offline. */
+const deactivated_staff = new Table(
+  { tenant_id: column.text, user_id: column.text },
+  { indexes: { user: ['user_id'] } },
+);
+
 // SET-01 to SET-13: station setup, the catalogue and prices. Amounts are read back as text, so they
 // never pass through a floating-point number (BR-NUM-01).
 const tanks = new Table({
@@ -204,6 +210,7 @@ const device_clock = new Table(
 export const schema = new Schema({
   tenants,
   stations,
+  deactivated_staff,
   tanks,
   tank_calibration_rows,
   pumps,
@@ -507,6 +514,13 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       // Committed to SQLite before this resolves (DEV-03).
       await db.writeTransaction((tx) => tx.execute(sql, params));
       return id;
+    },
+    async isDeactivated(userId) {
+      const row = await db.getOptional(
+        'SELECT id FROM deactivated_staff WHERE user_id = ? LIMIT 1',
+        [userId],
+      );
+      return row !== null;
     },
     async wipe(device) {
       session = null;

@@ -208,7 +208,8 @@ gauge_readings.
 12. Working offline for 72 hours (DEV-07, ADR 0006): every station call to the API, answer included, has 20 seconds
     (`API_TIMEOUT_MS`; CTO decision, 19 Dec 2026), then "Could not reach the server". Staff who have signed in on a
     device online can sign in and unlock on it offline (`offline-sign-in.ts`) for up to 72 hours after the device
-    last reached the server (`OFFLINE_SIGN_IN_LIMIT_MS`; CTO decision, 19 Dec 2026); the server confirms or refuses it
+    last reached the server (`OFFLINE_SIGN_IN_LIMIT_MS`; CTO decision, 19 Dec 2026), unless they
+    are on the synced list of deactivated staff (`deactivated_staff`, PLT-10); the server confirms or refuses it
     when the connection returns. An upload that cannot get through halves the next batch (`upload-batch.ts`), so a
     slow network still makes progress. Screens read local tables only and must never wait for the API.
 

@@ -175,6 +175,29 @@ describe('DEV-08 what a device downloads', () => {
     }
   });
 
+  it('PLT-10 gives every station of a business the ids of its deactivated staff, and no one else’s', async () => {
+    const people = await withClient(process.env.DATABASE_ADMIN_URL!, async (admin) => {
+      const result = await admin.query<{ user_id: string; tenant_id: string }>(
+        'SELECT user_id, tenant_id FROM memberships WHERE deactivated_at IS NOT NULL',
+      );
+      return result.rows;
+    });
+    expect(people.some((p) => stations.some((s) => s.tenant_id === p.tenant_id))).toBe(true);
+    for (const station of stations) {
+      const rows = await firstSync(tokenFor(station.tenant_id, [station.id]));
+      expect(rows.filter((r) => r.table === 'memberships')).toEqual([]);
+      const sent = rows.filter((r) => r.table === 'deactivated_staff').map((r) => r.data);
+      for (const row of sent)
+        expect(Object.keys(row).sort()).toEqual(['id', 'tenant_id', 'user_id']);
+      expect(sent.map((row) => row.user_id).sort()).toEqual(
+        people
+          .filter((p) => p.tenant_id === station.tenant_id)
+          .map((p) => p.user_id)
+          .sort(),
+      );
+    }
+  });
+
   it('DEV-08 refuses a device without a valid, current token', async () => {
     const { id, tenant_id } = stations[0]!;
     const past = Math.floor(Date.now() / 1000) - 3600;

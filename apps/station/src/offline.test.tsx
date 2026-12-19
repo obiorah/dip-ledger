@@ -152,6 +152,17 @@ describe('DEV-07 working a shift without a connection', () => {
     ).toBeTruthy();
   });
 
+  it('PLT-10 a locked screen stays locked for someone on the synced list of deactivated staff', async () => {
+    const { server, local } = await setUp();
+    await signIn();
+    server.reachable = false;
+    await press('Lock now');
+    local.deactivated.add('user-1');
+    await unlock();
+    expect(await screen.findByText(/^Your account was deactivated\./)).toBeTruthy();
+    expect(screen.getByText('Locked')).toBeTruthy();
+  });
+
   it('DEV-07 a screen locked for more than 72 hours offline needs a connection to unlock', async () => {
     const { server, local } = await setUp();
     await signIn();

@@ -1111,6 +1111,13 @@ describe('sync config (DEV-08, ADR 0003)', () => {
     for (const query of queries) {
       const table = /\bFROM\s+(\w+)/i.exec(query)?.[1] ?? '';
       if (companyWide.includes(table)) continue;
+      // PLT-10: the ids of deactivated people, and nothing else of staff.
+      if (table === 'memberships') {
+        expect(query).toMatch(
+          /^SELECT id, tenant_id, user_id FROM .* AND deactivated_at IS NOT NULL$/,
+        );
+        continue;
+      }
       // SET-10: company prices belong to no station.
       if (table === 'prices' && /\bstation_id IS NULL$/.test(query)) continue;
       expect(query, query).toMatch(/\b(station_)?id\s+IN\s+auth\.parameter\('station_ids'\)/);
