@@ -10,6 +10,7 @@ const CONTEXT: ImportContext = {
   skus: new Set(['OLD-1']),
   barcodes: new Set(['600000000001']),
   items: new Set([itemKey('Cola 50cl', 'Fizz')]),
+  mayPrice: true,
 };
 const HEAD = [
   'Name *',
@@ -27,6 +28,35 @@ const HEAD = [
 ];
 
 describe('catalogue import (SET-08)', () => {
+  it('SET-08 reads a price in naira; someone who can’t set prices gets the row without it, flagged', () => {
+    const rows = [
+      ['Name', 'Base unit', 'Price (naira)'],
+      ['Water', 'bottle', '1,250.50'],
+      ['Bread', 'loaf', ''],
+    ];
+    const owner = checkCatalogueRows(rows, CONTEXT);
+    expect(owner.items.map((item) => item.priceKobo)).toEqual([125050n, null]);
+    expect(owner.unpriced).toEqual([]);
+    const accountant = checkCatalogueRows(rows, { ...CONTEXT, mayPrice: false });
+    expect(accountant.problems).toEqual([]);
+    expect(accountant.items.map((item) => item.priceKobo)).toEqual([null, null]);
+    expect(accountant.unpriced).toMatchObject([{ row: 2, column: 'Price (naira)' }]);
+  });
+
+  it('SET-08 a price that is not more than zero, or has part of a kobo, is a problem', () => {
+    const prices = ['0', '-5', 'free', '10.555'];
+    const { problems } = checkCatalogueRows(
+      [
+        ['Name', 'Base unit', 'Price (naira)'],
+        ...prices.map((price, i) => [`W${i}`, 'bottle', price]),
+      ],
+      CONTEXT,
+    );
+    expect(problems.map(({ row, column }) => [row, column])).toEqual(
+      prices.map((_, i) => [i + 2, 'Price (naira)']),
+    );
+  });
+
   it('SET-08 reads a clean row into an item', () => {
     const { items, problems } = checkCatalogueRows(
       [
@@ -70,6 +100,7 @@ describe('catalogue import (SET-08)', () => {
         trackExpiry: true,
         reorderLevels: [{ stationId: 'st-1', levelMilli: 12_500n }],
         customFields: { 'f-1': 'A3' },
+        priceKobo: null,
       },
     ]);
   });

@@ -178,6 +178,8 @@ describe('products and the catalogue', () => {
           items: 2,
           problemCount: 1,
           problems: [{ row: 3, column: 'VAT', message: 'Use Standard, Zero-rated or Exempt.' }],
+          unpricedCount: 0,
+          unpriced: [],
           preview: [],
         }}
       />,
@@ -187,10 +189,40 @@ describe('products and the catalogue', () => {
     const clean = renderToStaticMarkup(
       <ImportResult
         onConfirm={nothing}
-        check={{ items: 3000, problemCount: 0, problems: [], preview: [] }}
+        check={{
+          items: 3000,
+          problemCount: 0,
+          problems: [],
+          unpricedCount: 0,
+          unpriced: [],
+          preview: [
+            { name: 'Water', brand: null, category: null, unit: 'bottle', priceKobo: '25000' },
+          ],
+        }}
       />,
     );
     expect(clean).toContain('Import 3000 items');
+    expect(clean).toContain('Water · bottle · ₦250.00');
+    expect(clean).not.toContain('without a price');
+  });
+
+  it('SET-08 flags the rows that will be imported without their price', () => {
+    const html = renderToStaticMarkup(
+      <ImportResult
+        onConfirm={nothing}
+        check={{
+          items: 2,
+          problemCount: 0,
+          problems: [],
+          unpricedCount: 1,
+          unpriced: [{ row: 2, column: 'Price (naira)', message: 'Imported without one.' }],
+          preview: [],
+        }}
+      />,
+    );
+    expect(html).toContain('1 item will be imported without a price');
+    expect(html).toContain('<td>2</td><td>Price (naira)</td>');
+    expect(html).toContain('Import 2 items');
   });
 
   it('SET-08 sends the file as it is, and passes on problems the API lists', async () => {

@@ -11,6 +11,7 @@ import {
   isNull,
   ne,
   or,
+  prices,
   productCategories,
   productCustomFields,
   productReorderLevels,
@@ -326,7 +327,7 @@ export class CatalogueService {
   // ---- SET-08: import
 
   async importTemplate(auth: TenantAuth): Promise<Uint8Array> {
-    const context = await this.db.withTenant(tenantContext(auth), (tx) => importContext(tx));
+    const context = await this.db.withTenant(tenantContext(auth), (tx) => importContext(tx, auth));
     const headings = importHeadings(context).map((heading) =>
       heading === IMPORT_COLUMNS.name || heading === IMPORT_COLUMNS.unit ? `${heading} *` : heading,
     );
@@ -348,6 +349,10 @@ export class CatalogueService {
           [c.variants, 'Optional. size=1L, grade=20W-50; size=4L, grade=20W-50. Also colour.'],
           [c.vat, 'Standard, Zero-rated or Exempt. Empty means Standard.'],
           [c.expiry, 'Yes or No. Empty means No.'],
+          [
+            c.price,
+            'Optional. The company price of one base unit, from the moment you import: 1250.50. Used only if you can set prices.',
+          ],
           [`${REORDER_COLUMN}…`, 'Optional, one column per station, in base units: 24'],
         ],
       },
@@ -357,7 +362,7 @@ export class CatalogueService {
   /** Checks a file and creates nothing. */
   async checkImport(auth: TenantAuth, file: Uint8Array) {
     const rows = rowsOf(file);
-    const context = await this.db.withTenant(tenantContext(auth), (tx) => importContext(tx));
+    const context = await this.db.withTenant(tenantContext(auth), (tx) => importContext(tx, auth));
     return summary(checkCatalogueRows(rows, context));
   }
 
@@ -368,7 +373,7 @@ export class CatalogueService {
   async import(auth: TenantAuth, file: Uint8Array) {
     const rows = rowsOf(file);
     return this.change(auth, async (tx) => {
-      const context = await importContext(tx);
+      const context = await importContext(tx, auth);
       const checked = checkCatalogueRows(rows, context);
       if (checked.problems.length > 0)
         throw new BadRequestException({
@@ -418,12 +423,27 @@ export class CatalogueService {
         ),
         (chunk) => tx.insert(productReorderLevels).values(chunk),
       );
+      // SET-10, SET-13: importContext left the prices out when the importer may not set them.
+      const now = new Date();
+      const priced = each((item, productId) =>
+        item.priceKobo === null ? [] : [{ productId, priceKobo: item.priceKobo }],
+      );
+      await inChunks(
+        priced.map((price) => ({
+          ...price,
+          tenantId,
+          effectiveAt: now,
+          setBy: auth.userId,
+          setAt: now,
+        })),
+        (chunk) => tx.insert(prices).values(chunk),
+      );
       await this.audit.record(tx, actorOf(auth), {
         action: 'product.import',
         entityType: 'product',
-        after: { created: items.length, productIds: ids },
+        after: plain({ created: items.length, productIds: ids, prices: priced }),
       });
-      return { created: items.length };
+      return { created: items.length, priced: priced.length, unpriced: checked.unpriced.length };
     });
   }
 
@@ -736,21 +756,24 @@ function rowsOf(file: Uint8Array): string[][] {
 /** At most this many problems are listed: a wrong column can give one per row. */
 const MAX_PROBLEMS = 500;
 
-function summary({ items, problems }: ReturnType<typeof checkCatalogueRows>) {
+function summary({ items, problems, unpriced }: ReturnType<typeof checkCatalogueRows>) {
   return {
     items: items.length,
     problemCount: problems.length,
     problems: problems.slice(0, MAX_PROBLEMS),
-    preview: items.slice(0, 5).map(({ name, brand, category, unit }) => ({
+    unpricedCount: unpriced.length,
+    unpriced: unpriced.slice(0, MAX_PROBLEMS),
+    preview: items.slice(0, 5).map(({ name, brand, category, unit, priceKobo }) => ({
       name,
       brand,
       category,
       unit,
+      priceKobo: priceKobo?.toString() ?? null,
     })),
   };
 }
 
-async function importContext(tx: TenantTx): Promise<ImportContext> {
+async function importContext(tx: TenantTx, auth: TenantAuth): Promise<ImportContext> {
   const items = await tx
     .select({ name: products.name, brand: products.brand, sku: products.sku })
     .from(products)
@@ -770,6 +793,7 @@ async function importContext(tx: TenantTx): Promise<ImportContext> {
     skus: new Set(items.flatMap((item) => (item.sku ? [item.sku] : []))),
     barcodes: new Set(codes.map((row) => row.code)),
     items: new Set(items.map((item) => itemKey(item.name, item.brand))),
+    mayPrice: effectiveGrant(auth.assignments, 'price.set', null) !== null,
   };
 }
 

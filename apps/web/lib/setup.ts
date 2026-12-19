@@ -163,7 +163,16 @@ export interface ImportCheck {
   items: number;
   problemCount: number;
   problems: RowProblem[];
-  preview: { name: string; brand: string | null; category: string | null; unit: string }[];
+  /** Rows whose price the importer may not set: they are imported without one. */
+  unpricedCount: number;
+  unpriced: RowProblem[];
+  preview: {
+    name: string;
+    brand: string | null;
+    category: string | null;
+    unit: string;
+    priceKobo: string | null;
+  }[];
 }
 
 export interface PriceRow {
