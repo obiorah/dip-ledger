@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { isValidPin } from '@dip-ledger/domain';
+import { PinEntry } from '../pin-pad';
 import { messageFor, type StaffSession, type StationApi } from '../api';
-import { Button, ErrorText, PinField, PrivateField, Screen } from '../ui';
+import { Button, ErrorText, PrivateField, Screen } from '../ui';
 
 /** PLT-05: staff number and PIN on this registered device. Also the switch-user screen. */
 export function SignInScreen({
@@ -38,7 +39,7 @@ export function SignInScreen({
   };
 
   return (
-    <Screen title="Sign in" subtitle={`${device.stationName} · ${device.tenantName}`}>
+    <Screen scroll title="Sign in" subtitle={`${device.stationName} · ${device.tenantName}`}>
       <PrivateField
         label="Staff number"
         value={staffNumber}
@@ -46,7 +47,7 @@ export function SignInScreen({
         keyboardType="number-pad"
         maxLength={20}
       />
-      <PinField label="PIN" value={pin} onChangeText={setPin} />
+      <PinEntry slots={[{ label: 'PIN', value: pin, onChange: setPin }]} />
       <ErrorText>{error}</ErrorText>
       <Button
         title="Sign in"

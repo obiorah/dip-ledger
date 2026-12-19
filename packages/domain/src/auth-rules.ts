@@ -32,8 +32,11 @@ export function isInviteCode(input: string): boolean {
 }
 
 /** PLT-05: a PIN is 4 to 6 digits. */
+export const PIN_MIN_LENGTH = 4;
+export const PIN_MAX_LENGTH = 6;
+
 export function isValidPin(pin: string): boolean {
-  return /^\d{4,6}$/.test(pin);
+  return /^\d+$/.test(pin) && pin.length >= PIN_MIN_LENGTH && pin.length <= PIN_MAX_LENGTH;
 }
 
 /** PLT-05: 5 wrong PINs lock that staff member on that device until a manager unlocks it. */

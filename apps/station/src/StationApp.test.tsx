@@ -6,6 +6,7 @@ import { memoryDeviceStore } from './device-store';
 import { idleFor } from './idle';
 import type { QrScanner } from './screens/RegisterScreen';
 import { StationApp } from './StationApp';
+import { enterPin } from './testing/pin';
 import { memoryLocalSync } from './sync/local-sync';
 
 const DEVICE: RegisteredDevice = {
@@ -60,7 +61,7 @@ function scannerReading(text: string): QrScanner {
 
 async function signInAs(staffNumber: string, pin: string) {
   await fireEvent.changeText(screen.getByLabelText('Staff number'), staffNumber);
-  await fireEvent.changeText(screen.getByLabelText('PIN'), pin);
+  await enterPin('PIN', pin);
   await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 }
 
@@ -161,9 +162,9 @@ describe('PLT-05 staff sign-in on the device', () => {
     await signInAs('0003', '1357');
     expect(screen.getByText('Choose a new PIN')).toBeTruthy();
 
-    await fireEvent.changeText(screen.getByLabelText('Temporary PIN'), '1357');
-    await fireEvent.changeText(screen.getByLabelText('New PIN (4 to 6 digits)'), '2468');
-    await fireEvent.changeText(screen.getByLabelText('New PIN again'), '2468');
+    await enterPin('Temporary PIN', '1357');
+    await enterPin('New PIN (4 to 6 digits)', '2468');
+    await enterPin('New PIN again', '2468');
     await fireEvent.press(screen.getByRole('button', { name: 'Save PIN' }));
     expect(api.changePin).toHaveBeenCalledWith('token-1', '1357', '2468');
     expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
@@ -176,8 +177,8 @@ describe('PLT-04 joining with an invite code', () => {
       await screen.findByRole('button', { name: 'New here? Use your invite code' }),
     );
     await fireEvent.changeText(screen.getByLabelText('Invite code'), code);
-    await fireEvent.changeText(screen.getByLabelText('Choose a PIN (4 to 6 digits)'), pin);
-    await fireEvent.changeText(screen.getByLabelText('PIN again'), again);
+    await enterPin('Choose a PIN (4 to 6 digits)', pin);
+    await enterPin('PIN again', again);
     await fireEvent.press(screen.getByRole('button', { name: 'Join' }));
   }
 
@@ -244,7 +245,7 @@ describe('PLT-07 idle lock and switching user', () => {
     });
     expect(screen.getByText('Locked')).toBeTruthy();
 
-    await fireEvent.changeText(screen.getByLabelText('PIN'), '1357');
+    await enterPin('PIN', '1357');
     await fireEvent.press(screen.getByRole('button', { name: 'Unlock' }));
     expect(api.signIn).toHaveBeenLastCalledWith(DEVICE.credential, '0003', '1357');
     expect(api.signOut).toHaveBeenCalledWith('token-1');
