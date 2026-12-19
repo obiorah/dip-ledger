@@ -207,6 +207,30 @@ export function watchForRevocation(api: StationApi, onRevoked: () => void): Stat
   return watched as unknown as StationApi;
 }
 
+/**
+ * DEV-07: calls `onReached` after every call the API accepted, before its answer is passed on. Offline
+ * sign-in is allowed for 72 hours from then. Refusals do not count: a deactivated person's tries must
+ * not keep the device going. `signOut` hides its failures, so it does not count either.
+ */
+export function watchServerContact(api: StationApi, onReached: () => Promise<void>): StationApi {
+  const watched = {} as Record<string, unknown>;
+  for (const [name, method] of Object.entries(api) as [
+    string,
+    (...args: unknown[]) => Promise<unknown>,
+  ][]) {
+    watched[name] = async (...args: unknown[]) => {
+      const answer = await method(...args);
+      if (name !== 'signOut') {
+        await onReached().catch((error: unknown) =>
+          console.warn('Server contact not recorded', error),
+        );
+      }
+      return answer;
+    };
+  }
+  return watched as unknown as StationApi;
+}
+
 /** A 401 to a sync call, and the session token it was made with (null: only the device credential). */
 export type SyncRefusal = { error: ApiError; token: string | null };
 

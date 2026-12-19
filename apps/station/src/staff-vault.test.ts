@@ -35,6 +35,12 @@ describe('DEV-07 PIN checks kept in secure storage', () => {
     expect(await secureStaffVault.get('0003')).toBeNull();
   });
 
+  it('DEV-07 keeps when the server last answered across restarts', async () => {
+    expect(await secureStaffVault.contact()).toBeNull();
+    await secureStaffVault.setContact({ reachedAt: 1, seenAt: 2 });
+    expect(await secureStaffVault.contact()).toEqual({ reachedAt: 1, seenAt: 2 });
+  });
+
   it('DEV-02 leaves nothing behind when cleared', async () => {
     await secureStaffVault.put(record('0003'));
     await secureStaffVault.put(record('0002'));

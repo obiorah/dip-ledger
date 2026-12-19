@@ -4,10 +4,12 @@ import {
   ApiError,
   createSyncRefusals,
   NetworkError,
+  watchServerContact,
   type StaffSession,
   type StationApi,
 } from './api';
 import { memoryDeviceStore } from './device-store';
+import { recordContact } from './offline-sign-in';
 import { memoryStaffVault } from './staff-vault';
 import { RESUME_AFTER_MS, StationApp } from './StationApp';
 import { memoryLocalSync } from './sync/local-sync';
@@ -51,7 +53,7 @@ async function setUp() {
   const store = memoryDeviceStore(DEVICE);
   await render(
     <StationApp
-      api={api}
+      api={watchServerContact(api, recordContact(vault))}
       store={store}
       vault={vault}
       Scanner={() => null}
@@ -107,6 +109,62 @@ describe('DEV-07 working a shift without a connection', () => {
     expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
     // An offline sign-in has no server session to end.
     expect(api.signOut).not.toHaveBeenCalledWith('');
+  });
+
+  it('DEV-06 "Sync now" while signed in offline signs in with the server at once, then syncs', async () => {
+    const { server, local, api } = await setUp();
+    await signIn();
+    server.reachable = false;
+    await press('Lock now');
+    await unlock();
+    await screen.findByText('Hello, Bisi Ade');
+    local.nextSync = jest.fn(async () => 'synced' as const);
+
+    await press('Sync now');
+    expect(await screen.findByText(/^Could not sync/)).toBeTruthy();
+    expect(local.nextSync).not.toHaveBeenCalled();
+    expect(local.connectedAs).toBeNull();
+
+    server.reachable = true;
+    const before = (api.signIn as jest.Mock).mock.calls.length;
+    await press('Sync now');
+    await wait(0);
+    expect(local.connectedAs).toBe('user-1');
+    expect(local.nextSync).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/^Could not sync/)).toBeNull();
+    // The automatic tries end with it: one server session, not two.
+    await wait(2 * RESUME_AFTER_MS);
+    expect((api.signIn as jest.Mock).mock.calls).toHaveLength(before + 1);
+  });
+
+  it('PLT-10 "Sync now" signs out someone the server refuses', async () => {
+    const { server } = await setUp();
+    await signIn();
+    server.reachable = false;
+    await press('Lock now');
+    await unlock();
+    await screen.findByText('Hello, Bisi Ade');
+    server.reachable = true;
+    server.refusal = 'NOT_AT_STATION';
+    await press('Sync now');
+    expect(
+      await screen.findByText(/^You were signed out when the connection came back/),
+    ).toBeTruthy();
+  });
+
+  it('DEV-07 a screen locked for more than 72 hours offline needs a connection to unlock', async () => {
+    const { server, local } = await setUp();
+    await signIn();
+    server.reachable = false;
+    await press('Lock now');
+    jest.setSystemTime(NOW + 73 * 3_600_000);
+    await unlock();
+    expect(await screen.findByText(/more than 72 hours\. Connect it to the network/)).toBeTruthy();
+    expect(screen.getByText('Locked')).toBeTruthy();
+    expect(local.wiped).toBe(0);
+    server.reachable = true;
+    await unlock();
+    expect(await screen.findByText('Hello, Bisi Ade')).toBeTruthy();
   });
 
   it('DEV-07 the sign-in is confirmed while the screen is locked, and it stays locked', async () => {

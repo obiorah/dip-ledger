@@ -21,6 +21,7 @@ import { RemovedScreen } from './screens/RemovedScreen';
 import { SignInScreen } from './screens/SignInScreen';
 import { memoryStaffVault, type StaffVault } from './staff-vault';
 import type { LocalSync, SyncSnapshot } from './sync/local-sync';
+import type { SyncResult } from './sync/sync-now';
 import { Screen } from './ui';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
@@ -100,6 +101,11 @@ export function StationApp({
   );
   const api = staff.api;
 
+  /** DEV-06: a "Sync now" pressed while signed in offline, waiting for the server session. */
+  const syncOnConnect = useRef<((result: Promise<SyncResult>) => void) | null>(null);
+  /** DEV-07: tries an offline sign-in with the server now; whether it was accepted. */
+  const resumeNow = useRef<(() => Promise<boolean>) | null>(null);
+
   // DEV-03: sync as whoever is signed in. Locking keeps the session, so sync carries on; signing
   // out stops it, and queued changes wait on the device for the next person.
   const signedInAs =
@@ -113,6 +119,8 @@ export function StationApp({
     const current = signedInRef.current;
     if (!local || !syncToken || !current) return;
     void local.connect(current.device, current.session).catch(() => undefined);
+    syncOnConnect.current?.(local.syncNow());
+    syncOnConnect.current = null;
     return () => {
       void local.disconnect().catch(() => undefined);
     };
@@ -127,16 +135,24 @@ export function StationApp({
     if (!offlineSession) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
+    let trying: Promise<boolean> | null = null;
     const again = () => {
       timer = setTimeout(() => void attempt(), RESUME_AFTER_MS);
+      return false;
     };
-    const attempt = async () => {
+    // One try at a time: "Sync now" joins one under way, so the server never makes two sessions.
+    const attempt = () => {
+      clearTimeout(timer);
+      trying ??= tryOnce().finally(() => (trying = null));
+      return trying;
+    };
+    const tryOnce = async (): Promise<boolean> => {
       try {
         const fresh = await staff.resume();
-        if (!fresh) return;
+        if (!fresh) return false;
         if (!live) {
           void rawApi.signOut(fresh.token);
-          return;
+          return false;
         }
         setPhase((current) => {
           if (!('session' in current) || current.session !== offlineSession) return current;
@@ -144,8 +160,9 @@ export function StationApp({
             ? { kind: 'change-pin', device: current.device, session: fresh }
             : { ...current, session: fresh };
         });
+        return true;
       } catch (error) {
-        if (!live) return;
+        if (!live) return false;
         if (!signInRefused(error)) return again();
         setPhase((current) =>
           'session' in current && current.session === offlineSession
@@ -156,14 +173,28 @@ export function StationApp({
               }
             : current,
         );
+        return false;
       }
     };
     again();
+    resumeNow.current = attempt;
     return () => {
       live = false;
+      resumeNow.current = null;
       clearTimeout(timer);
     };
   }, [offlineSession, staff, rawApi]);
+
+  // DEV-06 / DEV-07: signed in offline, "Sync now" first repeats the sign-in with the server instead of
+  // waiting for the next automatic try, then syncs with the session it gets.
+  const syncNow = async (): Promise<SyncResult> => {
+    if (!local) return 'failed';
+    if (!resumeNow.current) return local.syncNow();
+    const synced = new Promise<SyncResult>((resolve) => (syncOnConnect.current = resolve));
+    if (await resumeNow.current()) return synced;
+    syncOnConnect.current = null;
+    return 'failed';
+  };
 
   // Sync learns that a session ended (PLT-10) or the device was removed (DEV-02) before any screen
   // makes a call. A session that ran out only locks; one the server ended early signs out, and that
@@ -284,7 +315,7 @@ export function StationApp({
             sync={local ? sync : null}
             onLock={lock}
             onSwitchUser={() => signOut(phase.device, phase.session)}
-            onSyncNow={async () => (local ? local.syncNow() : 'failed')}
+            onSyncNow={syncNow}
             onNeedsAttention={() => setPhase({ ...phase, kind: 'attention' })}
           />
         );

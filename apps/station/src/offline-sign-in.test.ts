@@ -1,7 +1,15 @@
-import { ApiError, messageFor, NetworkError, type StaffSession, type StationApi } from './api';
-import { createStaffSignIn } from './offline-sign-in';
+import {
+  ApiError,
+  messageFor,
+  NetworkError,
+  watchServerContact,
+  type StaffSession,
+  type StationApi,
+} from './api';
+import { createStaffSignIn, recordContact } from './offline-sign-in';
 import { memoryStaffVault } from './staff-vault';
 
+const HOUR = 3_600_000;
 const CREDENTIAL = 'tenant.device-1.secret';
 const SESSION: StaffSession = {
   token: 'token-1',
@@ -15,6 +23,8 @@ const SESSION: StaffSession = {
 
 /** A server with one person, whose PIN and state the test can change, and a switch for the network. */
 function setUp() {
+  const clock = { now: Date.UTC(2026, 11, 19, 8) };
+  const now = () => clock.now;
   const server = { reachable: true, pin: '1357', mustChange: false, refusal: '' };
   const signIn = jest.fn(async (_credential: string, _staffNumber: string, pin: string) => {
     if (!server.reachable) throw new NetworkError();
@@ -22,14 +32,19 @@ function setUp() {
     if (pin !== server.pin) throw new ApiError(401, 'WRONG_PIN', 'wrong');
     return { ...SESSION, mustChangePin: server.mustChange };
   });
-  const api = {
+  const raw = {
     signIn,
     redeemInvite: jest.fn(async () => ({ ...SESSION, staffNumber: '0007' })),
     changePin: jest.fn(async () => undefined),
+    syncToken: jest.fn(async () => {
+      if (!server.reachable) throw new NetworkError();
+      return {};
+    }),
   } as unknown as StationApi;
   const vault = memoryStaffVault();
-  const start = () => createStaffSignIn(api, vault, 2);
-  return { server, signIn, vault, start, staff: start() };
+  const api = watchServerContact(raw, recordContact(vault, now));
+  const start = () => createStaffSignIn(api, vault, 2, now);
+  return { clock, server, signIn, vault, start, staff: start() };
 }
 
 const failureOf = (work: Promise<unknown>) =>
@@ -138,6 +153,70 @@ describe('DEV-07 signing in with a PIN while offline', () => {
     await staff.api.redeemInvite(CREDENTIAL, 'ABCD2345', '2468');
     server.reachable = false;
     expect((await staff.api.signIn(CREDENTIAL, '0007', '2468')).token).toBe('');
+  });
+});
+
+describe('DEV-07 the 72-hour limit on signing in offline', () => {
+  const TOO_LONG = /^This device has not reached the server for more than 72 hours\. Connect it/;
+
+  it('DEV-07 signs in up to 72 hours after the last contact, and not after, also after a restart', async () => {
+    const { clock, server, start, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    clock.now += 72 * HOUR;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+    clock.now += 1;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+    expect(await failureOf(start().api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+
+    server.reachable = true;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('token-1');
+    server.reachable = false;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+  });
+
+  it('DEV-07 counts from when the device last reached the server, not from the sign-in', async () => {
+    const { clock, server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    clock.now += 71 * HOUR;
+    await staff.api.syncToken('token-1');
+    server.reachable = false;
+    clock.now += 71 * HOUR;
+    await expect(staff.api.syncToken('token-1')).rejects.toBeInstanceOf(NetworkError);
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+    clock.now += 2 * HOUR;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+  });
+
+  it('PLT-10 a refused sign-in does not start the 72 hours again', async () => {
+    const { clock, server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    clock.now += 71 * HOUR;
+    await failureOf(staff.api.signIn(CREDENTIAL, '0003', '0000'));
+    server.reachable = false;
+    clock.now += 2 * HOUR;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+  });
+
+  it('DEV-07 setting the clock back does not stretch the limit', async () => {
+    const { clock, server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    clock.now += 70 * HOUR;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    clock.now -= 60 * HOUR;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(
+      /^This device's clock was set back\. Connect it/,
+    );
+  });
+
+  it('PLT-05 a try after the limit is not counted as a wrong PIN', async () => {
+    const { clock, server, vault, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    clock.now += 73 * HOUR;
+    await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'));
+    expect(vault.records.get('0003')).toMatchObject({ failures: 0, unreported: 0 });
   });
 });
 

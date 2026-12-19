@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import type { ServerContact } from '@dip-ledger/domain';
 
 // DEV-07 (ADR 0006): what the device keeps to check a PIN while it is offline, one entry per person
 // who has signed in on it online. Kept in Android's keystore-backed secure storage like the device
@@ -28,11 +29,15 @@ export interface StaffVault {
   get(staffNumber: string): Promise<StaffRecord | null>;
   put(record: StaffRecord): Promise<void>;
   remove(staffNumber: string): Promise<void>;
+  /** When the server last answered this device; null before the first time. */
+  contact(): Promise<ServerContact | null>;
+  setContact(contact: ServerContact): Promise<void>;
   /** DEV-02: forget everyone, when the device is removed. */
   clear(): Promise<void>;
 }
 
 const INDEX = 'dipledger.staff';
+const CONTACT = 'dipledger.server-contact';
 
 /** Secure-storage keys allow few characters, so the staff number is written as hex. */
 const keyFor = (staffNumber: string) =>
@@ -62,22 +67,31 @@ export const secureStaffVault: StaffVault = {
     await SecureStore.setItemAsync(keyFor(record.staffNumber), JSON.stringify(record));
   },
   remove: (staffNumber) => SecureStore.deleteItemAsync(keyFor(staffNumber)),
+  contact: () => readJson<ServerContact>(CONTACT),
+  setContact: (contact) => SecureStore.setItemAsync(CONTACT, JSON.stringify(contact)),
   async clear() {
     for (const staffNumber of await index()) {
       await SecureStore.deleteItemAsync(keyFor(staffNumber));
     }
     await SecureStore.deleteItemAsync(INDEX);
+    await SecureStore.deleteItemAsync(CONTACT);
   },
 };
 
 /** For tests and previews. */
 export function memoryStaffVault(): StaffVault & { records: Map<string, StaffRecord> } {
   const records = new Map<string, StaffRecord>();
+  let contact: ServerContact | null = null;
   return {
     records,
     get: async (staffNumber) => records.get(staffNumber) ?? null,
     put: async (record) => void records.set(record.staffNumber, record),
     remove: async (staffNumber) => void records.delete(staffNumber),
-    clear: async () => records.clear(),
+    contact: async () => contact,
+    setContact: async (next) => void (contact = next),
+    clear: async () => {
+      records.clear();
+      contact = null;
+    },
   };
 }

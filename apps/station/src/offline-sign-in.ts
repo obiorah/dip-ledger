@@ -1,4 +1,4 @@
-import { MAX_FAILED_PINS } from '@dip-ledger/domain';
+import { MAX_FAILED_PINS, offlineSignInState } from '@dip-ledger/domain';
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
@@ -18,9 +18,8 @@ import { randomBytes } from './sync/ids';
 // from that person's last online sign-in on it, with the same five-wrong-PINs lock (PLT-05). When the
 // connection returns the sign-in is repeated with the server, which may refuse it (PLT-06, PLT-10).
 //
-// TODO(PRD-GAP): DEV-07 does not list signing in for the first time on a device among what may need a
-// connection, and PLT-05 does not say how a PIN is checked offline. Meanwhile only people who have
-// signed in on this device online can sign in on it offline, with no time limit.
+// CTO decision, 19 Dec 2026: a person's first sign-in on a device needs a connection, and so does every
+// sign-in more than 72 hours after the device last reached the server (recorded by `recordContact`).
 
 /** Slows down guessing; the keystore is the real protection (ADR 0006). */
 const PIN_ITERATIONS = 1_000;
@@ -48,6 +47,11 @@ const matches = async (record: StaffRecord, pin: string) =>
 
 const deviceIdOf = (credential: string) => credential.split('.')[1] ?? '';
 
+/** For `watchServerContact`: the server answered now, so the 72 hours start again. */
+export function recordContact(vault: StaffVault, now: () => number = Date.now) {
+  return () => vault.setContact({ reachedAt: now(), seenAt: now() });
+}
+
 export interface StaffSignIn {
   /** The API with `signIn` working offline too, and PINs kept for that as people sign in. */
   api: StationApi;
@@ -68,6 +72,7 @@ export function createStaffSignIn(
   server: StationApi,
   vault: StaffVault,
   iterations = PIN_ITERATIONS,
+  now: () => number = Date.now,
 ): StaffSignIn {
   /** The PIN of whoever is signed in offline, in memory only, to sign in with the server later. */
   let held: { credential: string; staffNumber: string; pin: string } | null = null;
@@ -157,6 +162,17 @@ export function createStaffSignIn(
           `${new NetworkError().message} You can sign in here without a connection once you have signed in on this device with one.`,
         );
       }
+      const contact = await vault.contact();
+      const deviceNow = now();
+      const state = offlineSignInState(contact, deviceNow);
+      if (!contact || state !== 'allowed') {
+        throw new OfflineSignInError(
+          state === 'clock-set-back'
+            ? "This device's clock was set back. Connect it to the network to sign in. What was recorded on it is kept."
+            : 'This device has not reached the server for more than 72 hours. Connect it to the network to sign in. What was recorded on it is kept.',
+        );
+      }
+      if (deviceNow > contact.seenAt) await vault.setContact({ ...contact, seenAt: deviceNow });
       const locked = () =>
         new OfflineSignInError(
           'Too many wrong PINs on this device. Ask a manager to unlock you, then sign in with a connection.',

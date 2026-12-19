@@ -1,7 +1,13 @@
 import { StatusBar } from 'expo-status-bar';
 import { useMemo } from 'react';
-import { createStationApi, createSyncRefusals, watchSyncRefusals } from './src/api';
+import {
+  createStationApi,
+  createSyncRefusals,
+  watchServerContact,
+  watchSyncRefusals,
+} from './src/api';
 import { secureDeviceStore } from './src/device-store';
+import { recordContact } from './src/offline-sign-in';
 import { CameraScanner } from './src/screens/CameraScanner';
 import { createPowerSyncLocal } from './src/sync/powersync';
 import { secureStaffVault } from './src/staff-vault';
@@ -12,7 +18,11 @@ import { Screen } from './src/ui';
 // build time. On a USB phone with `adb reverse` it is http://localhost:4000 (docs/station-device.md).
 export default function App() {
   const apiUrl = process.env.EXPO_PUBLIC_API_URL;
-  const api = useMemo(() => (apiUrl ? createStationApi(apiUrl) : null), [apiUrl]);
+  const api = useMemo(
+    () =>
+      apiUrl ? watchServerContact(createStationApi(apiUrl), recordContact(secureStaffVault)) : null,
+    [apiUrl],
+  );
   const refusals = useMemo(() => createSyncRefusals(), []);
   const local = useMemo(
     () => (api ? createPowerSyncLocal(watchSyncRefusals(api, refusals.report)) : undefined),
