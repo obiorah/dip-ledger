@@ -45,7 +45,8 @@ To run the station app on its own, with Expo's keyboard shortcuts: `pnpm --filte
 To run it on an Android phone over USB (adb reverse, the EAS development build, screenshots), see
 [docs/station-device.md](docs/station-device.md).
 
-`pnpm db:seed` creates two demo businesses, Sunrise Fuels and Harbour Petroleum, and prints their logins. The
+`pnpm db:seed` creates two demo businesses, Sunrise Fuels and Harbour Petroleum, with stations, tanks, pumps,
+fuel prices and (Sunrise) 3,000 mart items, and prints their logins. The
 password for every demo login is `dipledger-demo`. It also prints the device header and the staff PINs for trying
 PIN sign-in. Sign in through the API:
 
