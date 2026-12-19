@@ -50,9 +50,9 @@ export class SyncAttentionService {
   ) {}
 
   async list(auth: TenantAuth): Promise<SyncAttentionItem[]> {
-    // Decision (CTO, 18 and 19 Dec 2026): reviewing held and refused uploads has its own permission,
-    // sync.attention.view, for two roles only: business owner company-wide, station manager at their
-    // own stations. There is no tenant admin role.
+    // Decision (CTO, 18 and 19 Dec 2026): seeing held and refused uploads has its own permission,
+    // sync.attention.view, and deciding them another, sync.attention.decide. Both are for two roles
+    // only: business owner company-wide, station manager at their own stations.
     const where = stationsWithPermission(auth.assignments, 'sync.attention.view');
     if (where !== 'all' && where.length === 0) return [];
     const rows = await this.db.withTenant(tenantContext(auth), (tx) =>
@@ -108,7 +108,7 @@ export class SyncAttentionService {
       const { row, stationId } = await this.held(tx, auth, id);
       // BR-APR-04: nobody approves their own record, except the owner, and then it says so.
       const own = row.createdBy === auth.userId;
-      if (own && !effectiveGrant(auth.assignments, 'sync.attention.view', null)) {
+      if (own && !effectiveGrant(auth.assignments, 'sync.attention.decide', null)) {
         throw new ForbiddenException({
           code: 'OWN_RECORD',
           message: 'You made this record, so someone else must approve it',
@@ -197,7 +197,7 @@ export class SyncAttentionService {
       .innerJoin(devices, eq(devices.id, syncUploads.deviceId))
       .where(eq(syncUploads.id, id))
       .for('update', { of: syncUploads });
-    if (!found || !effectiveGrant(auth.assignments, 'sync.attention.view', found.stationId)) {
+    if (!found || !effectiveGrant(auth.assignments, 'sync.attention.decide', found.stationId)) {
       throw new NotFoundException('That record was not found');
     }
     if (found.row.status !== 'held') {

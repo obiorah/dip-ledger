@@ -85,9 +85,12 @@ export function DecisionForm({
 
 export function AttentionTable({
   items,
+  mayDecide,
   onDecide,
 }: {
   items: AttentionItem[];
+  /** sync.attention.decide at the item's station; without it the list is only to look at. */
+  mayDecide: (item: AttentionItem) => boolean;
   onDecide: (item: AttentionItem, decision: 'approve' | 'refuse') => void;
 }) {
   if (items.length === 0) return <p>Nothing needs attention. Every upload went through.</p>;
@@ -123,7 +126,7 @@ export function AttentionTable({
             </td>
             <td>{item.reason ?? item.code ?? ''}</td>
             <td>
-              {item.status === 'held' ? (
+              {item.status === 'held' && mayDecide(item) ? (
                 <div className="row">
                   <button type="button" onClick={() => onDecide(item, 'approve')}>
                     Approve
