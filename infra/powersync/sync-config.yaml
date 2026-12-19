@@ -22,6 +22,12 @@ streams:
     auto_subscribe: true
     query: SELECT id, tenant_id, name, archived_at FROM stations WHERE tenant_id = auth.parameter('tenant_id') AND id IN auth.parameter('station_ids')
 
+  # PLT-10 (CTO decision, 19 Dec 2026): everyone deactivated in the business, so a device refuses their
+  # offline sign-in. Ids only: the device knows the people who signed in on it.
+  deactivated_staff:
+    auto_subscribe: true
+    query: SELECT id, tenant_id, user_id FROM memberships AS deactivated_staff WHERE tenant_id = auth.parameter('tenant_id') AND deactivated_at IS NOT NULL
+
   # SET-01 to SET-07, SET-14: the station's tanks, pumps and nozzles. Archived rows come too, because
   # older records on the device still name them.
   forecourt:

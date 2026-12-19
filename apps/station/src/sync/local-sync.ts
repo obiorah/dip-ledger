@@ -83,6 +83,8 @@ export interface LocalSync {
     values: Readonly<Record<string, unknown>>,
     createdBy: string,
   ): Promise<string>;
+  /** PLT-10: whether this person was deactivated, by the list downloaded at the last sync. */
+  isDeactivated(userId: string): Promise<boolean>;
   /**
    * DEV-02: the device was removed. Send what is queued one last time (the server keeps what was
    * made before removal for a manager), then delete every local table.
@@ -101,6 +103,8 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
     createdBy: string;
   }[];
   connectedAs: string | null;
+  /** User ids on the downloaded list of deactivated staff. */
+  deactivated: Set<string>;
   wiped: number;
   /** What the next syncNow calls answer. */
   nextSync: () => Promise<SyncResult>;
@@ -117,6 +121,7 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
       createdBy: string;
     }[],
     connectedAs: null as string | null,
+    deactivated: new Set<string>(),
     wiped: 0,
     nextSync: async (): Promise<SyncResult> => 'synced',
     syncNow: () => fake.nextSync(),
@@ -136,6 +141,7 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
       fake.set({ pending: snapshot.pending + 1 });
       return id;
     },
+    isDeactivated: async (userId: string) => fake.deactivated.has(userId),
     async wipe() {
       fake.wiped += 1;
       fake.connectedAs = null;

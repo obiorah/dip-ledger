@@ -103,8 +103,11 @@ export function StationApp({
     );
   }, [store, vault, local]);
   const staff = useMemo(
-    () => createStaffSignIn(watchForRevocation(rawApi, onRemoved), vault),
-    [rawApi, onRemoved, vault],
+    () =>
+      createStaffSignIn(watchForRevocation(rawApi, onRemoved), vault, async (userId) =>
+        local ? local.isDeactivated(userId) : false,
+      ),
+    [rawApi, onRemoved, vault, local],
   );
   const api = staff.api;
 

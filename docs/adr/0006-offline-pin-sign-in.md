@@ -1,6 +1,7 @@
 # 0006: Staff sign in with their PIN while the device is offline
 
-- Status: accepted (P1.2, DEV-07; CTO decisions of 19 December 2026 on the 72-hour limit and the hash rounds)
+- Status: accepted (P1.2, DEV-07; CTO decisions of 19 December 2026 on the 72-hour limit, the hash rounds and the
+  list of deactivated staff)
 - Date: 19 December 2026
 
 ## Context
@@ -39,6 +40,10 @@ PLT-10 that deactivation takes effect "on devices at next sync". None says how a
    device at once, kept PINs included (DEV-02).
 7. **`@noble/hashes`** (MIT, plain JavaScript, already in the lockfile through Better Auth) does the hashing, so
    no native module is added.
+8. **Each station's devices download the list of deactivated staff (PLT-10), and refuse an offline sign-in or unlock
+   by anyone on it**, as well as keeping the 72-hour limit. The list is the whole business's and holds ids only
+   (`deactivated_staff` in `sync-config.yaml`). The server still decides when it can be reached, so a reactivated
+   person signs in with a connection.
 
 ## Consequences
 
@@ -47,10 +52,10 @@ PLT-10 that deactivation takes effect "on devices at next sync". None says how a
   could read; secure storage keeps it from being read, and the lockout stops guessing on the screen. The salted hash
   is a second layer. 1,000 rounds take about half a second on the test phone (development build); 10,000 took 4.7
   seconds, too long for a screen that locks every few minutes.
-- A deactivated person, or an old PIN, works on an offline device for at most 72 hours after it last reached the
-  server. The server does not tell a device who was deactivated; it finds out when that person signs in online or
-  their session is refused. So while others keep the device in contact, the 72 hours keep starting again for
-  someone who signs in only when it is offline. What they record is still held for a manager at upload (ADR 0004).
+- A deactivated person can still sign in on a device that has not synced since, for at most 72 hours after it last
+  reached the server. What they record is held for a manager at upload (ADR 0004).
+- The list covers deactivation only. A PIN that was reset, or a role that was removed, is found out when that person
+  signs in online; until then the old PIN works offline, and the 72 hours start again whenever others sync the device.
 - A station with no connection for more than 72 hours cannot unlock its devices until one reaches the server.
 - Offline sign-ins are not in the audit log; the confirmed sign-in is, once the connection returns. Every record
   still names its creator and the time it was made.

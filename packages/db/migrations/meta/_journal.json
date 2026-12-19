@@ -120,6 +120,13 @@
       "when": 1797694549818,
       "tag": "0016_price_cancellation",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797696706562,
+      "tag": "0017_deactivated_staff_sync",
+      "breakpoints": true
     }
   ]
 }

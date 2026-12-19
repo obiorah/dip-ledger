@@ -20,6 +20,7 @@ import { randomBytes } from './sync/ids';
 //
 // CTO decision, 19 Dec 2026: a person's first sign-in on a device needs a connection, and so does every
 // sign-in more than 72 hours after the device last reached the server (recorded by `recordContact`).
+// CTO decision, 19 Dec 2026 (PLT-10): nobody on the synced list of deactivated staff signs in offline.
 
 /** Slows down guessing; the keystore is the real protection (ADR 0006). */
 const PIN_ITERATIONS = 1_000;
@@ -71,6 +72,8 @@ export interface StaffSignIn {
 export function createStaffSignIn(
   server: StationApi,
   vault: StaffVault,
+  /** PLT-10: whether the list last downloaded to this device says the person is deactivated. */
+  isDeactivated: (userId: string) => Promise<boolean>,
   iterations = PIN_ITERATIONS,
   now: () => number = Date.now,
 ): StaffSignIn {
@@ -160,6 +163,11 @@ export function createStaffSignIn(
       if (!record) {
         throw new OfflineSignInError(
           `${new NetworkError().message} You can sign in here without a connection once you have signed in on this device with one.`,
+        );
+      }
+      if (await isDeactivated(record.userId)) {
+        throw new OfflineSignInError(
+          'Your account was deactivated. Ask a manager. What you recorded on this device is kept.',
         );
       }
       const contact = await vault.contact();
