@@ -15,6 +15,15 @@ import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
 import { newId } from './ids';
 import { inOrder } from './in-order';
+import {
+  fuelPrices,
+  pumpStates,
+  type NozzleRow,
+  type PriceRow,
+  type ProductRow,
+  type PumpEventRow,
+  type PumpRow,
+} from './station-setup';
 import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-now';
 import {
   attentionFrom,
@@ -27,7 +36,7 @@ import {
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
 // mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is
-// listed in both. Tables the app writes are added with their module (P1.3 shifts, SET); each sets
+// listed in both. Tables the app writes are added with their module; each sets
 // trackMetadata so a change carries who made it and when.
 
 const tenants = new Table({
@@ -44,6 +53,122 @@ const stations = new Table({
   name: column.text,
   archived_at: column.text,
 });
+
+// SET-01 to SET-13: station setup, the catalogue and prices. Amounts are read back as text, so they
+// never pass through a floating-point number (BR-NUM-01).
+const tanks = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  product_id: column.text,
+  name: column.text,
+  capacity_milli: column.integer,
+  low_level_milli: column.integer,
+  low_level_percent: column.integer,
+  dead_stock_milli: column.integer,
+  archived_at: column.text,
+});
+const tank_calibration_rows = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    tank_id: column.text,
+    dip_mm: column.integer,
+    volume_milli: column.integer,
+  },
+  { indexes: { tank: ['tank_id', 'dip_mm'] } },
+);
+const pumps = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  name: column.text,
+  out_of_service_at: column.text,
+  out_of_service_reason: column.text,
+  service_changed_at: column.text,
+  archived_at: column.text,
+});
+const nozzles = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  pump_id: column.text,
+  tank_id: column.text,
+  name: column.text,
+  meter_reading: column.integer,
+  archived_at: column.text,
+});
+const products = new Table(
+  {
+    tenant_id: column.text,
+    kind: column.text,
+    name: column.text,
+    unit: column.text,
+    preset_key: column.text,
+    category_id: column.text,
+    brand: column.text,
+    sku: column.text,
+    vat_status: column.text,
+    track_expiry: column.integer,
+    archived_at: column.text,
+  },
+  { indexes: { kind: ['kind'] } },
+);
+const product_units = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    name: column.text,
+    factor_milli: column.integer,
+    archived_at: column.text,
+  },
+  { indexes: { product: ['product_id'] } },
+);
+const product_variants = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    size: column.text,
+    grade: column.text,
+    colour: column.text,
+    archived_at: column.text,
+  },
+  { indexes: { product: ['product_id'] } },
+);
+const barcodes = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    code: column.text,
+  },
+  { indexes: { code: ['code'] } },
+);
+const product_categories = new Table({
+  tenant_id: column.text,
+  name: column.text,
+  archived_at: column.text,
+});
+const product_reorder_levels = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  product_id: column.text,
+  level_milli: column.integer,
+});
+const prices = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    unit_id: column.text,
+    station_id: column.text,
+    price_kobo: column.integer,
+    effective_at: column.text,
+    ends_at: column.text,
+  },
+  { indexes: { product: ['product_id'] } },
+);
+
+/** SET-06: written here and uploaded, never synced down: the server's answer is on the pump. */
+const pump_service_events = new Table(
+  { pump_id: column.text, out_of_service: column.integer, reason: column.text },
+  { trackMetadata: true },
+);
 
 /** DEV-09: changes the server refused. Local only: never uploaded, cleared by a wipe. */
 const needs_attention = new Table(
@@ -66,12 +191,31 @@ const device_clock = new Table(
   { localOnly: true },
 );
 
-export const schema = new Schema({ tenants, stations, needs_attention, device_clock });
+export const schema = new Schema({
+  tenants,
+  stations,
+  tanks,
+  tank_calibration_rows,
+  pumps,
+  nozzles,
+  products,
+  product_units,
+  product_variants,
+  barcodes,
+  product_categories,
+  product_reorder_levels,
+  prices,
+  pump_service_events,
+  needs_attention,
+  device_clock,
+});
 
 const CLOCK_ROW = 'clock';
 
-/** Tables the app may write, and their columns (checked by insertStatement). None until P1.3. */
-const WRITABLE: Record<string, readonly string[]> = {};
+/** Tables the app may write, and their columns (checked by insertStatement). */
+const WRITABLE: Record<string, readonly string[]> = {
+  pump_service_events: ['pump_id', 'out_of_service', 'reason'],
+};
 
 const BATCH = 100;
 
@@ -195,6 +339,25 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       'SELECT offset_ms FROM device_clock WHERE id = ?',
       [CLOCK_ROW],
     );
+    // SET-10: fuel only; mart prices are looked up when needed, not held in every snapshot.
+    const fuel = await db.getAll<ProductRow>(
+      `SELECT id, name, unit FROM products WHERE kind = 'fuel' AND archived_at IS NULL ORDER BY name`,
+    );
+    const priceRows = await db.getAll<PriceRow>(
+      `SELECT product_id, station_id, CAST(price_kobo AS TEXT) AS price_kobo, effective_at, ends_at
+         FROM prices
+        WHERE unit_id IS NULL AND product_id IN (SELECT id FROM products WHERE kind = 'fuel')`,
+    );
+    const pumpRows = await db.getAll<PumpRow>(
+      `SELECT id, name, out_of_service_at, out_of_service_reason
+         FROM pumps WHERE archived_at IS NULL ORDER BY name`,
+    );
+    const nozzleRows = await db.getAll<NozzleRow>(
+      'SELECT pump_id, name FROM nozzles WHERE archived_at IS NULL ORDER BY name',
+    );
+    const pumpEvents = await db.getAll<PumpEventRow>(
+      'SELECT pump_id, out_of_service, reason FROM pump_service_events ORDER BY id',
+    );
     return {
       connected: status.connected,
       syncing: status.uploading || status.downloading,
@@ -212,6 +375,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       })),
       stationName: station?.name ?? null,
       clockOffsetMs: clock?.offset_ms ?? null,
+      fuel: fuelPrices(fuel, priceRows),
+      pumps: pumpStates(pumpRows, nozzleRows, pumpEvents),
     };
   };
 
@@ -289,7 +454,17 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       db.onChangeWithCallback(
         { onChange: emit },
         {
-          tables: ['ps_crud', 'needs_attention', 'stations', 'device_clock'],
+          tables: [
+            'ps_crud',
+            'needs_attention',
+            'stations',
+            'device_clock',
+            'products',
+            'prices',
+            'pumps',
+            'nozzles',
+            'pump_service_events',
+          ],
           signal: abort.signal,
         },
       );

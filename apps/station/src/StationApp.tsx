@@ -8,6 +8,7 @@ import { ChangePinScreen } from './screens/ChangePinScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
+import { PumpsScreen } from './screens/PumpsScreen';
 import { LockScreen } from './screens/LockScreen';
 import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
 import { RemovedScreen } from './screens/RemovedScreen';
@@ -37,7 +38,13 @@ type Phase =
   | { kind: 'change-pin'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'home'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'attention'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'pumps'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
+
+/** A signed-in person's screen is showing: the idle lock applies (PLT-07). */
+function isOpen(phase: Phase): phase is Extract<Phase, { kind: 'home' | 'attention' | 'pumps' }> {
+  return phase.kind === 'home' || phase.kind === 'attention' || phase.kind === 'pumps';
+}
 
 export function StationApp({
   api: rawApi,
@@ -77,8 +84,7 @@ export function StationApp({
 
   // DEV-03: sync as whoever is signed in. Locking keeps the session, so sync carries on; signing
   // out stops it, and queued changes wait on the device for the next person.
-  const signedInAs =
-    phase.kind === 'home' || phase.kind === 'locked' || phase.kind === 'attention' ? phase : null;
+  const signedInAs = phase.kind === 'locked' || isOpen(phase) ? phase : null;
   const signedInRef = useRef(signedInAs);
   signedInRef.current = signedInAs;
   // Reconnect only when the session changes, not on every phase change.
@@ -105,15 +111,11 @@ export function StationApp({
   }, [store]);
 
   const lock = useCallback(() => {
-    setPhase((current) =>
-      current.kind === 'home' || current.kind === 'attention'
-        ? { ...current, kind: 'locked' }
-        : current,
-    );
+    setPhase((current) => (isOpen(current) ? { ...current, kind: 'locked' } : current));
   }, []);
 
-  const active = phase.kind === 'home' || phase.kind === 'attention';
-  const touched = useIdleLock(active, active ? phase.session.idleMinutes : 5, lock, now);
+  const active = isOpen(phase);
+  const touched = useIdleLock(active, isOpen(phase) ? phase.session.idleMinutes : 5, lock, now);
 
   const signedIn = (device: RegisteredDevice, session: StaffSession) =>
     setPhase({ kind: session.mustChangePin ? 'change-pin' : 'home', device, session });
@@ -186,12 +188,30 @@ export function StationApp({
             onSwitchUser={() => signOut(phase.device, phase.session)}
             onSyncNow={async () => (local ? local.syncNow() : 'failed')}
             onNeedsAttention={() => setPhase({ ...phase, kind: 'attention' })}
+            onPumps={() => setPhase({ ...phase, kind: 'pumps' })}
+            now={now}
           />
         );
       case 'attention':
         return (
           <NeedsAttentionScreen
             items={sync?.attention ?? []}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'pumps':
+        return (
+          <PumpsScreen
+            pumps={sync?.pumps ?? []}
+            mayChange={phase.session.permissions?.includes('pump.service.set') ?? false}
+            onChange={async (pump, outOfService, reason) => {
+              if (!local) throw new Error('This device has no local database.');
+              await local.save(
+                'pump_service_events',
+                { pump_id: pump.id, out_of_service: outOfService ? 1 : 0, reason },
+                phase.session.userId,
+              );
+            }}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );

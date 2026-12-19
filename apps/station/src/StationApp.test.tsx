@@ -490,3 +490,45 @@ describe('DEV-09 refused changes', () => {
     expect(screen.getByRole('button', { name: 'Needs attention (1)' })).toBeTruthy();
   });
 });
+
+describe('SET-S4 pumps in the app', () => {
+  const pumps = [{ id: 'p-1', name: 'Pump 1', nozzles: ['A'], outOfService: false, reason: null }];
+  const start = async (permissions?: string[]) => {
+    const local = memoryLocalSync({ pumps });
+    const api = fakeApi();
+    const signIn = api.signIn.getMockImplementation()!;
+    api.signIn.mockImplementation(async (...args) => ({ ...(await signIn(...args)), permissions }));
+    await render(
+      <StationApp
+        api={api}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    await screen.findByRole('button', { name: 'Lock now' });
+    return local;
+  };
+
+  it('SET-S4 DEV-03 a manager’s change is saved on the device in their name', async () => {
+    const local = await start(['pump.service.set']);
+    await fireEvent.press(screen.getByRole('button', { name: 'Pumps' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Take Pump 1 out of service' }));
+    await fireEvent.changeText(screen.getByLabelText('Reason'), 'Leaking hose');
+    await fireEvent.press(screen.getByRole('button', { name: 'Take out of service' }));
+    expect(local.saved).toMatchObject([
+      {
+        table: 'pump_service_events',
+        values: { pump_id: 'p-1', out_of_service: 1, reason: 'Leaking hose' },
+        createdBy: local.connectedAs,
+      },
+    ]);
+  });
+
+  it('SET-S4 someone without the permission is not offered Pumps', async () => {
+    await start();
+    expect(screen.queryByRole('button', { name: 'Pumps' })).toBeNull();
+  });
+});

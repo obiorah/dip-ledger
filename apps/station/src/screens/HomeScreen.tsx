@@ -3,6 +3,7 @@ import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession } from '../api';
 import type { SyncSnapshot } from '../sync/local-sync';
 import type { SyncResult } from '../sync/sync-now';
+import { FuelPriceBoard } from '../FuelPriceBoard';
 import { SyncIndicator } from '../SyncIndicator';
 import { Button, Screen, styles } from '../ui';
 
@@ -15,6 +16,8 @@ export function HomeScreen({
   onSwitchUser,
   onNeedsAttention,
   onSyncNow,
+  onPumps,
+  now,
 }: {
   device: RegisteredDevice;
   session: StaffSession;
@@ -23,6 +26,8 @@ export function HomeScreen({
   onSwitchUser: () => void;
   onNeedsAttention: () => void;
   onSyncNow: () => Promise<SyncResult>;
+  onPumps: () => void;
+  now?: () => number;
 }) {
   return (
     <Screen
@@ -30,6 +35,14 @@ export function HomeScreen({
       title={`Hello, ${session.name}`}
       subtitle={`${sync?.stationName ?? device.stationName} · ${device.deviceName}`}
     >
+      {sync ? (
+        <FuelPriceBoard
+          fuel={sync.fuel}
+          stationId={device.stationId}
+          clockOffsetMs={sync.clockOffsetMs}
+          now={now}
+        />
+      ) : null}
       <Text style={styles.note}>Your staff number is {session.staffNumber}.</Text>
       <Text style={styles.note}>
         Shifts, sales and stock come to this screen in the next releases.
@@ -40,6 +53,9 @@ export function HomeScreen({
       </Text>
       {sync ? (
         <SyncIndicator sync={sync} onSyncNow={onSyncNow} onNeedsAttention={onNeedsAttention} />
+      ) : null}
+      {session.permissions?.includes('pump.service.set') ? (
+        <Button title="Pumps" variant="secondary" onPress={onPumps} />
       ) : null}
       <Button title="Lock now" variant="secondary" onPress={onLock} />
       <Button title="Switch user" variant="secondary" onPress={onSwitchUser} />

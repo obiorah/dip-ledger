@@ -20,6 +20,8 @@ export interface StaffSession {
   mustChangePin: boolean;
   /** PLT-07: lock after this many idle minutes. */
   idleMinutes: number;
+  /** What they may do at this station; the server checks again. Missing from an older server. */
+  permissions?: readonly string[];
 }
 
 /** A refusal from the API, with its machine-readable code when it sent one. */
