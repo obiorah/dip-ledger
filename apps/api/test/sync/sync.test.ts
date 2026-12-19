@@ -288,6 +288,45 @@ describe('uploads from a registered device (DEV-05, DEV-09)', () => {
     ]);
   });
 
+  it('DEV-07 applies 72 hours of queued sales once each, with answers lost on the way', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-72h' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    // The person held their role for the whole time the device was offline.
+    await withClient(adminUrl, (admin) =>
+      admin.query(
+        `UPDATE role_assignments SET created_at = now() - interval '30 days' WHERE tenant_id = $1`,
+        [world.tenantId],
+      ),
+    );
+    // PRD pilot size: up to 600 mart sales a day, for three days.
+    const total = 600 * 3;
+    const hours72 = 72 * 3_600_000;
+    const start = Date.now() - hours72;
+    const queue = Array.from({ length: total }, (_, i) => {
+      const at = start + Math.floor((hours72 * i) / total);
+      return entry(world, {
+        id: uuidv7(at, randomBytes(10)),
+        createdAt: new Date(at).toISOString(),
+      });
+    });
+    const seen: Record<string, number> = {};
+    for (let i = 0; i < total; i += 100) {
+      const batch = queue.slice(i, i + 100);
+      // Every third answer never reaches the device, so it sends the same batch again.
+      for (let send = 0; send < (i % 300 === 0 ? 2 : 1); send++) {
+        const { status, body } = await upload(device, batch);
+        expect(status).toBe(200);
+        for (const result of body.results as { status: string }[]) {
+          seen[result.status] = (seen[result.status] ?? 0) + 1;
+        }
+      }
+    }
+    expect(seen).toEqual({ applied: total, duplicate: total / 3 });
+    const rows = await probeRows(world);
+    expect(rows).toHaveLength(total);
+    expect(new Set(rows)).toEqual(new Set(queue.map((change) => `probe.${change.opId}`)));
+  }, 180_000);
+
   it('DEV-05 applies a record once when it is re-uploaded under a new opId', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-record-once' });
     const device = await deviceClient(baseUrl, world, world.attendant);
