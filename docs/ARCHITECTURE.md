@@ -7,6 +7,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 
 - Money: `bigint` kobo. Column suffix `_kobo`. In TS use `bigint` or a branded `Kobo` type; never `number` for money.
 - Volume: `bigint` millilitres, suffix `_ml`. Other units: `bigint` thousandths of base unit, suffix `_milli`.
+- A tank's quantities (capacity, alert, dead stock, dip chart) and an item's packs and reorder levels are in
+  thousandths of the product's own unit, suffix `_milli`: for a fuel sold by the litre that is millilitres, for
+  LPG it is grams (SET-02, SET-03).
 - Meter readings: stored as entered (`numeric(14,2)` litres) and converted to ml for arithmetic.
 - Amount = qty × price, integer maths, rounded half-up to kobo once per line (`lineAmountKobo` in
   `packages/domain/src/money.ts`). Read typed amounts with `parseNaira`, `parseQuantity` and `meterReadingToMl`,
@@ -14,6 +17,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 - Time: `timestamptz` in UTC, suffix `_at`. Display in Africa/Lagos. Every record has a `trading_day` (date)
   computed from the tenant's day-start time (`tradingDayOf`, `trading-day.ts`).
 - Price in force: `priceInForce` (`prices.ts`, BR-PRC-01, 02). On a device, pass the corrected time.
+  Prices are append-only. Two prices for the same product, pack, scope and time are refused (a unique key, with
+  a clear message). Only a station price can have an end; "Return to company price" sets it to now, and the
+  company price applies after it. The end is the one thing a trigger lets change on a price.
 - No floating point in any stored value or business calculation.
 
 ## Tenancy and security rules
@@ -136,7 +142,17 @@ gauge_readings.
    the manager (DEV-09). Never drop a record silently. The manager's notice is the web back office page
    "Needs attention" (`GET /sync/attention`), read from `sync_uploads`: held and refused uploads at the stations
    where the user holds `sync.attention.view` (owner company-wide, station manager at own stations; CTO
-   decision, 18 Dec 2026). Push notifications come later.
+   decision, 18 Dec 2026). Push notifications come later. The same people decide held uploads there:
+   - `POST /sync/attention/:id/approve` applies the change through its module's handler, as its creator, with
+     the same checks as an upload except that the creator may have left or lost the role since. If it cannot be
+     applied the answer is `409 CANNOT_APPLY` and it stays held.
+   - `POST /sync/attention/:id/refuse` needs a reason. The change is never applied and stays listed
+     (`REFUSED_BY_MANAGER`).
+   - Both write an audit entry (`sync.approve`, `sync.refuse`) in the same transaction. Nobody approves their own
+     record except the owner, labelled "owner self-approved" (BR-APR-04).
+   - The device asks `POST /sync/decisions` about its held changes at every sync token: an approved one leaves its
+     list, a refused one shows the manager's reason. It also asks about every "duplicate" answer, so a refusal
+     whose first answer was lost is still listed.
 7. Business logic that the device and server both need (shift maths, wet stock, pricing, credit checks) lives in
    `packages/domain` and is imported by both. Do not duplicate formulas.
 8. Device clock (DEV-04): `POST /sync/token` takes `{deviceTime}` and answers with `serverTime`. The server
@@ -147,9 +163,18 @@ gauge_readings.
    screen beyond 5 minutes (`CLOCK_WARNING_MS`), and stamps every change's `createdAt` with
    `correctedTime(deviceNow, offset)`. Price effective times and other time-based rules use `correctedTime`
    too (BR-PRC-02).
+   DEV-10: the token request and every upload also carry `status` (`deviceStatus` in `packages/contracts`:
+   app version, battery percent, pending uploads; on an upload, those left after the batch), stored on
+   `devices` and shown on the same page. An older build that sends none leaves the last values.
    DEV-06: sync runs by itself while someone is signed in and PowerSync retries after a lost connection. The
    home screen's `SyncIndicator` shows online state, pending uploads, last full sync and "Sync now", which
    reconnects so the upload queue and the download are both tried at once.
+   Minimum app version (DEV-12, ADM-09): the app sends its version (`app.json`) as `x-app-version` on every call.
+   `min_app_versions` is platform data with effective dates, append-only; a null version ends the minimum. Until
+   the admin console has the setting, `pnpm db:min-app-version` adds the row. `POST /sync/upload` from an older
+   build, or one that sends no version, gets 426 `APP_UPDATE_REQUIRED` before anything is journaled, so the queue
+   stays on the device. `POST /sync/token` still works and returns `minimumAppVersion`, so the app can say why its
+   work waits. A removed device's last upload is exempt: it is only held, and the device wipes itself after it.
 9. Implementation (DEV-02, ADR 0003):
    - PowerSync replicates the tables in the `powersync` publication as the `powersync_replicator` role
      (REPLICATION, BYPASSRLS, SELECT on published tables only). `infra/powersync/sync-config.yaml` uses Sync

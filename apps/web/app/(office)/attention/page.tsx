@@ -3,16 +3,22 @@
 import { useEffect, useState } from 'react';
 import type { AttentionItem } from '../../../lib/api';
 import { api } from '../../../components/api-client';
-import { AttentionTable } from '../../../components/attention';
+import { AttentionTable, DecisionForm } from '../../../components/attention';
 
 /**
  * DEV-09 (CTO decision, 18 Dec 2026): uploads from station devices that the server held for a
- * manager or refused, at the stations the user manages. Nothing a device sends is dropped silently.
+ * manager or refused, at the stations the user manages. A held one is approved or refused here.
+ * Nothing a device sends is dropped silently.
  * TODO(DEV-09): push notifications to station managers come later; this page is the notice for now.
  */
 export default function AttentionPage() {
   const [items, setItems] = useState<AttentionItem[] | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [deciding, setDeciding] = useState<{
+    item: AttentionItem;
+    decision: 'approve' | 'refuse';
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -22,26 +28,73 @@ export default function AttentionPage() {
         if (live) setItems(result);
       })
       .catch((error: unknown) => {
-        if (live) setMessage(error instanceof Error ? error.message : 'Could not load the list.');
+        if (live) setMessage({ kind: 'error', text: textOf(error, 'Could not load the list.') });
       });
     return () => {
       live = false;
     };
   }, []);
 
+  const decide = async (reason: string) => {
+    if (!deciding) return;
+    const { item, decision } = deciding;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await (decision === 'approve'
+        ? api.approveHeld(item.id, reason)
+        : api.refuseHeld(item.id, reason));
+      setMessage({
+        kind: 'ok',
+        text: decision === 'approve' ? 'Approved and applied.' : 'Refused. The reason is saved.',
+      });
+    } catch (error) {
+      setMessage({ kind: 'error', text: textOf(error, 'Could not save the decision.') });
+    }
+    setDeciding(null);
+    setBusy(false);
+    // Also after a refusal: someone else may have decided it first.
+    try {
+      setItems(await api.syncAttention());
+    } catch {
+      // The message above already says what happened; the old list stays.
+    }
+  };
+
   return (
     <>
       <h1>Needs attention</h1>
       <p>
-        Records from station devices that were held for a manager or refused. The device keeps each
-        one too, with the same reason.
+        Records from station devices that were held for a manager or refused. Held records wait for
+        you to approve or refuse them.
       </p>
       {message ? (
-        <p className="error" role="status">
-          {message}
+        <p className={message.kind} role="status">
+          {message.text}
         </p>
       ) : null}
-      {items ? <AttentionTable items={items} /> : message ? null : <p>Loading…</p>}
+      {deciding ? (
+        <DecisionForm
+          key={`${deciding.item.id}-${deciding.decision}`}
+          item={deciding.item}
+          decision={deciding.decision}
+          busy={busy}
+          onSubmit={(reason) => void decide(reason)}
+          onCancel={() => setDeciding(null)}
+        />
+      ) : null}
+      {items ? (
+        <AttentionTable
+          items={items}
+          onDecide={(item, decision) => setDeciding({ item, decision })}
+        />
+      ) : message ? null : (
+        <p>Loading…</p>
+      )}
     </>
   );
+}
+
+function textOf(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
 }

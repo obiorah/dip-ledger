@@ -158,7 +158,12 @@ describe('DEV-08 what a device downloads', () => {
     const own = stations[0]!;
     const other = stations.find((s) => s.tenant_id !== own.tenant_id)!;
     const rows = await firstSync(tokenFor(own.tenant_id, [other.id]));
-    expect(rows.map((r) => r.id)).toEqual([own.tenant_id]);
+    // The business's own company-wide rows still come; nothing of any station, and nothing of the other.
+    expect(rows.filter((r) => r.table === 'stations' || r.data.station_id)).toEqual([]);
+    expect(rows.filter((r) => r.table === 'tenants').map((r) => r.id)).toEqual([own.tenant_id]);
+    for (const row of rows) {
+      if (row.table !== 'tenants') expect(row.data.tenant_id, row.table).toBe(own.tenant_id);
+    }
   });
 
   it('DEV-08 refuses a device without a valid, current token', async () => {
@@ -179,14 +184,14 @@ describe('DEV-08 what a device downloads', () => {
     }
   });
 
-  // TODO(DEV-08): the catalogue, prices, tanks and pumps come with SET-01 to SET-14. The seed must
-  // then hold a pilot-sized station (SET-08 expects 3,000 mart items), so this measures that.
+  // The first demo station is pilot-sized: 3,000 mart items with prices (SET-08).
   it('DEV-08 completes a first sync within 3 minutes at 1 Mbps', async () => {
     const station = stations[0]!;
     const before = link.received();
     const started = Date.now();
     const rows = await firstSync(tokenFor(station.tenant_id, [station.id]));
     const took = Date.now() - started;
+    expect(rows.filter((r) => r.table === 'products').length).toBeGreaterThanOrEqual(3000);
     console.log(`First sync: ${rows.length} rows, ${link.received() - before} bytes, ${took} ms`);
     expect(took).toBeLessThan(FIRST_SYNC_LIMIT_MS);
   });

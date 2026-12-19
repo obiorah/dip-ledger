@@ -9,7 +9,10 @@ const TOKEN: SyncToken = {
   expiresAt: '2026-12-18T10:12:00.000Z',
   features: {},
   serverTime: '2026-12-18T10:07:00.200Z',
+  minimumAppVersion: null,
 };
+
+const STATUS = { appVersion: '0.1.0', batteryPercent: 80, pendingUploads: 3 };
 
 describe('DEV-04 device clock', () => {
   it('DEV-04 sends the device clock with every token request and works out the offset', async () => {
@@ -17,8 +20,8 @@ describe('DEV-04 device clock', () => {
     const api = { syncToken } as unknown as StationApi;
     // The device asks at 10:00:00.000 by its own clock and has the answer 400 ms later.
     const ticks = [Date.parse('2026-12-18T10:00:00.000Z'), Date.parse('2026-12-18T10:00:00.400Z')];
-    const result = await fetchTokenAndClock(api, 'session-1', () => ticks.shift()!);
-    expect(syncToken).toHaveBeenCalledWith('session-1', '2026-12-18T10:00:00.000Z');
+    const result = await fetchTokenAndClock(api, 'session-1', STATUS, () => ticks.shift()!);
+    expect(syncToken).toHaveBeenCalledWith('session-1', '2026-12-18T10:00:00.000Z', STATUS);
     expect(result.token).toBe(TOKEN);
     expect(result.clockOffsetMs).toBe(7 * 60_000);
   });

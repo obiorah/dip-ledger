@@ -45,7 +45,8 @@ To run the station app on its own, with Expo's keyboard shortcuts: `pnpm --filte
 To run it on an Android phone over USB (adb reverse, the EAS development build, screenshots), see
 [docs/station-device.md](docs/station-device.md).
 
-`pnpm db:seed` creates two demo businesses, Sunrise Fuels and Harbour Petroleum, and prints their logins. The
+`pnpm db:seed` creates two demo businesses, Sunrise Fuels and Harbour Petroleum, with stations, tanks, pumps,
+fuel prices and (Sunrise) 3,000 mart items, and prints their logins. The
 password for every demo login is `dipledger-demo`. It also prints the device header and the staff PINs for trying
 PIN sign-in. Sign in through the API:
 
@@ -61,17 +62,18 @@ that `.env.example` has.
 
 ## Commands
 
-| Command                          | What it does                                    |
-| -------------------------------- | ----------------------------------------------- |
-| `pnpm lint`, `typecheck`, `test` | Checks every package (CI runs these on each PR) |
-| `pnpm format`                    | Formats the code; CI runs `pnpm format:check`   |
-| `pnpm build`                     | Builds every package except the Android app     |
-| `pnpm turbo test --filter api`   | Runs one task for one package                   |
-| `pnpm infra:down`                | Stops the local stack and keeps its data        |
-| `pnpm infra:ps`, `infra:logs`    | Shows the local stack's status or logs          |
-| `pnpm db:generate`               | Writes a SQL migration from the Drizzle schema  |
-| `pnpm db:migrate`                | Creates the database roles, applies migrations  |
-| `pnpm db:check-rls`              | Fails if a tenant table lacks forced RLS        |
+| Command                          | What it does                                                                                                                |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm lint`, `typecheck`, `test` | Checks every package (CI runs these on each PR)                                                                             |
+| `pnpm format`                    | Formats the code; CI runs `pnpm format:check`                                                                               |
+| `pnpm build`                     | Builds every package except the Android app                                                                                 |
+| `pnpm turbo test --filter api`   | Runs one task for one package                                                                                               |
+| `pnpm infra:down`                | Stops the local stack and keeps its data                                                                                    |
+| `pnpm infra:ps`, `infra:logs`    | Shows the local stack's status or logs                                                                                      |
+| `pnpm db:generate`               | Writes a SQL migration from the Drizzle schema                                                                              |
+| `pnpm db:migrate`                | Creates the database roles, applies migrations                                                                              |
+| `pnpm db:check-rls`              | Fails if a tenant table lacks forced RLS                                                                                    |
+| `pnpm db:min-app-version`        | Sets the oldest station app version that may upload (DEV-12): `pnpm db:min-app-version 0.2.0 "reason"`, or `none` to end it |
 
 ## MinIO
 

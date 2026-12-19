@@ -1,10 +1,15 @@
 import {
+  APP_UPDATE_REQUIRED,
+  APP_VERSION_HEADER,
   DEVICE_REVOKED,
+  type DeviceStatus,
   type RegisteredDevice,
+  type SyncDecisions,
   type SyncToken,
   type SyncUploadEntry,
   type SyncUploadResponse,
 } from '@dip-ledger/contracts';
+import { APP_VERSION } from './app-version';
 
 // The station app's calls to the API (DEV-01, PLT-05, PLT-06). Every URL comes from configuration.
 
@@ -21,6 +26,8 @@ export interface StaffSession {
   mustChangePin: boolean;
   /** PLT-07: lock after this many idle minutes. */
   idleMinutes: number;
+  /** What they may do at this station; the server checks again. Missing from an older server. */
+  permissions?: readonly string[];
 }
 
 /** A refusal from the API, with its machine-readable code when it sent one. */
@@ -29,6 +36,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string | null,
     message: string,
+    /** DEV-12: with APP_UPDATE_REQUIRED, the oldest version that may upload. */
+    readonly minimumAppVersion: string | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -79,8 +88,11 @@ export interface StationApi {
   changePin(token: string, currentPin: string, newPin: string): Promise<void>;
   signOut(token: string): Promise<void>;
   /** DEV-02: a PowerSync token for the signed-in staff member, with the plan's features. */
-  /** DEV-04: `deviceTime` is the device clock when it asked, for the server to record its offset. */
-  syncToken(token: string, deviceTime?: string): Promise<SyncToken>;
+  /**
+   * DEV-04: `deviceTime` is the device clock when it asked, for the server to record its offset.
+   * DEV-10: `status` is shown to the manager on the web.
+   */
+  syncToken(token: string, deviceTime?: string, status?: DeviceStatus): Promise<SyncToken>;
   /**
    * DEV-03 / DEV-05: uploads queued changes as the signed-in staff member, or, with only the device
    * credential, a removed device's last upload (DEV-02).
@@ -88,7 +100,10 @@ export interface StationApi {
   syncUpload(
     auth: { token: string } | { credential: string },
     entries: SyncUploadEntry[],
+    status?: DeviceStatus,
   ): Promise<SyncUploadResponse>;
+  /** DEV-09: what managers decided about changes of this device that the server held. */
+  syncDecisions(token: string, opIds: string[]): Promise<SyncDecisions>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -112,7 +127,11 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
     const exchange = async () => {
       const response = await fetchImpl(new URL(path, baseUrl).toString(), {
         method: 'POST',
-        headers: { 'content-type': 'application/json', ...headers },
+        headers: {
+          'content-type': 'application/json',
+          [APP_VERSION_HEADER]: APP_VERSION,
+          ...headers,
+        },
         body: JSON.stringify(body),
         signal: abort.signal,
       });
@@ -134,11 +153,16 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
       if (answer.ok) throw new NetworkError();
     }
     if (answer.ok) return payload as T;
-    const { code, message } = (payload ?? {}) as { code?: unknown; message?: unknown };
+    const { code, message, minimumAppVersion } = (payload ?? {}) as {
+      code?: unknown;
+      message?: unknown;
+      minimumAppVersion?: unknown;
+    };
     throw new ApiError(
       answer.status,
       typeof code === 'string' ? code : null,
       typeof message === 'string' ? message : `Request failed (${answer.status})`,
+      typeof minimumAppVersion === 'string' ? minimumAppVersion : null,
     );
   };
 
@@ -163,17 +187,17 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
         { authorization: `Bearer ${token}` },
       );
     },
-    syncToken: (token, deviceTime) =>
-      call<SyncToken>('/sync/token', deviceTime ? { deviceTime } : {}, {
-        authorization: `Bearer ${token}`,
-      }),
-    async syncUpload(auth, entries) {
+    syncToken: (token, deviceTime, status) =>
+      call<SyncToken>('/sync/token', { deviceTime, status }, { authorization: `Bearer ${token}` }),
+    async syncUpload(auth, entries, status) {
       const headers: Record<string, string> =
         'token' in auth
           ? { authorization: `Bearer ${auth.token}` }
           : { 'x-device-credential': auth.credential };
-      return call<SyncUploadResponse>('/sync/upload', { entries }, headers);
+      return call<SyncUploadResponse>('/sync/upload', { entries, status }, headers);
     },
+    syncDecisions: (token, opIds) =>
+      call<SyncDecisions>('/sync/decisions', { opIds }, { authorization: `Bearer ${token}` }),
     async signOut(token) {
       // Best effort: the session also ends on the server after 12 hours.
       try {
@@ -205,6 +229,13 @@ export function watchForRevocation(api: StationApi, onRevoked: () => void): Stat
     };
   }
   return watched as unknown as StationApi;
+}
+
+/** DEV-12: the oldest version that may upload, when this error says this build is older; else null. */
+export function updateRequiredBy(error: unknown): string | null {
+  return error instanceof ApiError && error.code === APP_UPDATE_REQUIRED
+    ? error.minimumAppVersion
+    : null;
 }
 
 /**
@@ -270,9 +301,11 @@ export function watchSyncRefusals(
   };
   return {
     ...api,
-    syncToken: (token, deviceTime) => watched(token, api.syncToken(token, deviceTime)),
-    syncUpload: (auth, entries) =>
-      watched('token' in auth ? auth.token : null, api.syncUpload(auth, entries)),
+    // Every argument is passed on: a later one (DEV-10 status) must not be lost here.
+    syncToken: (...args) => watched(args[0], api.syncToken(...args)),
+    syncUpload: (...args) =>
+      watched('token' in args[0] ? args[0].token : null, api.syncUpload(...args)),
+    syncDecisions: (...args) => watched(args[0], api.syncDecisions(...args)),
   };
 }
 

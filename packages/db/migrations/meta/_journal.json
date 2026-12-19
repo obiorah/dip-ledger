@@ -92,6 +92,27 @@
       "when": 1797666823666,
       "tag": "0012_ai_addon_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797676174228,
+      "tag": "0013_device_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797692961095,
+      "tag": "0014_min_app_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797693422406,
+      "tag": "0015_station_setup",
+      "breakpoints": true
     }
   ]
 }
