@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { lineAmountKobo, quantityForAmount } from './money.js';
+import type { PriceRecord } from './prices.js';
+import { SHIFT_EXAMPLES, workShiftExample } from './shift-examples.js';
+import {
+  cardDifference,
+  countedCashKobo,
+  hasRepeatedShortages,
+  nozzleResult,
+  priceSegments,
+  shiftTotals,
+} from './shifts.js';
+
+describe('shift maths (BR-SHF)', () => {
+  it('SHF-16 has at least 30 worked examples, each with its own name', () => {
+    expect(new Set(SHIFT_EXAMPLES.map(({ name }) => name)).size).toBe(SHIFT_EXAMPLES.length);
+    expect(SHIFT_EXAMPLES.length).toBeGreaterThanOrEqual(30);
+  });
+
+  it.each(SHIFT_EXAMPLES)('SHF-16 worked example: $name', (example) => {
+    const { actual, expected } = workShiftExample(example);
+    expect(actual).toEqual(expected);
+  });
+
+  const at = (iso: string) => new Date(iso);
+  const price = (priceKobo: bigint, effectiveAt: string, more: Partial<PriceRecord> = {}) => ({
+    productId: 'PMS',
+    stationId: null,
+    priceKobo,
+    effectiveAt: at(effectiveAt),
+    ...more,
+  });
+  const segments = (prices: PriceRecord[], closed = '2026-12-28T13:00:00Z') =>
+    priceSegments(prices, 'PMS', 'ikeja', at('2026-12-28T05:00:00Z'), at(closed));
+
+  it('BR-SHF-05 splits a shift at each price change, station prices and their ends included', () => {
+    const prices = [
+      price(86_500n, '2026-12-01T05:00:00Z'),
+      price(87_000n, '2026-12-28T08:00:00Z', {
+        stationId: 'ikeja',
+        endsAt: at('2026-12-28T10:00:00Z'),
+      }),
+      price(99_900n, '2026-12-28T09:00:00Z', { stationId: 'lekki' }),
+    ];
+    expect(segments(prices)).toEqual([
+      { from: at('2026-12-28T05:00:00Z'), priceKobo: 86_500n },
+      { from: at('2026-12-28T08:00:00Z'), priceKobo: 87_000n },
+      { from: at('2026-12-28T10:00:00Z'), priceKobo: 86_500n },
+    ]);
+    // A change at the moment of closing, or after it, is the next shift's.
+    expect(segments(prices, '2026-12-28T08:00:00Z')).toHaveLength(1);
+  });
+
+  it('BR-SHF-04 has no value to give when the product had no price', () => {
+    expect(segments([])).toBeNull();
+    expect(segments([price(86_500n, '2026-12-28T08:00:00Z')])).toBeNull();
+  });
+
+  it('SHF-09 names every nozzle that stops the shift from closing', () => {
+    const now = at('2026-12-28T05:00:00Z');
+    const later = at('2026-12-28T08:00:00Z');
+    const one = { from: now, priceKobo: 86_500n };
+    const nozzle = { opening: 1_000_000n, closing: 1_500_000n, segments: [one] };
+    expect(
+      shiftTotals(
+        [
+          { ...nozzle, nozzleId: 'a', closing: 999_990n },
+          { ...nozzle, nozzleId: 'b' },
+          { ...nozzle, nozzleId: 'c', segments: [one, { from: later, priceKobo: 90_000n }] },
+        ],
+        { cardKobo: 0n, transferKobo: 0n },
+      ),
+    ).toEqual({
+      problems: [
+        { code: 'METER_WENT_DOWN', nozzleId: 'a' },
+        { code: 'INTERIM_READING_MISSING', nozzleId: 'c', effectiveAt: later },
+      ],
+    });
+  });
+
+  it('SHF-15 gives what the report shows for each price', () => {
+    const from = at('2026-12-28T05:00:00Z');
+    const outcome = nozzleResult({
+      nozzleId: 'a',
+      opening: 1_000_000n,
+      closing: 1_520_000n,
+      segments: [{ from, priceKobo: 86_500n }],
+      pumpTests: [{ at: at('2026-12-28T06:00:00Z'), returned: 20_000n }],
+    });
+    const part = { returned: 20_000n, sold: 500_000n, valueKobo: 43_250_000n };
+    expect(outcome).toEqual({
+      result: {
+        nozzleId: 'a',
+        ...part,
+        segments: [{ from, priceKobo: 86_500n, metered: 520_000n, ...part, estimated: false }],
+      },
+    });
+  });
+
+  it('BR-SHF-09 compares terminal totals with card sales, and alerts above ₦500', () => {
+    expect(cardDifference([60_000_00n, 40_000_00n], 100_000_00n)).toEqual({
+      differenceKobo: 0n,
+      alert: false,
+    });
+    expect(cardDifference([100_500_00n], 100_000_00n).alert).toBe(false);
+    expect(cardDifference([100_500_01n], 100_000_00n).alert).toBe(true);
+    expect(cardDifference([], 500_01n)).toEqual({ differenceKobo: -500_01n, alert: true });
+  });
+
+  it('SHF-10 adds up a count of notes and coins', () => {
+    expect(countedCashKobo({ 1000: 12, 500: 3, 200: 4, 50: 1, 5: 2 }, 30_50n)).toBe(14_390_50n);
+    expect(countedCashKobo({}, 0n)).toBe(0n);
+  });
+
+  it('SHF-14 finds 3 shortages in the last 7 shifts', () => {
+    expect(hasRepeatedShortages([-1n, 0n, -5n, 100n, 0n, 0n, -2n])).toBe(true);
+    expect(hasRepeatedShortages([-1n, 0n, -5n, 100n, 0n, 0n, 2n, -2n])).toBe(false);
+    expect(hasRepeatedShortages([-1n, -5n])).toBe(false);
+  });
+
+  it('SHF-03 works out litres from the amount paid, rounded once', () => {
+    expect(quantityForAmount(5_000_00n, 865_00n)).toBe(5_780n);
+    expect(quantityForAmount(865_00n, 865_00n)).toBe(1_000n);
+    expect(lineAmountKobo(quantityForAmount(4_325_00n, 865_00n), 865_00n)).toBe(4_325_00n);
+    expect(() => quantityForAmount(1n, 0n)).toThrow(RangeError);
+  });
+});
