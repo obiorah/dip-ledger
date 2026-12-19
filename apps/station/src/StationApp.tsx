@@ -184,6 +184,7 @@ export function StationApp({
             sync={local ? sync : null}
             onLock={lock}
             onSwitchUser={() => signOut(phase.device, phase.session)}
+            onSyncNow={async () => (local ? local.syncNow() : 'failed')}
             onNeedsAttention={() => setPhase({ ...phase, kind: 'attention' })}
           />
         );
