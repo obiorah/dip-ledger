@@ -21,7 +21,9 @@ export function SyncIndicator({
   onNeedsAttention: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  /** The last sync time when "Sync now" failed: a later sync, also an automatic one, clears it. */
+  const [failedSince, setFailedSince] = useState<{ lastSyncedAt: string | null } | null>(null);
+  const lastSyncedAt = useRef(sync.lastSyncedAt);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -30,13 +32,17 @@ export function SyncIndicator({
     };
   }, []);
 
+  useEffect(() => {
+    lastSyncedAt.current = sync.lastSyncedAt;
+  }, [sync.lastSyncedAt]);
+
   const syncNow = async () => {
     setBusy(true);
-    setFailed(false);
+    setFailedSince(null);
     const result = await onSyncNow().catch((): SyncResult => 'failed');
     if (!live.current) return;
     setBusy(false);
-    setFailed(result === 'failed');
+    if (result === 'failed') setFailedSince({ lastSyncedAt: lastSyncedAt.current });
   };
 
   const clock = clockWarning(sync.clockOffsetMs);
@@ -61,7 +67,7 @@ export function SyncIndicator({
           : `${sync.pending} change${sync.pending === 1 ? '' : 's'} waiting to upload.`}
       </Text>
       <ErrorText>
-        {failed && !busy
+        {failedSince?.lastSyncedAt === sync.lastSyncedAt && !busy
           ? 'Could not sync. Your work is saved on this device and uploads by itself when there is a connection.'
           : null}
       </ErrorText>

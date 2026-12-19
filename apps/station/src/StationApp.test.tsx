@@ -402,6 +402,13 @@ describe('DEV-03 the on-device database', () => {
       /Could not sync.*saved on this device/,
     );
     expect(screen.getByText('1 change waiting to upload.')).toBeTruthy();
+
+    // Automatic sync gets through later: the message goes by itself.
+    await act(async () =>
+      local.set({ connected: true, pending: 0, lastSyncedAt: '2026-12-19T09:00:00.000Z' }),
+    );
+    expect(screen.getByText('Online')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('DEV-04 warns on the home screen when the device clock is more than five minutes out', async () => {

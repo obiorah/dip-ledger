@@ -14,6 +14,7 @@ import type { LocalSync, SyncSnapshot } from './local-sync';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
 import { newId } from './ids';
+import { inOrder } from './in-order';
 import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-now';
 import {
   attentionFrom,
@@ -168,11 +169,11 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     const check = watchSyncAttempt(Date.now());
     let result: SyncResult | null = null;
     await db.disconnect();
-    // Signed out while disconnecting: do not connect again.
-    if (signal.aborted) return 'failed';
+    // Signed out while disconnecting: do not connect again. After a timeout it must still connect, or
+    // automatic sync would stay off.
+    if (!session) return 'failed';
     const ended = db.waitForStatus((status) => (result = check(status)) !== null, signal);
-    await db.connect(connector);
-    await ended;
+    await Promise.race([ended, db.connect(connector).then(() => ended)]);
     return result ?? 'failed';
   };
 
@@ -224,7 +225,11 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       if (syncing) return syncing.result;
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), SYNC_NOW_TIMEOUT_MS);
-      const result = reconnectAndWait(abort.signal)
+      // The limit holds even while a request hangs: connecting carries on behind it.
+      const stopped = new Promise<SyncResult>((resolve) =>
+        abort.signal.addEventListener('abort', () => resolve('failed'), { once: true }),
+      );
+      const result = Promise.race([reconnectAndWait(abort.signal), stopped])
         .catch((): SyncResult => 'failed')
         .finally(() => {
           clearTimeout(timer);
@@ -272,12 +277,12 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     },
     watch(onChange) {
       let live = true;
-      const emit = () => {
-        void read().then(
-          (snapshot) => live && onChange(snapshot),
-          () => live && onChange(EMPTY_SNAPSHOT),
-        );
-      };
+      const emit = inOrder(
+        () => read().catch(() => EMPTY_SNAPSHOT),
+        (snapshot) => {
+          if (live) onChange(snapshot);
+        },
+      );
       emit();
       const stopStatus = db.registerListener({ statusChanged: emit });
       const abort = new AbortController();
