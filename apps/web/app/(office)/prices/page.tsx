@@ -10,7 +10,13 @@ import type {
 } from '../../../lib/setup';
 import { lagosInstant } from '../../../lib/time';
 import { api } from '../../../components/api-client';
-import { PriceHistoryTable, PriceTable } from '../../../components/prices';
+import {
+  PriceHistoryTable,
+  PriceTable,
+  ReturnDialog,
+  ScheduledPrices,
+  type ReturnTarget,
+} from '../../../components/prices';
 import { Outcome, saveFile, useData, type Act } from '../../../components/useData';
 
 const TABS = [
@@ -50,19 +56,40 @@ export default function PricesPage() {
 function Prices({ productId }: { productId?: string }) {
   const fetcher = useCallback(() => api.prices(productId), [productId]);
   const { data, act, message } = useData(fetcher);
+  const [returning, setReturning] = useState<ReturnTarget | null>(null);
+  const returnToCompany = ({ label, scheduled, productId, unitId, stationId }: ReturnTarget) => {
+    setReturning(null);
+    void act(
+      () =>
+        api.returnToCompanyPrice({
+          productId,
+          unitId,
+          stationId,
+          scheduledIds: scheduled.map((price) => price.id),
+        }),
+      `${label} is on the company price.`,
+    );
+  };
   return (
     <>
       <Outcome message={message} />
       {data ? (
-        <PriceTable
-          current={data}
-          onReturn={(target) => {
-            if (!window.confirm(`End the station price of ${target.label} now?`)) return;
-            void act(
-              () => api.returnToCompanyPrice(target.productId, target.unitId, target.stationId),
-              `${target.label} is back on the company price.`,
-            );
-          }}
+        <>
+          <PriceTable current={data} onReturn={setReturning} />
+          <ScheduledPrices
+            current={data}
+            onCancel={(id, label) => {
+              if (window.confirm(`Cancel this scheduled price? ${label}`))
+                void act(() => api.cancelPrice(id), 'Scheduled price cancelled.');
+            }}
+          />
+        </>
+      ) : null}
+      {returning ? (
+        <ReturnDialog
+          target={returning}
+          onConfirm={() => returnToCompany(returning)}
+          onClose={() => setReturning(null)}
         />
       ) : null}
       {data?.maySet && data.products.length > 0 ? <SetPriceForm current={data} act={act} /> : null}

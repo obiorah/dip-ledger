@@ -18,8 +18,10 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   computed from the tenant's day-start time (`tradingDayOf`, `trading-day.ts`).
 - Price in force: `priceInForce` (`prices.ts`, BR-PRC-01, 02). On a device, pass the corrected time.
   Prices are append-only. Two prices for the same product, pack, scope and time are refused (a unique key, with
-  a clear message). Only a station price can have an end; "Return to company price" sets it to now, and the
-  company price applies after it. The end is the one thing a trigger lets change on a price.
+  a clear message). Only a station price can have an end. A price that has not started can be cancelled, by
+  whom and when; a correction is a cancel plus a new price. "Return to company price" ends the station's price
+  now and cancels its scheduled ones, after the person confirms the list. The end and the cancellation are the
+  only things a trigger lets change on a price. Cancelled prices stay in the history and never reach a device.
 - No floating point in any stored value or business calculation.
 
 ## Tenancy and security rules

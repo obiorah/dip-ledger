@@ -79,7 +79,9 @@ export class PricesService {
         ? await tx
             .select()
             .from(prices)
-            .where(and(inArray(prices.productId, ids), priceScope(auth)))
+            .where(
+              and(inArray(prices.productId, ids), isNull(prices.cancelledAt), priceScope(auth)),
+            )
             .orderBy(asc(prices.effectiveAt))
         : [];
       const where = stationsWithPermission(auth.assignments, 'station.setup');
@@ -164,6 +166,7 @@ export class PricesService {
               ? inArray(prices.stationId, input.stationIds)
               : isNull(prices.stationId),
             eq(prices.effectiveAt, effectiveAt),
+            isNull(prices.cancelledAt),
           ),
         );
       if (ties.length > 0) {
@@ -213,8 +216,28 @@ export class PricesService {
   }
 
   /**
-   * SET-10 (CTO decision, 19 Dec 2026): ends the station's own price now, so the company price applies.
-   * A station price already set to start later still starts then.
+   * SET-10 (CTO decision, 19 Dec 2026): a scheduled price can be cancelled before it starts. Correcting
+   * one is cancelling it and setting another.
+   * TODO(PRD-GAP): may a station manager cancel one scheduled price of their station on its own? Until
+   * that is answered only someone who sets prices may; a manager's "Return to company price" cancels all.
+   */
+  cancel(auth: TenantAuth, id: string) {
+    return this.change(auth, async (tx) => {
+      const [price] = await tx.select().from(prices).where(eq(prices.id, id)).for('update');
+      if (!price) throw new NotFoundException('No such price');
+      await this.pricedProduct(tx, price.productId, price.unitId);
+      if (price.cancelledAt) refuse('PRICE_CANCELLED', 'This price is already cancelled.');
+      const now = new Date();
+      if (price.effectiveAt <= now)
+        refuse('PRICE_STARTED', 'This price has already started, so it can’t be cancelled.');
+      await this.cancelScheduled(tx, auth, [price], now);
+    });
+  }
+
+  /**
+   * SET-10 (CTO decisions, 19 Dec 2026): ends the station's own price now and cancels its scheduled ones,
+   * so the company price applies and stays. The person confirms a list of the scheduled prices first; if
+   * it no longer matches, nothing changes and they look again.
    */
   returnToCompanyPrice(auth: TenantAuth, input: Out<typeof returnToCompanyPriceInput>) {
     assertInScope(auth, 'price.station.end', input.stationId);
@@ -223,27 +246,39 @@ export class PricesService {
       const now = new Date();
       const all = await this.pricesOf(tx, input.productId, true);
       const current = priceInForce(all, input.productId, input.stationId, now, input.unitId);
-      if (!current || current.stationId === null)
+      const own = current?.stationId ? current : null;
+      const scheduled = all.filter(
+        (price) =>
+          price.stationId === input.stationId &&
+          price.unitId === input.unitId &&
+          price.effectiveAt > now,
+      );
+      if (!own && scheduled.length === 0)
         refuse('NO_STATION_PRICE', 'This station is already on the company price.');
       const company = priceInForce(all, input.productId, null, now, input.unitId);
       if (!company)
         refuse('NO_COMPANY_PRICE', 'There is no company price to return to. Set one first.');
-      await tx
-        .update(prices)
-        .set({ endsAt: now, endedBy: auth.userId })
-        .where(eq(prices.id, current.id));
-      await this.audit.record(tx, actorOf(auth), {
-        action: 'price.return_to_company',
-        entityType: 'product',
-        entityId: input.productId,
-        stationId: input.stationId,
-        before: plain({
-          priceId: current.id,
-          priceKobo: current.priceKobo,
-          endsAt: current.endsAt,
-        }),
-        after: plain({ priceId: company.id, priceKobo: company.priceKobo, endsAt: now }),
-      });
+      const agreed = new Set(input.scheduledIds);
+      if (agreed.size !== scheduled.length || scheduled.some((price) => !agreed.has(price.id)))
+        refuse(
+          'SCHEDULED_PRICES_CHANGED',
+          'The station’s scheduled prices are not the ones you confirmed. Check the list and try again.',
+        );
+      if (own) {
+        await tx
+          .update(prices)
+          .set({ endsAt: now, endedBy: auth.userId })
+          .where(eq(prices.id, own.id));
+        await this.audit.record(tx, actorOf(auth), {
+          action: 'price.return_to_company',
+          entityType: 'product',
+          entityId: input.productId,
+          stationId: input.stationId,
+          before: plain({ priceId: own.id, priceKobo: own.priceKobo, endsAt: own.endsAt }),
+          after: plain({ priceId: company.id, priceKobo: company.priceKobo, endsAt: now }),
+        });
+      }
+      await this.cancelScheduled(tx, auth, scheduled, now);
       return plain({ priceKobo: company.priceKobo });
     });
   }
@@ -275,7 +310,7 @@ export class PricesService {
       ).filter((price) => product.has(price.productId));
       // The old price is worked out among the prices of the same product only.
       const byProduct = new Map<string, PriceRow[]>();
-      for (const price of rows) {
+      for (const price of rows.filter((one) => !one.cancelledAt)) {
         const group = byProduct.get(price.productId);
         if (group) group.push(price);
         else byProduct.set(price.productId, [price]);
@@ -305,7 +340,9 @@ export class PricesService {
       );
       const people = [
         ...new Set(
-          shown.flatMap((price) => [price.setBy, price.endedBy]).filter((id) => id !== null),
+          shown
+            .flatMap((price) => [price.setBy, price.endedBy, price.cancelledBy])
+            .filter((id) => id !== null),
         ),
       ];
       const userNames = new Map(
@@ -328,13 +365,16 @@ export class PricesService {
           /** null = the company price. */
           station: price.stationId ? (stationNames.get(price.stationId) ?? '') : null,
           oldPriceKobo:
-            replacedPrice(byProduct.get(price.productId)!, price)?.priceKobo.toString() ?? null,
+            replacedPrice(byProduct.get(price.productId) ?? [], price)?.priceKobo.toString() ??
+            null,
           priceKobo: price.priceKobo.toString(),
           effectiveAt: price.effectiveAt.toISOString(),
           setBy: userNames.get(price.setBy) ?? '',
           setAt: price.setAt.toISOString(),
           endsAt: price.endsAt?.toISOString() ?? null,
           endedBy: price.endedBy ? (userNames.get(price.endedBy) ?? '') : null,
+          cancelledAt: price.cancelledAt?.toISOString() ?? null,
+          cancelledBy: price.cancelledBy ? (userNames.get(price.cancelledBy) ?? '') : null,
         })),
       };
     });
@@ -359,8 +399,35 @@ export class PricesService {
     return product;
   }
 
+  private async cancelScheduled(tx: TenantTx, auth: TenantAuth, rows: PriceRow[], now: Date) {
+    for (const price of rows) {
+      await tx
+        .update(prices)
+        .set({ cancelledAt: now, cancelledBy: auth.userId })
+        .where(eq(prices.id, price.id));
+      await this.audit.record(tx, actorOf(auth), {
+        action: 'price.cancel',
+        entityType: 'product',
+        entityId: price.productId,
+        stationId: price.stationId,
+        before: plain({
+          priceId: price.id,
+          unitId: price.unitId,
+          priceKobo: price.priceKobo,
+          effectiveAt: price.effectiveAt,
+          endsAt: price.endsAt,
+        }),
+        after: plain({ priceId: price.id, cancelledAt: now }),
+      });
+    }
+  }
+
+  /** A product's prices, without the cancelled ones. */
   private pricesOf(tx: TenantTx, productId: string, lock = false): Promise<PriceRow[]> {
-    const query = tx.select().from(prices).where(eq(prices.productId, productId));
+    const query = tx
+      .select()
+      .from(prices)
+      .where(and(eq(prices.productId, productId), isNull(prices.cancelledAt)));
     return lock ? query.for('update') : query;
   }
 
@@ -403,6 +470,8 @@ export function historyCsv(changes: PriceChange[]): string {
       'Set at (Lagos time)',
       'Ends (Lagos time)',
       'End set by',
+      'Cancelled (Lagos time)',
+      'Cancelled by',
     ],
     ...changes.map((change) => [
       change.product,
@@ -415,6 +484,8 @@ export function historyCsv(changes: PriceChange[]): string {
       time(change.setAt),
       time(change.endsAt),
       change.endedBy ?? '',
+      time(change.cancelledAt),
+      change.cancelledBy ?? '',
     ]),
   ];
   // The mark at the start makes Excel read it as UTF-8.
