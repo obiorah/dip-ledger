@@ -6,7 +6,14 @@
 import type { INestApplication } from '@nestjs/common';
 import { hashPin } from '@dip-ledger/db';
 import { withClient } from '@dip-ledger/db/testing';
-import { client, deviceSignIn, leaks, type ApiClient, type World } from '../support/world.js';
+import {
+  client,
+  deviceSignIn,
+  leaks,
+  signIn,
+  type ApiClient,
+  type World,
+} from '../support/world.js';
 
 export interface TwoTenants {
   app: INestApplication;
@@ -570,7 +577,8 @@ export const ROUTES: Record<string, RouteEntry> = {
 
   'GET /sync/attention': {
     access: 'tenant',
-    // B has a refused upload; A's owner sees none of it.
+    // B has a refused upload; neither of A's sync.attention.view holders (the owner company-wide,
+    // the station manager at A's station) sees any of it.
     crossTenant: async (env) => {
       await withClient(env.adminUrl, (admin) =>
         admin.query(
@@ -586,7 +594,11 @@ export const ROUTES: Record<string, RouteEntry> = {
           ],
         ),
       );
-      return clean(await env.ownerA.get('/sync/attention'), env.b, 'GET /sync/attention');
+      const managerA = await signIn(env.baseUrl, env.a.manager.email, env.a.tenantId);
+      return [
+        ...(await clean(await env.ownerA.get('/sync/attention'), env.b, 'GET /sync/attention')),
+        ...(await clean(await managerA.get('/sync/attention'), env.b, 'GET /sync/attention (mgr)')),
+      ];
     },
   },
 

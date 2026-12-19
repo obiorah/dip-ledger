@@ -130,11 +130,13 @@ gauge_readings.
 6. Rejected uploads are kept on the device in a "needs attention" list with the server's reason and reported to
    the manager (DEV-09). Never drop a record silently. The manager's notice is the web back office page
    "Needs attention" (`GET /sync/attention`), read from `sync_uploads`: held and refused uploads at the stations
-   where the user holds `device.register` (CTO decision, 18 Dec 2026). Push notifications come later.
+   where the user holds `sync.attention.view` (owner company-wide, station manager at own stations; CTO
+   decision, 18 Dec 2026). Push notifications come later.
 7. Business logic that the device and server both need (shift maths, wet stock, pricing, credit checks) lives in
    `packages/domain` and is imported by both. Do not duplicate formulas.
 8. Device clock (DEV-04): `POST /sync/token` takes `{deviceTime}` and answers with `serverTime`. The server
-   stores `devices.last_synced_at` (also touched by uploads) and `devices.clock_offset_ms` (server minus device),
+   stores `devices.last_synced_at` (touched only by a token fetch or an upload, not by downloads or other
+   requests; accepted by the CTO, 18 Dec 2026) and `devices.clock_offset_ms` (server minus device),
    shown on the web Devices page (DEV-S3). The app works out its own offset from the round-trip midpoint
    (`clockOffsetMs` in `packages/domain`), keeps it in the local-only `device_clock` table, warns on the home
    screen beyond 5 minutes (`CLOCK_WARNING_MS`), and stamps every change's `createdAt` with
