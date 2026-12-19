@@ -1,0 +1,650 @@
+// SHF-07, SHF-09 to SHF-12, BR-SHF-06 to BR-SHF-08, BR-SHF-11: closing a shift, its cash and its variance.
+import { randomBytes } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import type { ShiftApproval } from '@dip-ledger/contracts';
+import { withClient } from '@dip-ledger/db/testing';
+import { uuidv7 } from '@dip-ledger/domain';
+import {
+  bootApp,
+  createWorld,
+  deviceClient,
+  signIn,
+  type ApiClient,
+  type Person,
+  type World,
+} from '../support/world.js';
+
+let app: INestApplication;
+let baseUrl: string;
+let adminUrl: string;
+let world: World;
+let owner: ApiClient;
+let managerWeb: ApiClient;
+let attendant: ApiClient;
+let manager: ApiClient;
+let nozzleA: string;
+let nozzleB: string;
+let pms: string;
+
+const MINUTE = 60_000;
+const start = Date.now() - 60 * MINUTE;
+const at = (minutes: number) => new Date(start + minutes * MINUTE);
+
+beforeAll(async () => {
+  ({ app, baseUrl } = await bootApp());
+  adminUrl = inject('testDatabase').adminUrl;
+});
+afterAll(() => app?.close());
+
+beforeEach(async () => {
+  world = await createWorld(adminUrl);
+  owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+  managerWeb = await signIn(baseUrl, world.manager.email, world.tenantId);
+  attendant = await deviceClient(baseUrl, world, world.attendant);
+  manager = await deviceClient(baseUrl, world, world.manager);
+  const { products } = await read<{ products: { id: string; presetKey: string }[] }>(
+    await owner.get('/products'),
+  );
+  pms = products.find((product) => product.presetKey === 'PMS')!.id;
+  const tankId = await made(`/stations/${world.stationId}/tanks`, {
+    name: 'Tank 1',
+    productId: pms,
+    capacityMilli: '33000000',
+  });
+  await made(`/stations/${world.stationId}/pumps`, {
+    name: 'Pump 1',
+    nozzles: [
+      { name: 'A', tankId, startingMeter: '1000.50' },
+      { name: 'B', tankId, startingMeter: '2000' },
+    ],
+  });
+  const station = await read<{ pumps: { nozzles: { id: string; name: string }[] }[] }>(
+    await owner.get(`/stations/${world.stationId}`),
+  );
+  nozzleA = station.pumps[0]!.nozzles.find((nozzle) => nozzle.name === 'A')!.id;
+  nozzleB = station.pumps[0]!.nozzles.find((nozzle) => nozzle.name === 'B')!.id;
+  await price(95000, new Date(start - 86_400_000));
+});
+
+const read = async <T>(response: Response) => (await response.json()) as T;
+async function made(path: string, body: object) {
+  const response = await owner.post(path, body);
+  if (response.status !== 201) throw new Error(`${response.status} ${await response.text()}`);
+  return (await read<{ id: string }>(response)).id;
+}
+const rows = <T extends object>(text: string, values: unknown[] = [world.tenantId]) =>
+  withClient(adminUrl, async (admin) => (await admin.query<T>(text, values)).rows);
+const price = (kobo: number, from: Date) =>
+  rows(
+    `INSERT INTO prices (tenant_id, product_id, price_kobo, effective_at, set_by)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [world.tenantId, pms, kobo, from, world.owner.userId],
+  );
+
+/** Uploads one record as if `person` made it on the station's device at that minute. */
+async function put(
+  table: string,
+  minute: number,
+  data: object,
+  person: Person = world.attendant,
+  from = attendant,
+) {
+  const id = uuidv7(at(minute).getTime(), randomBytes(10));
+  const response = await from.post('/sync/upload', {
+    entries: [
+      {
+        opId: randomBytes(8).toString('hex'),
+        op: 'PUT',
+        table,
+        id,
+        data,
+        createdAt: at(minute).toISOString(),
+        createdBy: person.userId,
+      },
+    ],
+  });
+  const body = await read<{ results: { status: string; code?: string }[] }>(response);
+  return { id, ...body.results[0]! };
+}
+const byManager = (table: string, minute: number, data: object) =>
+  put(table, minute, data, world.manager, manager);
+
+/** Opens A at 1000.50 and B at 2000 for the attendant. */
+async function open(mode = 'per_transaction', person = world.attendant, from = attendant) {
+  const shift = await put(
+    'shifts',
+    0,
+    {
+      attendant_id: person.userId,
+      mode,
+      nozzles: JSON.stringify([
+        { nozzle_id: nozzleA, opening_meter: '1000.50', previous_meter: '1000.50' },
+        { nozzle_id: nozzleB, opening_meter: '2000', previous_meter: '2000' },
+      ]),
+    },
+    person,
+    from,
+  );
+  expect(shift).toMatchObject({ status: 'applied' });
+  return shift.id;
+}
+/** 10 litres at ₦950. */
+const sale = (shiftId: string, method: string) => ({
+  shift_id: shiftId,
+  nozzle_id: nozzleA,
+  entered_as: 'litres',
+  quantity_milli: '10000',
+  unit_price_kobo: '95000',
+  amount_kobo: '950000',
+  method,
+});
+/** 100 litres on A and 20.5 on B at ₦950: ₦114,475 expected. */
+const closing = (shiftId: string, cash: string, more: object = {}) => ({
+  shift_id: shiftId,
+  nozzles: JSON.stringify([
+    { nozzle_id: nozzleA, closing_meter: '1100.50' },
+    { nozzle_id: nozzleB, closing_meter: '2020.50' },
+  ]),
+  declared_cash_kobo: cash,
+  expected_cash_kobo: '11447500',
+  ...more,
+});
+const status = async (shiftId: string) =>
+  (await rows<{ status: string }>('SELECT status FROM shifts WHERE id = $1', [shiftId]))[0]!.status;
+const declarations = () =>
+  rows<Record<string, unknown>>(
+    `SELECT id, attempt, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo, declared_cash_kobo,
+       variance_kobo, band, cash_count, created_by
+     FROM shift_declarations WHERE tenant_id = $1 ORDER BY attempt`,
+  );
+const waiting = async (client: ApiClient) =>
+  read<ShiftApproval[]>(await client.get('/shifts/approvals'));
+const decide = (client: ApiClient, declarationId: string, decision: string, comment = 'Counted') =>
+  client.post(`/shifts/approvals/${declarationId}/decision`, { decision, comment });
+
+describe('closing a shift', () => {
+  it('SHF-09 BR-SHF-02 BR-SHF-04 BR-SHF-06 works out sales by the meters and cash after card, transfer and voids', async () => {
+    const shiftId = await open();
+    await put('fuel_sales', 1, sale(shiftId, 'card'));
+    await put('fuel_sales', 2, sale(shiftId, 'transfer'));
+    await put('fuel_sales', 3, sale(shiftId, 'cash'));
+    const wrong = await put('fuel_sales', 4, sale(shiftId, 'card'));
+    await put('fuel_sale_voids', 5, { sale_id: wrong.id, reason: 'wrong_amount' });
+
+    // ₦114,475 − ₦9,500 card − ₦9,500 transfer = ₦95,475.
+    const closed = await put('shift_closings', 50, {
+      ...closing(shiftId, '9547500'),
+      expected_cash_kobo: '9547500',
+    });
+    expect(closed).toMatchObject({ status: 'applied' });
+    expect(await status(shiftId)).toBe('closed');
+    expect(await declarations()).toEqual([
+      {
+        id: closed.id,
+        attempt: 1,
+        card_kobo: '950000',
+        transfer_kobo: '950000',
+        expected_sales_kobo: '11447500',
+        expected_cash_kobo: '9547500',
+        declared_cash_kobo: '9547500',
+        variance_kobo: '0',
+        band: 'automatic',
+        cash_count: null,
+        created_by: world.attendant.userId,
+      },
+    ]);
+    expect(
+      await rows(
+        `SELECT nozzle_id, segment, price_kobo, end_meter, returned_milli, sold_milli, value_kobo, estimated
+         FROM shift_closing_segments WHERE tenant_id = $1 ORDER BY sold_milli DESC`,
+      ),
+    ).toEqual([
+      {
+        nozzle_id: nozzleA,
+        segment: 0,
+        price_kobo: '95000',
+        end_meter: '1100.50',
+        returned_milli: '0',
+        sold_milli: '100000',
+        value_kobo: '9500000',
+        estimated: false,
+      },
+      {
+        nozzle_id: nozzleB,
+        segment: 0,
+        price_kobo: '95000',
+        end_meter: '2020.50',
+        returned_milli: '0',
+        sold_milli: '20500',
+        value_kobo: '1947500',
+        estimated: false,
+      },
+    ]);
+    // The next shift starts from these readings (BR-SHF-03).
+    expect(
+      await rows('SELECT meter_reading FROM nozzles WHERE tenant_id = $1 ORDER BY meter_reading'),
+    ).toEqual([{ meter_reading: '1100.50' }, { meter_reading: '2020.50' }]);
+    const [entry] = await rows<{ before: object; after: object }>(
+      `SELECT before, after FROM audit_log WHERE tenant_id = $1 AND action = 'shift.close'`,
+    );
+    expect(entry).toMatchObject({
+      before: { status: 'open' },
+      after: { status: 'closed', varianceKobo: '0', closingId: closed.id },
+    });
+    expect(entry!.after).not.toHaveProperty('shownExpectedCashKobo');
+  });
+
+  it('SHF-09 refuses a closing meter below the opening one, a missing nozzle and a nozzle of no such shift', async () => {
+    const shiftId = await open();
+    const meters = (nozzles: object[]) =>
+      closing(shiftId, '0', { nozzles: JSON.stringify(nozzles) });
+    const a = { nozzle_id: nozzleA, closing_meter: '1100.50' };
+    expect(
+      await put(
+        'shift_closings',
+        50,
+        meters([a, { nozzle_id: nozzleB, closing_meter: '1999.99' }]),
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'METER_WENT_DOWN' });
+    expect(await put('shift_closings', 50, meters([a]))).toMatchObject({
+      status: 'rejected',
+      code: 'CLOSING_METER_MISSING',
+    });
+    expect(
+      await put(
+        'shift_closings',
+        50,
+        meters([a, { nozzle_id: world.stationId, closing_meter: '5' }]),
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'CLOSING_METER_MISSING' });
+    expect(await status(shiftId)).toBe('open');
+    expect(await rows('SELECT id FROM shift_closings WHERE tenant_id = $1')).toEqual([]);
+  });
+
+  it('SHF-09 takes a lower closing meter when the meter was reset during the shift', async () => {
+    const shiftId = await open();
+    await rows(
+      `INSERT INTO meter_resets (tenant_id, station_id, nozzle_id, old_reading, old_final, new_start, reason, created_by, created_at)
+       VALUES ($1, $2, $3, '1000.50', '1050.50', '0', 'New meter', $4, $5) RETURNING id`,
+      [world.tenantId, world.stationId, nozzleA, world.manager.userId, at(20)],
+    );
+    // A: 50 litres before the reset and 50 after it.
+    expect(
+      await put(
+        'shift_closings',
+        50,
+        closing(shiftId, '11447500', {
+          nozzles: JSON.stringify([
+            { nozzle_id: nozzleA, closing_meter: '50' },
+            { nozzle_id: nozzleB, closing_meter: '2020.50' },
+          ]),
+        }),
+      ),
+    ).toMatchObject({ status: 'applied' });
+    expect((await declarations())[0]).toMatchObject({ expected_sales_kobo: '11447500' });
+  });
+
+  it('BR-SHF-05 does not close over a price change whose meter reading is missing', async () => {
+    const shiftId = await open();
+    await price(96000, at(10));
+    expect(await put('shift_closings', 50, closing(shiftId, '11447500'))).toMatchObject({
+      status: 'rejected',
+      code: 'INTERIM_READING_MISSING',
+    });
+  });
+
+  it('SHF-09 ROLE-02 an attendant closes only their own shift; a manager closes any', async () => {
+    const managers = await open('per_transaction', world.manager, manager);
+    expect(await put('shift_closings', 50, closing(managers, '11447500'))).toMatchObject({
+      status: 'rejected',
+      code: 'PERMISSION_DENIED',
+    });
+    expect(await byManager('shift_closings', 50, closing(managers, '11447500'))).toMatchObject({
+      status: 'applied',
+    });
+    const attendants = await put('shifts', 51, {
+      attendant_id: world.attendant.userId,
+      mode: 'per_transaction',
+      nozzles: JSON.stringify([
+        { nozzle_id: nozzleA, opening_meter: '1100.50', previous_meter: '1100.50' },
+      ]),
+    });
+    expect(
+      await byManager('shift_closings', 52, {
+        ...closing(attendants.id, '0'),
+        nozzles: JSON.stringify([{ nozzle_id: nozzleA, closing_meter: '1100.50' }]),
+      }),
+    ).toMatchObject({ status: 'applied' });
+  });
+
+  it('SHF-09 a closed shift takes no more sales, voids or closings', async () => {
+    const shiftId = await open();
+    const sold = await put('fuel_sales', 1, sale(shiftId, 'cash'));
+    expect(await put('shift_closings', 50, closing(shiftId, '11447500'))).toMatchObject({
+      status: 'applied',
+    });
+    const closed = { status: 'rejected', code: 'SHIFT_CLOSED' };
+    expect(await put('fuel_sales', 51, sale(shiftId, 'cash'))).toMatchObject(closed);
+    expect(
+      await put('fuel_sale_voids', 51, { sale_id: sold.id, reason: 'wrong_amount' }),
+    ).toMatchObject(closed);
+    expect(await put('shift_closings', 51, closing(shiftId, '0'))).toMatchObject(closed);
+  });
+
+  it('SHF-01 a shift does not open on a product with no price', async () => {
+    const { products } = await read<{ products: { id: string; presetKey: string }[] }>(
+      await owner.get('/products'),
+    );
+    const tankId = await made(`/stations/${world.stationId}/tanks`, {
+      name: 'Tank 2',
+      productId: products.find((product) => product.presetKey === 'AGO')!.id,
+      capacityMilli: '33000000',
+    });
+    await made(`/stations/${world.stationId}/pumps`, {
+      name: 'Pump 2',
+      nozzles: [{ name: 'A', tankId, startingMeter: '5' }],
+    });
+    const [unpriced] = await rows<{ id: string }>('SELECT id FROM nozzles WHERE tank_id = $1', [
+      tankId,
+    ]);
+    expect(
+      await put('shifts', 0, {
+        attendant_id: world.attendant.userId,
+        mode: 'totals',
+        nozzles: JSON.stringify([
+          { nozzle_id: unpriced!.id, opening_meter: '5', previous_meter: '5' },
+        ]),
+      }),
+    ).toMatchObject({ status: 'rejected', code: 'NO_PRICE' });
+  });
+});
+
+describe('declaring the cash', () => {
+  it('SHF-07 BR-SHF-11 in totals mode the card and transfer totals are entered and cash is the rest', async () => {
+    const shiftId = await open('totals');
+    expect(await put('shift_closings', 50, closing(shiftId, '0'))).toMatchObject({
+      status: 'rejected',
+      code: 'INVALID_RECORD',
+    });
+    expect(
+      await put(
+        'shift_closings',
+        50,
+        closing(shiftId, '6447500', { card_kobo: '3000000', transfer_kobo: '2000000' }),
+      ),
+    ).toMatchObject({ status: 'applied' });
+    expect((await declarations())[0]).toMatchObject({
+      card_kobo: '3000000',
+      transfer_kobo: '2000000',
+      expected_cash_kobo: '6447500',
+      variance_kobo: '0',
+    });
+    // The device showed ₦114,475 as expected; the server's figure is the one that counts.
+    const [entry] = await rows<{ after: object }>(
+      `SELECT after FROM audit_log WHERE tenant_id = $1 AND action = 'shift.close'`,
+    );
+    expect(entry!.after).toMatchObject({ shownExpectedCashKobo: '11447500' });
+  });
+
+  it('SHF-07 a shift that records single sales takes no totals', async () => {
+    const shiftId = await open();
+    expect(
+      await put(
+        'shift_closings',
+        50,
+        closing(shiftId, '11447500', { card_kobo: '0', transfer_kobo: '0' }),
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'INVALID_RECORD' });
+  });
+
+  it('SHF-10 keeps a count by denomination, and refuses one that does not add up', async () => {
+    const shiftId = await open();
+    const counted = (coins: string) =>
+      closing(shiftId, '11447500', {
+        cash_count: JSON.stringify({ notes: { 1000: 114, 200: 2, 50: 1 }, coins_kobo: coins }),
+      });
+    expect(await put('shift_closings', 50, counted('2000'))).toMatchObject({
+      status: 'rejected',
+      code: 'INVALID_RECORD',
+    });
+    expect(await put('shift_closings', 50, counted('2500'))).toMatchObject({ status: 'applied' });
+    expect((await declarations())[0]).toMatchObject({
+      cash_count: { notes: { 1000: 114, 200: 2, 50: 1 }, coinsKobo: '2500' },
+    });
+  });
+
+  it.each([
+    ['₦1,000 short closes by itself', '11347500', 'automatic', 'closed'],
+    ['₦1,000.01 short needs a manager', '11347499', 'manager', 'pending_approval'],
+    ['₦10,000 over needs a manager', '12447500', 'manager', 'pending_approval'],
+    ['₦10,000.01 over needs the owner', '12447501', 'owner', 'pending_approval'],
+  ])('BR-SHF-07 BR-SHF-08 %s', async (_name, cash, band, then) => {
+    const shiftId = await open();
+    expect(await put('shift_closings', 50, closing(shiftId, cash))).toMatchObject({
+      status: 'applied',
+    });
+    expect(await declarations()).toMatchObject([
+      { variance_kobo: (BigInt(cash) - 11447500n).toString(), band },
+    ]);
+    expect(await status(shiftId)).toBe(then);
+  });
+
+  it('BR-SHF-08 the owner changes the limits, audited, and the next closing uses them', async () => {
+    const limits = { varianceTier1Kobo: '0', varianceTier2Kobo: '50000' };
+    expect((await managerWeb.patch('/settings', limits)).status).toBe(403);
+    expect((await owner.patch('/settings', { varianceTier1Kobo: '0' })).status).toBe(400);
+    expect(
+      (await owner.patch('/settings', { varianceTier1Kobo: '2', varianceTier2Kobo: '1' })).status,
+    ).toBe(400);
+    const changed = await owner.patch('/settings', limits);
+    expect(changed.status).toBe(200);
+    expect(await changed.json()).toMatchObject(limits);
+    expect(
+      await rows(
+        `SELECT before, after FROM audit_log WHERE tenant_id = $1 AND action = 'settings.update'`,
+      ),
+    ).toEqual([
+      { before: { varianceTier1Kobo: '100000', varianceTier2Kobo: '1000000' }, after: limits },
+    ]);
+    const shiftId = await open();
+    await put('shift_closings', 50, closing(shiftId, '11447499'));
+    expect((await declarations())[0]).toMatchObject({ band: 'manager' });
+  });
+});
+
+describe('approving a variance', () => {
+  /** The attendant closes ₦5,000 short: a manager must decide. */
+  async function short(cash = '10947500') {
+    const shiftId = await open();
+    const closed = await put('shift_closings', 50, closing(shiftId, cash));
+    expect(closed).toMatchObject({ status: 'applied' });
+    return { shiftId, declarationId: closed.id };
+  }
+
+  it('SHF-11 while the variance waits the nozzles open in a new shift', async () => {
+    const { shiftId } = await short();
+    expect(await status(shiftId)).toBe('pending_approval');
+    expect(
+      await put('shifts', 51, {
+        attendant_id: world.attendant.userId,
+        mode: 'per_transaction',
+        nozzles: JSON.stringify([
+          { nozzle_id: nozzleA, opening_meter: '1100.50', previous_meter: '1100.50' },
+        ]),
+      }),
+    ).toMatchObject({ status: 'applied' });
+  });
+
+  it('SHF-12 a manager approves in the back office, with a comment, and the shift closes', async () => {
+    const { shiftId, declarationId } = await short();
+    expect(await waiting(managerWeb)).toMatchObject([
+      {
+        shiftId,
+        stationId: world.stationId,
+        attendantName: world.attendant.name,
+        canDecide: true,
+        waitingFor: 'decision',
+        declarations: [{ id: declarationId, varianceKobo: '-500000', decision: null }],
+      },
+    ]);
+    expect((await decide(managerWeb, declarationId, 'approve', ' ')).status).toBe(400);
+    expect((await decide(managerWeb, declarationId, 'approve', 'Change given')).status).toBe(204);
+    expect(await status(shiftId)).toBe('closed');
+    expect(await waiting(managerWeb)).toEqual([]);
+    expect(
+      await rows(
+        `SELECT decision, comment, decided_by, self_approved, device_id, decided_at IS NOT NULL AS timed
+         FROM shift_decisions WHERE tenant_id = $1`,
+      ),
+    ).toEqual([
+      {
+        decision: 'approve',
+        comment: 'Change given',
+        decided_by: world.manager.userId,
+        self_approved: false,
+        device_id: null,
+        timed: true,
+      },
+    ]);
+    expect(
+      await rows(
+        `SELECT reason, after->>'varianceKobo' AS variance FROM audit_log
+         WHERE tenant_id = $1 AND action = 'shift.variance.approve'`,
+      ),
+    ).toEqual([{ reason: 'Change given', variance: '-500000' }]);
+    expect((await decide(managerWeb, declarationId, 'reject')).status).toBe(409);
+  });
+
+  it('SHF-12 a rejected variance goes back for a recount, and the first count is kept', async () => {
+    const { shiftId, declarationId } = await short();
+    const recount = (cash: string) => ({
+      shift_id: shiftId,
+      declared_cash_kobo: cash,
+      expected_cash_kobo: '11447500',
+    });
+    expect(await byManager('shift_declarations', 51, recount('11447500'))).toMatchObject({
+      status: 'rejected',
+      code: 'NO_RECOUNT_NEEDED',
+    });
+    expect(
+      await byManager('shift_decisions', 52, {
+        declaration_id: declarationId,
+        decision: 'reject',
+        comment: 'Count the ₦500 notes again',
+      }),
+    ).toMatchObject({ status: 'applied' });
+    expect(await status(shiftId)).toBe('pending_approval');
+    expect(await waiting(managerWeb)).toMatchObject([{ canDecide: false, waitingFor: 'recount' }]);
+    expect(await put('shift_declarations', 53, recount('11447500'))).toMatchObject({
+      status: 'rejected',
+      code: 'PERMISSION_DENIED',
+    });
+    // ₦2,000 short now: still needs approval, and not from the manager who counted it (ROLE-03).
+    const again = await byManager('shift_declarations', 53, recount('11247500'));
+    expect(again).toMatchObject({ status: 'applied' });
+    expect(await declarations()).toMatchObject([
+      { attempt: 1, declared_cash_kobo: '10947500', variance_kobo: '-500000' },
+      { attempt: 2, declared_cash_kobo: '11247500', variance_kobo: '-200000' },
+    ]);
+    expect(await waiting(managerWeb)).toMatchObject([
+      { canDecide: false, waitingFor: 'someone_else' },
+    ]);
+    expect((await decide(managerWeb, again.id, 'approve')).status).toBe(403);
+    expect((await decide(owner, again.id, 'approve')).status).toBe(204);
+    expect(await status(shiftId)).toBe('closed');
+  });
+
+  it('SHF-12 a recount inside the automatic limit closes the shift', async () => {
+    const { shiftId, declarationId } = await short();
+    expect((await decide(managerWeb, declarationId, 'reject')).status).toBe(204);
+    expect(
+      await byManager('shift_declarations', 53, {
+        shift_id: shiftId,
+        declared_cash_kobo: '11447500',
+        expected_cash_kobo: '11447500',
+      }),
+    ).toMatchObject({ status: 'applied' });
+    expect(await status(shiftId)).toBe('closed');
+  });
+
+  it('BR-SHF-08 only an owner decides above the second limit', async () => {
+    const { shiftId, declarationId } = await short('10000000');
+    expect(await waiting(managerWeb)).toMatchObject([{ canDecide: false, waitingFor: 'owner' }]);
+    const refused = await decide(managerWeb, declarationId, 'approve');
+    expect([refused.status, (await read<{ code: string }>(refused)).code]).toEqual([
+      403,
+      'OWNER_REQUIRED',
+    ]);
+    expect(
+      await byManager('shift_decisions', 51, {
+        declaration_id: declarationId,
+        decision: 'approve',
+        comment: 'ok',
+      }),
+    ).toMatchObject({ status: 'rejected', code: 'OWNER_REQUIRED' });
+    expect(await status(shiftId)).toBe('pending_approval');
+    expect((await decide(owner, declarationId, 'approve')).status).toBe(204);
+  });
+
+  it('ROLE-03 BR-APR-04 a manager cannot decide their own shift or their own count; attendants decide none', async () => {
+    const shiftId = await open('per_transaction', world.manager, manager);
+    const closed = await byManager('shift_closings', 50, closing(shiftId, '10947500'));
+    const refused = await decide(managerWeb, closed.id, 'approve');
+    expect([refused.status, (await read<{ code: string }>(refused)).code]).toEqual([
+      403,
+      'OWN_VARIANCE',
+    ]);
+    const attendantWeb = await signIn(baseUrl, world.attendant.email, world.tenantId);
+    expect((await decide(attendantWeb, closed.id, 'approve')).status).toBe(403);
+    expect((await attendantWeb.get('/shifts/approvals')).status).toBe(403);
+    expect(
+      await put('shift_decisions', 51, {
+        declaration_id: closed.id,
+        decision: 'approve',
+        comment: 'ok',
+      }),
+    ).toMatchObject({ status: 'rejected', code: 'PERMISSION_DENIED' });
+    expect((await decide(owner, closed.id, 'approve')).status).toBe(204);
+  });
+
+  it('BR-APR-04 an owner who approves their own is labelled "owner self-approved"', async () => {
+    const { shiftId, declarationId } = await short();
+    expect((await decide(managerWeb, declarationId, 'reject')).status).toBe(204);
+    const ownerDevice = await deviceClient(baseUrl, world, world.owner);
+    const own = await put(
+      'shift_declarations',
+      53,
+      { shift_id: shiftId, declared_cash_kobo: '11000000', expected_cash_kobo: '11447500' },
+      world.owner,
+      ownerDevice,
+    );
+    expect(own).toMatchObject({ status: 'applied' });
+    expect((await decide(owner, own.id, 'approve', 'Agreed')).status).toBe(204);
+    expect(
+      await rows(
+        `SELECT self_approved FROM shift_decisions WHERE tenant_id = $1 AND decision = 'approve'`,
+      ),
+    ).toEqual([{ self_approved: true }]);
+    expect(
+      await rows(
+        `SELECT reason FROM audit_log WHERE tenant_id = $1 AND action = 'shift.variance.approve'`,
+      ),
+    ).toEqual([{ reason: 'owner self-approved: Agreed' }]);
+  });
+
+  it('NFR-14 a closing, its declarations and decisions cannot be changed', async () => {
+    const { declarationId } = await short();
+    expect((await decide(managerWeb, declarationId, 'approve')).status).toBe(204);
+    for (const table of [
+      'shift_closings',
+      'shift_closing_segments',
+      'shift_declarations',
+      'shift_decisions',
+    ])
+      await expect(
+        rows(`UPDATE ${table} SET station_id = station_id WHERE tenant_id = $1`),
+        table,
+      ).rejects.toThrow();
+  });
+});

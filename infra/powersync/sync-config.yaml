@@ -15,7 +15,7 @@ streams:
   # The business itself: name and the settings the station app uses.
   tenant:
     auto_subscribe: true
-    query: SELECT id, name, logo, trading_day_start, currency_display, receipt_footer, device_idle_minutes FROM tenants WHERE id = auth.parameter('tenant_id')
+    query: SELECT id, name, logo, trading_day_start, currency_display, receipt_footer, device_idle_minutes, variance_tier1_kobo, variance_tier2_kobo FROM tenants WHERE id = auth.parameter('tenant_id')
 
   # The device's own station.
   station:
@@ -57,13 +57,16 @@ streams:
       - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND cancelled_at IS NULL AND station_id IS NULL
       - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND cancelled_at IS NULL AND station_id IN auth.parameter('station_ids')
 
-  # SHF-01 to SHF-06: the station's open shifts with their nozzles, sales and voids, and the people a shift
-  # can be opened for. A device keeps what it wrote itself until the server's copy replaces it.
+  # SHF-01 to SHF-12: the station's shifts until they are closed, with their nozzles, sales, voids, cash
+  # counts and decisions, and the people a shift can be opened for. A device keeps what it wrote itself
+  # until the server's copy replaces it.
   shifts:
     auto_subscribe: true
     queries:
-      - SELECT id, tenant_id, station_id, attendant_id, mode, status, opened_at, trading_day FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'open'
-      - SELECT id, tenant_id, station_id, shift_id, nozzle_id, product_id, opening_meter FROM shift_nozzles WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'open')
-      - SELECT id, tenant_id, station_id, shift_id, nozzle_id, product_id, entered_as, quantity_milli, unit_price_kobo, amount_kobo, method, reference, sold_at FROM fuel_sales WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'open')
-      - SELECT id, tenant_id, station_id, shift_id, sale_id, reason, voided_at FROM fuel_sale_voids WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'open')
+      - SELECT id, tenant_id, station_id, attendant_id, mode, status, opened_at, trading_day FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed'
+      - SELECT id, tenant_id, station_id, shift_id, nozzle_id, product_id, opening_meter FROM shift_nozzles WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
+      - SELECT id, tenant_id, station_id, shift_id, nozzle_id, product_id, entered_as, quantity_milli, unit_price_kobo, amount_kobo, method, reference, sold_at FROM fuel_sales WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
+      - SELECT id, tenant_id, station_id, shift_id, sale_id, reason, voided_at FROM fuel_sale_voids WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
+      - SELECT id, tenant_id, station_id, shift_id, attempt, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo, declared_cash_kobo, variance_kobo, band, declared_at, created_by FROM shift_declarations WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'pending_approval')
+      - SELECT id, tenant_id, station_id, shift_id, declaration_id, decision, comment FROM shift_decisions WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'pending_approval')
       - SELECT id, tenant_id, station_id, user_id, name FROM station_attendants WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')

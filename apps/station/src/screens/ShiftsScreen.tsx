@@ -3,6 +3,7 @@ import { formatNaira } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { takings, type NozzleState, type ShiftState } from '../sync/shifts';
 import { Button, Screen, styles } from '../ui';
+import { varianceText } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
 
 /** SHF-01, SHF-02: the shifts a person may see: an attendant their own, a manager the station's. */
@@ -13,6 +14,9 @@ export function ShiftsScreen({
   mayOpen,
   onOpen,
   onSales,
+  mayClose,
+  onClose,
+  onVariance,
   onBack,
 }: {
   shifts: readonly ShiftState[];
@@ -21,6 +25,10 @@ export function ShiftsScreen({
   mayOpen: boolean;
   onOpen: () => void;
   onSales: (shift: ShiftState) => void;
+  mayClose: boolean;
+  onClose: (shift: ShiftState) => void;
+  /** SHF-11: look at a waiting variance, to decide it or count again. */
+  onVariance: (shift: ShiftState) => void;
   onBack: () => void;
 }) {
   return (
@@ -31,6 +39,7 @@ export function ShiftsScreen({
     >
       {shifts.map((shift) => {
         const { count, amountKobo } = takings(shift);
+        const last = shift.counts[shift.counts.length - 1];
         const names = nozzles
           .filter((nozzle) => shift.nozzleIds.includes(nozzle.id))
           .map((nozzle) => nozzle.label);
@@ -43,7 +52,21 @@ export function ShiftsScreen({
             <Text style={styles.note}>
               {t('shifts.since', { time: formatLagos(shift.openedAt.toISOString()) })}
             </Text>
-            {shift.mode === 'totals' ? (
+            {shift.status === 'pending_approval' ? (
+              <>
+                <Text style={styles.note}>
+                  {t(last?.decision ? 'shifts.sentBack' : 'shifts.waiting', {
+                    variance: varianceText(last?.varianceKobo ?? 0n),
+                  })}
+                </Text>
+                {wholeStation ? (
+                  <Button
+                    title={t('shifts.variance', { name: names.join(', ') })}
+                    onPress={() => onVariance(shift)}
+                  />
+                ) : null}
+              </>
+            ) : shift.mode === 'totals' ? (
               <Text style={styles.note}>{t('shifts.totalsMode')}</Text>
             ) : (
               <>
@@ -60,6 +83,13 @@ export function ShiftsScreen({
                 />
               </>
             )}
+            {mayClose && shift.status === 'open' ? (
+              <Button
+                title={t('shifts.close', { name: names.join(', ') })}
+                variant="secondary"
+                onPress={() => onClose(shift)}
+              />
+            ) : null}
           </View>
         );
       })}

@@ -251,6 +251,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@dip-ledger/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@dip-ledger/domain':
         specifier: workspace:*
         version: link:../../packages/domain

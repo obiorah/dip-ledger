@@ -1,4 +1,5 @@
-import { integer, pgTable, text, time, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { bigint, integer, pgTable, text, time, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 // The tenant root (PLT-01). A tenant is one business; every tenant-owned table carries its id.
 // RLS on this table keys on `id`: a transaction sees only the tenant it is set to. A signed-in user
@@ -24,6 +25,13 @@ export const tenants = pgTable('tenants', {
   receiptFooter: text('receipt_footer'),
   /** PLT-07: minutes of inactivity before a shared-device session ends. */
   deviceIdleMinutes: integer('device_idle_minutes').notNull().default(5),
+  /** BR-SHF-08: a cash variance up to tier 1 closes by itself, up to tier 2 needs a station manager. */
+  varianceTier1Kobo: bigint('variance_tier1_kobo', { mode: 'bigint' })
+    .notNull()
+    .default(sql`100000`),
+  varianceTier2Kobo: bigint('variance_tier2_kobo', { mode: 'bigint' })
+    .notNull()
+    .default(sql`1000000`),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

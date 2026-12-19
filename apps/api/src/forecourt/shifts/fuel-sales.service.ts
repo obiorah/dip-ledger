@@ -4,10 +4,7 @@ import {
   eq,
   fuelSales,
   fuelSaleVoids,
-  isNull,
   nozzles,
-  or,
-  prices,
   pumps,
   shiftNozzles,
   shifts,
@@ -29,7 +26,7 @@ import {
   SyncRejection,
   type SyncContext,
 } from '../../sync/sync-handlers.js';
-import { newRecord, tradingDayAt } from './shift-records.js';
+import { newRecord, pricesAt, tradingDayAt } from './shift-records.js';
 
 type Sale = (typeof fuelSaleUpload)['_output'];
 type Void = (typeof fuelSaleVoidUpload)['_output'];
@@ -76,7 +73,9 @@ export class FuelSalesService implements OnModuleInit {
           eq(shiftNozzles.nozzleId, input.nozzle_id),
           eq(shiftNozzles.stationId, context.stationId),
         ),
-      );
+      )
+      // The shift can't close between this check and the sale (closing locks it).
+      .for('share', { of: shifts });
     if (!at) throw new SyncRejection('NOT_FOUND', 'The shift does not have this nozzle.');
     assertOwnShift(at.attendantId, context);
     if (at.status !== 'open') throw new SyncRejection('SHIFT_CLOSED', 'The shift is closed.');
@@ -134,7 +133,8 @@ export class FuelSalesService implements OnModuleInit {
       .from(fuelSales)
       .innerJoin(shifts, eq(shifts.id, fuelSales.shiftId))
       .leftJoin(fuelSaleVoids, eq(fuelSaleVoids.saleId, fuelSales.id))
-      .where(and(eq(fuelSales.id, input.sale_id), eq(fuelSales.stationId, context.stationId)));
+      .where(and(eq(fuelSales.id, input.sale_id), eq(fuelSales.stationId, context.stationId)))
+      .for('share', { of: shifts });
     if (!sale) throw new SyncRejection('NOT_FOUND', 'There is no such sale at this station.');
     assertOwnShift(sale.attendantId, context);
     if (sale.voidId) throw new SyncRejection('ALREADY_VOIDED', 'This sale is already voided.');
@@ -202,16 +202,7 @@ export class FuelSalesService implements OnModuleInit {
   }
 
   private async priceAt(tx: TenantTx, productId: string, context: SyncContext) {
-    const rows = await tx
-      .select()
-      .from(prices)
-      .where(
-        and(
-          eq(prices.productId, productId),
-          isNull(prices.unitId),
-          or(isNull(prices.stationId), eq(prices.stationId, context.stationId)),
-        ),
-      );
+    const rows = await pricesAt(tx, [productId], context.stationId);
     return priceInForce(rows, productId, context.stationId, context.deviceAt)?.priceKobo ?? null;
   }
 }

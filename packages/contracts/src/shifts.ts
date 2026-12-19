@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-// SHF-01 to SHF-06: what a device uploads for a shift, a fuel sale and a void. Field names are the synced
+// SHF-01 to SHF-12: what a device uploads for a shift, a fuel sale, a void, a closing, a recount and a
+// decision on a variance. Field names are the synced
 // columns'. Amounts and quantities are strings of digits: kobo, and thousandths of the product's unit.
 // When each was made is the upload entry's createdAt, and who by its createdBy.
 
@@ -10,6 +11,11 @@ const positive = z
   .regex(/^\d{1,15}$/, 'Use a whole number')
   .transform((text) => BigInt(text))
   .refine((value) => value > 0n, 'Must be more than zero');
+/** Kobo, zero allowed. */
+const amount = z
+  .string()
+  .regex(/^\d{1,15}$/, 'Use an amount of zero or more')
+  .transform((text) => BigInt(text));
 const meter = z
   .string()
   .regex(/^\d{1,12}(\.\d{1,2})?$/, 'Use a meter reading with at most 2 decimal places');
@@ -59,28 +65,28 @@ export const shiftOpeningNozzle = z.object({
 });
 export type ShiftOpeningNozzle = z.input<typeof shiftOpeningNozzle>;
 
-/** The `nozzles` column of an uploaded shift: JSON, so a shift and its nozzles arrive as one change. */
-const openingNozzles = z
+/** A column that holds JSON text: the lists of a record arrive with it, as one change. */
+const json = z
   .string()
   .max(20_000)
   .transform((text, context) => {
     try {
       return JSON.parse(text) as unknown;
     } catch {
-      context.addIssue({ code: 'custom', message: 'The nozzles cannot be read' });
+      context.addIssue({ code: 'custom', message: 'A list in this record cannot be read' });
       return z.NEVER;
     }
-  })
-  .pipe(
-    z
-      .array(shiftOpeningNozzle)
-      .min(1, 'Choose at least one nozzle')
-      .max(50)
-      .refine(
-        (nozzles) => new Set(nozzles.map((nozzle) => nozzle.nozzle_id)).size === nozzles.length,
-        'A nozzle is listed twice',
-      ),
-  );
+  });
+const eachOnce = (nozzles: readonly { nozzle_id: string }[]) =>
+  new Set(nozzles.map((nozzle) => nozzle.nozzle_id)).size === nozzles.length;
+
+const openingNozzles = json.pipe(
+  z
+    .array(shiftOpeningNozzle)
+    .min(1, 'Choose at least one nozzle')
+    .max(50)
+    .refine(eachOnce, 'A nozzle is listed twice'),
+);
 
 /** SHF-01: a row of `shifts` from a device. */
 export const shiftOpening = z.object({
@@ -114,3 +120,90 @@ export const fuelSaleVoidUpload = z.object({
   /** The manager whose PIN was entered on the device. */
   approved_by: id.nullish(),
 });
+
+/** SHF-10: cash counted note by note. `notes` is the number of each note by its value in naira. */
+export const cashCount = z.object({
+  notes: z.partialRecord(
+    z.enum(['1000', '500', '200', '100', '50', '20', '10', '5']),
+    z.number().int().min(0).max(1_000_000),
+  ),
+  coins_kobo: amount,
+});
+export type CashCount = z.input<typeof cashCount>;
+
+/** SHF-07, SHF-10: the money side of a closing or a recount. */
+const declaration = {
+  declared_cash_kobo: amount,
+  /** Null when the person typed a total. */
+  cash_count: json.pipe(cashCount).nullish(),
+  /** In totals mode only (BR-SHF-11). */
+  card_kobo: amount.nullish(),
+  transfer_kobo: amount.nullish(),
+  /** What the screen showed as expected, so a difference from the server's figure can be seen. */
+  expected_cash_kobo: z
+    .string()
+    .regex(/^-?\d{1,15}$/, 'Use a whole number')
+    .transform((text) => BigInt(text)),
+};
+
+/** SHF-09: one nozzle's closing meter. */
+export const shiftClosingNozzle = z.object({ nozzle_id: id, closing_meter: meter });
+export type ShiftClosingNozzle = z.input<typeof shiftClosingNozzle>;
+
+/** SHF-09: a row of `shift_closings` from a device. Its first declaration gets the same id. */
+export const shiftClosingUpload = z.object({
+  shift_id: id,
+  nozzles: json.pipe(
+    z.array(shiftClosingNozzle).min(1).max(50).refine(eachOnce, 'A nozzle is listed twice'),
+  ),
+  ...declaration,
+});
+
+/** SHF-12: a row of `shift_declarations` from a device: the recount after a rejection. */
+export const shiftRecountUpload = z.object({ shift_id: id, ...declaration });
+
+export const VARIANCE_DECISIONS = ['approve', 'reject'] as const;
+
+/** SHF-12: what an approver says, from the app or the back office. */
+export const varianceDecisionInput = z.object({
+  decision: z.enum(VARIANCE_DECISIONS),
+  comment: z.string().trim().min(1, 'Say why').max(300),
+});
+export type VarianceDecisionInput = z.infer<typeof varianceDecisionInput>;
+
+/** SHF-12: a row of `shift_decisions` from a device. */
+export const shiftDecisionUpload = varianceDecisionInput.extend({ declaration_id: id });
+
+/** SHF-11: a shift waiting for someone to accept its variance, or for a recount. Amounts are kobo. */
+export interface ShiftApproval {
+  shiftId: string;
+  stationId: string;
+  stationName: string;
+  attendantName: string | null;
+  openedAt: string;
+  closedAt: string;
+  mode: (typeof RECORDING_MODES)[number];
+  /** The caller may decide the latest declaration now; otherwise `waitingFor` says who or what is next. */
+  canDecide: boolean;
+  waitingFor: 'decision' | 'owner' | 'someone_else' | 'recount';
+  /** Oldest first: the original stays when the cash is counted again. */
+  declarations: ShiftDeclarationItem[];
+}
+
+export interface ShiftDeclarationItem {
+  id: string;
+  expectedSalesKobo: string;
+  cardKobo: string;
+  transferKobo: string;
+  expectedCashKobo: string;
+  declaredCashKobo: string;
+  varianceKobo: string;
+  declaredAt: string;
+  declaredByName: string | null;
+  decision: {
+    decision: (typeof VARIANCE_DECISIONS)[number];
+    comment: string;
+    decidedAt: string;
+    decidedByName: string | null;
+  } | null;
+}

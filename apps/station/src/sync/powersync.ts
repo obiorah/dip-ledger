@@ -12,7 +12,11 @@ import {
   type RegisteredDevice,
   type SyncUploadResponse,
 } from '@dip-ledger/contracts';
-import { appVersionSupported, correctedTime } from '@dip-ledger/domain';
+import {
+  appVersionSupported,
+  correctedTime,
+  DEFAULT_VARIANCE_THRESHOLDS,
+} from '@dip-ledger/domain';
 import type { StaffSession, StationApi } from '../api';
 import { NetworkError, updateRequiredBy } from '../api';
 import { APP_VERSION } from '../app-version';
@@ -35,6 +39,9 @@ import {
 import {
   nozzleStates,
   shiftStates,
+  type ClosingRow,
+  type CountRow,
+  type DecisionRow,
   type RecordingMode,
   type SaleRow,
   type ShiftNozzleLink,
@@ -66,6 +73,8 @@ const tenants = new Table({
   currency_display: column.text,
   receipt_footer: column.text,
   device_idle_minutes: column.integer,
+  variance_tier1_kobo: column.integer,
+  variance_tier2_kobo: column.integer,
 });
 
 const stations = new Table({
@@ -254,6 +263,46 @@ const fuel_sale_voids = new Table(
   },
   { indexes: { sale: ['sale_id'] }, trackMetadata: true },
 );
+
+/** SHF-10: a count of the cash. The money is text; what only the server needs is uploaded with it. */
+const COUNT_COLUMNS = {
+  shift_id: column.text,
+  cash_count: column.text,
+  card_kobo: column.text,
+  transfer_kobo: column.text,
+  expected_sales_kobo: column.text,
+  expected_cash_kobo: column.text,
+  declared_cash_kobo: column.text,
+  variance_kobo: column.text,
+  band: column.text,
+  declared_at: column.text,
+  created_by: column.text,
+};
+/** SHF-09: written here and uploaded, never synced down: the server's answer is on the shift. */
+const shift_closings = new Table(
+  { ...COUNT_COLUMNS, nozzles: column.text },
+  { trackMetadata: true },
+);
+const shift_declarations = new Table(
+  {
+    ...COUNT_COLUMNS,
+    tenant_id: column.text,
+    station_id: column.text,
+    attempt: column.integer,
+  },
+  { trackMetadata: true },
+);
+const shift_decisions = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    declaration_id: column.text,
+    decision: column.text,
+    comment: column.text,
+  },
+  { trackMetadata: true },
+);
 /** SHF-01: who a manager can open a shift for. */
 const station_attendants = new Table({
   tenant_id: column.text,
@@ -303,6 +352,9 @@ export const schema = new Schema({
   shift_nozzles,
   fuel_sales,
   fuel_sale_voids,
+  shift_closings,
+  shift_declarations,
+  shift_decisions,
   station_attendants,
   needs_attention,
   device_clock,
@@ -327,6 +379,9 @@ const WRITABLE: Record<string, readonly string[]> = {
     'sold_at',
   ],
   fuel_sale_voids: ['sale_id', 'reason', 'note', 'approved_by', 'voided_at'],
+  shift_closings: [...Object.keys(COUNT_COLUMNS), 'nozzles'],
+  shift_declarations: Object.keys(COUNT_COLUMNS),
+  shift_decisions: ['shift_id', 'declaration_id', 'decision', 'comment'],
 };
 
 const batchSize = new UploadBatch();
@@ -556,16 +611,31 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         ORDER BY p.name, n.name`,
     );
     const shiftRows = await db.getAll<ShiftRow>(
-      `SELECT id, attendant_id, mode, opened_at, nozzles FROM shifts WHERE status = 'open'`,
+      'SELECT id, attendant_id, mode, status, opened_at, nozzles FROM shifts',
     );
     const shiftLinks = await db.getAll<ShiftNozzleLink>(
-      'SELECT shift_id, nozzle_id FROM shift_nozzles',
+      'SELECT shift_id, nozzle_id, opening_meter FROM shift_nozzles',
     );
     const saleRows = await db.getAll<SaleRow>(
       `SELECT id, shift_id, nozzle_id, product_id, quantity_milli, amount_kobo, method, reference, sold_at
          FROM fuel_sales`,
     );
     const voidRows = await db.getAll<VoidRow>('SELECT sale_id, reason FROM fuel_sale_voids');
+    const countColumns = `id, shift_id, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo,
+      declared_cash_kobo, variance_kobo, band, created_by`;
+    const closings = await db.getAll<ClosingRow>(
+      `SELECT ${countColumns}, 1 AS attempt, nozzles FROM shift_closings ORDER BY declared_at`,
+    );
+    const counts = await db.getAll<CountRow>(
+      `SELECT ${countColumns}, attempt FROM shift_declarations ORDER BY declared_at`,
+    );
+    const decisions = await db.getAll<DecisionRow>(
+      'SELECT declaration_id, decision, comment FROM shift_decisions',
+    );
+    const limits = await db.getOptional<{ tier1: string | null; tier2: string | null }>(
+      `SELECT CAST(variance_tier1_kobo AS TEXT) AS tier1, CAST(variance_tier2_kobo AS TEXT) AS tier2
+         FROM tenants LIMIT 1`,
+    );
     const attendants = (
       await db.getAll<{ user_id: string; name: string }>(
         'SELECT user_id, name FROM station_attendants ORDER BY name',
@@ -592,8 +662,16 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       fuel: fuelPrices(fuel, priceRows),
       pumps,
       recordingMode: (station?.recording_mode ?? null) as RecordingMode | null,
-      nozzles: nozzleStates(shiftNozzleRows, pumps),
-      shifts: shiftStates(shiftRows, shiftLinks, saleRows, voidRows, attendants),
+      nozzles: nozzleStates(shiftNozzleRows, pumps, closings),
+      varianceLimits:
+        limits?.tier1 && limits.tier2
+          ? { tier1Kobo: BigInt(limits.tier1), tier2Kobo: BigInt(limits.tier2) }
+          : DEFAULT_VARIANCE_THRESHOLDS,
+      shifts: shiftStates(shiftRows, shiftLinks, saleRows, voidRows, attendants, {
+        closings,
+        counts,
+        decisions,
+      }),
       attendants,
     };
   };
@@ -695,6 +773,10 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
             'shift_nozzles',
             'fuel_sales',
             'fuel_sale_voids',
+            'shift_closings',
+            'shift_declarations',
+            'shift_decisions',
+            'tenants',
             'station_attendants',
           ],
           signal: abort.signal,
