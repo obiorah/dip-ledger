@@ -374,7 +374,12 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       json<void>('PATCH', `/catalogue/custom-fields/${id}`, input),
     importTemplate: async () => (await call('GET', '/catalogue/import/template')).blob(),
     checkImport: (file: Blob) => json<ImportCheck>('POST', '/catalogue/import/check', file),
-    importItems: (file: Blob) => json<{ created: number }>('POST', '/catalogue/import', file),
+    importItems: (file: Blob) =>
+      json<{ created: number; priced: number; unpriced: number }>(
+        'POST',
+        '/catalogue/import',
+        file,
+      ),
 
     // SET-10 to SET-13.
     prices: (productId?: string) =>

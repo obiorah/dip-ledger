@@ -430,9 +430,10 @@ function Import() {
         <ImportResult
           check={check}
           onConfirm={() =>
-            void act(() => api.importItems(file), `${check.items} items imported.`).then(
-              (ok) => ok && setCheck(null),
-            )
+            void act(
+              () => api.importItems(file),
+              `${check.items} items imported${check.unpricedCount > 0 ? `, ${check.unpricedCount} without the price in the file` : ''}.`,
+            ).then((ok) => ok && setCheck(null))
           }
         />
       ) : null}

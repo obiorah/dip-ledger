@@ -1,6 +1,6 @@
 // SET-02, SET-07, SET-08: the presentational parts of products and the catalogue.
 import { VAT_STATUS_NAMES } from '@dip-ledger/domain';
-import type { CatalogueRow, FuelProduct, ImportCheck } from '../lib/setup';
+import { naira, type CatalogueRow, type FuelProduct, type ImportCheck } from '../lib/setup';
 import { ProblemTable } from './useData';
 
 export function FuelProductTable({
@@ -110,13 +110,30 @@ export function ImportResult({ check, onConfirm }: { check: ImportCheck; onConfi
       <ul>
         {check.preview.map((item, i) => (
           <li key={i}>
-            {[item.name, item.brand, item.category, item.unit].filter(Boolean).join(' · ')}
+            {[
+              item.name,
+              item.brand,
+              item.category,
+              item.unit,
+              item.priceKobo && naira(item.priceKobo),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </li>
         ))}
         {check.items > check.preview.length ? (
           <li>and {check.items - check.preview.length} more</li>
         ) : null}
       </ul>
+      {check.unpricedCount > 0 ? (
+        <>
+          <p className="error">
+            {check.unpricedCount} {check.unpricedCount === 1 ? 'item' : 'items'} will be imported
+            without a price, because you can’t set prices. Ask the owner to set them.
+          </p>
+          <ProblemTable problems={check.unpriced} />
+        </>
+      ) : null}
       <button type="button" onClick={onConfirm}>
         Import {check.items} items
       </button>

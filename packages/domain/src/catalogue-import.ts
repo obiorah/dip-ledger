@@ -1,4 +1,4 @@
-import { parseQuantity } from './money.js';
+import { parseNaira, parseQuantity } from './money.js';
 import { VAT_STATUS_NAMES, type RowProblem, type VatStatus } from './setup-rules.js';
 
 // SET-08: checking a catalogue file. Every row is checked and every problem is reported with its row and
@@ -15,6 +15,7 @@ export const IMPORT_COLUMNS = {
   variants: 'Variants',
   vat: 'VAT status',
   expiry: 'Track expiry',
+  price: 'Price (naira)',
 } as const;
 /** Followed by a station code: one column per station. */
 export const REORDER_COLUMN = 'Reorder level: ';
@@ -41,6 +42,8 @@ export interface ImportedItem {
   trackExpiry: boolean;
   reorderLevels: { stationId: string; levelMilli: bigint }[];
   customFields: Record<string, string>;
+  /** The company price of one base unit from now on. Null = none given, or not the importer's to set. */
+  priceKobo: bigint | null;
 }
 
 /** What the tenant already has, for the checks a file can't make on its own. */
@@ -51,6 +54,8 @@ export interface ImportContext {
   barcodes: ReadonlySet<string>;
   /** `itemKey` of every mart item. */
   items: ReadonlySet<string>;
+  /** CTO decision, 19 Dec 2026: without price.set a row is imported without its price, and flagged. */
+  mayPrice: boolean;
 }
 
 /** How a name and brand are compared, so the same file imported twice is caught. */
@@ -71,8 +76,9 @@ export function importHeadings(
 export function checkCatalogueRows(
   rows: readonly (readonly string[])[],
   context: ImportContext,
-): { items: ImportedItem[]; problems: RowProblem[] } {
+): { items: ImportedItem[]; problems: RowProblem[]; unpriced: RowProblem[] } {
   const problems: RowProblem[] = [];
+  const unpriced: RowProblem[] = [];
   const add = (row: number, column: string, message: string) =>
     problems.push({ row, column, message });
 
@@ -91,7 +97,7 @@ export function checkCatalogueRows(
   });
   for (const required of [IMPORT_COLUMNS.name, IMPORT_COLUMNS.unit])
     if (!columns.has(required)) add(1, required, 'This column is missing.');
-  if (problems.length > 0) return { items: [], problems };
+  if (problems.length > 0) return { items: [], problems, unpriced };
 
   const filled = rows
     .map((cells, i) => ({ cells, row: i + 1 }))
@@ -104,7 +110,7 @@ export function checkCatalogueRows(
       IMPORT_COLUMNS.name,
       'A file may have at most 10,000 items. Split it into several.',
     );
-  if (problems.length > 0) return { items: [], problems };
+  if (problems.length > 0) return { items: [], problems, unpriced };
 
   const items: ImportedItem[] = [];
   const seen = {
@@ -221,6 +227,19 @@ export function checkCatalogueRows(
       else reorderLevels.push({ stationId: station.id, levelMilli });
     }
 
+    const priceText = text(IMPORT_COLUMNS.price);
+    let priceKobo = priceText === '' ? null : parseNaira(priceText);
+    if (priceText !== '' && !priceKobo)
+      add(row, IMPORT_COLUMNS.price, 'Enter a price in naira, more than zero, e.g. 1250.50.');
+    else if (priceKobo && !context.mayPrice) {
+      priceKobo = null;
+      unpriced.push({
+        row,
+        column: IMPORT_COLUMNS.price,
+        message: 'You can’t set prices, so this item is imported without one.',
+      });
+    }
+
     const customFields: Record<string, string> = {};
     for (const field of context.customFields) {
       const value = optional(field.name, 200);
@@ -240,9 +259,10 @@ export function checkCatalogueRows(
       trackExpiry: yes,
       reorderLevels,
       customFields,
+      priceKobo,
     });
   }
-  return { items, problems };
+  return { items, problems, unpriced };
 }
 
 export function isBarcode(code: string): boolean {
