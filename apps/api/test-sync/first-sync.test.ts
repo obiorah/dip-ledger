@@ -126,6 +126,15 @@ beforeAll(async () => {
     });
   });
   link = await slowLink(settings.endpoint, ONE_MBPS, LATENCY_MS);
+  // PowerSync says it is ready a moment before its sync config is active, and answers PSYNC_S2302 until then.
+  for (let tries = 0; tries < 50; tries += 1) {
+    const stop = new AbortController();
+    const response = await open(tokenFor(randomUUID(), [randomUUID()]), stop.signal);
+    const starting = response.status === 500 && (await response.text()).includes('PSYNC_S2302');
+    stop.abort();
+    if (!starting) break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
 });
 
 afterAll(async () => {

@@ -8,14 +8,7 @@ import type { INestApplication } from '@nestjs/common';
 import { hashPin } from '@dip-ledger/db';
 import { STARTER_CATEGORIES } from '@dip-ledger/domain';
 import { withClient } from '@dip-ledger/db/testing';
-import {
-  client,
-  deviceSignIn,
-  leaks,
-  signIn,
-  type ApiClient,
-  type World,
-} from '../support/world.js';
+import { client, deviceSignIn, leaks, type ApiClient, type World } from '../support/world.js';
 import { createForecourt } from './fixtures.js';
 
 export interface TwoTenants {
@@ -26,6 +19,8 @@ export interface TwoTenants {
   b: World;
   /** A's owner, signed in on the web with A active. */
   ownerA: ApiClient;
+  /** A's station manager, signed in on the web: holds price.station.end, pump.service.set and so on. */
+  managerA: ApiClient;
   /** A's attendant, signed in by PIN on A's device. */
   deviceA: ApiClient;
 }
@@ -107,7 +102,7 @@ async function holdForB(env: TwoTenants): Promise<{ id: string; opId: string }> 
   });
 }
 
-/** DEV-09: A's owner cannot decide B's held change: it is not found, and stays held. */
+/** DEV-09: neither holder of sync.attention.decide in A finds B's held change, and it stays held. */
 async function decideHeldOfB(env: TwoTenants, decision: 'approve' | 'refuse'): Promise<string[]> {
   const { id } = await holdForB(env);
   const what = `POST /sync/attention/:id/${decision}`;
@@ -116,13 +111,15 @@ async function decideHeldOfB(env: TwoTenants, decision: 'approve' | 'refuse'): P
     'SELECT status AS value FROM sync_uploads WHERE id = $1',
     [id],
     async () => {
-      const response = await env.ownerA.post(`/sync/attention/${id}/${decision}`, {
-        reason: 'Not mine',
-      });
-      return [
-        ...(response.status === 404 ? [] : [`${what}: expected 404, got ${response.status}`]),
-        ...(await refused(response, env.b, what)),
-      ];
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.managerA]) {
+        const response = await caller.post(`/sync/attention/${id}/${decision}`, {
+          reason: 'Not mine',
+        });
+        if (response.status !== 404) failures.push(`${what}: expected 404, got ${response.status}`);
+        failures.push(...(await refused(response, env.b, what)));
+      }
+      return failures;
     },
   );
 }
@@ -751,10 +748,13 @@ export const ROUTES: Record<string, RouteEntry> = {
           ],
         ),
       );
-      const managerA = await signIn(env.baseUrl, env.a.manager.email, env.a.tenantId);
       return [
         ...(await clean(await env.ownerA.get('/sync/attention'), env.b, 'GET /sync/attention')),
-        ...(await clean(await managerA.get('/sync/attention'), env.b, 'GET /sync/attention (mgr)')),
+        ...(await clean(
+          await env.managerA.get('/sync/attention'),
+          env.b,
+          'GET /sync/attention (mgr)',
+        )),
       ];
     },
   },
@@ -899,6 +899,13 @@ export const ROUTES: Record<string, RouteEntry> = {
     {
       what: "B's pump out of service",
       response: await env.ownerA.post(`/pumps/${b.pumpId}/service`, {
+        outOfService: true,
+        reason: 'x',
+      }),
+    },
+    {
+      what: "B's pump out of service, by A's manager",
+      response: await env.managerA.post(`/pumps/${b.pumpId}/service`, {
         outOfService: true,
         reason: 'x',
       }),
@@ -1078,6 +1085,13 @@ export const ROUTES: Record<string, RouteEntry> = {
       what: "end a price at B's station",
       response: await env.ownerA.post('/prices/return-to-company', {
         productId: a.fuelProductId,
+        stationId: env.b.stationId,
+      }),
+    },
+    {
+      what: "end B's station price, by A's manager",
+      response: await env.managerA.post('/prices/return-to-company', {
+        productId: b.fuelProductId,
         stationId: env.b.stationId,
       }),
     },

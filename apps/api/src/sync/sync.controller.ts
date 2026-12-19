@@ -65,7 +65,7 @@ export class SyncController {
   /** DEV-09: apply a held upload. The station and the maker are checked in the service. */
   @Post('attention/:id/approve')
   @HttpCode(204)
-  @RequirePermission('sync.attention.view')
+  @RequirePermission('sync.attention.decide')
   async approve(
     @TenantCaller() auth: TenantAuth,
     @Param('id', ParseUUIDPipe) id: string,
@@ -77,7 +77,7 @@ export class SyncController {
   /** DEV-09: refuse a held upload, with a reason. */
   @Post('attention/:id/refuse')
   @HttpCode(204)
-  @RequirePermission('sync.attention.view')
+  @RequirePermission('sync.attention.decide')
   async refuse(
     @TenantCaller() auth: TenantAuth,
     @Param('id', ParseUUIDPipe) id: string,
