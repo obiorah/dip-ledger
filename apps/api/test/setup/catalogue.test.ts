@@ -324,7 +324,10 @@ it('SET-08 checking a clean file creates nothing; importing it creates everythin
   expect(await count('product_categories')).toBe(0);
 
   const imported = await owner.upload('/catalogue/import', file);
-  expect([imported.status, await read(imported)]).toEqual([201, { created: 2 }]);
+  expect([imported.status, await read(imported)]).toEqual([
+    201,
+    { created: 2, priced: 0, unpriced: 0 },
+  ]);
   const list = await read<List>(await owner.get('/catalogue?q=oil'));
   expect(await read(await owner.get(`/catalogue/${list.items[0]!.id}`))).toMatchObject({
     name: 'Engine oil <4L> & more',
@@ -344,18 +347,70 @@ it('SET-08 checking a clean file creates nothing; importing it creates everythin
   expect(again.problemCount).toBeGreaterThanOrEqual(2);
 });
 
+it('SET-08 the price column sets the company price, only for an importer who can set prices', async () => {
+  const file = (name: string) =>
+    csv(`Name,Base unit,Price (naira)\n${name},bottle,"1,250.50"\n${name} 2,bottle,`);
+  const priceOf = async (name: string) => {
+    const { items } = await read<List>(await owner.get(`/catalogue?q=${name}`));
+    const item = items.find((one) => one.name === name)!;
+    const { prices } = await read<{ prices: { priceKobo: string; stationId: string | null }[] }>(
+      await owner.get(`/prices?productId=${item.id}`),
+    );
+    return prices.map(({ priceKobo, stationId }) => ({ priceKobo, stationId }));
+  };
+  expect(await read(await owner.upload('/catalogue/import', file('Water')))).toEqual({
+    created: 2,
+    priced: 1,
+    unpriced: 0,
+  });
+  expect(await priceOf('Water')).toEqual([{ priceKobo: '125050', stationId: null }]);
+  expect(await priceOf('Water 2')).toEqual([]);
+
+  // An accountant keeps the catalogue but doesn't set prices.
+  await withClient(adminUrl, (admin) =>
+    admin.query(
+      `UPDATE role_assignments SET role = 'accountant', station_id = NULL
+        WHERE tenant_id = $1
+          AND membership_id = (SELECT id FROM memberships WHERE tenant_id = $1 AND user_id = $2)`,
+      [world.tenantId, world.manager.userId],
+    ),
+  );
+  const accountant = await signIn(baseUrl, world.manager.email, world.tenantId);
+  expect(
+    await read(await accountant.upload('/catalogue/import/check', file('Juice'))),
+  ).toMatchObject({
+    items: 2,
+    problemCount: 0,
+    unpricedCount: 1,
+    unpriced: [{ row: 2, column: 'Price (naira)' }],
+    preview: [{ name: 'Juice', priceKobo: null }, {}],
+  });
+  expect(await read(await accountant.upload('/catalogue/import', file('Juice')))).toEqual({
+    created: 2,
+    priced: 0,
+    unpriced: 1,
+  });
+  expect(await priceOf('Juice')).toEqual([]);
+});
+
 it('SET-08 3,000 rows are checked and imported well within 60 seconds', async () => {
   const rows = Array.from(
     { length: 3000 },
     (_, i) =>
-      `Item ${i},Cat ${i % 20},Brand ${i % 50},SKU-${i},${6_000_000_000_000 + i},piece,Carton=24`,
+      `Item ${i},Cat ${i % 20},Brand ${i % 50},SKU-${i},${6_000_000_000_000 + i},piece,Carton=24,${i + 1}.50`,
   );
-  const file = csv(`Name,Category,Brand,SKU,Barcodes,Base unit,Pack units\n${rows.join('\n')}`);
+  const file = csv(
+    `Name,Category,Brand,SKU,Barcodes,Base unit,Pack units,Price (naira)\n${rows.join('\n')}`,
+  );
   const start = performance.now();
   expect(
     (await read<Checked>(await owner.upload('/catalogue/import/check', file))).problemCount,
   ).toBe(0);
-  expect(await read(await owner.upload('/catalogue/import', file))).toEqual({ created: 3000 });
+  expect(await read(await owner.upload('/catalogue/import', file))).toEqual({
+    created: 3000,
+    priced: 3000,
+    unpriced: 0,
+  });
   expect(performance.now() - start).toBeLessThan(60_000);
   expect(await count('barcodes')).toBe(3000);
 }, 90_000);

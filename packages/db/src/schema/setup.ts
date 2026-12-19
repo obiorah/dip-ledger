@@ -127,7 +127,10 @@ export const productUnits = pgTable(
   ],
 );
 
-/** SET-07: a variant of an item, by size, grade or colour. */
+/**
+ * SET-07: a variant of an item, by size, grade or colour. Descriptive only in Phase 1: prices and stock
+ * per pack or unit come with MWH in Phase 2 (CTO decision, 19 Dec 2026).
+ */
 export const productVariants = pgTable(
   'product_variants',
   {
