@@ -93,6 +93,43 @@ describe('PLT-05 staff number and PIN on a registered device', () => {
     expect((await deviceSignIn(baseUrl, world, world.attendant)).status).toBe(200);
   });
 
+  it('PLT-05 DEV-07 wrong PINs typed while the device was offline count towards the five', async () => {
+    const world = await createWorld(adminUrl, { label: 'pin-offline' });
+    const attempt = (pin: string, failedOffline?: number) =>
+      withCredential(world, world.device.credential, {
+        staffNumber: world.attendant.staffNumber,
+        pin,
+        failedOffline,
+      });
+    // Three offline and one here: the fifth locks.
+    expect((await attempt('0000', 3)).status).toBe(401);
+    expect((await attempt('0000')).status).toBe(423);
+
+    const manager = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const unlock = () =>
+      manager.post(`/staff/${world.attendant.membershipId}/pin/unlock`, {
+        deviceId: world.device.id,
+      });
+    expect((await unlock()).status).toBe(204);
+    // Five offline lock the person even when the PIN is right this time.
+    expect((await attempt(world.attendant.pin, 5)).status).toBe(423);
+    const reasons = await withClient(adminUrl, (admin) =>
+      admin.query<{ reason: string }>(
+        `SELECT reason FROM audit_log WHERE tenant_id = $1 AND action = 'pin.locked' ORDER BY seq`,
+        [world.tenantId],
+      ),
+    );
+    expect(reasons.rows.map((row) => row.reason)).toEqual([
+      '5 wrong PINs',
+      '5 wrong PINs, the last while the device was offline',
+    ]);
+    expect((await unlock()).status).toBe(204);
+    // Fewer than five and the right PIN: signed in, and the count starts again.
+    expect((await attempt(world.attendant.pin, 4)).status).toBe(200);
+    expect((await attempt('0000')).status).toBe(401);
+    expect((await attempt(world.attendant.pin, -1)).status).toBe(400);
+  });
+
   it('PLT-05 a person with no role at the device station cannot sign in there', async () => {
     const world = await createWorld(adminUrl, { label: 'pin-station' });
     await withClient(adminUrl, (admin) =>
