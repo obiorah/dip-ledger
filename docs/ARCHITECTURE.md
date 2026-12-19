@@ -144,6 +144,9 @@ gauge_readings.
    screen beyond 5 minutes (`CLOCK_WARNING_MS`), and stamps every change's `createdAt` with
    `correctedTime(deviceNow, offset)`. Price effective times and other time-based rules use `correctedTime`
    too (BR-PRC-02).
+   DEV-06: sync runs by itself while someone is signed in and PowerSync retries after a lost connection. The
+   home screen's `SyncIndicator` shows online state, pending uploads, last full sync and "Sync now", which
+   reconnects so the upload queue and the download are both tried at once.
 9. Implementation (DEV-02, ADR 0003):
    - PowerSync replicates the tables in the `powersync` publication as the `powersync_replicator` role
      (REPLICATION, BYPASSRLS, SELECT on published tables only). `infra/powersync/sync-config.yaml` uses Sync
@@ -169,6 +172,11 @@ gauge_readings.
     resolves only after the SQLite commit. The app syncs while someone is signed in (locking keeps syncing) and
     disconnects at sign-out; queued changes stay for the next person. On `DEVICE_REVOKED` it makes one last
     upload with the device credential, then `disconnectAndClear`.
+
+## Expo account
+
+The Expo project (EAS builds, push credentials) is on the personal account `brunze` for now. Move it to a company
+Expo organization before the first store release (CTO decision, 19 Dec 2026).
 
 ## Plans and entitlements (PRD BIL-01, BIL-08, BIL-12 to 14, ADM-05, ADM-10 to ADM-12, BR-SUB-04 to 11)
 
