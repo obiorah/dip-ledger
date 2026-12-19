@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "test:sync": "vitest run --config vitest.sync.config.ts",
     "sync:keygen": "node scripts/sync-keygen.mjs"
   },
   "dependencies": {

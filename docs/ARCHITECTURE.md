@@ -151,6 +151,8 @@ gauge_readings.
    - PowerSync replicates the tables in the `powersync` publication as the `powersync_replicator` role
      (REPLICATION, BYPASSRLS, SELECT on published tables only). `infra/powersync/sync-config.yaml` uses Sync
      Streams (edition 3). Every query filters on `auth.parameter('tenant_id')` and lists its columns.
+     `pnpm --filter api test:sync` downloads as each seeded station from a running PowerSync and fails if it
+     gets a row of another station or business (DEV-08). CI runs it.
    - `POST /sync/token` signs a 10-minute Ed25519 JWT for a device session. PowerSync verifies it with
      `GET /sync/jwks`.
    - `POST /sync/upload` journals each change in `sync_uploads`, once per device and `opId`. It applies the

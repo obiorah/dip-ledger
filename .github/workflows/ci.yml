@@ -76,3 +76,28 @@ jobs:
       - name: Test, including the cross-tenant suite
         run: pnpm test
       - run: pnpm build
+      # DEV-08: asks a real PowerSync, with the sync config the devices use, what each station gets.
+      - name: Start PowerSync on a seeded database
+        env:
+          # CI-only passwords for the throwaway service database; not secrets.
+          DATABASE_REPLICATION_URL: postgresql://powersync_replicator:ci_replicator@127.0.0.1:5432/dip_ledger
+          SYNC_STORAGE_DATABASE_URL: postgresql://powersync_storage:ci_storage@127.0.0.1:5432/powersync_storage
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -d dip_ledger -c 'ALTER SYSTEM SET wal_level = logical'
+          docker restart ${{ job.services.postgres.id }}
+          timeout 60 sh -c 'until docker exec ${{ job.services.postgres.id }} pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+          pnpm db:migrate
+          pnpm db:seed
+          image=$(sed -n 's/^ *image: *\(.*powersync-service.*\)$/\1/p' infra/docker-compose.yml)
+          docker run --detach --name powersync --network host --volume "$PWD/infra/powersync:/config:ro" \
+            --env POWERSYNC_CONFIG_PATH=/config/config.yaml \
+            --env PS_DATA_SOURCE_URI="$DATABASE_REPLICATION_URL" --env PS_DATA_SOURCE_SSLMODE=disable \
+            --env PS_STORAGE_SOURCE_URI="$SYNC_STORAGE_DATABASE_URL" --env PS_STORAGE_SOURCE_SSLMODE=disable \
+            --env PS_JWKS_URI=http://127.0.0.1:4000/sync/jwks --env PS_BLOCK_LOCAL_JWKS=false \
+            "$image" start -r unified
+          timeout 120 sh -c 'until curl -fs http://127.0.0.1:8080/probes/readiness; do sleep 2; done' \
+            || { docker logs powersync; exit 1; }
+          echo "SYNC_JWT_PRIVATE_KEY=$(node apps/api/scripts/sync-keygen.mjs)" >> "$GITHUB_ENV"
+          echo 'SYNC_URL=http://127.0.0.1:8080' >> "$GITHUB_ENV"
+      - name: Check what each device downloads (DEV-08)
+        run: pnpm --filter api test:sync
