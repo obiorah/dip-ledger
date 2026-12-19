@@ -19,9 +19,10 @@ station app, a Next.js web back office, and a NestJS API on self-hosted Postgres
 
 ## Who does what
 
-- **Obiorah** (product owner): pastes prompts into Claude Code, merges PRs, accepts features at the Friday demo.
+- **Obiorah** (product owner): pastes prompts into Claude Code, accepts features at the Friday demo. Gave standing
+  consent on 19 Dec 2026 for Claude Code to merge its own PRs under the rules in "How you work on a task".
 - **Claude (CTO, in the claude.ai project):** writes the prompts and specs, reviews PRs and your task reports.
-- **Claude Code (you):** writes code and tests, opens PRs, and ends every task with a task report (below).
+- **Claude Code (you):** writes code and tests, opens and merges PRs, and ends every task with a task report (below).
 
 ## Locked decisions (do not substitute)
 
@@ -126,7 +127,10 @@ Never hard-code a host: every URL comes from environment variables (`APP_URL`, `
 4. Run typecheck, lint and the relevant tests locally before pushing.
 5. Open a PR to `obiorah/dip-ledger` with `gh pr create`. Title: `[P1.3] SHF-09..13 shift close`. Body: ACs
    covered, how to test locally, migrations (reversible or marked one-way), screenshots for UI.
-6. Do not merge your own PR. Obiorah merges after review.
+6. Merge your own PR once CI is green on its final commit (Obiorah's standing consent, 19 Dec 2026). Update it
+   from `main` first, and wait for CI again after every push. Never merge a red PR, never force-push `main`, never
+   skip checks. List every merged PR in the task report.
+   Exception: a PR that edits `docs/PRD.md` is merged only after Obiorah or the CTO says so for that PR.
 7. If a locked decision or an architecture rule changes, add `docs/adr/NNNN-<slug>.md` in the same PR.
 8. Finish with the task report below, in exactly this shape, as your final message.
 
@@ -168,4 +172,5 @@ Sprint: <P1.x>   Branch: <name>   PR: <url, or "not opened: reason">
 - Collect a tenant's customer payments with platform Paystack keys, or use subaccounts or splits.
 - Let AI create, change, post or approve a record, or call Claude from a device or browser.
 - Change a locked decision or a business rule without a PRD or ADR change agreed by the product owner.
-- Skip, disable or weaken a test; push to `main`; merge your own PR; deploy anywhere while there is no VPS.
+- Skip, disable or weaken a test; push to `main` directly; force-push `main`; merge a PR that
+  is not green on its final commit; deploy anywhere while there is no VPS.
