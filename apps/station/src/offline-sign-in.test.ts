@@ -16,14 +16,12 @@ const SESSION: StaffSession = {
 /** A server with one person, whose PIN and state the test can change, and a switch for the network. */
 function setUp() {
   const server = { reachable: true, pin: '1357', mustChange: false, refusal: '' };
-  const signIn = jest.fn(
-    async (_credential: string, _staffNumber: string, pin: string) => {
-      if (!server.reachable) throw new NetworkError();
-      if (server.refusal) throw new ApiError(403, server.refusal, 'refused');
-      if (pin !== server.pin) throw new ApiError(401, 'WRONG_PIN', 'wrong');
-      return { ...SESSION, mustChangePin: server.mustChange };
-    },
-  );
+  const signIn = jest.fn(async (_credential: string, _staffNumber: string, pin: string) => {
+    if (!server.reachable) throw new NetworkError();
+    if (server.refusal) throw new ApiError(403, server.refusal, 'refused');
+    if (pin !== server.pin) throw new ApiError(401, 'WRONG_PIN', 'wrong');
+    return { ...SESSION, mustChangePin: server.mustChange };
+  });
   const api = {
     signIn,
     redeemInvite: jest.fn(async () => ({ ...SESSION, staffNumber: '0007' })),
