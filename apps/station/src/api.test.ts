@@ -1,4 +1,11 @@
-import { API_TIMEOUT_MS, ApiError, createStationApi, messageFor, NetworkError } from './api';
+import {
+  API_TIMEOUT_MS,
+  ApiError,
+  createStationApi,
+  messageFor,
+  NetworkError,
+  watchSyncRefusals,
+} from './api';
 
 const CREDENTIAL = 'tenant.device.secret';
 const COULD_NOT_REACH = 'Could not reach the server. Check the network and try again.';
@@ -26,6 +33,7 @@ describe('DEV-07 every call to the API has a time limit', () => {
     changePin: (api) => api.changePin('token', '1357', '2468'),
     syncToken: (api) => api.syncToken('token'),
     syncUpload: (api) => api.syncUpload({ token: 'token' }, []),
+    syncDecisions: (api) => api.syncDecisions('token', []),
   } satisfies Record<string, (api: ReturnType<typeof createStationApi>) => Promise<unknown>>;
 
   it.each(Object.keys(calls) as (keyof typeof calls)[])(
@@ -94,5 +102,33 @@ describe('DEV-07 what an answer means', () => {
         .catch((error: unknown) => error);
       expect(messageFor(failure)).toBe(COULD_NOT_REACH);
     }
+  });
+});
+
+describe('DEV-10 sync calls made through the refusal watcher', () => {
+  const STATUS = { appVersion: '0.1.0', batteryPercent: 68, pendingUploads: 2 };
+
+  it('DEV-10 the device status reaches the server with every token request and upload', async () => {
+    const fetchImpl = answers(200, '{}');
+    const api = watchSyncRefusals(createStationApi('http://api.test', fetchImpl), jest.fn());
+    await api.syncToken('token', '2026-12-19T10:00:00.000Z', STATUS);
+    await api.syncUpload({ token: 'token' }, [], STATUS);
+    const bodies = (fetchImpl.mock.calls as unknown as [string, RequestInit][]).map(
+      ([, init]) => JSON.parse(String(init.body)) as unknown,
+    );
+    expect(bodies).toEqual([
+      { deviceTime: '2026-12-19T10:00:00.000Z', status: STATUS },
+      { entries: [], status: STATUS },
+    ]);
+  });
+
+  it('DEV-09 a session ended on the server is noticed when asking for decisions too', async () => {
+    const onRefused = jest.fn();
+    const api = watchSyncRefusals(
+      createStationApi('http://api.test', answers(401, '{"message":"Ended"}')),
+      onRefused,
+    );
+    await expect(api.syncDecisions('token', ['op-1'])).rejects.toBeInstanceOf(ApiError);
+    expect(onRefused).toHaveBeenCalledWith({ error: expect.any(ApiError), token: 'token' });
   });
 });

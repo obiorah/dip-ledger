@@ -31,7 +31,7 @@ export class SyncTokenService {
   ) {}
 
   /**
-   * DEV-04 / DEV-S3: also records when the device last synced and its clock offset from server time
+   * DEV-04 / DEV-S3 / DEV-10: also records when the device last synced and its clock offset from server time
    * (server time minus the device time it sent; the network delay is small beside the 5-minute
    * warning). The device works out its own offset from the serverTime in the answer.
    */
@@ -58,6 +58,8 @@ export class SyncTokenService {
             ...(input.deviceTime
               ? { clockOffsetMs: now.getTime() - Date.parse(input.deviceTime) }
               : {}),
+            // DEV-10: pending uploads, app version and battery, as the device reports them.
+            ...input.status,
           })
           .where(eq(devices.id, deviceId));
         const current = await this.entitlements.load(tx);

@@ -130,6 +130,9 @@ describe('devices', () => {
       revokedAt: null,
       lastSyncedAt: '2026-12-18T09:30:00Z',
       clockOffsetMs: 7 * 60_000,
+      pendingUploads: 12,
+      appVersion: '0.1.0',
+      batteryPercent: 64,
     },
     {
       id: 'd-2',
@@ -140,6 +143,9 @@ describe('devices', () => {
       revokedAt: '2026-12-10T08:00:00Z',
       lastSyncedAt: null,
       clockOffsetMs: null,
+      pendingUploads: null,
+      appVersion: null,
+      batteryPercent: null,
     },
     {
       id: 'd-3',
@@ -150,8 +156,21 @@ describe('devices', () => {
       revokedAt: null,
       lastSyncedAt: '2026-12-18T09:00:00Z',
       clockOffsetMs: -20_000,
+      pendingUploads: 0,
+      appVersion: '0.1.0',
+      batteryPercent: null,
     },
   ];
+
+  it('DEV-10 shows pending uploads, app version and battery, or that they are not known', () => {
+    const html = renderToStaticMarkup(
+      <DeviceTable devices={devices} mayRevoke={() => false} onRevoke={nothing} />,
+    );
+    expect(html).toContain('<td>12</td><td>0.1.0</td><td>64%</td>');
+    expect(html).toContain('<td>Not known</td><td>Not known</td><td>Not known</td>');
+    // None waiting is not the same as not known; a device may not be able to tell its battery level.
+    expect(html).toContain('<td>0</td><td>0.1.0</td><td>Not known</td>');
+  });
 
   it('DEV-01 lists devices with revoke only where the user may revoke and the device is active', () => {
     const html = renderToStaticMarkup(

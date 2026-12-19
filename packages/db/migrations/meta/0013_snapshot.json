@@ -1,5 +1,5 @@
 {
-  "id": "fefc3d35-97ca-462d-9ece-772b47c340fc",
+  "id": "92146afc-00d0-40cc-83b0-61032d902700",
   "prevId": "3e01dd60-1e9b-4ad3-a4a0-0f9ccb28c81a",
   "version": "7",
   "dialect": "postgresql",
@@ -1066,74 +1066,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.min_app_versions": {
-      "name": "min_app_versions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "version": {
-          "name": "version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "effective_at": {
-          "name": "effective_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "min_app_versions_effective_at_idx": {
-          "name": "min_app_versions_effective_at_idx",
-          "columns": [
-            {
-              "expression": "effective_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.device_registrations": {
       "name": "device_registrations",
       "schema": "",
@@ -1324,6 +1256,24 @@
         "clock_offset_ms": {
           "name": "clock_offset_ms",
           "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_uploads": {
+          "name": "pending_uploads",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "app_version": {
+          "name": "app_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "battery_percent": {
+          "name": "battery_percent",
+          "type": "smallint",
           "primaryKey": false,
           "notNull": false
         }

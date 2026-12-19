@@ -19,6 +19,7 @@ import { APP_VERSION } from '../app-version';
 import type { LocalSync, SyncSnapshot } from './local-sync';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
+import { readDeviceStatus } from './device-status';
 import { newId } from './ids';
 import { UploadBatch } from './upload-batch';
 import { inOrder } from './in-order';
@@ -83,6 +84,12 @@ const CLOCK_ROW = 'clock';
 const WRITABLE: Record<string, readonly string[]> = {};
 
 const batchSize = new UploadBatch();
+
+/** Changes not uploaded yet. */
+async function countPending(db: AbstractPowerSyncDatabase): Promise<number> {
+  const [row] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
+  return row?.n ?? 0;
+}
 
 async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionItem[]) {
   if (items.length === 0) return;
@@ -156,9 +163,11 @@ async function uploadQueue(
       fallbackCreator,
       new Date(),
     );
+    // DEV-10: the server shows the manager what is left after this batch.
+    const left = Math.max(0, (await countPending(db)) - entries.length);
     let response: SyncUploadResponse;
     try {
-      response = await api.syncUpload(auth, entries);
+      response = await api.syncUpload(auth, entries, await readDeviceStatus(left));
     } catch (error) {
       batchSize.failed(error);
       throw error;
@@ -199,7 +208,12 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   const connector: PowerSyncBackendConnector = {
     async fetchCredentials() {
       if (!session) return null;
-      const { token, clockOffsetMs } = await fetchTokenAndClock(api, session.token);
+      const sessionToken = session.token;
+      const { token, clockOffsetMs } = await fetchTokenAndClock(
+        api,
+        sessionToken,
+        await readDeviceStatus(await countPending(db)),
+      );
       offsetMs = clockOffsetMs;
       updateRequired = appVersionSupported(APP_VERSION, token.minimumAppVersion)
         ? null
@@ -248,7 +262,6 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
 
   const read = async (): Promise<SyncSnapshot> => {
     const status = db.currentStatus;
-    const [pending] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
     const attention = await db.getAll<{
       op_id: string;
       table_name: string;
@@ -268,7 +281,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       connected: status.connected,
       syncing: status.uploading || status.downloading,
       lastSyncedAt: status.lastSyncedAt?.toISOString() ?? null,
-      pending: pending?.n ?? 0,
+      pending: await countPending(db),
       attention: attention.map((row) => ({
         opId: row.op_id,
         table: row.table_name,

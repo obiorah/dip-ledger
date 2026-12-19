@@ -130,6 +130,13 @@ export class SyncUploadService {
       });
       results.push({ opId: entry.opId, ...outcome });
     }
+    // DEV-10: recorded once the changes are handled, as it counts what is left after them.
+    const { status } = input;
+    if (status) {
+      await this.db.withTenant(scope, (tx) =>
+        tx.update(devices).set(status).where(eq(devices.id, deviceId)),
+      );
+    }
     return { results, deviceRevoked: false };
   }
 
