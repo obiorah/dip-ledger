@@ -263,9 +263,12 @@ export function PriceHistoryTable({ changes }: { changes: PriceHistory['changes'
                     by {change.cancelledBy ?? 'Unknown'}, {formatLagos(change.cancelledAt)}
                   </div>
                 </div>
-              ) : null}
-              {change.endsAt ? formatLagos(change.endsAt) : ''}
-              {change.endedBy ? <div className="muted">by {change.endedBy}</div> : null}
+              ) : (
+                <>
+                  {change.endsAt ? formatLagos(change.endsAt) : ''}
+                  {change.endedBy ? <div className="muted">by {change.endedBy}</div> : null}
+                </>
+              )}
             </td>
           </tr>
         ))}
