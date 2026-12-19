@@ -8,9 +8,12 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 - Money: `bigint` kobo. Column suffix `_kobo`. In TS use `bigint` or a branded `Kobo` type; never `number` for money.
 - Volume: `bigint` millilitres, suffix `_ml`. Other units: `bigint` thousandths of base unit, suffix `_milli`.
 - Meter readings: stored as entered (`numeric(14,2)` litres) and converted to ml for arithmetic.
-- Amount = qty × price, integer maths, rounded half-up to kobo once per line (`packages/domain/money.ts`).
+- Amount = qty × price, integer maths, rounded half-up to kobo once per line (`lineAmountKobo` in
+  `packages/domain/src/money.ts`). Read typed amounts with `parseNaira`, `parseQuantity` and `meterReadingToMl`,
+  which refuse extra decimal places; never use `Number()` or `parseFloat` on them.
 - Time: `timestamptz` in UTC, suffix `_at`. Display in Africa/Lagos. Every record has a `trading_day` (date)
-  computed from the tenant's day-start time.
+  computed from the tenant's day-start time (`tradingDayOf`, `trading-day.ts`).
+- Price in force: `priceInForce` (`prices.ts`, BR-PRC-01, 02). On a device, pass the corrected time.
 - No floating point in any stored value or business calculation.
 
 ## Tenancy and security rules
@@ -144,10 +147,15 @@ gauge_readings.
    screen beyond 5 minutes (`CLOCK_WARNING_MS`), and stamps every change's `createdAt` with
    `correctedTime(deviceNow, offset)`. Price effective times and other time-based rules use `correctedTime`
    too (BR-PRC-02).
+   DEV-06: sync runs by itself while someone is signed in and PowerSync retries after a lost connection. The
+   home screen's `SyncIndicator` shows online state, pending uploads, last full sync and "Sync now", which
+   reconnects so the upload queue and the download are both tried at once.
 9. Implementation (DEV-02, ADR 0003):
    - PowerSync replicates the tables in the `powersync` publication as the `powersync_replicator` role
      (REPLICATION, BYPASSRLS, SELECT on published tables only). `infra/powersync/sync-config.yaml` uses Sync
      Streams (edition 3). Every query filters on `auth.parameter('tenant_id')` and lists its columns.
+     `pnpm --filter api test:sync` downloads as each seeded station from a running PowerSync and fails if it
+     gets a row of another station or business (DEV-08). CI runs it.
    - `POST /sync/token` signs a 10-minute Ed25519 JWT for a device session. PowerSync verifies it with
      `GET /sync/jwks`.
    - `POST /sync/upload` journals each change in `sync_uploads`, once per device and `opId`. It applies the
@@ -174,6 +182,11 @@ gauge_readings.
     device online can sign in and unlock on it offline (`offline-sign-in.ts`); the server confirms or refuses it
     when the connection returns. An upload that cannot get through halves the next batch (`upload-batch.ts`), so a
     slow network still makes progress. Screens read local tables only and must never wait for the API.
+
+## Expo account
+
+The Expo project (EAS builds, push credentials) is on the personal account `brunze` for now. Move it to a company
+Expo organization before the first store release (CTO decision, 19 Dec 2026).
 
 ## Plans and entitlements (PRD BIL-01, BIL-08, BIL-12 to 14, ADM-05, ADM-10 to ADM-12, BR-SUB-04 to 11)
 

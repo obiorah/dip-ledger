@@ -1,0 +1,193 @@
+// DEV-08: what a device really downloads, asked of a running PowerSync with the sync config the app
+// uses. Needs the seeded demo database and `pnpm sync:up`; it only reads. CI runs it too.
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { withClient } from '@dip-ledger/db/testing';
+import { SYNC_AUDIENCE, signJwt, syncSettingsFromEnv } from '../src/sync/sync-keys.js';
+import { slowLink, type SlowLink } from './slow-link.js';
+
+const envFile = new URL('../../../.env', import.meta.url);
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+const ONE_MBPS = 1_000_000;
+const LATENCY_MS = 150;
+const FIRST_SYNC_LIMIT_MS = 3 * 60_000;
+
+interface Station {
+  id: string;
+  tenant_id: string;
+}
+interface Row {
+  table: string;
+  id: string;
+  data: Record<string, unknown>;
+}
+
+const settings = syncSettingsFromEnv();
+let link: SlowLink;
+let keys: Server | undefined;
+let stations: Station[];
+
+/** The token POST /sync/token makes for a device at this station (its claims are tested there). */
+function tokenFor(
+  tenantId: string,
+  stationIds: string[],
+  overrides: Record<string, unknown> = {},
+): string {
+  const now = Math.floor(Date.now() / 1000);
+  return signJwt(settings, {
+    sub: randomUUID(),
+    aud: SYNC_AUDIENCE,
+    iat: now,
+    exp: now + 600,
+    tenant_id: tenantId,
+    station_ids: stationIds,
+    user_id: randomUUID(),
+    device_id: randomUUID(),
+    ...overrides,
+  });
+}
+
+function open(token: string, signal?: AbortSignal): Promise<Response> {
+  return fetch(`${link.url}/sync/stream`, {
+    method: 'POST',
+    headers: { authorization: `Token ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      buckets: [],
+      include_checksum: true,
+      raw_data: true,
+      client_id: randomUUID(),
+      streams: { include_defaults: true, subscriptions: [] },
+    }),
+    signal,
+  });
+}
+
+/** Everything an empty device downloads before its first sync is complete. */
+async function firstSync(token: string): Promise<Row[]> {
+  const stop = new AbortController();
+  const response = await open(token, stop.signal);
+  expect(response.status).toBe(200);
+  const rows: Row[] = [];
+  const decoder = new TextDecoder();
+  let pending = '';
+  try {
+    for await (const chunk of response.body!) {
+      pending += decoder.decode(chunk as Uint8Array, { stream: true });
+      const lines = pending.split('\n');
+      pending = lines.pop()!;
+      for (const line of lines.filter(Boolean)) {
+        const message = JSON.parse(line) as {
+          data?: {
+            data: { op: string; object_type: string; object_id: string; data: string }[];
+          };
+          checkpoint_complete?: unknown;
+        };
+        for (const op of message.data?.data ?? []) {
+          if (op.op === 'PUT') {
+            rows.push({
+              table: op.object_type,
+              id: op.object_id,
+              data: JSON.parse(op.data) as Record<string, unknown>,
+            });
+          }
+        }
+        if (message.checkpoint_complete) return rows;
+      }
+    }
+  } finally {
+    stop.abort();
+  }
+  throw new Error('The stream ended before the first sync was complete');
+}
+
+beforeAll(async () => {
+  stations = await withClient(process.env.DATABASE_ADMIN_URL!, async (admin) => {
+    const result = await admin.query<Station>(
+      `SELECT s.id, s.tenant_id FROM stations s JOIN tenants t ON t.id = s.tenant_id
+       WHERE t.name LIKE '%(demo)' ORDER BY s.id`,
+    );
+    return result.rows;
+  });
+  // PowerSync checks tokens with the key at the API's address. Serve it when no API is running.
+  const server = createServer((_request, response) => {
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ keys: [settings.jwk] }));
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', (error: NodeJS.ErrnoException) =>
+      error.code === 'EADDRINUSE' ? resolve() : reject(error),
+    );
+    server.listen(4000, () => {
+      keys = server;
+      resolve();
+    });
+  });
+  link = await slowLink(settings.endpoint, ONE_MBPS, LATENCY_MS);
+});
+
+afterAll(async () => {
+  await link?.close();
+  keys?.close();
+  keys?.closeAllConnections();
+});
+
+describe('DEV-08 what a device downloads', () => {
+  it('DEV-08 gives each station its own business and station, and nothing of any other', async () => {
+    // Two businesses, one of them with two stations: both kinds of leak could show.
+    expect(new Set(stations.map((s) => s.tenant_id)).size).toBeGreaterThan(1);
+    expect(stations.length).toBeGreaterThan(new Set(stations.map((s) => s.tenant_id)).size);
+
+    for (const station of stations) {
+      const rows = await firstSync(tokenFor(station.tenant_id, [station.id]));
+      const idsOf = (table: string) => rows.filter((r) => r.table === table).map((r) => r.id);
+      expect(idsOf('tenants')).toEqual([station.tenant_id]);
+      expect(idsOf('stations')).toEqual([station.id]);
+      // Holds for every table synced later, without naming it here.
+      for (const row of rows) {
+        if (row.table === 'tenants') continue;
+        expect(row.data.tenant_id, `${row.table} names its tenant`).toBe(station.tenant_id);
+        if (row.data.station_id) expect(row.data.station_id, row.table).toBe(station.id);
+      }
+    }
+  });
+
+  it('DEV-08 gives nothing of a station that belongs to another business', async () => {
+    const own = stations[0]!;
+    const other = stations.find((s) => s.tenant_id !== own.tenant_id)!;
+    const rows = await firstSync(tokenFor(own.tenant_id, [other.id]));
+    expect(rows.map((r) => r.id)).toEqual([own.tenant_id]);
+  });
+
+  it('DEV-08 refuses a device without a valid, current token', async () => {
+    const { id, tenant_id } = stations[0]!;
+    const past = Math.floor(Date.now() / 1000) - 3600;
+    const [header, , signature] = tokenFor(tenant_id, [id]).split('.');
+    const other = stations.find((s) => s.tenant_id !== tenant_id)!;
+    const [, otherClaims] = tokenFor(other.tenant_id, [other.id]).split('.');
+    for (const token of [
+      '',
+      tokenFor(tenant_id, [id], { iat: past, exp: past + 600 }),
+      tokenFor(tenant_id, [id], { aud: 'something-else' }),
+      `${header}.${otherClaims}.${signature}`,
+    ]) {
+      const response = await open(token);
+      await response.body?.cancel();
+      expect(response.status).toBe(401);
+    }
+  });
+
+  // TODO(DEV-08): the catalogue, prices, tanks and pumps come with SET-01 to SET-14. The seed must
+  // then hold a pilot-sized station (SET-08 expects 3,000 mart items), so this measures that.
+  it('DEV-08 completes a first sync within 3 minutes at 1 Mbps', async () => {
+    const station = stations[0]!;
+    const before = link.received();
+    const started = Date.now();
+    const rows = await firstSync(tokenFor(station.tenant_id, [station.id]));
+    const took = Date.now() - started;
+    console.log(`First sync: ${rows.length} rows, ${link.received() - before} bytes, ${took} ms`);
+    expect(took).toBeLessThan(FIRST_SYNC_LIMIT_MS);
+  });
+});

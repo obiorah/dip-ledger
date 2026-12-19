@@ -772,19 +772,33 @@ describe('a feature removed from the plan (BR-SUB-09, BIL-08)', () => {
 });
 
 describe('sync config (DEV-08, ADR 0003)', () => {
-  it('DEV-08 every sync stream filters on the token tenant', () => {
+  const streamQueries = () => {
     const config = readFileSync(
       new URL('../../../../infra/powersync/sync-config.yaml', import.meta.url),
       'utf8',
     );
-    const queries = [...config.matchAll(/^\s*(?:query|- ):?\s*(SELECT[^\n]*)$/gim)].map(
-      (m) => m[1]!,
-    );
+    return [...config.matchAll(/^\s*(?:query|- ):?\s*(SELECT[^\n]*)$/gim)].map((m) => m[1]!);
+  };
+
+  it('DEV-08 every sync stream filters on the token tenant', () => {
+    const queries = streamQueries();
     expect(queries.length).toBeGreaterThan(0);
     for (const query of queries) {
       expect(query, query).toMatch(
         /tenant_id\s*=\s*auth\.parameter\('tenant_id'\)|\bid\s*=\s*auth\.parameter\('tenant_id'\)/,
       );
+    }
+  });
+
+  it('DEV-08 every sync stream filters on the device station, apart from company-wide tables', () => {
+    // Add a table here only when every station of the business should have all of its rows.
+    const companyWide = ['tenants'];
+    const queries = streamQueries();
+    expect(queries.length).toBeGreaterThan(0);
+    for (const query of queries) {
+      const table = /\bFROM\s+(\w+)/i.exec(query)?.[1] ?? '';
+      if (companyWide.includes(table)) continue;
+      expect(query, query).toMatch(/\b(station_)?id\s+IN\s+auth\.parameter\('station_ids'\)/);
     }
   });
 });

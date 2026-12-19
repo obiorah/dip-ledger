@@ -2,6 +2,7 @@ import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession } from '../api';
 import type { AttentionItem } from './outbox';
 import { newId } from './ids';
+import type { SyncResult } from './sync-now';
 
 // DEV-03: the station app's local database and its sync, as the screens see it. The real one is
 // PowerSync on SQLite (powersync.ts); tests and previews use memoryLocalSync.
@@ -9,6 +10,8 @@ import { newId } from './ids';
 export interface SyncSnapshot {
   /** Connected to the sync service now. */
   connected: boolean;
+  /** DEV-06: uploading or downloading at this moment. */
+  syncing: boolean;
   /** Last time a full download finished; null before the first. */
   lastSyncedAt: string | null;
   /** Changes saved on this device and not yet uploaded. */
@@ -23,6 +26,7 @@ export interface SyncSnapshot {
 
 export const EMPTY_SNAPSHOT: SyncSnapshot = {
   connected: false,
+  syncing: false,
   lastSyncedAt: null,
   pending: 0,
   attention: [],
@@ -35,6 +39,11 @@ export interface LocalSync {
   connect(device: RegisteredDevice, session: StaffSession): Promise<void>;
   /** Stop syncing; local data and queued changes stay. */
   disconnect(): Promise<void>;
+  /**
+   * DEV-06: upload and download now instead of waiting for the next automatic retry. Resolves when
+   * a full sync completed, or could not; either way automatic sync carries on.
+   */
+  syncNow(): Promise<SyncResult>;
   /**
    * DEV-03: save one record on the device. Resolves only once it is committed to local SQLite, so
    * a screen that awaits it may confirm: the record survives the app being killed or the device
@@ -65,6 +74,8 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
   }[];
   connectedAs: string | null;
   wiped: number;
+  /** What the next syncNow calls answer. */
+  nextSync: () => Promise<SyncResult>;
   set(next: Partial<SyncSnapshot>): void;
 } {
   let snapshot: SyncSnapshot = { ...EMPTY_SNAPSHOT, ...initial };
@@ -79,6 +90,8 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
     }[],
     connectedAs: null as string | null,
     wiped: 0,
+    nextSync: async (): Promise<SyncResult> => 'synced',
+    syncNow: () => fake.nextSync(),
     set(next: Partial<SyncSnapshot>) {
       snapshot = { ...snapshot, ...next };
       emit();
