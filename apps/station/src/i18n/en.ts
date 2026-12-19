@@ -37,6 +37,7 @@ export const en = {
   'shifts.totalsMode': 'Totals are entered when this shift closes.',
   'shifts.viewSales': 'Sales of {name}',
   'shifts.close': 'Close shift: {name}',
+  'shifts.sentBack': 'Sent back: the cash must be counted again. {variance}',
   'shifts.waiting': 'Closed and waiting for approval. {variance}',
   'shifts.variance': 'Cash of {name}',
 

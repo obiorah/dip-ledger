@@ -39,6 +39,7 @@ export function ShiftsScreen({
     >
       {shifts.map((shift) => {
         const { count, amountKobo } = takings(shift);
+        const last = shift.counts[shift.counts.length - 1];
         const names = nozzles
           .filter((nozzle) => shift.nozzleIds.includes(nozzle.id))
           .map((nozzle) => nozzle.label);
@@ -54,10 +55,8 @@ export function ShiftsScreen({
             {shift.status === 'pending_approval' ? (
               <>
                 <Text style={styles.note}>
-                  {t('shifts.waiting', {
-                    variance: varianceText(
-                      shift.counts[shift.counts.length - 1]?.varianceKobo ?? 0n,
-                    ),
+                  {t(last?.decision ? 'shifts.sentBack' : 'shifts.waiting', {
+                    variance: varianceText(last?.varianceKobo ?? 0n),
                   })}
                 </Text>
                 {wholeStation ? (

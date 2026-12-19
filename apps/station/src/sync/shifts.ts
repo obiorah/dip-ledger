@@ -300,7 +300,9 @@ export function closingTotals(
   nonCash: NonCash,
 ): { totals: ShiftTotals } | { problem: ClosingProblem } {
   const parts = [];
-  for (const nozzleId of shift.nozzleIds) {
+  // In the station's own nozzle order, which is how the screens list them.
+  const place = (id: string) => nozzles.findIndex((each) => each.id === id);
+  for (const nozzleId of [...shift.nozzleIds].sort((a, b) => place(a) - place(b))) {
     const nozzle = nozzles.find((each) => each.id === nozzleId);
     const opening = meterReadingToMl(shift.openingMeters[nozzleId] ?? '');
     const closing = meterReadingToMl(closingMeters[nozzleId] ?? '');

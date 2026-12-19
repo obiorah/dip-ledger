@@ -653,6 +653,31 @@ describe('SHF-09 closing a shift on the device', () => {
     expect(screen.getByText('Shifts')).toBeTruthy();
   });
 
+  it('SHF-09 lists the nozzles in the station order, however the shift stored them', async () => {
+    await closing(ATTENDANT, {
+      shifts: [
+        shift({
+          nozzleIds: [B.id, A.id],
+          openingMeters: { [A.id]: '1000.00', [B.id]: '1000.00' },
+        }),
+      ],
+    });
+    const names = (found: { props: Record<string, unknown> }[]) =>
+      found.map((each) => String(each.props.accessibilityLabel ?? each.props.children));
+    expect(names(screen.getAllByLabelText(/^Closing meter of /))).toEqual([
+      'Closing meter of Pump 1 A',
+      'Closing meter of Pump 1 B',
+    ]);
+    await type('Closing meter of Pump 1 A', '1001');
+    await type('Closing meter of Pump 1 B', '1002');
+    await type('Cash handed in (₦)', '0');
+    await press('Check the figures');
+    expect(names(screen.getAllByText(/^Pump 1 [AB]: /))).toEqual([
+      expect.stringContaining('Pump 1 A: 1 litre'),
+      expect.stringContaining('Pump 1 B: 2 litres'),
+    ]);
+  });
+
   it('SHF-09 rejects a closing meter below opening', async () => {
     const { local } = await closing(ATTENDANT, { shifts: [one()] });
     await type('Closing meter of Pump 1 A', '999.99');
@@ -733,6 +758,15 @@ describe('SHF-12 deciding a variance on the device', () => {
       decision: 'approve',
       comment: 'Agreed with Musa',
     });
+  });
+
+  it('SHF-12 the list says when a shift was sent back', async () => {
+    const rejected = count(-500_000n, { decision: { approved: false, comment: 'Count again' } });
+    await waiting(MANAGER, [rejected]);
+    await press('Back');
+    expect(
+      screen.getByText('Sent back: the cash must be counted again. Short by ₦5,000.00.'),
+    ).toBeTruthy();
   });
 
   it('SHF-12 after a rejection the cash is counted again and the first count stays', async () => {

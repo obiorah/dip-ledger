@@ -92,7 +92,7 @@ export function CloseShiftScreen({
 }) {
   const last = shift.counts[shift.counts.length - 1] ?? null;
   const totalsMode = shift.mode === 'totals';
-  const held = shift.nozzleIds.flatMap((id) => nozzles.filter((nozzle) => nozzle.id === id));
+  const held = nozzles.filter((nozzle) => shift.nozzleIds.includes(nozzle.id));
   const [meters, setMeters] = useState<Readonly<Record<string, string>>>({});
   const [card, setCard] = useState('');
   const [transfer, setTransfer] = useState('');
