@@ -351,6 +351,59 @@ describe('DEV-03 the on-device database', () => {
     expect(screen.getByText('Everything is uploaded.')).toBeTruthy();
   });
 
+  it('DEV-06 syncs on demand and shows pending uploads and the last sync time', async () => {
+    const local = memoryLocalSync({ pending: 1 });
+    let finish: () => void = () => undefined;
+    local.nextSync = () =>
+      new Promise((resolve) => {
+        finish = () => {
+          local.set({ connected: true, pending: 0, lastSyncedAt: '2026-12-19T09:00:00.000Z' });
+          resolve('synced');
+        };
+      });
+    await render(
+      <StationApp
+        api={fakeApi()}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    expect(await screen.findByText('Not synced yet')).toBeTruthy();
+    expect(screen.getByText('1 change waiting to upload.')).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Sync now' }));
+    expect(screen.getByText('Syncing…')).toBeTruthy();
+
+    await act(async () => finish());
+    expect(screen.getByText('Online')).toBeTruthy();
+    expect(screen.getByText('Everything is uploaded.')).toBeTruthy();
+    expect(screen.getByText(/Last synced 19 Dec, 10:00/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('DEV-06 says when a manual sync could not finish, and that work is safe', async () => {
+    const local = memoryLocalSync({ pending: 1 });
+    local.nextSync = async () => 'failed';
+    await render(
+      <StationApp
+        api={fakeApi()}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Could not sync.*saved on this device/,
+    );
+    expect(screen.getByText('1 change waiting to upload.')).toBeTruthy();
+  });
+
   it('DEV-04 warns on the home screen when the device clock is more than five minutes out', async () => {
     const local = memoryLocalSync({ connected: true, clockOffsetMs: 3 * 60_000 });
     await render(
