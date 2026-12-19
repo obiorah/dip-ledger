@@ -80,6 +80,8 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 ## Data model conventions
 
 - Primary keys: UUIDv7, generated on the client for anything created on a device (idempotent uploads, DEV-05).
+  The device uses a secure random source only (Web Crypto or `expo-crypto`); without one it refuses to create the
+  record and shows an error (CTO decision, 19 Dec 2026). Never fall back to `Math.random`.
 - Standard columns: `id`, `tenant_id`, `station_id` (where station-scoped), `created_at`, `created_by`,
   `device_id` (nullable), `device_created_at` (nullable), `received_at` (server), `archived_at` (nullable).
 - Financial and stock records are never updated or deleted after posting. Corrections are reversing entries.

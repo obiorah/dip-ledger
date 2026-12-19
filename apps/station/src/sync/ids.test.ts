@@ -1,5 +1,10 @@
 import { isUuidV7, uuidv7Time } from '@dip-ledger/domain';
-import { newId } from './ids';
+import { requireOptionalNativeModule } from 'expo';
+import { newId, SecureRandomUnavailableError } from './ids';
+import { memoryLocalSync } from './local-sync';
+
+jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
+const nativeModule = jest.mocked(requireOptionalNativeModule);
 
 describe('DEV-05 ids made on the device', () => {
   it('DEV-05 makes a UUIDv7 carrying the given time', () => {
@@ -15,13 +20,34 @@ describe('DEV-05 ids made on the device', () => {
     expect(ids.size).toBe(5000);
   });
 
-  it('DEV-05 still makes ids without Web Crypto', () => {
+  describe('without Web Crypto', () => {
     const saved = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
-    Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
-    try {
-      expect(isUuidV7(newId())).toBe(true);
-    } finally {
+    beforeEach(() => {
+      Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
+    });
+    afterEach(() => {
       if (saved) Object.defineProperty(globalThis, 'crypto', saved);
-    }
+      nativeModule.mockReset();
+    });
+
+    it('DEV-05 takes its random bytes from expo-crypto', () => {
+      nativeModule.mockReturnValue({ getRandomValues: (bytes: Uint8Array) => bytes.fill(0xff) });
+      const id = newId();
+      expect(nativeModule).toHaveBeenCalledWith('ExpoCrypto');
+      expect(isUuidV7(id)).toBe(true);
+      expect(id.endsWith('ffffffffffff')).toBe(true);
+    });
+
+    it('DEV-05 refuses to create a record with no secure random source, and saves nothing', async () => {
+      nativeModule.mockReturnValue(null);
+      const weak = jest.spyOn(Math, 'random');
+      const sync = memoryLocalSync();
+
+      await expect(sync.save('notes', {}, 'user-1')).rejects.toThrow('nothing was saved');
+      expect(() => newId()).toThrow(SecureRandomUnavailableError);
+      expect(sync.saved).toEqual([]);
+      expect(weak).not.toHaveBeenCalled();
+      weak.mockRestore();
+    });
   });
 });
