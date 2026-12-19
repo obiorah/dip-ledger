@@ -54,6 +54,8 @@ interface History {
     setBy: string;
     endsAt: string | null;
     endedBy: string | null;
+    cancelledAt: string | null;
+    cancelledBy: string | null;
   }[];
 }
 
@@ -76,8 +78,21 @@ async function charged(stationId: string, at = new Date(), api = owner, productI
   return priceInForce(records, productId, stationId, at)?.priceKobo.toString() ?? null;
 }
 const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000);
-const back = (api: ApiClient, stationId: string) =>
-  api.post('/prices/return-to-company', { productId: pms, stationId });
+const back = (api: ApiClient, stationId: string, scheduledIds?: string[]) =>
+  api.post('/prices/return-to-company', { productId: pms, stationId, scheduledIds });
+const cancel = (api: ApiClient, id: string) => api.post(`/prices/${id}/cancel`, {});
+async function schedule(priceKobo: string, stationIds: string[] | null, at: Date) {
+  const response = await ok(set(priceKobo, stationIds, { effectiveAt: at.toISOString() }));
+  return (await read<{ ids: string[] }>(response)).ids;
+}
+const audited = (action: string) =>
+  withClient(adminUrl, async (admin) => {
+    const { rows } = await admin.query(
+      'SELECT user_id, station_id, before, after FROM audit_log WHERE tenant_id = $1 AND action = $2',
+      [world.tenantId, action],
+    );
+    return rows;
+  });
 
 it('SET-10 a company price applies everywhere; a station price applies there instead', async () => {
   await ok(set('95000', null));
@@ -201,6 +216,94 @@ it('SET-10 a station is not returned to a company price that does not exist', as
   const response = await back(manager, world.stationId);
   expect([response.status, (await read(response)).code]).toEqual([409, 'NO_COMPANY_PRICE']);
   expect(await charged(world.stationId)).toBe('97000');
+});
+
+it('SET-10 a scheduled price is cancelled before it starts, with who and when; a new one corrects it', async () => {
+  await ok(set('95000', null));
+  const at = inHours(5);
+  const [id] = await schedule('9900', null, at);
+  expect((await cancel(manager, id!)).status).toBe(403);
+  expect((await cancel(owner, id!)).status).toBe(204);
+  expect(await charged(world.stationId, at)).toBe('95000');
+
+  // The same time is free again, and the correction replaces the price before the mistake.
+  const [corrected] = await schedule('99000', null, at);
+  expect(await charged(world.stationId, at)).toBe('99000');
+  const { changes } = await read<History>(await owner.get('/prices/history'));
+  expect(changes).toHaveLength(3);
+  expect(changes.find((change) => change.priceKobo === '9900')).toMatchObject({
+    cancelledAt: expect.any(String),
+    cancelledBy: world.owner.name,
+  });
+  expect(changes.find((change) => change.priceKobo === '99000')).toMatchObject({
+    oldPriceKobo: '95000',
+    cancelledBy: null,
+  });
+  const csv = await (await owner.get('/prices/history?format=csv')).text();
+  expect(csv.split('\r\n')[0]).toContain('Cancelled (Lagos time),Cancelled by');
+
+  const twice = await cancel(owner, id!);
+  expect([twice.status, (await read(twice)).code]).toEqual([409, 'PRICE_CANCELLED']);
+  expect(await audited('price.cancel')).toMatchObject([
+    { user_id: world.owner.userId, before: { priceId: id, priceKobo: '9900' } },
+  ]);
+
+  // Two people at once: the price is cancelled, and recorded, once.
+  const race = await Promise.all([cancel(owner, corrected!), cancel(owner, corrected!)]);
+  expect(race.map((response) => response.status).sort()).toEqual([204, 409]);
+});
+
+it('SET-10 a price that has started can’t be cancelled, by the API or the database role', async () => {
+  const response = await ok(set('95000', null));
+  const id = (await read<{ ids: string[] }>(response)).ids[0]!;
+  const refused = await cancel(owner, id);
+  expect([refused.status, (await read(refused)).code]).toEqual([409, 'PRICE_STARTED']);
+
+  const [scheduled] = await schedule('99000', null, inHours(5));
+  await ok(cancel(owner, scheduled!));
+  for (const [priceId, columns] of [
+    [id, 'cancelled_at = now(), cancelled_by = set_by'],
+    [scheduled, 'cancelled_at = NULL, cancelled_by = NULL'],
+  ])
+    await expect(
+      withClient(inject('testDatabase').appUrl, async (client) => {
+        await client.query("SELECT set_config('app.tenant_id', $1, false)", [world.tenantId]);
+        await client.query(`UPDATE prices SET ${columns} WHERE id = $1`, [priceId]);
+      }),
+    ).rejects.toThrow(/append-only/);
+});
+
+it('SET-10 Return to company price cancels the station’s scheduled prices that were confirmed', async () => {
+  await ok(set('95000', null));
+  await ok(set('97000', [world.stationId]));
+  const [mine] = await schedule('98000', [world.stationId], inHours(5));
+  const [other] = await schedule('98000', [world.otherStationId], inHours(5));
+  const [company] = await schedule('96000', null, inHours(6));
+
+  // Not shown the scheduled price, or shown something else: nothing changes.
+  for (const ids of [undefined, [other!], [mine!, company!]]) {
+    const refused = await back(manager, world.stationId, ids);
+    expect([refused.status, (await read(refused)).code]).toEqual([409, 'SCHEDULED_PRICES_CHANGED']);
+  }
+  expect(await charged(world.stationId)).toBe('97000');
+
+  await ok(back(manager, world.stationId, [mine!]));
+  expect(await charged(world.stationId)).toBe('95000');
+  expect(await charged(world.stationId, inHours(5.5))).toBe('95000');
+  // The company's scheduled price and the other station's still start.
+  expect(await charged(world.stationId, inHours(7))).toBe('96000');
+  expect(await charged(world.otherStationId, inHours(5.5))).toBe('98000');
+  expect(await audited('price.cancel')).toMatchObject([
+    { user_id: world.manager.userId, station_id: world.stationId, before: { priceId: mine } },
+  ]);
+});
+
+it('SET-10 a station already on the company price can have its scheduled prices cancelled', async () => {
+  await ok(set('95000', null));
+  const ids = await schedule('98000', [world.stationId], inHours(5));
+  await ok(back(manager, world.stationId, ids));
+  expect(await charged(world.stationId, inHours(6))).toBe('95000');
+  expect(await audited('price.return_to_company')).toEqual([]);
 });
 
 it('SET-12 the history shows old and new price, who set it and when; managers see their own', async () => {

@@ -380,12 +380,13 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     prices: (productId?: string) =>
       json<CurrentPrices>('GET', `/prices${productId ? `?productId=${productId}` : ''}`),
     setPrice: (input: SetPrice) => json<{ ids: string[] }>('POST', '/prices', input),
-    returnToCompanyPrice: (productId: string, unitId: string | null, stationId: string) =>
-      json<{ priceKobo: string }>('POST', '/prices/return-to-company', {
-        productId,
-        unitId,
-        stationId,
-      }),
+    cancelPrice: (id: string) => json<void>('POST', `/prices/${id}/cancel`),
+    returnToCompanyPrice: (input: {
+      productId: string;
+      unitId: string | null;
+      stationId: string;
+      scheduledIds: string[];
+    }) => json<{ priceKobo: string }>('POST', '/prices/return-to-company', input),
     priceHistory: (filters: PriceHistoryFilters) =>
       json<PriceHistory>('GET', `/prices/history${historyQuery(filters)}`),
     priceHistoryCsv: async (filters: PriceHistoryFilters) =>

@@ -136,6 +136,7 @@ const membershipState = `SELECT row_to_json(m)::text AS value FROM (
 type Forecourt = Awaited<ReturnType<typeof createForecourt>> & {
   categoryId: string;
   fieldId: string;
+  scheduledPriceId: string;
 };
 const forecourts = new WeakMap<TwoTenants, Promise<{ a: Forecourt; b: Forecourt }>>();
 
@@ -160,8 +161,14 @@ function setupOf(env: TwoTenants) {
            VALUES ($1, $2, $3, $4, now() - interval '1 day', $5)`,
           [world.tenantId, forecourt.fuelProductId, stationId, kobo, world.owner.userId],
         );
+      const scheduled = await admin.query<{ id: string }>(
+        `INSERT INTO prices (tenant_id, product_id, station_id, price_kobo, effective_at, set_by)
+         VALUES ($1, $2, $3, 99000, now() + interval '1 day', $4) RETURNING id`,
+        [world.tenantId, forecourt.fuelProductId, world.stationId, world.owner.userId],
+      );
       return {
         ...forecourt,
+        scheduledPriceId: scheduled.rows[0]!.id,
         categoryId: await named('product_categories'),
         fieldId: await named('product_custom_fields'),
       };
@@ -1051,6 +1058,12 @@ export const ROUTES: Record<string, RouteEntry> = {
         stationIds: [env.a.stationId, env.b.stationId],
         priceKobo: '100',
       }),
+    },
+  ]),
+  'POST /prices/:id/cancel': refusesSetup(async (env, _a, b) => [
+    {
+      what: "cancel B's scheduled price",
+      response: await env.ownerA.post(`/prices/${b.scheduledPriceId}/cancel`, {}),
     },
   ]),
   'POST /prices/return-to-company': refusesSetup(async (env, a, b) => [

@@ -105,6 +105,16 @@ button.danger {
   border-color: var(--danger);
 }
 
+dialog {
+  max-width: 32rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+dialog h2 {
+  margin-top: 0;
+}
+
 .tabs {
   display: flex;
   gap: 0.25rem;

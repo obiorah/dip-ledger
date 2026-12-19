@@ -222,6 +222,8 @@ export interface PriceHistory {
     setAt: string;
     endsAt: string | null;
     endedBy: string | null;
+    cancelledAt: string | null;
+    cancelledBy: string | null;
   }[];
 }
 

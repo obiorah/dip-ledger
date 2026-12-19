@@ -17,7 +17,7 @@ import {
 import { lagosInstant } from '../lib/time';
 import { FuelProductTable, ImportResult } from '../components/catalogue';
 import { ItemForm } from '../components/ItemForm';
-import { PriceHistoryTable, PriceTable } from '../components/prices';
+import { PriceHistoryTable, PriceTable, ReturnDialog, ScheduledPrices } from '../components/prices';
 import { PumpTable, StationTable, TankTable } from '../components/stations';
 
 const nothing = () => undefined;
@@ -281,6 +281,60 @@ describe('prices', () => {
     expect(html.match(/Return to company price/g)).toHaveLength(1);
   });
 
+  const later = (id: string, stationId: string | null) => ({
+    id,
+    productId: 'p-1',
+    unitId: null,
+    stationId,
+    priceKobo: '99000',
+    effectiveAt: '2026-12-21T05:00:00Z',
+    endsAt: null,
+  });
+
+  it('SET-10 lists scheduled prices, with Cancel for someone who sets prices', () => {
+    const prices = [...current.prices, later('f-1', null), later('f-2', 's-1')];
+    const html = renderToStaticMarkup(
+      <ScheduledPrices current={{ ...current, prices }} onCancel={nothing} />,
+    );
+    expect(html.match(/₦990.00 from 21 Dec 2026, 06:00/g)).toHaveLength(2);
+    expect(html.match(/Cancel</g)).toHaveLength(2);
+    const reader = renderToStaticMarkup(
+      <ScheduledPrices current={{ ...current, maySet: false, prices }} onCancel={nothing} />,
+    );
+    expect(reader).toContain('₦990.00');
+    expect(reader).not.toContain('Cancel<');
+    expect(renderToStaticMarkup(<ScheduledPrices current={current} onCancel={nothing} />)).toBe('');
+  });
+
+  it('SET-10 Return to company price is offered for a station that only has scheduled prices', () => {
+    const html = renderToStaticMarkup(
+      <PriceTable
+        current={{ ...current, prices: [current.prices[0]!, later('f-2', 's-1')] }}
+        onReturn={nothing}
+      />,
+    );
+    expect(html.match(/Return to company price/g)).toHaveLength(1);
+  });
+
+  it('SET-10 the confirmation lists the scheduled prices it cancels', () => {
+    const html = renderToStaticMarkup(
+      <ReturnDialog
+        target={{
+          productId: 'p-1',
+          unitId: null,
+          stationId: 's-1',
+          label: 'PMS at Ikeja',
+          ends: true,
+          scheduled: [later('f-2', 's-1')],
+        }}
+        onConfirm={nothing}
+        onClose={nothing}
+      />,
+    );
+    expect(html).toContain('will be cancelled');
+    expect(html).toContain('₦990.00 from 21 Dec 2026, 06:00');
+  });
+
   it('SET-12 the history shows who set a price, the old one and who ended it', () => {
     const html = renderToStaticMarkup(
       <PriceHistoryTable
@@ -297,11 +351,35 @@ describe('prices', () => {
             setAt: '2026-12-17T09:00:00Z',
             endsAt: '2026-12-19T09:00:00Z',
             endedBy: 'Tunde Bello',
+            cancelledAt: null,
+            cancelledBy: null,
+          },
+          {
+            id: 'x',
+            product: 'PMS',
+            unit: 'litre',
+            station: null,
+            oldPriceKobo: '95050',
+            priceKobo: '99000',
+            effectiveAt: '2026-12-21T05:00:00Z',
+            setBy: 'Ada Obi',
+            setAt: '2026-12-17T09:00:00Z',
+            endsAt: null,
+            endedBy: null,
+            cancelledAt: '2026-12-18T11:00:00Z',
+            cancelledBy: 'Bisi Ade',
           },
         ]}
       />,
     );
-    for (const text of ['₦950.50', '₦970.00', 'Ada Obi', 'by Tunde Bello', '18 Dec 2026, 10:00'])
+    for (const text of [
+      '₦950.50',
+      '₦970.00',
+      'Ada Obi',
+      'by Tunde Bello',
+      '18 Dec 2026, 10:00',
+      'by Bisi Ade, 18 Dec 2026, 12:00',
+    ])
       expect(html).toContain(text);
     expect(historyQuery({ kind: 'fuel', stationId: 's-1', offset: 0 }, 'csv')).toBe(
       '?stationId=s-1&kind=fuel&format=csv',

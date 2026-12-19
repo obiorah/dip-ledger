@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, Post, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import {
   priceHistoryQuery,
   pricesQuery,
@@ -26,6 +36,13 @@ export class PricesController {
   @RequirePermission('price.set')
   set(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     return this.prices.set(auth, parse(setPriceInput, body));
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(204)
+  @RequirePermission('price.set')
+  cancel(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.prices.cancel(auth, id);
   }
 
   @Post('return-to-company')
