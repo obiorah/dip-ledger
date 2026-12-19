@@ -19,7 +19,8 @@ export class SecureRandomUnavailableError extends Error {
   }
 }
 
-function randomBytes(count: number): Uint8Array {
+/** Secure random bytes; throws SecureRandomUnavailableError when the device has no secure source. */
+export function randomBytes(count: number): Uint8Array {
   // The native module is looked up rather than imported from expo-crypto, whose import throws in an
   // app build that predates it.
   const source =
