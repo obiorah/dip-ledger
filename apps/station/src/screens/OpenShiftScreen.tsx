@@ -1,0 +1,169 @@
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import {
+  METER_MISMATCH_REASONS,
+  type MeterMismatchReason,
+  type ShiftOpeningNozzle,
+} from '@dip-ledger/contracts';
+import { meterReadingToMl } from '@dip-ledger/domain';
+import { t } from '../i18n';
+import type { AttendantState, NozzleState, ShiftState } from '../sync/shifts';
+import { Button, Choices, ErrorText, Field, Screen, styles } from '../ui';
+
+interface Entry {
+  /** The reading shown when the nozzle was picked; what was typed is compared with this one. */
+  previous: string;
+  meter: string;
+  reason: MeterMismatchReason | null;
+  note: string;
+}
+
+/**
+ * SHF-01, BR-SHF-01, BR-SHF-03: pick the attendant (managers) and free nozzles, then check each opening
+ * meter. One that differs from the last reading needs a reason. Saved on the device at once.
+ */
+export function OpenShiftScreen({
+  self,
+  attendants,
+  forOthers,
+  nozzles,
+  shifts,
+  onOpen,
+  onBack,
+}: {
+  self: AttendantState;
+  attendants: readonly AttendantState[];
+  /** A manager opens shifts for anyone who sells here; an attendant only their own. */
+  forOthers: boolean;
+  nozzles: readonly NozzleState[];
+  shifts: readonly ShiftState[];
+  onOpen: (attendantId: string, nozzles: ShiftOpeningNozzle[]) => Promise<unknown>;
+  onBack: () => void;
+}) {
+  const people = [...attendants.filter((person) => person.userId !== self.userId), self];
+  const [attendant, setAttendant] = useState<string | null>(forOthers ? null : self.userId);
+  const [entries, setEntries] = useState<Readonly<Record<string, Entry>>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const inShift = new Set(shifts.flatMap((shift) => shift.nozzleIds));
+  // A nozzle taken by another device while this screen was open drops out of the choice.
+  const chosen = nozzles.flatMap((nozzle) => {
+    const entry = entries[nozzle.id];
+    return entry && !inShift.has(nozzle.id) && !nozzle.outOfService ? [{ nozzle, entry }] : [];
+  });
+  const changed = ({ previous, meter }: Entry) =>
+    meterReadingToMl(meter) !== meterReadingToMl(previous);
+  const readable = (entry: Entry) => /^\d{1,12}(\.\d{1,2})?$/.test(entry.meter);
+  const ready =
+    attendant !== null &&
+    chosen.length > 0 &&
+    chosen.every(({ entry }) => readable(entry) && (!changed(entry) || entry.reason !== null));
+
+  const edit = (id: string, part: Partial<Entry>) =>
+    setEntries((current) =>
+      current[id] ? { ...current, [id]: { ...current[id], ...part } } : current,
+    );
+  const toggle = (id: string) =>
+    setEntries((current) => {
+      const { [id]: was, ...others } = current;
+      const nozzle = nozzles.find((each) => each.id === id);
+      if (was || !nozzle) return others;
+      const { meterReading } = nozzle;
+      return {
+        ...current,
+        [id]: { previous: meterReading, meter: meterReading, reason: null, note: '' },
+      };
+    });
+
+  const open = async () => {
+    if (!attendant) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onOpen(
+        attendant,
+        chosen.map(({ nozzle, entry }) => ({
+          nozzle_id: nozzle.id,
+          previous_meter: entry.previous,
+          opening_meter: entry.meter,
+          ...(changed(entry) ? { reason: entry.reason, note: entry.note.trim() || null } : {}),
+        })),
+      );
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : t('common.notSaved'));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Screen scroll title={t('open.title')}>
+      {forOthers ? (
+        <Choices
+          label={t('open.attendant')}
+          options={people.map((person) => ({ value: person.userId, title: person.name }))}
+          value={attendant}
+          onChange={setAttendant}
+        />
+      ) : null}
+      {nozzles.length === 0 ? (
+        <Text style={styles.note}>{t('open.noNozzles')}</Text>
+      ) : (
+        <Choices
+          label={t('open.nozzles')}
+          options={nozzles.map((nozzle) => {
+            const why = inShift.has(nozzle.id)
+              ? t('open.inShift')
+              : nozzle.outOfService
+                ? t('open.outOfService')
+                : null;
+            return {
+              value: nozzle.id,
+              title: nozzle.label,
+              hint: why ?? nozzle.productName,
+              disabled: why !== null,
+            };
+          })}
+          value={chosen.map(({ nozzle }) => nozzle.id)}
+          onChange={toggle}
+        />
+      )}
+      {chosen.map(({ nozzle, entry }) => (
+        <View key={nozzle.id} style={{ gap: 8 }}>
+          <Field
+            label={t('open.meter', { nozzle: nozzle.label })}
+            keyboardType="decimal-pad"
+            maxLength={15}
+            value={entry.meter}
+            onChangeText={(meter) => edit(nozzle.id, { meter: meter.trim() })}
+          />
+          <Text style={styles.note}>{t('open.lastReading', { meter: entry.previous })}</Text>
+          {!readable(entry) ? (
+            <ErrorText>{t('open.badMeter')}</ErrorText>
+          ) : changed(entry) ? (
+            <>
+              <Choices
+                label={t('open.why', { nozzle: nozzle.label })}
+                options={METER_MISMATCH_REASONS.map((reason) => ({
+                  value: reason,
+                  title: t(`meterReason.${reason}`),
+                }))}
+                value={entry.reason}
+                onChange={(reason) => edit(nozzle.id, { reason })}
+              />
+              <Field
+                label={t('common.note')}
+                maxLength={300}
+                value={entry.note}
+                onChangeText={(note) => edit(nozzle.id, { note })}
+              />
+            </>
+          ) : null}
+        </View>
+      ))}
+      <ErrorText>{error}</ErrorText>
+      <Button title={t('open.confirm')} busy={busy} disabled={!ready} onPress={() => void open()} />
+      <Button title={t('common.back')} variant="secondary" onPress={onBack} disabled={busy} />
+    </Screen>
+  );
+}

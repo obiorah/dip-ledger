@@ -4,10 +4,12 @@ import type { StaffSession } from '../api';
 import type { SyncSnapshot } from '../sync/local-sync';
 import type { SyncResult } from '../sync/sync-now';
 import { FuelPriceBoard } from '../FuelPriceBoard';
+import { t } from '../i18n';
+import { sellingShifts } from '../sync/shifts';
 import { SyncIndicator } from '../SyncIndicator';
 import { Button, Screen, styles } from '../ui';
 
-/** The shell's home. Shifts, sales and stock screens hang off it from P1.3 on. */
+/** The shell's home: the day's work first, then prices, the sync state and the device. */
 export function HomeScreen({
   device,
   session,
@@ -17,6 +19,8 @@ export function HomeScreen({
   onNeedsAttention,
   onSyncNow,
   onPumps,
+  onShifts,
+  onSell,
   now,
 }: {
   device: RegisteredDevice;
@@ -27,6 +31,8 @@ export function HomeScreen({
   onNeedsAttention: () => void;
   onSyncNow: () => Promise<SyncResult>;
   onPumps: () => void;
+  onShifts: () => void;
+  onSell: () => void;
   now?: () => number;
 }) {
   return (
@@ -35,6 +41,12 @@ export function HomeScreen({
       title={`Hello, ${session.name}`}
       subtitle={`${sync?.stationName ?? device.stationName} · ${device.deviceName}`}
     >
+      {sync && sellingShifts(sync.shifts, session.userId).length > 0 ? (
+        <Button title={t('home.sell')} onPress={onSell} />
+      ) : null}
+      {sync && session.permissions?.includes('shift.open') ? (
+        <Button title={t('home.shifts')} variant="secondary" onPress={onShifts} />
+      ) : null}
       {sync ? (
         <FuelPriceBoard
           fuel={sync.fuel}
@@ -44,9 +56,6 @@ export function HomeScreen({
         />
       ) : null}
       <Text style={styles.note}>Your staff number is {session.staffNumber}.</Text>
-      <Text style={styles.note}>
-        Shifts, sales and stock come to this screen in the next releases.
-      </Text>
       <Text style={styles.note}>
         This device locks after {session.idleMinutes} minute{session.idleMinutes === 1 ? '' : 's'}{' '}
         without a touch.

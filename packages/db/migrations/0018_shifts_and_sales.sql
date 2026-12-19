@@ -120,11 +120,20 @@ ALTER TABLE fuel_sales ADD CONSTRAINT fuel_sales_check CHECK (
   AND entered_as IN ('litres', 'naira') AND method IN ('cash', 'card', 'transfer', 'account'));
 --> statement-breakpoint
 -- The names of each station's active pump attendants, for its devices (SHF-01).
-CREATE FUNCTION app_private.refresh_station_attendants(p_tenant uuid, p_membership uuid) RETURNS void
+-- One function that both triggers call directly: app_user has no access to the app_private schema, so a
+-- trigger function cannot call another one there. It runs as app_user, with row-level security in force.
+CREATE FUNCTION app_private.refresh_station_attendants() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_membership uuid;
 BEGIN
+  IF TG_TABLE_NAME = 'memberships' THEN
+    v_membership := NEW.id;
+  ELSE
+    v_membership := NEW.membership_id;
+  END IF;
   DELETE FROM public.station_attendants a USING public.memberships m
-   WHERE m.tenant_id = p_tenant AND m.id = p_membership
+   WHERE m.tenant_id = NEW.tenant_id AND m.id = v_membership
      AND a.tenant_id = m.tenant_id AND a.user_id = m.user_id
      AND (m.deactivated_at IS NOT NULL OR NOT EXISTS (
        SELECT 1 FROM public.role_assignments r
@@ -135,40 +144,31 @@ BEGIN
     FROM public.memberships m
     JOIN public.users u ON u.id = m.user_id
     JOIN public.role_assignments r ON r.tenant_id = m.tenant_id AND r.membership_id = m.id
-   WHERE m.tenant_id = p_tenant AND m.id = p_membership AND m.deactivated_at IS NULL
+   WHERE m.tenant_id = NEW.tenant_id AND m.id = v_membership AND m.deactivated_at IS NULL
      AND r.role = 'pump_attendant' AND r.station_id IS NOT NULL AND r.revoked_at IS NULL
   ON CONFLICT (tenant_id, station_id, user_id) DO UPDATE SET name = EXCLUDED.name;
-END
-$fn$;
---> statement-breakpoint
-CREATE FUNCTION app_private.role_changes_attendants() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
-BEGIN
-  PERFORM app_private.refresh_station_attendants(NEW.tenant_id, NEW.membership_id);
-  RETURN NULL;
-END
-$fn$;
---> statement-breakpoint
-CREATE FUNCTION app_private.membership_changes_attendants() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
-BEGIN
-  PERFORM app_private.refresh_station_attendants(NEW.tenant_id, NEW.id);
   RETURN NULL;
 END
 $fn$;
 --> statement-breakpoint
 CREATE TRIGGER role_assignments_attendants AFTER INSERT OR UPDATE ON role_assignments
-  FOR EACH ROW WHEN (NEW.role = 'pump_attendant') EXECUTE FUNCTION app_private.role_changes_attendants();
+  FOR EACH ROW WHEN (NEW.role = 'pump_attendant') EXECUTE FUNCTION app_private.refresh_station_attendants();
 --> statement-breakpoint
 CREATE TRIGGER memberships_attendants AFTER UPDATE OF deactivated_at ON memberships
-  FOR EACH ROW EXECUTE FUNCTION app_private.membership_changes_attendants();
+  FOR EACH ROW EXECUTE FUNCTION app_private.refresh_station_attendants();
 --> statement-breakpoint
 -- The migration role owns these tables; without FORCE it can read every tenant for this one copy.
 ALTER TABLE memberships NO FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE role_assignments NO FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
-SELECT app_private.refresh_station_attendants(tenant_id, id) FROM memberships;
+INSERT INTO station_attendants (tenant_id, station_id, user_id, name)
+SELECT DISTINCT m.tenant_id, r.station_id, m.user_id, u.name
+  FROM memberships m
+  JOIN users u ON u.id = m.user_id
+  JOIN role_assignments r ON r.tenant_id = m.tenant_id AND r.membership_id = m.id
+ WHERE m.deactivated_at IS NULL AND r.role = 'pump_attendant' AND r.station_id IS NOT NULL
+   AND r.revoked_at IS NULL;
 --> statement-breakpoint
 ALTER TABLE role_assignments FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint

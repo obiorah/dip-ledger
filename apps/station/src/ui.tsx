@@ -116,6 +116,52 @@ export function Button({
   );
 }
 
+/** A choice among a few, such as a nozzle or a payment method. Tall enough for a thumb (48 dp and up). */
+export function Choices<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly { value: T; title: string; hint?: string | null; disabled?: boolean }[];
+  /** What is chosen: one, or several for a list of ticks. */
+  value: T | null | readonly T[];
+  onChange: (value: T) => void;
+}) {
+  const many = Array.isArray(value);
+  const chosen = (option: T) => (many ? value.includes(option) : value === option);
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.choices}>
+        {options.map((option) => {
+          const on = chosen(option.value);
+          return (
+            <Pressable
+              key={option.value}
+              accessibilityRole={many ? 'checkbox' : 'radio'}
+              accessibilityLabel={option.title}
+              accessibilityHint={option.hint ?? undefined}
+              accessibilityState={{ checked: on, disabled: option.disabled ?? false }}
+              disabled={option.disabled}
+              onPress={() => onChange(option.value)}
+              style={[styles.choice, on && styles.choiceOn, option.disabled && styles.off]}
+            >
+              <Text style={[styles.choiceText, on && { color: colors.white }]}>{option.title}</Text>
+              {option.hint ? (
+                <Text style={[styles.choiceHint, on && { color: colors.white }]}>
+                  {option.hint}
+                </Text>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 export function ErrorText({ children }: { children: string | null }) {
   if (!children) return null;
   return (
@@ -150,6 +196,23 @@ export const styles = StyleSheet.create({
   off: { opacity: 0.5 },
   primaryText: { color: colors.white, fontSize: 18, fontWeight: '700' },
   secondaryText: { color: colors.primary, fontSize: 18, fontWeight: '700' },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  choice: {
+    minHeight: 56,
+    minWidth: 96,
+    flexGrow: 1,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  choiceOn: { backgroundColor: colors.primary },
+  choiceText: { color: colors.primary, fontSize: 17, fontWeight: '700', textAlign: 'center' },
+  choiceHint: { color: colors.muted, fontSize: 13, textAlign: 'center' },
   error: { color: colors.danger, fontSize: 15 },
   note: { color: colors.muted, fontSize: 15 },
 });

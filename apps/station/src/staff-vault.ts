@@ -13,6 +13,8 @@ export interface StaffRecord {
   staffNumber: string;
   name: string;
   idleMinutes: number;
+  /** What they may do here, as the server last said. Missing from a record an older app kept. */
+  permissions?: readonly string[];
   /** PBKDF2-SHA256 of the PIN, with its own random salt. Both hex. */
   salt: string;
   iterations: number;
