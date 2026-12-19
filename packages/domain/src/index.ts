@@ -3,6 +3,7 @@ export { hello } from './hello.js';
 export * from './permissions.js';
 export * from './entitlements.js';
 export * from './auth-rules.js';
+export * from './app-version.js';
 export * from './clock.js';
 export * from './ids.js';
 export * from './money.js';

@@ -22,6 +22,11 @@ export interface SyncSnapshot {
   stationName: string | null;
   /** DEV-04: server time minus device time at the last sync, in ms; null before the first. */
   clockOffsetMs: number | null;
+  /**
+   * DEV-12: the oldest app version that may upload, when this build is older; changes then wait on the
+   * device until the app is updated. Null when this build may upload, or before the first contact.
+   */
+  updateRequired: string | null;
 }
 
 export const EMPTY_SNAPSHOT: SyncSnapshot = {
@@ -32,6 +37,7 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   attention: [],
   stationName: null,
   clockOffsetMs: null,
+  updateRequired: null,
 };
 
 export interface LocalSync {

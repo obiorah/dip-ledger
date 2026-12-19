@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
-import { syncTokenInput, syncUploadInput } from '@dip-ledger/contracts';
+import { APP_VERSION_HEADER, syncTokenInput, syncUploadInput } from '@dip-ledger/contracts';
 import {
   AllowsRevokedDevice,
   Public,
@@ -55,6 +55,11 @@ export class SyncController {
     const auth = req.auth;
     if (!auth?.tenantId || !auth.membershipId)
       throw new Error('AuthGuard let a non-tenant caller in');
-    return this.uploads.fromDevice(auth as TenantAuth, input);
+    const version = req.headers[APP_VERSION_HEADER];
+    return this.uploads.fromDevice(
+      auth as TenantAuth,
+      input,
+      typeof version === 'string' ? version : null,
+    );
   }
 }

@@ -12,6 +12,7 @@ import {
   type TenantTx,
 } from '@dip-ledger/db';
 import {
+  appVersionSupported,
   effectiveGrant,
   isUuidV7,
   ROLE_KEYS,
@@ -33,6 +34,7 @@ import type { RevokedDevice, TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
+import { appUpdateRequired, minimumAppVersionNow } from './app-version.js';
 import { SyncHandlerRegistry, SyncRejection, type SyncContext } from './sync-handlers.js';
 
 type Outcome = Omit<SyncUploadResult, 'opId'>;
@@ -61,7 +63,15 @@ export class SyncUploadService {
     private readonly entitlements: EntitlementService,
   ) {}
 
-  async fromDevice(auth: TenantAuth, input: SyncUploadInput): Promise<SyncUploadResponse> {
+  /**
+   * DEV-12: `appVersion` is what the app sent. A build older than the minimum is refused as a whole,
+   * before anything is journaled, so its changes stay queued on the device until it is updated.
+   */
+  async fromDevice(
+    auth: TenantAuth,
+    input: SyncUploadInput,
+    appVersion: string | null,
+  ): Promise<SyncUploadResponse> {
     const deviceId = auth.deviceId;
     if (!deviceId) {
       throw new ForbiddenException({
@@ -76,6 +86,9 @@ export class SyncUploadService {
         .from(devices)
         .where(eq(devices.id, deviceId));
       if (!device || device.revokedAt) throw deviceRevoked();
+      const minimum = await minimumAppVersionNow(tx);
+      if (minimum !== null && !appVersionSupported(appVersion, minimum))
+        throw appUpdateRequired(minimum);
       // DEV-S3: an upload is a sync too.
       await tx.update(devices).set({ lastSyncedAt: new Date() }).where(eq(devices.id, deviceId));
       const current = await this.entitlements.load(tx);
@@ -106,7 +119,10 @@ export class SyncUploadService {
     return { results, deviceRevoked: false };
   }
 
-  /** DEV-02: a removed device's last upload, before it wipes itself. */
+  /**
+   * DEV-02: a removed device's last upload, before it wipes itself. DEV-12: any app version may send
+   * it, as what is refused here would be wiped; nothing in it is applied, only held for a manager.
+   */
   async fromRevokedDevice(
     device: RevokedDevice,
     input: SyncUploadInput,

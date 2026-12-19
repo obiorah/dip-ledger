@@ -92,6 +92,13 @@
       "when": 1797666823666,
       "tag": "0012_ai_addon_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797677615182,
+      "tag": "0013_min_app_versions",
+      "breakpoints": true
     }
   ]
 }

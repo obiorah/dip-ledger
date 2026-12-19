@@ -9,6 +9,7 @@ const TOKEN: SyncToken = {
   expiresAt: '2026-12-18T10:12:00.000Z',
   features: {},
   serverTime: '2026-12-18T10:07:00.200Z',
+  minimumAppVersion: null,
 };
 
 describe('DEV-04 device clock', () => {

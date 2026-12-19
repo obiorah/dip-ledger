@@ -7,9 +7,10 @@ import {
   type PowerSyncBackendConnector,
 } from '@powersync/react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
-import { correctedTime } from '@dip-ledger/domain';
+import { appVersionSupported, correctedTime } from '@dip-ledger/domain';
 import type { StaffSession, StationApi } from '../api';
-import { NetworkError } from '../api';
+import { NetworkError, updateRequiredBy } from '../api';
+import { APP_VERSION } from '../app-version';
 import type { LocalSync, SyncSnapshot } from './local-sync';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
@@ -128,6 +129,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   let session: StaffSession | null = null;
   /** DEV-04: the last known clock offset; undefined until read from the local table. */
   let offsetMs: number | null | undefined;
+  /** DEV-12: the minimum app version when this build is older. Worked out again at every token. */
+  let updateRequired: string | null = null;
   const knownOffset = async (): Promise<number | null> => {
     if (offsetMs === undefined) {
       const row = await db.getOptional<{ offset_ms: number }>(
@@ -144,6 +147,9 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       if (!session) return null;
       const { token, clockOffsetMs } = await fetchTokenAndClock(api, session.token);
       offsetMs = clockOffsetMs;
+      updateRequired = appVersionSupported(APP_VERSION, token.minimumAppVersion)
+        ? null
+        : token.minimumAppVersion;
       // Local-only tables are views with triggers: replace the row by deleting it first.
       await db.writeTransaction(async (tx) => {
         await tx.execute('DELETE FROM device_clock WHERE id = ?', [CLOCK_ROW]);
@@ -157,7 +163,14 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     },
     async uploadData(database) {
       if (!session) throw new Error('No one is signed in; uploads wait');
-      await uploadQueue(database, api, { token: session.token }, session.userId);
+      // DEV-12: a too old build keeps its queue; the server would refuse the upload as a whole.
+      if (updateRequired) throw new Error('Update the app to upload');
+      try {
+        await uploadQueue(database, api, { token: session.token }, session.userId);
+      } catch (error) {
+        updateRequired = updateRequiredBy(error);
+        throw error;
+      }
     },
   };
 
@@ -212,6 +225,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       })),
       stationName: station?.name ?? null,
       clockOffsetMs: clock?.offset_ms ?? null,
+      updateRequired,
     };
   };
 
@@ -274,6 +288,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       }
       await db.disconnectAndClear({ clearLocal: true });
       offsetMs = undefined;
+      updateRequired = null;
     },
     watch(onChange) {
       let live = true;

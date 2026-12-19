@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import {
+  APP_UPDATE_REQUIRED,
   CREATOR_CHANGED,
   DEVICE_REVOKED,
   FEATURE_NOT_IN_PLAN,
@@ -470,7 +471,7 @@ describe('records made offline (DEV-03)', () => {
 });
 
 /** Runs SQL against the test database as the admin role. */
-async function adminQuery(text: string, values: unknown[]) {
+async function adminQuery(text: string, values: unknown[] = []) {
   await withClient(adminUrl, (admin) => admin.query(text, values));
 }
 
@@ -588,6 +589,89 @@ describe('device clock and last sync (DEV-04, DEV-S3)', () => {
     );
     expect(row.clock_offset_ms).toBeNull();
     expect(row.last_synced_at).not.toBeNull();
+  });
+});
+
+describe('minimum supported app version (DEV-12)', () => {
+  const setMinimum = (version: string | null, effective = 'now()') =>
+    adminQuery(
+      `INSERT INTO min_app_versions (version, effective_at, reason) VALUES ($1, ${effective}, 'Test')`,
+      [version],
+    );
+  const uploadFrom = async (device: ApiClient, version: string, entries: SyncUploadEntry[]) => {
+    const headers = { 'x-app-version': version };
+    const response = await device.request('POST', '/sync/upload', { entries }, headers);
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  };
+  const minimumAtToken = async (device: ApiClient) =>
+    ((await (await device.post('/sync/token')).json()) as { minimumAppVersion: string | null })
+      .minimumAppVersion;
+  afterAll(() => setMinimum(null));
+
+  it('DEV-12 blocks uploads from an older app, records nothing, and takes them after the update', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-min-version' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    expect(await minimumAtToken(device)).toBeNull();
+
+    await setMinimum('0.2.0');
+    const change = entry(world);
+    // '' stands for a build from before the app sent its version.
+    for (const old of ['0.1.9', '']) {
+      const { status, body } = await uploadFrom(device, old, [change]);
+      expect(status).toBe(426);
+      expect(body).toMatchObject({ code: APP_UPDATE_REQUIRED, minimumAppVersion: '0.2.0' });
+    }
+    expect(await journal(world)).toEqual([]);
+    expect(await probeRows(world)).toEqual([]);
+    // It still signs in and downloads, and is told why its uploads wait.
+    expect(await minimumAtToken(device)).toBe('0.2.0');
+
+    // The same queued change, once the app is updated.
+    const { status, body } = await uploadFrom(device, '0.2.0', [change]);
+    expect(status).toBe(200);
+    expect(body.results).toEqual([{ opId: change.opId, status: 'applied' }]);
+    expect(await probeRows(world)).toHaveLength(1);
+  });
+
+  it('DEV-12 a minimum counts from its effective time, and can be ended', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-min-version-later' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    await setMinimum(null);
+    await setMinimum('0.3.0', "now() + interval '1 day'");
+    expect(await minimumAtToken(device)).toBeNull();
+    expect((await uploadFrom(device, '0.1.0', [entry(world)])).status).toBe(200);
+  });
+
+  it('DEV-12 the minimum is append-only, and the API may only read it', async () => {
+    await setMinimum(null);
+    for (const change of [
+      "UPDATE min_app_versions SET version = '9.9.9'",
+      'DELETE FROM min_app_versions',
+      'TRUNCATE min_app_versions',
+    ]) {
+      await expect(adminQuery(change)).rejects.toThrow('append-only');
+    }
+    await expect(setMinimum('latest')).rejects.toThrow('min_app_versions_version_check');
+    await expect(
+      adminQuery(
+        "SET ROLE app_user; INSERT INTO min_app_versions (version, reason) VALUES ('9.9.9', 'x')",
+      ),
+    ).rejects.toThrow('permission denied');
+  });
+
+  it("DEV-12 a removed device's last upload is kept whatever its version: it wipes itself after", async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-min-version-revoked' });
+    const made = entry(world, { createdAt: new Date(Date.now() - 60_000).toISOString() });
+    await setMinimum('0.2.0');
+    await revoke(world);
+    const response = await client(baseUrl).request(
+      'POST',
+      '/sync/upload',
+      { entries: [made] },
+      { 'x-device-credential': world.device.credential, 'x-app-version': '0.1.0' },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ results: [{ status: 'held' }] });
   });
 });
 
