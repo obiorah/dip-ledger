@@ -1,0 +1,228 @@
+import { Injectable, type OnModuleInit } from '@nestjs/common';
+import {
+  and,
+  eq,
+  fuelSales,
+  fuelSaleVoids,
+  isNull,
+  nozzles,
+  or,
+  prices,
+  pumps,
+  shiftNozzles,
+  shifts,
+  type TenantTx,
+} from '@dip-ledger/db';
+import {
+  ATTENDANT_VOID_MS,
+  effectiveGrant,
+  lineAmountKobo,
+  priceInForce,
+  quantityForAmount,
+} from '@dip-ledger/domain';
+import { fuelSaleUpload, fuelSaleVoidUpload } from '@dip-ledger/contracts';
+import { AuditService } from '../../audit/audit.service.js';
+import { hasUsedDevice, rolesAt } from '../../staff/staff-access.js';
+import {
+  auditActorFor,
+  SyncHandlerRegistry,
+  SyncRejection,
+  type SyncContext,
+} from '../../sync/sync-handlers.js';
+import { newRecord, tradingDayAt } from './shift-records.js';
+
+type Sale = (typeof fuelSaleUpload)['_output'];
+type Void = (typeof fuelSaleVoidUpload)['_output'];
+
+/** SHF-02 to SHF-06: fuel sales of an open shift, and their voids. */
+@Injectable()
+export class FuelSalesService implements OnModuleInit {
+  constructor(
+    private readonly audit: AuditService,
+    private readonly handlers: SyncHandlerRegistry,
+  ) {}
+
+  onModuleInit(): void {
+    this.handlers.register('fuel_sales', {
+      permission: 'fuel.sale.record',
+      entitlement: 'forecourt.shifts',
+      apply: (tx, entry, context) =>
+        this.record(tx, entry.id, newRecord(entry, fuelSaleUpload), context),
+    });
+    this.handlers.register('fuel_sale_voids', {
+      permission: 'fuel.sale.record',
+      entitlement: 'forecourt.shifts',
+      apply: (tx, entry, context) =>
+        this.void(tx, entry.id, newRecord(entry, fuelSaleVoidUpload), context),
+    });
+  }
+
+  private async record(tx: TenantTx, id: string, input: Sale, context: SyncContext) {
+    const [at] = await tx
+      .select({
+        attendantId: shifts.attendantId,
+        status: shifts.status,
+        mode: shifts.mode,
+        productId: shiftNozzles.productId,
+        outOfServiceAt: pumps.outOfServiceAt,
+      })
+      .from(shiftNozzles)
+      .innerJoin(shifts, eq(shifts.id, shiftNozzles.shiftId))
+      .innerJoin(nozzles, eq(nozzles.id, shiftNozzles.nozzleId))
+      .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
+      .where(
+        and(
+          eq(shiftNozzles.shiftId, input.shift_id),
+          eq(shiftNozzles.nozzleId, input.nozzle_id),
+          eq(shiftNozzles.stationId, context.stationId),
+        ),
+      );
+    if (!at) throw new SyncRejection('NOT_FOUND', 'The shift does not have this nozzle.');
+    assertOwnShift(at.attendantId, context);
+    if (at.status !== 'open') throw new SyncRejection('SHIFT_CLOSED', 'The shift is closed.');
+    if (at.mode !== 'per_transaction')
+      throw new SyncRejection('TOTALS_MODE', 'This shift records totals, not single sales.');
+    const asCalculated =
+      input.entered_as === 'litres'
+        ? lineAmountKobo(input.quantity_milli, input.unit_price_kobo) === input.amount_kobo
+        : quantityForAmount(input.amount_kobo, input.unit_price_kobo) === input.quantity_milli;
+    if (!asCalculated)
+      throw new SyncRejection(
+        'INVALID_RECORD',
+        'The litres and the amount do not match the price.',
+      );
+    // The sale is kept as the customer was charged. A device that was offline through a price change
+    // charged the old price, and the difference stays visible beside it.
+    // TODO(PRD-GAP): SHF-03 doesn't say what happens to a sale made at an out-of-date price.
+    const inForce = await this.priceAt(tx, at.productId, context);
+    await tx.insert(fuelSales).values({
+      id,
+      tenantId: context.tenantId,
+      stationId: context.stationId,
+      shiftId: input.shift_id,
+      nozzleId: input.nozzle_id,
+      productId: at.productId,
+      enteredAs: input.entered_as,
+      quantityMilli: input.quantity_milli,
+      unitPriceKobo: input.unit_price_kobo,
+      amountKobo: input.amount_kobo,
+      priceInForceKobo: inForce,
+      method: input.method,
+      reference: input.reference,
+      outOfService: at.outOfServiceAt !== null && at.outOfServiceAt <= context.deviceAt,
+      soldAt: context.deviceAt,
+      tradingDay: await tradingDayAt(tx, context.deviceAt),
+      createdBy: context.userId,
+      deviceId: context.deviceId,
+    });
+  }
+
+  private async void(tx: TenantTx, id: string, input: Void, context: SyncContext) {
+    const [sale] = await tx
+      .select({
+        id: fuelSales.id,
+        shiftId: fuelSales.shiftId,
+        nozzleId: fuelSales.nozzleId,
+        soldAt: fuelSales.soldAt,
+        quantityMilli: fuelSales.quantityMilli,
+        amountKobo: fuelSales.amountKobo,
+        method: fuelSales.method,
+        attendantId: shifts.attendantId,
+        status: shifts.status,
+        voidId: fuelSaleVoids.id,
+      })
+      .from(fuelSales)
+      .innerJoin(shifts, eq(shifts.id, fuelSales.shiftId))
+      .leftJoin(fuelSaleVoids, eq(fuelSaleVoids.saleId, fuelSales.id))
+      .where(and(eq(fuelSales.id, input.sale_id), eq(fuelSales.stationId, context.stationId)));
+    if (!sale) throw new SyncRejection('NOT_FOUND', 'There is no such sale at this station.');
+    assertOwnShift(sale.attendantId, context);
+    if (sale.voidId) throw new SyncRejection('ALREADY_VOIDED', 'This sale is already voided.');
+    if (sale.status !== 'open') throw new SyncRejection('SHIFT_CLOSED', 'The shift is closed.');
+    const approvedBy = await this.approver(tx, sale.soldAt, input.approved_by ?? null, context);
+    await tx.insert(fuelSaleVoids).values({
+      id,
+      tenantId: context.tenantId,
+      stationId: context.stationId,
+      shiftId: sale.shiftId,
+      saleId: sale.id,
+      reason: input.reason,
+      note: input.note,
+      createdBy: context.userId,
+      approvedBy,
+      voidedAt: context.deviceAt,
+      deviceId: context.deviceId,
+    });
+    await this.audit.record(tx, auditActorFor(context), {
+      action: 'fuel_sale.void',
+      entityType: 'fuel_sale',
+      entityId: sale.id,
+      stationId: context.stationId,
+      before: {
+        nozzleId: sale.nozzleId,
+        quantityMilli: sale.quantityMilli.toString(),
+        amountKobo: sale.amountKobo.toString(),
+        method: sale.method,
+      },
+      after: { voidId: id, approvedBy },
+      reason: input.note ? `${input.reason}: ${input.note}` : input.reason,
+      deviceAt: context.deviceAt,
+    });
+  }
+
+  /**
+   * SHF-06: null when the attendant voids within two minutes. Otherwise a manager: the person voiding, when
+   * they manage the station, or the one whose PIN the device checked. The server can't check a PIN entered
+   * offline, so it takes only a manager of this station who has signed in on this device.
+   */
+  private async approver(
+    tx: TenantTx,
+    soldAt: Date,
+    named: string | null,
+    context: SyncContext,
+  ): Promise<string | null> {
+    if (isManager(context.assignments, context.stationId)) return context.userId;
+    if (named) {
+      const roles = await rolesAt(tx, named, context.deviceAt);
+      if (
+        roles &&
+        isManager(roles.then, context.stationId) &&
+        (await hasUsedDevice(tx, named, context.deviceId))
+      )
+        return named;
+      throw new SyncRejection('NOT_A_MANAGER', 'The void was not approved by a manager here.');
+    }
+    const age = context.deviceAt.getTime() - soldAt.getTime();
+    if (age > ATTENDANT_VOID_MS)
+      throw new SyncRejection(
+        'MANAGER_PIN_REQUIRED',
+        'After 2 minutes a manager must approve a void.',
+      );
+    return null;
+  }
+
+  private async priceAt(tx: TenantTx, productId: string, context: SyncContext) {
+    const rows = await tx
+      .select()
+      .from(prices)
+      .where(
+        and(
+          eq(prices.productId, productId),
+          isNull(prices.unitId),
+          or(isNull(prices.stationId), eq(prices.stationId, context.stationId)),
+        ),
+      );
+    return priceInForce(rows, productId, context.stationId, context.deviceAt)?.priceKobo ?? null;
+  }
+}
+
+/** SHF-02: an attendant sells only in their own shift. */
+function assertOwnShift(attendantId: string, context: SyncContext) {
+  if (attendantId !== context.userId && !isManager(context.assignments, context.stationId))
+    throw new SyncRejection('PERMISSION_DENIED', 'This is another attendant’s shift.');
+}
+
+function isManager(assignments: SyncContext['assignments'], stationId: string): boolean {
+  const scope = effectiveGrant(assignments, 'fuel.sale.record', stationId)?.scope;
+  return scope === 'station' || scope === 'company';
+}

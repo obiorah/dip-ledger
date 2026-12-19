@@ -1,0 +1,231 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  foreignKey,
+  index,
+  numeric,
+  date,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { nozzles, products, tanks } from './setup.js';
+import { memberships, stations } from './staff.js';
+import { tenants } from './tenants.js';
+
+// Forecourt shifts and fuel sales (SHF-01 to SHF-06). Devices create these rows offline, so ids,
+// `opened_at`, `sold_at` and `voided_at` come from the device (its server-corrected time, DEV-04) and
+// `received_at` from the server. Sales and voids are append-only (hard rule 4).
+
+const tenantId = () =>
+  uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id);
+const at = (name: string) => timestamp(name, { withTimezone: true });
+
+/** SHF-01, BR-SHF-01: one attendant at one station, from opening to closing. */
+export const shifts = pgTable(
+  'shifts',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    attendantId: uuid('attendant_id').notNull(),
+    /** BR-SHF-11: the station's mode when the shift was opened; changing the station later leaves it. */
+    mode: text('mode').notNull(),
+    status: text('status').notNull().default('open'),
+    openedAt: at('opened_at').notNull(),
+    /** BR-NUM-04: the trading day in which the shift opened. */
+    tradingDay: date('trading_day').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    deviceId: uuid('device_id'),
+    receivedAt: at('received_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('shifts_tenant_id_station_id_id_key').on(table.tenantId, table.stationId, table.id),
+    foreignKey({
+      name: 'shifts_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'shifts_attendant_fk',
+      columns: [table.tenantId, table.attendantId],
+      foreignColumns: [memberships.tenantId, memberships.userId],
+    }),
+    index('shifts_station_day_idx').on(table.tenantId, table.stationId, table.tradingDay),
+  ],
+);
+
+/**
+ * The nozzles of a shift with their opening meters (BR-SHF-03). `released_at` is set when the shift lets
+ * the nozzle go (SHF-11); until then no other shift can have it (BR-SHF-01). The tank and product are
+ * the nozzle's at opening, and can't change while the shift is open (SET-04).
+ */
+export const shiftNozzles = pgTable(
+  'shift_nozzles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    shiftId: uuid('shift_id').notNull(),
+    nozzleId: uuid('nozzle_id').notNull(),
+    tankId: uuid('tank_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    openingMeter: numeric('opening_meter', { precision: 14, scale: 2 }).notNull(),
+    /** The nozzle's reading on the server when the shift arrived. Differs from opening_meter = mismatch. */
+    previousMeter: numeric('previous_meter', { precision: 14, scale: 2 }).notNull(),
+    mismatchReason: text('mismatch_reason'),
+    mismatchNote: text('mismatch_note'),
+    releasedAt: at('released_at'),
+  },
+  (table) => [
+    unique('shift_nozzles_shift_nozzle_key').on(
+      table.tenantId,
+      table.stationId,
+      table.shiftId,
+      table.nozzleId,
+    ),
+    uniqueIndex('shift_nozzles_open_key')
+      .on(table.tenantId, table.nozzleId)
+      .where(sql`${table.releasedAt} IS NULL`),
+    foreignKey({
+      name: 'shift_nozzles_shift_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId],
+      foreignColumns: [shifts.tenantId, shifts.stationId, shifts.id],
+    }),
+    foreignKey({
+      name: 'shift_nozzles_nozzle_fk',
+      columns: [table.tenantId, table.stationId, table.nozzleId],
+      foreignColumns: [nozzles.tenantId, nozzles.stationId, nozzles.id],
+    }),
+    foreignKey({
+      name: 'shift_nozzles_tank_fk',
+      columns: [table.tenantId, table.stationId, table.tankId],
+      foreignColumns: [tanks.tenantId, tanks.stationId, tanks.id],
+    }),
+    foreignKey({
+      name: 'shift_nozzles_product_fk',
+      columns: [table.tenantId, table.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+  ],
+);
+
+/** SHF-03: one sale at a nozzle, as the customer was charged. Corrected by a void, never edited. */
+export const fuelSales = pgTable(
+  'fuel_sales',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    shiftId: uuid('shift_id').notNull(),
+    nozzleId: uuid('nozzle_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    /** What was typed, 'litres' or 'naira'; the other one was calculated. */
+    enteredAs: text('entered_as').notNull(),
+    quantityMilli: bigint('quantity_milli', { mode: 'bigint' }).notNull(),
+    unitPriceKobo: bigint('unit_price_kobo', { mode: 'bigint' }).notNull(),
+    amountKobo: bigint('amount_kobo', { mode: 'bigint' }).notNull(),
+    /**
+     * The server's price in force at sold_at. Differs from unit_price_kobo when the device was offline
+     * through a price change; null when no price was in force.
+     */
+    priceInForceKobo: bigint('price_in_force_kobo', { mode: 'bigint' }),
+    method: text('method').notNull(),
+    reference: text('reference'),
+    /** SET-06: sold on a pump marked out of service; raises an alert (SHF-14). */
+    outOfService: boolean('out_of_service').notNull().default(false),
+    soldAt: at('sold_at').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    deviceId: uuid('device_id'),
+    receivedAt: at('received_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('fuel_sales_tenant_id_station_id_id_key').on(table.tenantId, table.stationId, table.id),
+    foreignKey({
+      name: 'fuel_sales_shift_nozzle_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId, table.nozzleId],
+      foreignColumns: [
+        shiftNozzles.tenantId,
+        shiftNozzles.stationId,
+        shiftNozzles.shiftId,
+        shiftNozzles.nozzleId,
+      ],
+    }),
+    foreignKey({
+      name: 'fuel_sales_product_fk',
+      columns: [table.tenantId, table.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+    index('fuel_sales_shift_idx').on(table.tenantId, table.shiftId),
+  ],
+);
+
+/** SHF-06: the reversing entry of a sale. At most one per sale. */
+export const fuelSaleVoids = pgTable(
+  'fuel_sale_voids',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    /** The sale's shift, so a device downloads it with the sale. */
+    shiftId: uuid('shift_id').notNull(),
+    saleId: uuid('sale_id').notNull(),
+    reason: text('reason').notNull(),
+    note: text('note'),
+    createdBy: uuid('created_by').notNull(),
+    /** The manager whose PIN allowed it; null when the attendant voided it within two minutes. */
+    approvedBy: uuid('approved_by'),
+    voidedAt: at('voided_at').notNull(),
+    deviceId: uuid('device_id'),
+    receivedAt: at('received_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('fuel_sale_voids_sale_key').on(table.tenantId, table.saleId),
+    foreignKey({
+      name: 'fuel_sale_voids_sale_fk',
+      columns: [table.tenantId, table.stationId, table.saleId],
+      foreignColumns: [fuelSales.tenantId, fuelSales.stationId, fuelSales.id],
+    }),
+    foreignKey({
+      name: 'fuel_sale_voids_shift_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId],
+      foreignColumns: [shifts.tenantId, shifts.stationId, shifts.id],
+    }),
+  ],
+);
+
+/**
+ * The names a station's devices offer when a manager opens a shift for an attendant (SHF-01). Kept by
+ * triggers on role_assignments and memberships (migration 0018); nothing else writes it. Devices can't
+ * download `users`, which belongs to no tenant.
+ */
+export const stationAttendants = pgTable(
+  'station_attendants',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    name: text('name').notNull(),
+  },
+  (table) => [
+    unique('station_attendants_key').on(table.tenantId, table.stationId, table.userId),
+    foreignKey({
+      name: 'station_attendants_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'station_attendants_membership_fk',
+      columns: [table.tenantId, table.userId],
+      foreignColumns: [memberships.tenantId, memberships.userId],
+    }),
+  ],
+);

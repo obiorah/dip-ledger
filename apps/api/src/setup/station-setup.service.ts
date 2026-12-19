@@ -12,10 +12,12 @@ import {
   nozzles,
   products,
   pumps,
+  shiftNozzles,
   stations,
   tankCalibrationRows,
   tanks,
   users,
+  type SQL,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -294,6 +296,8 @@ export class StationSetupService {
   updatePump(auth: TenantAuth, pumpId: string, input: Out<typeof updatePumpInput>) {
     return this.change(auth, async (tx) => {
       const before = await this.editablePump(tx, auth, pumpId);
+      if (input.archived === true && !before.archivedAt)
+        await assertNotInShift(tx, eq(nozzles.pumpId, pumpId));
       if (input.archived === false && before.archivedAt) {
         const dry = await tx
           .select({ name: nozzles.name })
@@ -350,8 +354,9 @@ export class StationSetupService {
   updateNozzle(auth: TenantAuth, nozzleId: string, input: Out<typeof updateNozzleInput>) {
     return this.change(auth, async (tx) => {
       const before = await this.editableNozzle(tx, auth, nozzleId);
-      // SET-04: refused during a shift in which the nozzle is open.
-      // TODO(P1.3): shifts don't exist yet; add that check with SHF-02.
+      const moves = input.tankId !== undefined && input.tankId !== before.tankId;
+      if (moves || (input.archived === true && !before.archivedAt))
+        await assertNotInShift(tx, eq(nozzles.id, nozzleId));
       if (input.tankId !== undefined || input.archived === false)
         await activeTank(tx, before.stationId, input.tankId ?? before.tankId);
       if (input.archived === true && !before.archivedAt) {
@@ -607,6 +612,24 @@ function stationColumns<
   };
 }
 
+/**
+ * SET-04: a nozzle keeps its tank, and stays in use, while a shift has it. The caller has locked the
+ * nozzle or its pump, which opening a shift locks too, so the two can't cross.
+ */
+async function assertNotInShift(tx: TenantTx, where: SQL) {
+  const held = await tx
+    .select({ pump: pumps.name, nozzle: nozzles.name })
+    .from(shiftNozzles)
+    .innerJoin(nozzles, eq(nozzles.id, shiftNozzles.nozzleId))
+    .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
+    .where(and(where, isNull(shiftNozzles.releasedAt)));
+  if (held.length > 0)
+    refuse(
+      'IN_OPEN_SHIFT',
+      `${held.map((n) => `${n.pump} ${n.nozzle}`).join(', ')} is in an open shift. Close the shift first.`,
+    );
+}
+
 const defined = <T extends object>(value: T) =>
   Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as {
     [K in keyof T]: Exclude<T[K], undefined>;
@@ -621,6 +644,7 @@ const stationView = (row: typeof stations.$inferSelect) => ({
   lga: row.lga,
   gps: row.latitude === null ? null : { latitude: row.latitude, longitude: row.longitude },
   nmdpraLicenceNo: row.nmdpraLicenceNo,
+  recordingMode: row.recordingMode,
   archived: row.archivedAt !== null,
 });
 const tankView = (row: typeof tanks.$inferSelect) => ({

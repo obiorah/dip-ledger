@@ -1,11 +1,8 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import {
   and,
-  auditLog,
   devices,
   eq,
-  memberships,
-  roleAssignments,
   sql,
   syncUploads,
   type TenantDatabase,
@@ -15,7 +12,6 @@ import {
   appVersionSupported,
   effectiveGrant,
   isUuidV7,
-  ROLE_KEYS,
   type FeatureKey,
   type RoleAssignment,
 } from '@dip-ledger/domain';
@@ -34,6 +30,7 @@ import type { RevokedDevice, TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
+import { hasUsedDevice, rolesAt } from '../staff/staff-access.js';
 import { appUpdateRequired, minimumAppVersionNow } from './app-version.js';
 import {
   SyncHandlerRegistry,
@@ -310,47 +307,12 @@ export class SyncUploadService {
     sessionRoles: RoleAssignment[] | null,
   ): Promise<Creator | null> {
     const self = userId === uploader.userId;
-    if (!self) {
-      const [seen] = await tx
-        .select({ seq: auditLog.seq })
-        .from(auditLog)
-        .where(and(eq(auditLog.userId, userId), eq(auditLog.deviceId, uploader.deviceId)))
-        .limit(1);
-      if (!seen) return null;
-    }
-    const [membership] = await tx
-      .select({ id: memberships.id, deactivatedAt: memberships.deactivatedAt })
-      .from(memberships)
-      .where(eq(memberships.userId, userId));
-    if (!membership) return self ? null : { userId, then: [], now: [] };
-    const rows = await tx
-      .select({
-        role: roleAssignments.role,
-        stationId: roleAssignments.stationId,
-        createdAt: roleAssignments.createdAt,
-        revokedAt: roleAssignments.revokedAt,
-      })
-      .from(roleAssignments)
-      .where(eq(roleAssignments.membershipId, membership.id));
-    const known = rows.filter((row) => (ROLE_KEYS as readonly string[]).includes(row.role));
-    const role = (row: (typeof known)[number]): RoleAssignment => ({
-      role: row.role as RoleAssignment['role'],
-      stationId: row.stationId,
-    });
-    const activeThen = !membership.deactivatedAt || membership.deactivatedAt > madeAt;
-    const then = activeThen
-      ? known
-          .filter((row) => row.createdAt <= madeAt && (!row.revokedAt || row.revokedAt > madeAt))
-          .map(role)
-      : [];
+    if (!self && !(await hasUsedDevice(tx, userId, uploader.deviceId))) return null;
+    const roles = await rolesAt(tx, userId, madeAt);
+    if (!roles) return self ? null : { userId, then: [], now: [] };
     // The uploader's roles now are the ones their session was signed in with.
-    const now =
-      self && sessionRoles
-        ? sessionRoles
-        : membership.deactivatedAt
-          ? []
-          : known.filter((row) => !row.revokedAt).map(role);
-    return { userId, then, now };
+    const now = self && sessionRoles ? sessionRoles : roles.now;
+    return { userId, then: roles.then, now };
   }
 
   /**

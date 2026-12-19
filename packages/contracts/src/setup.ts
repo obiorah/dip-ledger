@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RECORDING_MODES } from './shifts.js';
 
 // SET-01 to SET-14: station setup, the catalogue and prices. Amounts and quantities travel as strings
 // of digits (kobo, or thousandths of the product's unit), because JSON numbers are floating point.
@@ -41,6 +42,8 @@ const stationFields = {
   /** Degrees; both or neither. */
   gps: z.object({ latitude: degrees(90), longitude: degrees(180) }).nullable(),
   nmdpraLicenceNo: optionalText(60),
+  /** BR-SHF-11: applies to shifts opened after the change. */
+  recordingMode: z.enum(RECORDING_MODES),
 };
 
 /** SET-01. */
@@ -48,6 +51,7 @@ export const createStationInput = z.strictObject({
   ...stationFields,
   gps: stationFields.gps.default(null),
   nmdpraLicenceNo: stationFields.nmdpraLicenceNo.default(null),
+  recordingMode: stationFields.recordingMode.default('per_transaction'),
 });
 export type CreateStationInput = z.input<typeof createStationInput>;
 

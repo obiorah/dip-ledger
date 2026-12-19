@@ -53,7 +53,7 @@ export function toHeaders(headers: IncomingHttpHeaders): Headers {
 }
 
 /** Validates input against a contracts schema; a failure is a 400 listing the problems. */
-interface Schema<T> {
+export interface Schema<T> {
   safeParse(
     value: unknown,
   ):
