@@ -31,9 +31,9 @@ export class SyncAttentionService {
   constructor(@Inject(TENANT_DATABASE) private readonly db: TenantDatabase) {}
 
   async list(auth: TenantAuth): Promise<SyncAttentionItem[]> {
-    // Decision (CTO, 18 Dec 2026): reviewing held and refused uploads has its own permission,
-    // sync.attention.view: owner company-wide, station manager at their own stations. The PRD's
-    // "admin" maps to the owner role here; platform admins see tenant data only with consent (ADM).
+    // Decision (CTO, 18 and 19 Dec 2026): reviewing held and refused uploads has its own permission,
+    // sync.attention.view, for two roles only: business owner company-wide, station manager at their
+    // own stations. There is no tenant admin role.
     const where = stationsWithPermission(auth.assignments, 'sync.attention.view');
     if (where !== 'all' && where.length === 0) return [];
     const rows = await this.db.withTenant(tenantContext(auth), (tx) =>
