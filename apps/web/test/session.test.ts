@@ -48,7 +48,11 @@ describe('PLT-08 choosing the business to work in', () => {
 describe('ROLE-06 showing only what the user may do', () => {
   const manager = me({
     activeTenantId: kano.id,
-    permissions: { 'staff.edit': ['s-1'], 'device.register': ['s-1'] },
+    permissions: {
+      'staff.edit': ['s-1'],
+      'device.register': ['s-1'],
+      'sync.attention.view': ['s-1'],
+    },
   });
 
   it('ROLE-06 shows a page only with its permission, the API checks again', () => {
@@ -56,6 +60,13 @@ describe('ROLE-06 showing only what the user may do', () => {
       '/staff',
       '/devices',
       '/attention',
+    ]);
+  });
+
+  it('DEV-09 shows Needs attention only with sync.attention.view, not device.register', () => {
+    const devicesOnly = me({ permissions: { 'device.register': ['s-1'] } });
+    expect(PAGES.filter((page) => can(devicesOnly, page.permission)).map((p) => p.href)).toEqual([
+      '/devices',
     ]);
   });
 

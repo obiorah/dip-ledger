@@ -40,7 +40,7 @@ export class SyncController {
    * list. Station scope is applied in the service.
    */
   @Get('attention')
-  @RequirePermission('device.register')
+  @RequirePermission('sync.attention.view')
   attentionList(@TenantCaller() auth: TenantAuth) {
     return this.attention.list(auth);
   }

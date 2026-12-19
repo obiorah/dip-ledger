@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { isValidPin } from '@dip-ledger/domain';
+import { PinEntry } from '../pin-pad';
 import { ApiError, messageFor, type StaffSession, type StationApi } from '../api';
-import { Button, ErrorText, PinField, Screen, styles } from '../ui';
+import { Button, ErrorText, Screen, styles } from '../ui';
 
 /** PLT-06: after a manager resets a PIN, the staff member chooses a new one before anything else. */
 export function ChangePinScreen({
@@ -47,10 +48,18 @@ export function ChangePinScreen({
   };
 
   return (
-    <Screen title="Choose a new PIN" subtitle={`${session.name}, your PIN was reset by a manager.`}>
-      <PinField label="Temporary PIN" value={currentPin} onChangeText={setCurrentPin} />
-      <PinField label="New PIN (4 to 6 digits)" value={newPin} onChangeText={setNewPin} />
-      <PinField label="New PIN again" value={confirm} onChangeText={setConfirm} />
+    <Screen
+      scroll
+      title="Choose a new PIN"
+      subtitle={`${session.name}, your PIN was reset by a manager.`}
+    >
+      <PinEntry
+        slots={[
+          { label: 'Temporary PIN', value: currentPin, onChange: setCurrentPin },
+          { label: 'New PIN (4 to 6 digits)', value: newPin, onChange: setNewPin },
+          { label: 'New PIN again', value: confirm, onChange: setConfirm },
+        ]}
+      />
       {mismatch ? <Text style={styles.error}>The new PINs don't match.</Text> : null}
       <ErrorText>{error}</ErrorText>
       <Button title="Save PIN" busy={busy} disabled={!ready} onPress={() => void submit()} />

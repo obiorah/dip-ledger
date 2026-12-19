@@ -10,6 +10,7 @@ import {
 const ATTENDANT = '0193f5d2-0000-4000-8000-000000000004';
 const MANAGER = '0193f5d2-0000-4000-8000-000000000005';
 const NOW = new Date('2026-12-18T10:00:00.000Z');
+const RECORD = '0193f5d2-0000-7000-8000-000000000010';
 
 const SCHEMA = { shifts: ['pump_id', 'opening_meter_milli'] } as const;
 
@@ -31,22 +32,29 @@ describe('DEV-03 saving on the device', () => {
     const { sql, params } = insertStatement(
       SCHEMA,
       'shifts',
-      'rec-1',
+      RECORD,
       { pump_id: 'p-1', opening_meter_milli: '1250000' },
       meta,
     );
     expect(sql).toBe(
       'INSERT INTO shifts (id, pump_id, opening_meter_milli, _metadata) VALUES (?, ?, ?, ?)',
     );
-    expect(params).toEqual(['rec-1', 'p-1', '1250000', JSON.stringify(meta)]);
+    expect(params).toEqual([RECORD, 'p-1', '1250000', JSON.stringify(meta)]);
   });
 
   it('DEV-03 refuses a table or column the app does not have', () => {
     const meta = newMetadata(ATTENDANT, NOW, 'op-1');
-    expect(() => insertStatement(SCHEMA, 'users', 'x', {}, meta)).toThrow('not a local table');
+    expect(() => insertStatement(SCHEMA, 'users', RECORD, {}, meta)).toThrow('not a local table');
     expect(() =>
-      insertStatement(SCHEMA, 'shifts', 'x', { 'pump_id); DROP TABLE x;--': 1 }, meta),
+      insertStatement(SCHEMA, 'shifts', RECORD, { 'pump_id); DROP TABLE x;--': 1 }, meta),
     ).toThrow('has no column');
+  });
+
+  it('DEV-05 saves a record only under a UUIDv7 id made on the device', () => {
+    const meta = newMetadata(ATTENDANT, NOW, 'op-1');
+    for (const id of ['rec-1', '0193f5d2-0000-4000-8000-000000000010', '']) {
+      expect(() => insertStatement(SCHEMA, 'shifts', id, {}, meta)).toThrow('not a UUIDv7');
+    }
   });
 
   it('DEV-03 uploads each change as made by its creator at its device time', () => {

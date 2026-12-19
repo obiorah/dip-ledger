@@ -1,10 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession, StationApi } from '../api';
 import { ChangePinScreen } from './ChangePinScreen';
 import { JoinScreen } from './JoinScreen';
 import { LockScreen } from './LockScreen';
 import { SignInScreen } from './SignInScreen';
+import { enterPin } from '../testing/pin';
 
 const DEVICE: RegisteredDevice = {
   tenantId: '0193f5d2-0000-4000-8000-000000000001',
@@ -36,14 +38,28 @@ function expectPrivate(label: string) {
   expect(input.props.textContentType).toBe('none');
 }
 
+/** Every text input on screen (display-value queries match only text inputs), by its label. */
+function textInputs(): string[] {
+  return screen
+    .queryAllByDisplayValue(/.*/, { includeHiddenElements: true })
+    .map((input) => input.props.accessibilityLabel as string);
+}
+
+function signIn() {
+  return render(<SignInScreen api={api} device={DEVICE} onSignedIn={noop} onJoin={noop} />);
+}
+
 describe('PLT-05 no autofill or password saving on a shared device', () => {
-  it('PLT-05 turns off autofill on the sign-in staff number and PIN', async () => {
-    await render(<SignInScreen api={api} device={DEVICE} onSignedIn={noop} onJoin={noop} />);
+  it('PLT-05 keeps autofill off on the sign-in staff number', async () => {
+    await signIn();
     expectPrivate('Staff number');
-    expectPrivate('PIN');
+    expect(screen.getByLabelText('Staff number').props.secureTextEntry).toBeFalsy();
   });
 
-  it('PLT-05 turns off autofill on the lock screen PIN', async () => {
+  it('PLT-05 types PINs on an on-screen pad: no PIN screen has a text input for a PIN', async () => {
+    await signIn();
+    expect(textInputs()).toEqual(['Staff number']);
+
     await render(
       <LockScreen
         api={api}
@@ -53,44 +69,78 @@ describe('PLT-05 no autofill or password saving on a shared device', () => {
         onSwitchUser={noop}
       />,
     );
-    expectPrivate('PIN');
-  });
+    expect(textInputs()).toEqual([]);
 
-  it('PLT-05 turns off autofill on the PINs chosen when joining', async () => {
     await render(<JoinScreen api={api} device={DEVICE} onJoined={noop} onCancel={noop} />);
-    expectPrivate('Choose a PIN (4 to 6 digits)');
-    expectPrivate('PIN again');
-  });
+    expect(textInputs()).toEqual(['Invite code']);
 
-  it('PLT-05 turns off autofill on every PIN when changing it', async () => {
     await render(<ChangePinScreen api={api} session={SESSION} onChanged={noop} onCancel={noop} />);
-    expectPrivate('Temporary PIN');
-    expectPrivate('New PIN (4 to 6 digits)');
-    expectPrivate('New PIN again');
-  });
-
-  it('PLT-05 a PIN is never a password field, so Android has no password to offer to save', async () => {
-    const onChangeText = jest.fn();
-    await render(<SignInScreen api={api} device={DEVICE} onSignedIn={noop} onJoin={noop} />);
-    for (const label of ['Staff number', 'PIN']) {
-      expect(screen.getByLabelText(label).props.secureTextEntry).toBeFalsy();
-    }
-    await render(
-      <ChangePinScreen api={api} session={SESSION} onChanged={onChangeText} onCancel={noop} />,
-    );
+    expect(textInputs()).toEqual([]);
     for (const label of ['Temporary PIN', 'New PIN (4 to 6 digits)', 'New PIN again']) {
-      expect(screen.getByLabelText(label).props.secureTextEntry).toBeFalsy();
+      expect(screen.getByRole('button', { name: label })).toBeTruthy();
     }
   });
 
-  it('PLT-05 shows dots, not digits, and keeps only digits', async () => {
-    await render(<SignInScreen api={api} device={DEVICE} onSignedIn={noop} onJoin={noop} />);
-    await fireEvent.changeText(screen.getByLabelText('PIN'), '12a34');
+  it('PLT-05 shows dots, never digits, and stops at 6 digits', async () => {
+    await signIn();
+    await enterPin('PIN', '12345678');
 
-    expect(screen.getByLabelText('PIN').props.value).toBe('1234');
     expect(screen.getByTestId('PIN dots', { includeHiddenElements: true })).toHaveTextContent(
-      '\u2022\u2022\u2022\u2022',
+      '•'.repeat(6),
     );
-    expect(screen.queryByText('1234')).toBeNull();
+    expect(screen.queryByText('123456')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete digit' }));
+    expect(screen.getByTestId('PIN dots', { includeHiddenElements: true })).toHaveTextContent(
+      '•'.repeat(5),
+    );
+  });
+
+  it('PLT-05 a screen reader hears "Digit entered, N entered" and never the digit', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    announce.mockClear();
+    await signIn();
+    await enterPin('PIN', '9071');
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete digit' }));
+
+    expect(announce.mock.calls.map(([text]) => text)).toEqual([
+      'Digit entered, 1 entered',
+      'Digit entered, 2 entered',
+      'Digit entered, 3 entered',
+      'Digit entered, 4 entered',
+      'Digit deleted, 3 entered',
+    ]);
+    // The PIN display gives only its count; the dots are hidden from the screen reader.
+    expect(screen.getByRole('button', { name: 'PIN' }).props.accessibilityValue).toEqual({
+      text: '3 entered',
+    });
+    expect(screen.getByTestId('PIN dots', { includeHiddenElements: true }).props).toMatchObject({
+      importantForAccessibility: 'no-hide-descendants',
+    });
+    announce.mockRestore();
+  });
+
+  it('PLT-05 announces a 6-digit PIN the same way, with no total', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    announce.mockClear();
+    await signIn();
+    await enterPin('PIN', '135790');
+    expect(announce).toHaveBeenLastCalledWith('Digit entered, 6 entered');
+    announce.mockRestore();
+  });
+
+  it('PLT-05 the pad fills in the PIN that was tapped, on a screen with several', async () => {
+    await render(<JoinScreen api={api} device={DEVICE} onJoined={noop} onCancel={noop} />);
+    await enterPin('Choose a PIN (4 to 6 digits)', '2468');
+    await enterPin('PIN again', '24');
+
+    expect(
+      screen.getByRole('button', { name: 'Choose a PIN (4 to 6 digits)' }).props.accessibilityValue,
+    ).toEqual({ text: '4 entered' });
+    expect(screen.getByRole('button', { name: 'PIN again' }).props.accessibilityValue).toEqual({
+      text: '2 entered',
+    });
+    expect(screen.getByRole('button', { name: 'PIN again' }).props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: true }),
+    );
   });
 });

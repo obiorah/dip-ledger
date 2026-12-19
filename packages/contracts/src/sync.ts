@@ -45,7 +45,12 @@ export const syncUploadEntry = z.object({
   opId: z.string().trim().min(1).max(200),
   op: z.enum(['PUT', 'PATCH', 'DELETE']),
   table: z.string().trim().min(1).max(100),
-  /** The row's id, generated on the device. */
+  /**
+   * The row's id. DEV-05: a record created on a device (PUT) has a lower-case UUIDv7 made on the
+   * device; any other id is refused per change (INVALID_RECORD_ID), not by the schema, so the
+   * refusal is journaled and reaches "needs attention". The server applies a record once, however
+   * often and under however many opIds it is re-uploaded.
+   */
   id: z.string().trim().min(1).max(200),
   data: z.record(z.string(), z.unknown()).default({}),
   /**
@@ -82,11 +87,15 @@ export const FROM_REVOKED_DEVICE = 'FROM_REVOKED_DEVICE';
  */
 export const CREATOR_CHANGED = 'CREATOR_CHANGED';
 
+/** DEV-05: the code on a refused new record whose id is not a UUIDv7 made on the device. */
+export const INVALID_RECORD_ID = 'INVALID_RECORD_ID';
+
 /**
  * What became of one uploaded change.
  * - applied: written through the domain service. A code, when present, is a flag on an applied
  *   change (FEATURE_NOT_IN_PLAN), not a refusal.
- * - duplicate: this opId was uploaded before; nothing was done again.
+ * - duplicate: this opId was uploaded before, or (DEV-05) this record was already created by an
+ *   earlier upload that was applied or held; nothing was done again.
  * - held: accepted and kept for a manager to review, not applied: from a revoked device and made
  *   before it was revoked (FROM_REVOKED_DEVICE, DEV-02), or made by someone who has since been
  *   deactivated or lost the role (CREATOR_CHANGED, DEV-03).

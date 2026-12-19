@@ -13,6 +13,7 @@ import {
 } from '@dip-ledger/db';
 import {
   effectiveGrant,
+  isUuidV7,
   ROLE_KEYS,
   type FeatureKey,
   type RoleAssignment,
@@ -22,6 +23,7 @@ import {
   DEVICE_REVOKED,
   FEATURE_NOT_IN_PLAN,
   FROM_REVOKED_DEVICE,
+  INVALID_RECORD_ID,
   type SyncUploadEntry,
   type SyncUploadInput,
   type SyncUploadResponse,
@@ -147,6 +149,15 @@ export class SyncUploadService {
     entry: SyncUploadEntry,
     features: Record<string, boolean>,
   ): Promise<Outcome> {
+    // DEV-05: a record made on a device has a UUIDv7 made there; the id is what makes a re-upload
+    // of the record a no-op, so a record without one is refused, never given a server id.
+    if (entry.op === 'PUT' && !isUuidV7(entry.id)) {
+      return {
+        status: 'rejected',
+        code: INVALID_RECORD_ID,
+        reason: 'A new record needs a UUIDv7 id made on the device',
+      };
+    }
     const handler = this.registry.get(entry.table);
     if (!handler) {
       return { status: 'rejected', code: 'UNKNOWN_TABLE', reason: `${entry.table} is not synced` };
@@ -298,8 +309,9 @@ export class SyncUploadService {
   }
 
   /**
-   * DEV-05: journals the change, or returns false when this device already uploaded this opId. The
-   * unique key makes a concurrent re-upload wait for the first and then see it.
+   * DEV-05: journals the change, or returns false when this device already uploaded this opId, or
+   * when this record was already created (a PUT of its id applied or held: sync_uploads_record_put_key).
+   * The unique keys make a concurrent re-upload wait for the first and then see it.
    */
   private async claim(
     tx: TenantTx,

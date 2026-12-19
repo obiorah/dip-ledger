@@ -80,6 +80,8 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 ## Data model conventions
 
 - Primary keys: UUIDv7, generated on the client for anything created on a device (idempotent uploads, DEV-05).
+  The device uses a secure random source only (Web Crypto or `expo-crypto`); without one it refuses to create the
+  record and shows an error (CTO decision, 19 Dec 2026). Never fall back to `Math.random`.
 - Standard columns: `id`, `tenant_id`, `station_id` (where station-scoped), `created_at`, `created_by`,
   `device_id` (nullable), `device_created_at` (nullable), `received_at` (server), `archived_at` (nullable).
 - Financial and stock records are never updated or deleted after posting. Corrections are reversing entries.
@@ -130,11 +132,13 @@ gauge_readings.
 6. Rejected uploads are kept on the device in a "needs attention" list with the server's reason and reported to
    the manager (DEV-09). Never drop a record silently. The manager's notice is the web back office page
    "Needs attention" (`GET /sync/attention`), read from `sync_uploads`: held and refused uploads at the stations
-   where the user holds `device.register` (CTO decision, 18 Dec 2026). Push notifications come later.
+   where the user holds `sync.attention.view` (owner company-wide, station manager at own stations; CTO
+   decision, 18 Dec 2026). Push notifications come later.
 7. Business logic that the device and server both need (shift maths, wet stock, pricing, credit checks) lives in
    `packages/domain` and is imported by both. Do not duplicate formulas.
 8. Device clock (DEV-04): `POST /sync/token` takes `{deviceTime}` and answers with `serverTime`. The server
-   stores `devices.last_synced_at` (also touched by uploads) and `devices.clock_offset_ms` (server minus device),
+   stores `devices.last_synced_at` (touched only by a token fetch or an upload, not by downloads or other
+   requests; accepted by the CTO, 18 Dec 2026) and `devices.clock_offset_ms` (server minus device),
    shown on the web Devices page (DEV-S3). The app works out its own offset from the round-trip midpoint
    (`clockOffsetMs` in `packages/domain`), keeps it in the local-only `device_clock` table, warns on the home
    screen beyond 5 minutes (`CLOCK_WARNING_MS`), and stamps every change's `createdAt` with

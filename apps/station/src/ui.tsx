@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -24,20 +25,33 @@ export const colors = {
 export function Screen({
   title,
   subtitle,
+  scroll = false,
   children,
 }: {
   title: string;
   subtitle?: string;
+  /** Scroll the whole screen, for forms taller than a small phone (the PIN pad screens). */
+  scroll?: boolean;
   children: ReactNode;
 }) {
-  return (
-    <View style={styles.screen}>
+  const content = (
+    <>
       <Text accessibilityRole="header" style={styles.title}>
         {title}
       </Text>
       {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       <View style={styles.body}>{children}</View>
-    </View>
+    </>
+  );
+  if (!scroll) return <View style={styles.screen}>{content}</View>;
+  return (
+    <ScrollView
+      style={styles.scroll}
+      contentContainerStyle={styles.scrollContent}
+      keyboardShouldPersistTaps="handled"
+    >
+      {content}
+    </ScrollView>
   );
 }
 
@@ -63,53 +77,6 @@ export const PRIVATE_FIELD_PROPS = {
 
 export function PrivateField(props: { label: string } & TextInputProps) {
   return <Field {...props} {...PRIVATE_FIELD_PROPS} />;
-}
-
-/**
- * PLT-05: a PIN entry that Android does not treat as a password. On Android 16 the system asks the
- * autofill service about fields marked not important for autofill too, and Google Password Manager
- * offered to save the staff number and PIN after sign-in. It only does that when one of the fields is
- * a password field, so this field is a plain number field and covers the digits with its own dots.
- */
-export function PinField({
-  label,
-  value,
-  onChangeText,
-  autoFocus,
-}: {
-  label: string;
-  value: string;
-  onChangeText: (text: string) => void;
-  autoFocus?: boolean;
-}) {
-  return (
-    <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
-      <View>
-        <TextInput
-          accessibilityLabel={label}
-          style={[styles.input, styles.pinInput]}
-          value={value}
-          onChangeText={(text) => onChangeText(text.replace(/\D/g, ''))}
-          keyboardType="number-pad"
-          maxLength={6}
-          autoFocus={autoFocus}
-          autoCorrect={false}
-          caretHidden
-          contextMenuHidden
-          {...PRIVATE_FIELD_PROPS}
-        />
-        <Text
-          testID={`${label} dots`}
-          pointerEvents="none"
-          importantForAccessibility="no-hide-descendants"
-          style={styles.pinDots}
-        >
-          {'\u2022'.repeat(value.length)}
-        </Text>
-      </View>
-    </View>
-  );
 }
 
 export function Button({
@@ -160,6 +127,8 @@ export function ErrorText({ children }: { children: string | null }) {
 
 export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface, padding: 24, paddingTop: 56 },
+  scroll: { flex: 1, backgroundColor: colors.surface },
+  scrollContent: { padding: 24, paddingTop: 56 },
   title: { fontSize: 26, fontWeight: '700', color: colors.ink },
   subtitle: { fontSize: 16, color: colors.muted, marginTop: 6 },
   body: { marginTop: 24, gap: 16 },
@@ -173,22 +142,6 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 20,
-    color: colors.ink,
-  },
-  pinInput: { color: 'transparent' },
-  // An opaque cover inside the border: Android ignores a transparent text colour on the input.
-  pinDots: {
-    position: 'absolute',
-    left: 1,
-    right: 1,
-    top: 1,
-    bottom: 1,
-    borderRadius: 9,
-    backgroundColor: colors.white,
-    paddingHorizontal: 13,
-    textAlignVertical: 'center',
-    fontSize: 20,
-    letterSpacing: 4,
     color: colors.ink,
   },
   button: { minHeight: 56, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },

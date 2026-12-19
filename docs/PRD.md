@@ -86,6 +86,7 @@ Key: **C** = company-wide, **S** = own stations only, **O** = own records only, 
 | subscription.manage | 1 | C | – | – | – | – | – | – | – | – |
 | staff.invite / staff.edit | 1 | C | S | – | – | – | – | C | – | – |
 | device.register / device.revoke | 1 | C | S | – | – | – | – | – | – | – |
+| sync.attention.view (DEV-09 Needs attention; CTO decision 18 Dec 2026) | 1 | C | S | – | – | – | – | – | – | – |
 | station.setup (tanks, pumps, nozzles) | 1 | C | S (view) | – | – | – | C (view) | – | – | – |
 | product.catalogue.manage | 1 | C | – | – | – | – | C | – | – | – |
 | price.set (fuel and mart) | 1 | C | – | – | – | – | – | – | – | – |

@@ -48,6 +48,14 @@ describe('default permissions matrix', () => {
     expect(roleGrant('accountant', 'shift.variance.approve.tier2')).toBeUndefined();
   });
 
+  it('DEV-09 grants sync.attention.view to the owner company-wide and the station manager at own stations only', () => {
+    expect(roleGrant('owner', 'sync.attention.view')).toEqual({ scope: 'company' });
+    expect(roleGrant('station_manager', 'sync.attention.view')).toEqual({ scope: 'station' });
+    for (const role of ['pump_attendant', 'mart_cashier', 'storekeeper', 'accountant'] as const) {
+      expect(roleGrant(role, 'sync.attention.view')).toBeUndefined();
+    }
+  });
+
   it('PLT-09 gives every role at least one permission', () => {
     for (const role of ROLE_KEYS) expect(rolePermissions(role).length).toBeGreaterThan(0);
   });

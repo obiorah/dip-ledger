@@ -1,6 +1,7 @@
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession } from '../api';
 import type { AttentionItem } from './outbox';
+import { newId } from './ids';
 
 // DEV-03: the station app's local database and its sync, as the screens see it. The real one is
 // PowerSync on SQLite (powersync.ts); tests and previews use memoryLocalSync.
@@ -38,13 +39,13 @@ export interface LocalSync {
    * DEV-03: save one record on the device. Resolves only once it is committed to local SQLite, so
    * a screen that awaits it may confirm: the record survives the app being killed or the device
    * restarting, and uploads when there is a connection.
+   * DEV-05: the record gets a new UUIDv7 id made on the device, which is returned.
    */
   save(
     table: string,
-    id: string,
     values: Readonly<Record<string, unknown>>,
     createdBy: string,
-  ): Promise<void>;
+  ): Promise<string>;
   /**
    * DEV-02: the device was removed. Send what is queued one last time (the server keeps what was
    * made before removal for a manager), then delete every local table.
@@ -88,14 +89,11 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
     async disconnect() {
       fake.connectedAs = null;
     },
-    async save(
-      table: string,
-      id: string,
-      values: Readonly<Record<string, unknown>>,
-      createdBy: string,
-    ) {
+    async save(table: string, values: Readonly<Record<string, unknown>>, createdBy: string) {
+      const id = newId();
       fake.saved.push({ table, id, values, createdBy });
       fake.set({ pending: snapshot.pending + 1 });
+      return id;
     },
     async wipe() {
       fake.wiped += 1;

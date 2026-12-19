@@ -72,6 +72,8 @@ const MATRIX = {
   'staff.invite': { owner: C, station_manager: S },
   'staff.edit': { owner: C, station_manager: S },
   'device.register': { owner: C, station_manager: S },
+  // DEV-09 (CTO decision, 18 Dec 2026): review uploads the server held or refused (Needs attention).
+  'sync.attention.view': { owner: C, station_manager: S },
   'device.revoke': { owner: C, station_manager: S },
   'station.setup': { owner: C, station_manager: q(S, 'view_only'), accountant: q(C, 'view_only') },
   'product.catalogue.manage': { owner: C, accountant: C },

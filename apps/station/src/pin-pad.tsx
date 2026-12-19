@@ -1,0 +1,131 @@
+import { useState } from 'react';
+import { AccessibilityInfo, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { PIN_MAX_LENGTH } from '@dip-ledger/domain';
+import { colors, styles as ui } from './ui';
+
+/** One PIN the pad fills in, such as "PIN" or "New PIN again". */
+export interface PinSlot {
+  label: string;
+  value: string;
+  onChange: (pin: string) => void;
+}
+
+const DELETE = 'delete';
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', DELETE] as const;
+
+/** What a screen reader says for a PIN: how many digits it has, never which, and no total. */
+function pinCount(length: number): string {
+  return `${length} entered`;
+}
+
+/**
+ * PLT-05 (CTO decision, 18 Dec 2026): PINs are typed on this on-screen pad, never the system
+ * keyboard and never a text input. With no text field there is nothing for Android autofill or a
+ * password manager to read, fill or offer to save, and no keyboard to learn the digits. A screen
+ * reader hears "Digit entered, 2 entered" as each digit goes in, and never the digit itself. No
+ * total is given, so PINs of 4 to 6 digits are all announced the same way.
+ *
+ * Accepted (CTO decision, 19 Dec 2026): each key is labelled with its digit, so TalkBack reads a key
+ * aloud when it is touched, as on any ATM keypad. Without that the pad could not be used by ear.
+ *
+ * A screen with several PINs (choose and confirm) shows each as dots; tapping one makes it the PIN
+ * the pad fills in.
+ */
+export function PinEntry({ slots }: { slots: PinSlot[] }) {
+  const [active, setActive] = useState(0);
+  const current = slots[Math.min(active, slots.length - 1)];
+
+  const press = (key: string) => {
+    if (!current) return;
+    const value = current.value;
+    const next =
+      key === DELETE ? value.slice(0, -1) : value.length < PIN_MAX_LENGTH ? value + key : value;
+    if (next === value) return;
+    current.onChange(next);
+    AccessibilityInfo.announceForAccessibility(
+      `${key === DELETE ? 'Digit deleted' : 'Digit entered'}, ${pinCount(next.length)}`,
+    );
+  };
+
+  return (
+    <View style={pad.wrap}>
+      {slots.map((slot, index) => {
+        const selected = slot === current;
+        return (
+          <View key={slot.label} style={ui.field}>
+            <Text style={ui.label}>{slot.label}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={slot.label}
+              accessibilityValue={{ text: pinCount(slot.value.length) }}
+              accessibilityState={{ selected }}
+              accessibilityHint={slots.length > 1 ? 'The pad below fills in this PIN' : undefined}
+              onPress={() => {
+                Keyboard.dismiss();
+                setActive(index);
+              }}
+              style={[pad.display, selected && slots.length > 1 && pad.selected]}
+            >
+              <Text
+                testID={`${slot.label} dots`}
+                importantForAccessibility="no-hide-descendants"
+                accessibilityElementsHidden
+                style={pad.dots}
+              >
+                {'•'.repeat(slot.value.length)}
+              </Text>
+            </Pressable>
+          </View>
+        );
+      })}
+      <View style={pad.grid}>
+        {KEYS.map((key, index) =>
+          key === '' ? (
+            <View key={`blank-${index}`} style={pad.key} />
+          ) : (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityLabel={key === DELETE ? 'Delete digit' : key}
+              onPress={() => {
+                Keyboard.dismiss();
+                press(key);
+              }}
+              style={({ pressed }) => [pad.key, pad.keyFace, pressed && pad.pressed]}
+            >
+              <Text style={key === DELETE ? pad.deleteText : pad.keyText}>
+                {key === DELETE ? '⌫' : key}
+              </Text>
+            </Pressable>
+          ),
+        )}
+      </View>
+    </View>
+  );
+}
+
+const pad = StyleSheet.create({
+  wrap: { gap: 12 },
+  display: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+    minHeight: 52,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+  },
+  selected: { borderColor: colors.primary, borderWidth: 2 },
+  dots: { fontSize: 22, letterSpacing: 6, color: colors.ink },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
+  key: { width: '31.5%', minHeight: 54, alignItems: 'center', justifyContent: 'center' },
+  keyFace: {
+    borderRadius: 10,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  pressed: { backgroundColor: colors.line },
+  keyText: { fontSize: 24, fontWeight: '600', color: colors.ink },
+  deleteText: { fontSize: 22, color: colors.muted },
+});
