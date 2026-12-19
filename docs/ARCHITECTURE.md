@@ -169,6 +169,11 @@ gauge_readings.
     resolves only after the SQLite commit. The app syncs while someone is signed in (locking keeps syncing) and
     disconnects at sign-out; queued changes stay for the next person. On `DEVICE_REVOKED` it makes one last
     upload with the device credential, then `disconnectAndClear`.
+12. Working offline for 72 hours (DEV-07, ADR 0006): every station call to the API, answer included, has 20 seconds
+    (`API_TIMEOUT_MS`; CTO decision, 19 Dec 2026), then "Could not reach the server". Staff who have signed in on a
+    device online can sign in and unlock on it offline (`offline-sign-in.ts`); the server confirms or refuses it
+    when the connection returns. An upload that cannot get through halves the next batch (`upload-batch.ts`), so a
+    slow network still makes progress. Screens read local tables only and must never wait for the API.
 
 ## Plans and entitlements (PRD BIL-01, BIL-08, BIL-12 to 14, ADM-05, ADM-10 to ADM-12, BR-SUB-04 to 11)
 
