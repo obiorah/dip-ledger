@@ -3,6 +3,7 @@
 //
 // Each tenant check acts as tenant A (its owner, who holds every permission in A, or A's device) and
 // aims at tenant B's ids. It passes when A gets none of B's data and B's rows are unchanged.
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { hashPin } from '@dip-ledger/db';
 import { withClient } from '@dip-ledger/db/testing';
@@ -87,6 +88,41 @@ async function unchanged(
   const after = await scalar(env, query, params);
   if (before !== after) failures.push(`B's data changed: ${before} -> ${after}`);
   return failures;
+}
+
+/** A change of B's, held for B's manager. */
+async function holdForB(env: TwoTenants): Promise<{ id: string; opId: string }> {
+  const opId = `cross-tenant-held-${randomUUID()}`;
+  return withClient(env.adminUrl, async (admin) => {
+    const { rows } = await admin.query<{ id: string }>(
+      `INSERT INTO sync_uploads (tenant_id, device_id, op_id, op, table_name, record_id, payload,
+         client_created_at, created_by, status, code, reason)
+       VALUES ($1, $2, $3, 'PUT', 'probe', $3, '{}', now(), $4, 'held', 'CREATOR_CHANGED', 'x')
+       RETURNING id`,
+      [env.b.tenantId, env.b.device.id, opId, env.b.attendant.userId],
+    );
+    return { id: rows[0]!.id, opId };
+  });
+}
+
+/** DEV-09: A's owner cannot decide B's held change: it is not found, and stays held. */
+async function decideHeldOfB(env: TwoTenants, decision: 'approve' | 'refuse'): Promise<string[]> {
+  const { id } = await holdForB(env);
+  const what = `POST /sync/attention/:id/${decision}`;
+  return unchanged(
+    env,
+    'SELECT status AS value FROM sync_uploads WHERE id = $1',
+    [id],
+    async () => {
+      const response = await env.ownerA.post(`/sync/attention/${id}/${decision}`, {
+        reason: 'Not mine',
+      });
+      return [
+        ...(response.status === 404 ? [] : [`${what}: expected 404, got ${response.status}`]),
+        ...(await refused(response, env.b, what)),
+      ];
+    },
+  );
 }
 
 const membershipState = `SELECT row_to_json(m)::text AS value FROM (
@@ -599,6 +635,29 @@ export const ROUTES: Record<string, RouteEntry> = {
         ...(await clean(await env.ownerA.get('/sync/attention'), env.b, 'GET /sync/attention')),
         ...(await clean(await managerA.get('/sync/attention'), env.b, 'GET /sync/attention (mgr)')),
       ];
+    },
+  },
+
+  'POST /sync/attention/:id/approve': {
+    access: 'tenant',
+    crossTenant: (env) => decideHeldOfB(env, 'approve'),
+  },
+
+  'POST /sync/attention/:id/refuse': {
+    access: 'tenant',
+    crossTenant: (env) => decideHeldOfB(env, 'refuse'),
+  },
+
+  'POST /sync/decisions': {
+    access: 'tenant',
+    // A's device asks about B's change by its exact opId and is told nothing.
+    crossTenant: async (env) => {
+      const { opId } = await holdForB(env);
+      const response = await env.deviceA.post('/sync/decisions', { opIds: [opId] });
+      const text = await response.text();
+      return text === '{"decisions":[]}' && response.status === 200
+        ? []
+        : [`POST /sync/decisions: ${response.status} ${text.slice(0, 200)}`];
     },
   },
 

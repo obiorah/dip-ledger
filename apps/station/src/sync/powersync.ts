@@ -6,7 +6,7 @@ import {
   type AbstractPowerSyncDatabase,
   type PowerSyncBackendConnector,
 } from '@powersync/react-native';
-import type { RegisteredDevice } from '@dip-ledger/contracts';
+import { CREATOR_CHANGED, FROM_REVOKED_DEVICE, type RegisteredDevice } from '@dip-ledger/contracts';
 import { correctedTime } from '@dip-ledger/domain';
 import type { StaffSession, StationApi } from '../api';
 import { NetworkError } from '../api';
@@ -20,7 +20,9 @@ import {
   attentionFrom,
   insertStatement,
   newMetadata,
+  settleHeld,
   toUploadEntries,
+  withFirstOutcome,
   type AttentionItem,
   type QueuedChange,
 } from './outbox';
@@ -45,7 +47,7 @@ const stations = new Table({
   archived_at: column.text,
 });
 
-/** DEV-09: changes the server refused. Local only: never uploaded, cleared by a wipe. */
+/** DEV-09: changes the server refused or held. Local only: never uploaded, cleared by a wipe. */
 const needs_attention = new Table(
   {
     op_id: column.text,
@@ -79,6 +81,8 @@ async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionI
   if (items.length === 0) return;
   await db.writeTransaction(async (tx) => {
     for (const item of items) {
+      // Kept once, also when the app stopped between this and marking the batch done.
+      await tx.execute('DELETE FROM needs_attention WHERE op_id = ?', [item.opId]);
       await tx.execute(
         `INSERT INTO needs_attention (id, op_id, table_name, record_id, code, reason, created_at, created_by, data)
          VALUES (uuid(), ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -93,6 +97,35 @@ async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionI
           item.data,
         ],
       );
+    }
+  });
+}
+
+/**
+ * DEV-09: asks what managers decided about the changes held here, and updates the device's list.
+ * Asked at every sync token, so at each connect and every few minutes while online.
+ */
+async function refreshHeld(db: AbstractPowerSyncDatabase, api: StationApi, token: string) {
+  const held = await db.getAll<{ op_id: string }>(
+    'SELECT op_id FROM needs_attention WHERE code IN (?, ?) ORDER BY created_at LIMIT 500',
+    [CREATOR_CHANGED, FROM_REVOKED_DEVICE],
+  );
+  if (held.length === 0) return;
+  const answer = await api.syncDecisions(
+    token,
+    held.map((row) => row.op_id),
+  );
+  const { approved, refused } = settleHeld(answer.decisions);
+  await db.writeTransaction(async (tx) => {
+    for (const opId of approved) {
+      await tx.execute('DELETE FROM needs_attention WHERE op_id = ?', [opId]);
+    }
+    for (const item of refused) {
+      await tx.execute('UPDATE needs_attention SET code = ?, reason = ? WHERE op_id = ?', [
+        item.code,
+        item.reason,
+        item.opId,
+      ]);
     }
   });
 }
@@ -116,7 +149,15 @@ async function uploadQueue(
       fallbackCreator,
       new Date(),
     );
-    const response = await api.syncUpload(auth, entries);
+    let response = await api.syncUpload(auth, entries);
+    const repeated = response.results.filter((result) => result.status === 'duplicate');
+    if ('token' in auth && repeated.length > 0) {
+      const { decisions } = await api.syncDecisions(
+        auth.token,
+        repeated.map((result) => result.opId),
+      );
+      response = withFirstOutcome(response, decisions);
+    }
     await keepForAttention(db, attentionFrom(entries, response));
     await batch.complete();
     if (response.deviceRevoked) return { deviceRevoked: true };
@@ -153,6 +194,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
           token.serverTime,
         ]);
       });
+      // Never delays or fails the sync; the next token asks again.
+      void refreshHeld(db, api, session.token).catch(() => undefined);
       return { endpoint: token.endpoint, token: token.token };
     },
     async uploadData(database) {

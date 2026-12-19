@@ -1,6 +1,7 @@
 import {
   DEVICE_REVOKED,
   type RegisteredDevice,
+  type SyncDecisions,
   type SyncToken,
   type SyncUploadEntry,
   type SyncUploadResponse,
@@ -60,6 +61,8 @@ export interface StationApi {
     auth: { token: string } | { credential: string },
     entries: SyncUploadEntry[],
   ): Promise<SyncUploadResponse>;
+  /** DEV-09: what managers decided about changes of this device that the server held. */
+  syncDecisions(token: string, opIds: string[]): Promise<SyncDecisions>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -133,6 +136,14 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
           : { 'x-device-credential': auth.credential };
       const response = await call('/sync/upload', { entries }, headers);
       return (await response.json()) as SyncUploadResponse;
+    },
+    async syncDecisions(token, opIds) {
+      const response = await call(
+        '/sync/decisions',
+        { opIds },
+        { authorization: `Bearer ${token}` },
+      );
+      return (await response.json()) as SyncDecisions;
     },
     async signOut(token) {
       // Best effort: the session also ends on the server after 12 hours.
