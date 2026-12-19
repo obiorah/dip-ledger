@@ -69,6 +69,24 @@ adb exec-out screencap -p > docs/screenshots/<sprint>/<name>.png
 
 Use `exec-out`, not `shell`: `adb shell screencap` rewrites line endings on Windows and corrupts the PNG.
 
+## 6. Soak test: a 12-hour shift (DEV-11)
+
+`pnpm --filter station soak` keeps the app busy over USB for 12 hours and says whether it stayed up. Use a phone
+with 2 GB of memory or less, set up as in steps 1 to 4, signed in as a manager, on a charger-grade USB port. Put
+the folder with `adb` on `PATH`, or its full path in `ADB`, and stop the computer from sleeping.
+
+```sh
+SOAK_PIN=<the PIN> pnpm --filter station soak    # 12 hours; the PIN unlocks the app when it locks
+pnpm --filter station soak --minutes 20          # a short check that everything works
+pnpm --filter station soak --report <file>       # the report of an earlier run
+```
+
+Each minute it syncs or opens the pumps screen, cuts the connection for 10 minutes in every hour, and records the
+app's process, memory and "isn't responding" notices in `apps/station/soak/results/` (not committed). It never
+touches the phone while another app is on screen. It says DEV-11 **passed** only for 12 hours or more, on 2 GB or
+less, with the app on screen throughout and never stopped. The development build uses more memory than a release
+build, so a pass with it is the stricter one. P1.3 adds sales to what it does.
+
 ## Troubleshooting
 
 - **"Unable to load script" / no connection to Metro:** the reverse mappings are gone. Run step 2.4 again.
