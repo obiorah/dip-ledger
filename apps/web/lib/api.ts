@@ -111,6 +111,8 @@ export interface AttentionItem {
   createdAt: string;
   receivedAt: string;
   fromRevokedDevice: boolean;
+  /** What the record says. */
+  data: Record<string, unknown>;
 }
 
 export interface RegistrationCode {
@@ -250,6 +252,10 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
 
     // DEV-09.
     syncAttention: () => json<AttentionItem[]>('GET', '/sync/attention'),
+    approveHeld: (id: string, reason: string) =>
+      json<void>('POST', `/sync/attention/${id}/approve`, reason ? { reason } : {}),
+    refuseHeld: (id: string, reason: string) =>
+      json<void>('POST', `/sync/attention/${id}/refuse`, { reason }),
   };
 }
 

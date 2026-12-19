@@ -9,6 +9,7 @@ import {
   DEVICE_REVOKED,
   FEATURE_NOT_IN_PLAN,
   INVALID_RECORD_ID,
+  REFUSED_BY_MANAGER,
   type SyncAttentionItem,
   type SyncUploadEntry,
 } from '@dip-ledger/contracts';
@@ -119,7 +120,7 @@ async function journal(world: World) {
 async function probeRows(world: World) {
   return withClient(adminUrl, async (admin) => {
     const result = await admin.query<{ action: string }>(
-      `SELECT action FROM audit_log WHERE tenant_id = $1 AND entity_type = 'probe'`,
+      `SELECT action FROM audit_log WHERE tenant_id = $1 AND action LIKE 'probe.%'`,
       [world.tenantId],
     );
     return result.rows.map((row) => row.action);
@@ -704,6 +705,186 @@ describe('needs attention on the web (DEV-09, CTO decision 18 Dec 2026)', () => 
         createdByName: world.attendant.name,
       });
     }
+  });
+});
+
+describe('deciding held uploads (DEV-09, DEV-02, DEV-03)', () => {
+  const hourAgo = () => new Date(Date.now() - 3600_000).toISOString();
+
+  /** A change the attendant made an hour ago, held because they were deactivated since. */
+  async function heldChange(label: string, overrides: Partial<SyncUploadEntry> = {}) {
+    const world = await createWorld(adminUrl, { label });
+    await deviceClient(baseUrl, world, world.attendant);
+    const change = entry(world, { createdAt: hourAgo(), ...overrides });
+    await adminQuery('UPDATE memberships SET deactivated_at = now() WHERE id = $1', [
+      world.attendant.membershipId,
+    ]);
+    const device = await deviceClient(baseUrl, world, world.manager);
+    expect((await upload(device, [change])).body.results).toEqual([
+      expect.objectContaining({ status: 'held' }),
+    ]);
+    const web = await signIn(baseUrl, world.manager.email, world.tenantId);
+    return { world, change, device, web, id: await idOf(change.opId) };
+  }
+
+  async function idOf(opId: string) {
+    return withClient(adminUrl, async (admin) => {
+      const { rows } = await admin.query<{ id: string }>(
+        'SELECT id FROM sync_uploads WHERE op_id = $1',
+        [opId],
+      );
+      return rows[0]!.id;
+    });
+  }
+
+  async function auditOf(world: World, action: string) {
+    return withClient(adminUrl, async (admin) => {
+      const { rows } = await admin.query(
+        `SELECT user_id, uploaded_by, station_id, entity_id, reason FROM audit_log
+         WHERE tenant_id = $1 AND action = $2`,
+        [world.tenantId, action],
+      );
+      return rows;
+    });
+  }
+
+  const decisions = async (device: ApiClient, opIds: string[]) =>
+    ((await (await device.post('/sync/decisions', { opIds })).json()) as { decisions: unknown[] })
+      .decisions;
+
+  it('DEV-09 applies a held record once when the manager approves it, as its creator, with an audit entry', async () => {
+    const { world, change, device, web, id } = await heldChange('held-approve');
+    expect(await decisions(device, [change.opId])).toEqual([
+      expect.objectContaining({ opId: change.opId, status: 'held', code: CREATOR_CHANGED }),
+    ]);
+    // Two taps at once: one decides, the other is told so.
+    const answers = await Promise.all([
+      web.post(`/sync/attention/${id}/approve`, { reason: 'Checked the meter book' }),
+      web.post(`/sync/attention/${id}/approve`, {}),
+    ]);
+    expect(answers.map((answer) => answer.status).sort()).toEqual([204, 409]);
+    expect(await auditOf(world, `probe.${change.opId}`)).toEqual([
+      expect.objectContaining({
+        user_id: world.attendant.userId,
+        uploaded_by: world.manager.userId,
+      }),
+    ]);
+    expect(await auditOf(world, 'sync.approve')).toEqual([
+      expect.objectContaining({
+        user_id: world.manager.userId,
+        station_id: world.stationId,
+        entity_id: change.id,
+      }),
+    ]);
+    expect(await (await web.get('/sync/attention')).json()).toEqual([]);
+    expect(await decisions(device, [change.opId])).toEqual([
+      { opId: change.opId, status: 'applied' },
+    ]);
+    // The device sending it again changes nothing.
+    expect((await upload(device, [change])).body.results).toEqual([
+      { opId: change.opId, status: 'duplicate' },
+    ]);
+  });
+
+  it('DEV-09 never applies a held record the manager refuses, and gives the device the reason', async () => {
+    const { world, change, device, web, id } = await heldChange('held-refuse');
+    expect((await web.post(`/sync/attention/${id}/refuse`, {})).status).toBe(400);
+    expect(
+      (await web.post(`/sync/attention/${id}/refuse`, { reason: 'Counted twice' })).status,
+    ).toBe(204);
+    expect(await probeRows(world)).toEqual([]);
+    expect(await auditOf(world, 'sync.refuse')).toEqual([
+      expect.objectContaining({ user_id: world.manager.userId, reason: 'Counted twice' }),
+    ]);
+    expect(await (await web.get('/sync/attention')).json()).toEqual([
+      expect.objectContaining({ id, status: 'rejected', code: REFUSED_BY_MANAGER }),
+    ]);
+    expect(await decisions(device, [change.opId])).toEqual([
+      {
+        opId: change.opId,
+        status: 'rejected',
+        code: REFUSED_BY_MANAGER,
+        reason: 'Counted twice',
+      },
+    ]);
+    expect((await web.post(`/sync/attention/${id}/approve`, {})).status).toBe(409);
+    expect(await probeRows(world)).toEqual([]);
+  });
+
+  it('DEV-09 keeps a record held, with nothing written, when it cannot be applied', async () => {
+    const { world, web, id } = await heldChange('held-invalid', { data: { reject: true } });
+    const response = await web.post(`/sync/attention/${id}/approve`, {});
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: 'CANNOT_APPLY',
+      message: expect.stringContaining('Closing is below opening'),
+    });
+    expect(await probeRows(world)).toEqual([]);
+    expect(await auditOf(world, 'sync.approve')).toEqual([]);
+    expect(await journal(world)).toEqual([expect.objectContaining({ status: 'held' })]);
+  });
+
+  it('DEV-02 DEV-09 applies a removed device’s record on approval, still checking its creator', async () => {
+    const world = await createWorld(adminUrl, { label: 'held-revoked' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const fine = entry(world, { createdAt: hourAgo() });
+    const notAllowed = entry(world, { createdAt: hourAgo(), table: 'probe_managers' });
+    await revoke(world);
+    await credentialClient(world).post('/sync/upload', { entries: [fine, notAllowed] });
+    const web = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const approve = async (opId: string) =>
+      (await web.post(`/sync/attention/${await idOf(opId)}/approve`, {})).status;
+    expect(await approve(fine.opId)).toBe(204);
+    expect(await approve(notAllowed.opId)).toBe(409);
+    expect(await auditOf(world, `probe.${fine.opId}`)).toEqual([
+      expect.objectContaining({ user_id: world.attendant.userId, uploaded_by: null }),
+    ]);
+    expect(await probeRows(world)).toEqual([`probe.${fine.opId}`]);
+  });
+
+  it('DEV-09 BR-APR-04 stops a manager approving their own record; an owner’s own is labelled', async () => {
+    const world = await createWorld(adminUrl, { label: 'held-own' });
+    await deviceClient(baseUrl, world, world.manager);
+    const own = entry(world, { createdAt: hourAgo(), createdBy: world.manager.userId });
+    await revoke(world);
+    await credentialClient(world).post('/sync/upload', { entries: [own] });
+    const id = await idOf(own.opId);
+    const manager = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const refusal = await manager.post(`/sync/attention/${id}/approve`, {});
+    expect(refusal.status).toBe(403);
+    expect(await refusal.json()).toMatchObject({ code: 'OWN_RECORD' });
+    expect(await probeRows(world)).toEqual([]);
+
+    // The same record, had the owner made it on this device.
+    await adminQuery('UPDATE sync_uploads SET created_by = $1 WHERE id = $2', [
+      world.owner.userId,
+      id,
+    ]);
+    await adminQuery(
+      `INSERT INTO audit_log (tenant_id, user_id, device_id, action, entity_type)
+       VALUES ($1, $2, $3, 'device.sign_in', 'device')`,
+      [world.tenantId, world.owner.userId, world.device.id],
+    );
+    const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+    expect((await owner.post(`/sync/attention/${id}/approve`, {})).status).toBe(204);
+    expect(await auditOf(world, 'sync.approve')).toEqual([
+      expect.objectContaining({ reason: 'owner self-approved' }),
+    ]);
+  });
+
+  it('ROLE-02 DEV-09 lets only managers of the device’s station decide', async () => {
+    const { world, web, id } = await heldChange('held-station');
+    const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+    await adminQuery(
+      `UPDATE role_assignments SET station_id =
+         (SELECT id FROM stations WHERE tenant_id = $1 AND name = 'Other') WHERE membership_id = $2`,
+      [world.tenantId, world.manager.membershipId],
+    );
+    for (const decision of ['approve', 'refuse']) {
+      const response = await web.post(`/sync/attention/${id}/${decision}`, { reason: 'Not here' });
+      expect(response.status).toBe(404);
+    }
+    expect((await owner.post(`/sync/attention/${id}/approve`, {})).status).toBe(204);
   });
 });
 

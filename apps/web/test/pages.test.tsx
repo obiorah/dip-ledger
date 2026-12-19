@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, AuditEntry, Device, Invitation, StaffMember } from '../lib/api';
-import { AttentionTable } from '../components/attention';
+import { AttentionTable, DecisionForm } from '../components/attention';
 import { auditFilters, AuditTable, EMPTY_AUDIT_FORM } from '../components/audit';
 import { BusinessChooser } from '../components/BusinessChooser';
 import { clockText, DeviceTable } from '../components/devices';
@@ -223,6 +223,7 @@ describe('needs attention (DEV-09)', () => {
     createdAt: '2026-12-18T08:00:00Z',
     receivedAt: '2026-12-18T09:00:00Z',
     fromRevokedDevice: false,
+    data: { opening_meter_milli: '1250000' },
   };
 
   it('DEV-09 lists held and refused uploads with who made them, where and why', () => {
@@ -239,6 +240,7 @@ describe('needs attention (DEV-09)', () => {
           },
           { ...base, id: 'a-3', status: 'held', fromRevokedDevice: true, createdByName: null },
         ]}
+        onDecide={nothing}
       />,
     );
     expect(html).toContain('Refused');
@@ -250,8 +252,28 @@ describe('needs attention (DEV-09)', () => {
     expect(html).toContain('18 Dec 2026, 10:00');
   });
 
+  it('DEV-09 offers approve and refuse on held records only, and shows what the record says', () => {
+    const html = (item: AttentionItem) =>
+      renderToStaticMarkup(<AttentionTable items={[item]} onDecide={nothing} />);
+    expect(html(base)).not.toContain('Approve');
+    expect(html(base)).toContain('Opening meter milli: 1250000');
+    const held = html({ ...base, status: 'held', code: 'CREATOR_CHANGED' });
+    expect(held).toContain('>Approve</button>');
+    expect(held).toContain('>Refuse</button>');
+  });
+
+  it('DEV-09 needs a reason to refuse, not to approve', () => {
+    const html = (decision: 'approve' | 'refuse') =>
+      renderToStaticMarkup(
+        <DecisionForm item={base} decision={decision} onSubmit={nothing} onCancel={nothing} />,
+      );
+    expect(html('refuse')).toContain('required=""');
+    expect(html('approve')).not.toContain('required=""');
+    expect(html('approve')).toContain('as made by Musa Bello');
+  });
+
   it('DEV-09 says so when nothing needs attention', () => {
-    expect(renderToStaticMarkup(<AttentionTable items={[]} />)).toContain(
+    expect(renderToStaticMarkup(<AttentionTable items={[]} onDecide={nothing} />)).toContain(
       'Nothing needs attention',
     );
   });

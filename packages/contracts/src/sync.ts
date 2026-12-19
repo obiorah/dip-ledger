@@ -102,6 +102,11 @@ export const FROM_REVOKED_DEVICE = 'FROM_REVOKED_DEVICE';
  */
 export const CREATOR_CHANGED = 'CREATOR_CHANGED';
 
+/**
+ * DEV-09: the code on a held change a manager looked at and refused. The reason is the manager's.
+ */
+export const REFUSED_BY_MANAGER = 'REFUSED_BY_MANAGER';
+
 /** DEV-05: the code on a refused new record whose id is not a UUIDv7 made on the device. */
 export const INVALID_RECORD_ID = 'INVALID_RECORD_ID';
 
@@ -153,5 +158,35 @@ export const syncAttentionItem = z.object({
   createdAt: z.iso.datetime(),
   receivedAt: z.iso.datetime(),
   fromRevokedDevice: z.boolean(),
+  /** What the record says, so a manager can judge a held one before deciding. */
+  data: z.record(z.string(), z.unknown()),
 });
 export type SyncAttentionItem = z.infer<typeof syncAttentionItem>;
+
+/** DEV-09: POST /sync/attention/:id/approve. The held change is applied, with an optional note. */
+export const syncApproveInput = z
+  .object({ reason: z.string().trim().max(500).optional() })
+  .default({});
+
+/** DEV-09: POST /sync/attention/:id/refuse. The reason reaches the device and the audit log. */
+export const syncRefuseInput = z.object({
+  reason: z.string().trim().min(3, 'Give a reason').max(500),
+});
+
+/** DEV-09: POST /sync/decisions: a device asks what became of the changes it was told are held. */
+export const syncDecisionsInput = z.object({
+  opIds: z.array(z.string().trim().min(1).max(200)).min(1).max(500),
+});
+
+/** Only this device's own changes are answered; one that is still held says so. */
+export const syncDecisions = z.object({
+  decisions: z.array(
+    z.object({
+      opId: z.string(),
+      status: z.enum(['applied', 'held', 'rejected']),
+      code: z.string().optional(),
+      reason: z.string().optional(),
+    }),
+  ),
+});
+export type SyncDecisions = z.infer<typeof syncDecisions>;
