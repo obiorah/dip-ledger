@@ -1074,6 +1074,14 @@ describe('SHF-12 deciding a variance on the device', () => {
     expect(varianceStep(own, TUNDE, false)).toBe('someone_else');
     const entered = { ...state, counts: [count(-200_000n, { createdBy: TUNDE })] };
     expect(varianceStep(entered, TUNDE, false)).toBe('someone_else');
+    const byOwner = { ...state, counts: [count(-200_000n, { createdBy: OWNER.userId })] };
+    expect(varianceStep(byOwner, OWNER.userId, true)).toBe('someone_else');
+  });
+
+  it('SHF-S4 ROLE-03 whoever counted the cash is told it waits for someone else', async () => {
+    await waiting(MANAGER, [count(-500_000n, { createdBy: TUNDE })]);
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.getByText('Waiting for another manager or the owner to approve.')).toBeTruthy();
   });
 
   it('SHF-11 an attendant sees that their shift waits and cannot decide, sell or close', async () => {

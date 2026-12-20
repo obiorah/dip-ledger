@@ -646,18 +646,51 @@ describe('approving a variance', () => {
     expect((await decide(owner, closed.id, 'approve')).status).toBe(204);
   });
 
-  it('BR-APR-04 an owner who approves their own is labelled "owner self-approved"', async () => {
+  /** After the manager sends a count back, an owner counts the cash themselves. */
+  async function countedByOwner(declared: string) {
     const { shiftId, declarationId } = await short();
     expect((await decide(managerWeb, declarationId, 'reject')).status).toBe(204);
     const ownerDevice = await deviceClient(baseUrl, world, world.owner);
     const own = await put(
       'shift_declarations',
       53,
-      { shift_id: shiftId, declared_cash_kobo: '11000000', expected_cash_kobo: '11447500' },
+      { shift_id: shiftId, declared_cash_kobo: declared, expected_cash_kobo: '11447500' },
       world.owner,
       ownerDevice,
     );
     expect(own).toMatchObject({ status: 'applied' });
+    return { shiftId, own, ownerDevice };
+  }
+
+  it('SHF-S4 ROLE-03 an owner cannot decide a count they entered while a manager can, on the web or a device', async () => {
+    const { shiftId, own, ownerDevice } = await countedByOwner('11000000');
+    expect(await waiting(owner)).toMatchObject([{ canDecide: false, waitingFor: 'someone_else' }]);
+    for (const decision of ['approve', 'reject']) {
+      const refused = await decide(owner, own.id, decision);
+      expect([refused.status, (await read<{ code: string }>(refused)).code]).toEqual([
+        403,
+        'OWN_VARIANCE',
+      ]);
+    }
+    expect(
+      await put(
+        'shift_decisions',
+        54,
+        { declaration_id: own.id, decision: 'approve', comment: 'ok' },
+        world.owner,
+        ownerDevice,
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'OWN_VARIANCE' });
+    expect(await status(shiftId)).toBe('pending_approval');
+    expect(await waiting(managerWeb)).toMatchObject([{ canDecide: true }]);
+    expect((await decide(managerWeb, own.id, 'approve')).status).toBe(204);
+  });
+
+  it('ROLE-03 BR-APR-04 when nobody else may decide it comes back to the owner, labelled "owner self-approved"', async () => {
+    // ₦14,475 short: above the manager's limit, and the tenant has one owner.
+    const { own } = await countedByOwner('10000000');
+    expect(await waiting(managerWeb)).toMatchObject([{ canDecide: false, waitingFor: 'owner' }]);
+    expect(await waiting(owner)).toMatchObject([{ canDecide: true, waitingFor: 'decision' }]);
     expect((await decide(owner, own.id, 'approve', 'Agreed')).status).toBe(204);
     expect(
       await rows(
@@ -1268,7 +1301,8 @@ describe('SHF-17 reopening and correcting a closed shift', () => {
     expect(item).toMatchObject({
       declarations: [{ expectedCashKobo: '9547500', varianceKobo: '-547500' }],
     });
-    await decide(owner, item!.declarations.at(-1)!.id, 'reject', 'Count again');
+    // ROLE-03: the owner entered the correction, so the manager decides on it.
+    await decide(managerWeb, item!.declarations.at(-1)!.id, 'reject', 'Count again');
     await byManager('shift_declarations', 55, {
       shift_id: shiftId,
       declared_cash_kobo: '9547500',

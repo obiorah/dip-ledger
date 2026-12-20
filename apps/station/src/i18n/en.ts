@@ -210,8 +210,7 @@ export const en = {
   'variance.reject': 'Send back for a recount',
   'variance.recount': 'Count the cash again',
   'variance.owner': 'This difference is above the manager’s limit, so an owner must decide it.',
-  'variance.someoneElse':
-    'You sold or counted this shift, so another manager or an owner must decide it.',
+  'variance.someoneElse': 'Waiting for another manager or the owner to approve.',
 
   'sell.title': 'Record a sale',
   'sell.noShift': 'Open a shift first.',
