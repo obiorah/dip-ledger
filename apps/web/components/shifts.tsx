@@ -16,7 +16,8 @@ export function varianceText(varianceKobo: string): string {
 
 const WAITING: Record<Exclude<ShiftApproval['waitingFor'], 'decision'>, string> = {
   owner: 'Above the manager’s limit: an owner must decide it.',
-  someone_else: 'You sold or counted this shift: another manager or an owner must decide it.',
+  someone_else:
+    'You sold or counted this shift. Waiting for another manager or the owner to approve.',
   recount: 'Sent back: waiting for a recount on the station app.',
 };
 

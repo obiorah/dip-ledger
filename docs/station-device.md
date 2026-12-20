@@ -49,8 +49,12 @@ adb install -r path/to/build.apk
 
 Push messages (NOT-01) need two things from the Firebase project, set up once in the Expo project:
 
-- its Android config, as the secret file `GOOGLE_SERVICES_JSON`. It is never committed:
+- its Android config, `google-services.json` (Firebase console → Project settings → the Android app). Keep it at
+  `apps/station/google-services.json`. It is gitignored: never commit it. Builds on this machine
+  (`expo run:android`, `eas build --local`) pick it up from there. Cloud builds don't get gitignored files, so load
+  it once into the Expo project, from `apps/station`, as the secret file `GOOGLE_SERVICES_JSON`:
   `eas env:set development --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret`
+  (`eas env:create` is the older name of this command). Run it again when the file changes.
 - a service account key for FCM V1, uploaded with `eas credentials` (Android → Google Service Account → push
   notifications). Expo's push service uses it; the app and our server never see it.
 

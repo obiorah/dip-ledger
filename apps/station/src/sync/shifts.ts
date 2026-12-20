@@ -553,7 +553,8 @@ export function closingTotals(
 
 /**
  * SHF-12, BR-SHF-08, ROLE-03: what a person who manages the station's shifts can do about a waiting
- * variance. The server checks the same; this only decides what the screen offers.
+ * variance. The server checks the same; this only decides what the screen offers. An owner nobody else can
+ * stand in for decides their own in the back office, where the server knows who else there is.
  */
 export function varianceStep(
   shift: ShiftState,
@@ -562,8 +563,7 @@ export function varianceStep(
 ): 'decide' | 'recount' | 'owner' | 'someone_else' {
   const last = shift.counts[shift.counts.length - 1];
   if (last?.decision) return 'recount';
-  if (isOwner) return 'decide';
-  if (last?.band === 'owner') return 'owner';
+  if (last?.band === 'owner' && !isOwner) return 'owner';
   return shift.attendantId === userId || last?.createdBy === userId ? 'someone_else' : 'decide';
 }
 

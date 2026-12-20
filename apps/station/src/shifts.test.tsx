@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import {
   fuelSaleUpload,
   fuelSaleVoidUpload,
@@ -486,6 +486,8 @@ describe('SHF-06 voiding a sale on the device', () => {
     await press(/^Void ₦4,750\.00$/);
     await choose('Other');
     await approve();
+    // Offline the PIN is checked on the device, a slice at a time.
+    await waitFor(() => expect(local.saved).toHaveLength(2));
     expect(local.saved[1]!.values).toMatchObject({ approved_by: TUNDE });
   });
 
@@ -1072,6 +1074,14 @@ describe('SHF-12 deciding a variance on the device', () => {
     expect(varianceStep(own, TUNDE, false)).toBe('someone_else');
     const entered = { ...state, counts: [count(-200_000n, { createdBy: TUNDE })] };
     expect(varianceStep(entered, TUNDE, false)).toBe('someone_else');
+    const byOwner = { ...state, counts: [count(-200_000n, { createdBy: OWNER.userId })] };
+    expect(varianceStep(byOwner, OWNER.userId, true)).toBe('someone_else');
+  });
+
+  it('SHF-S4 ROLE-03 whoever counted the cash is told it waits for someone else', async () => {
+    await waiting(MANAGER, [count(-500_000n, { createdBy: TUNDE })]);
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.getByText('Waiting for another manager or the owner to approve.')).toBeTruthy();
   });
 
   it('SHF-11 an attendant sees that their shift waits and cannot decide, sell or close', async () => {
