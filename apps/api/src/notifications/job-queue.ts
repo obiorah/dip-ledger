@@ -8,8 +8,11 @@ export const JOBS_QUEUE = 'dip-ledger';
 
 /** Every job is about one tenant, so it runs inside withTenant like a request does. */
 export interface Job {
-  /** NOT-01: send what is pending. SHF-14: look for shifts open too long, and come back for the next. */
-  name: 'deliver' | 'check';
+  /**
+   * NOT-01: send what is pending; ask Expo what became of its messages. SHF-14: look for shifts open too
+   * long, and come back for the next.
+   */
+  name: 'deliver' | 'receipts' | 'check';
   tenantId: string;
   delayMs?: number;
   /** A job with the same id that has not finished yet makes this one unnecessary. */

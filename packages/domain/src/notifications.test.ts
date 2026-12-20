@@ -22,10 +22,24 @@ describe('notifications', () => {
     const off = (type: string) => [
       { type, channel: 'email', enabled: false },
       { type, channel: 'in_app', enabled: false },
+      { type, channel: 'push', enabled: false },
     ];
     expect(channelsFor('approval_requested', off('approval_requested'))).toEqual(['email']);
     expect(channelsFor('approval_decided', off('approval_decided'))).toEqual(['email']);
     expect(channelsFor('variance_above_tier2', off('variance_above_tier2'))).toEqual([]);
+  });
+
+  it('NOT-01 NOT-02 approvals and large variances are pushed too, until the person turns that off', () => {
+    expect(NOTIFICATION_TYPES.filter((type) => channelsFor(type, []).includes('push'))).toEqual([
+      'approval_requested',
+      'approval_decided',
+      'variance_above_tier2',
+    ]);
+    expect(
+      channelsFor('approval_requested', [
+        { type: 'approval_requested', channel: 'push', enabled: false },
+      ]),
+    ).toEqual(['in_app', 'email']);
   });
 
   it('NOT-05 the title and body hold no amounts and no names; the detail does', () => {

@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { NotificationItem, NotificationPreference } from '@dip-ledger/contracts';
-import { choicesFor, InboxList, pageFor, PreferenceTable } from '../components/notifications';
+import {
+  choicesFor,
+  InboxList,
+  pageFor,
+  PreferenceTable,
+  PushSwitch,
+} from '../components/notifications';
 import { createApi, type Me } from '../lib/api';
 
 const nothing = () => undefined;
@@ -86,6 +92,15 @@ describe('notifications', () => {
     expect(choicesFor(attendant, preferences).map(({ type }) => type)).toEqual([
       'approval_decided',
     ]);
+  });
+
+  it('NOT-07 offers push in this browser only where it can work', () => {
+    const shown = (state: Parameters<typeof PushSwitch>[0]['state']) =>
+      renderToStaticMarkup(<PushSwitch state={state} onTurn={nothing} />);
+    expect(shown('off')).toContain('Turn on here');
+    expect(shown('on')).toContain('Turn off here');
+    expect(shown('blocked')).not.toContain('button');
+    expect(shown('unavailable') + shown(null)).toBe('');
   });
 
   it('NOT-01 listens at the API’s own address', () => {

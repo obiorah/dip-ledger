@@ -45,3 +45,40 @@ export const notificationPreferenceInput = z.object({
   enabled: z.boolean(),
 });
 export type NotificationPreferenceInput = z.infer<typeof notificationPreferenceInput>;
+
+// NOT-07: where a person's push messages go.
+
+/**
+ * The server sends to this address, so it only takes one at a browser maker's own push service: Chrome,
+ * Firefox, Edge on Windows or Safari.
+ */
+const PUSH_SERVICE =
+  /^https:\/\/([a-z0-9-]+\.)*(fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com)\//;
+
+const pushEndpoint = z
+  .string()
+  .max(2000)
+  .regex(PUSH_SERVICE, 'This browser’s push service is not supported');
+
+export const pushTokenInput = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('app'),
+    token: z.string().regex(/^Expo(nent)?PushToken\[[\w-]{1,200}\]$/, 'Not an Expo push token'),
+  }),
+  z.object({
+    kind: z.literal('browser'),
+    endpoint: pushEndpoint,
+    keys: z.object({
+      p256dh: z.string().regex(/^[\w-]{87}=?$/, 'Not a push key'),
+      auth: z.string().regex(/^[\w-]{22}(==)?$/, 'Not a push key'),
+    }),
+  }),
+]);
+export type PushTokenInput = z.infer<typeof pushTokenInput>;
+
+export const pushOffInput = z.object({ endpoint: pushEndpoint });
+
+/** null when this environment has no keys to send web push with. */
+export interface PushSettings {
+  vapidPublicKey: string | null;
+}

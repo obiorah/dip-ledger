@@ -13,6 +13,7 @@ import { MailService } from './mail/mail.service.js';
 import { DeliveryService } from './notifications/delivery.service.js';
 import { JOBS_QUEUE, jobsCaptured, redisUrl, type Job } from './notifications/job-queue.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { PushService } from './notifications/push.service.js';
 
 /** Takes jobs off the queue and runs them. */
 @Injectable()
@@ -29,10 +30,7 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     this.redis.on('error', (error) => this.logger.error(`Redis: ${error.message}`));
     this.worker = new Worker<{ tenantId: string }>(
       JOBS_QUEUE,
-      ({ name, data }) =>
-        (name as Job['name']) === 'check'
-          ? this.delivery.check(data.tenantId)
-          : this.delivery.deliver(data.tenantId),
+      ({ name, data }) => this.delivery[name as Job['name']](data.tenantId),
       { connection: this.redis, concurrency: 5 },
     );
     this.worker.on('failed', (job, error) =>
@@ -50,7 +48,7 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
 /** The background jobs, for apps/worker: the same services as the API, without its HTTP routes. */
 @Module({
   imports: [DatabaseModule, NotificationsModule],
-  providers: [MailService, DeliveryService, JobRunner],
+  providers: [MailService, PushService, DeliveryService, JobRunner],
   exports: [DeliveryService],
 })
 export class JobsModule {}

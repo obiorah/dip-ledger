@@ -17,6 +17,7 @@ export default defineConfig({
     // Jobs stay in the process and no mail goes out.
     env: {
       JOBS_CAPTURE: 'true',
+      PUSH_CAPTURE: 'true',
       MAIL_CAPTURE: 'true',
       SMTP_URL: 'smtp://127.0.0.1:1',
       MAIL_FROM: 'Dip Ledger <no-reply@dipledger.com>',

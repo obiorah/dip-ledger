@@ -10,6 +10,7 @@ import { uuidv7 } from '@dip-ledger/domain';
 import { MailService } from '../../src/mail/mail.service.js';
 import { DeliveryService } from '../../src/notifications/delivery.service.js';
 import { JobQueue } from '../../src/notifications/job-queue.js';
+import { PushService } from '../../src/notifications/push.service.js';
 import { JobsModule } from '../../src/worker.module.js';
 import {
   bootApp,
@@ -25,6 +26,7 @@ let app: INestApplication;
 let worker: TestingModule;
 let delivery: DeliveryService;
 let mail: MailService;
+let push: PushService;
 let baseUrl: string;
 let adminUrl: string;
 let world: World;
@@ -48,6 +50,7 @@ beforeAll(async () => {
   await worker.init();
   delivery = worker.get(DeliveryService);
   mail = worker.get(MailService);
+  push = worker.get(PushService);
 });
 afterAll(async () => {
   await worker?.close();
@@ -57,6 +60,7 @@ afterAll(async () => {
 beforeEach(async () => {
   vi.restoreAllMocks();
   mail.sent.length = 0;
+  push.sent.length = 0;
   world = await createWorld(adminUrl);
   owner = await signIn(baseUrl, world.owner.email, world.tenantId);
   managerWeb = await signIn(baseUrl, world.manager.email, world.tenantId);
@@ -526,6 +530,192 @@ describe('NOT-01 email', () => {
   });
 });
 
+describe('NOT-07 push messages', () => {
+  const browser = (name: string) => ({
+    kind: 'browser',
+    endpoint: `https://fcm.googleapis.com/fcm/send/${name}`,
+    keys: { p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) },
+  });
+  const phone = (name: string) => ({ kind: 'app', token: `ExponentPushToken[${name}]` });
+  /** Whose push messages go where. */
+  const addresses = async () =>
+    (
+      await rows<{ token: string; user_id: string }>(
+        'SELECT token, user_id FROM push_tokens WHERE tenant_id = $1',
+      )
+    )
+      .map(
+        ({ token, user_id }) =>
+          `${token.replace(/^.*[/[]|\]$/g, '')} ${
+            [world.owner, world.manager, world.attendant].find(({ userId }) => userId === user_id)!
+              .name
+          }`,
+      )
+      .sort();
+  const turnOn = async (client: ApiClient, body: object) =>
+    expect((await client.post('/notifications/push', body)).status).toBe(204);
+  const pushed = async () =>
+    (await deliveries()).filter(({ channel }) => channel === 'push').map(({ status }) => status);
+
+  it('NOT-01 NOT-05 pushes an approval request to the owner’s browser and the manager’s phone, without amounts or names', async () => {
+    await turnOn(owner, browser('owner'));
+    await turnOn(manager, phone('tunde'));
+    await close(await open(), 5_000);
+    await delivery.deliver(world.tenantId);
+    expect(push.sent.map(({ to }) => to).sort()).toEqual([
+      'ExponentPushToken[tunde]',
+      'https://fcm.googleapis.com/fcm/send/owner',
+    ]);
+    const toOwner = push.sent.find(({ to }) => to.startsWith('https'))!.message;
+    expect(toOwner.title).toBe('Cash variance to approve');
+    expect(toOwner.notificationId).toBe((await inbox(owner)).items[0]!.id);
+    for (const { message } of push.sent) {
+      expect(JSON.stringify(message)).not.toContain(world.attendant.name);
+      expect(`${message.title} ${message.body}`).not.toMatch(/₦|5,000/);
+    }
+    expect(await pushed()).toEqual(['sent', 'sent']);
+  });
+
+  it('NOT-01 a person with push on nowhere gets the inbox and email only', async () => {
+    await close(await open(), 15_000);
+    expect(await pushed()).toEqual([]);
+  });
+
+  it('NOT-02 push can be turned off for a type, approvals too', async () => {
+    await turnOn(owner, browser('owner'));
+    expect((await choose(owner, 'approval_requested', 'push', false)).status).toBe(204);
+    await close(await open(), 15_000);
+    expect(await pushed()).toEqual([]);
+  });
+
+  it('NOT-07 signing out ends push there and nowhere else', async () => {
+    const elsewhere = await signIn(baseUrl, world.owner.email, world.tenantId);
+    await turnOn(owner, browser('office'));
+    await turnOn(elsewhere, browser('home'));
+    await turnOn(attendant, phone('station'));
+    expect((await owner.post('/auth/sign-out', {})).status).toBe(200);
+    expect(await addresses()).toEqual([
+      `home ${world.owner.name}`,
+      `station ${world.attendant.name}`,
+    ]);
+    expect((await attendant.post('/auth/sign-out', {})).status).toBe(200);
+    expect(await addresses()).toEqual([`home ${world.owner.name}`]);
+  });
+
+  it('NOT-07 a session that only ran out leaves push on', async () => {
+    await turnOn(attendant, phone('station'));
+    await rows('DELETE FROM sessions WHERE device_id = $1 RETURNING id', [world.device.id]);
+    expect(await addresses()).toHaveLength(1);
+    // Signed in again since, the same device still ends it.
+    const again = await deviceClient(baseUrl, world, world.attendant);
+    expect((await again.post('/auth/sign-out', {})).status).toBe(200);
+    expect(await addresses()).toEqual([]);
+  });
+
+  it('NOT-07 a shared device tells only the person who signed in last', async () => {
+    await turnOn(attendant, phone('station'));
+    // The attendant walked away; the manager signs in and has not turned push on yet.
+    const next = await deviceClient(baseUrl, world, world.manager);
+    expect(await addresses()).toEqual([]);
+    await turnOn(next, phone('station'));
+    await turnOn(next, phone('station-reinstalled'));
+    expect(await addresses()).toEqual([`station-reinstalled ${world.manager.name}`]);
+  });
+
+  it('NOT-07 removing the device ends push on it', async () => {
+    await turnOn(manager, phone('station'));
+    await turnOn(managerWeb, browser('office'));
+    expect((await owner.post(`/devices/${world.device.id}/revoke`)).status).toBeLessThan(300);
+    expect(await addresses()).toEqual([`office ${world.manager.name}`]);
+  });
+
+  it('NOT-07 PLT-10 someone who has left gets no more push messages', async () => {
+    await turnOn(managerWeb, browser('office'));
+    const left = await owner.post(`/staff/${world.manager.membershipId}/deactivate`, {
+      reason: 'Moved',
+    });
+    expect(left.status).toBeLessThan(300);
+    expect(await addresses()).toEqual([]);
+  });
+
+  it('NOT-07 turning it off in a browser is for that browser and that person', async () => {
+    await turnOn(owner, browser('office'));
+    const { endpoint } = browser('office');
+    expect((await managerWeb.post('/notifications/push/off', { endpoint })).status).toBe(204);
+    expect(await addresses()).toHaveLength(1);
+    expect((await owner.post('/notifications/push/off', { endpoint })).status).toBe(204);
+    expect(await addresses()).toEqual([]);
+  });
+
+  it('NOT-07 only takes a browser maker’s own push address, and an app address from a device', async () => {
+    for (const endpoint of [
+      'http://fcm.googleapis.com/fcm/send/x',
+      'https://fcm.googleapis.com:8443/x',
+      'https://127.0.0.1/x',
+      'https://fcm.googleapis.com.example.com/x',
+      'https://evil-push.apple.com.example/x',
+      'postgres://localhost',
+    ])
+      expect(
+        (await owner.post('/notifications/push', { ...browser('x'), endpoint })).status,
+        endpoint,
+      ).toBe(400);
+    expect((await owner.post('/notifications/push', phone('x'))).status).toBe(400);
+    expect((await manager.post('/notifications/push', browser('x'))).status).toBe(400);
+    expect(await addresses()).toEqual([]);
+  });
+
+  it('NOT-07 forgets an address that no longer works, and one that got it is enough', async () => {
+    const elsewhere = await signIn(baseUrl, world.owner.email, world.tenantId);
+    await turnOn(owner, browser('office'));
+    await turnOn(elsewhere, browser('old'));
+    vi.spyOn(push, 'send').mockImplementation(({ token }) =>
+      Promise.resolve(token.endsWith('old') ? { kind: 'gone' } : { kind: 'sent', ticketId: null }),
+    );
+    await close(await open(), 15_000);
+    await delivery.deliver(world.tenantId);
+    expect(await pushed()).toEqual(['sent']);
+    expect(await addresses()).toEqual([`office ${world.owner.name}`]);
+  });
+
+  it('NOT-01 tries a push message again while its service is down, and not when no address is left', async () => {
+    await turnOn(owner, browser('office'));
+    const send = vi.spyOn(push, 'send').mockRejectedValue(new Error('Expo: 503'));
+    await close(await open(), 15_000);
+    await expect(delivery.deliver(world.tenantId)).rejects.toThrow('1 not delivered yet');
+    expect(await pushed()).toEqual(['pending']);
+    send.mockResolvedValue({ kind: 'gone' });
+    await delivery.deliver(world.tenantId);
+    expect(await pushed()).toEqual(['failed']);
+    expect(await addresses()).toEqual([]);
+  });
+
+  it('NOT-07 asks Expo later what became of a message, and forgets a phone without the app', async () => {
+    await turnOn(manager, phone('station'));
+    const { captured } = worker.get(JobQueue);
+    captured.length = 0;
+    await close(await open(), 5_000);
+    await delivery.deliver(world.tenantId);
+    expect(captured).toContainEqual(
+      expect.objectContaining({ name: 'receipts', tenantId: world.tenantId, delayMs: 15 * MINUTE }),
+    );
+    const receipts = vi.spyOn(push, 'receipts');
+    const ticketId = 'ticket-ExponentPushToken[station]';
+    receipts.mockResolvedValueOnce([{ ticketId, gone: true, error: 'DeviceNotRegistered' }]);
+    await delivery.receipts(randomUUID());
+    expect(receipts).not.toHaveBeenCalled();
+    await delivery.receipts(world.tenantId);
+    expect(receipts).toHaveBeenCalledWith([ticketId]);
+    expect(await addresses()).toEqual([]);
+  });
+
+  it('NOT-07 gives the back office the key a browser needs', async () => {
+    expect(await read(await owner.get('/notifications/push'))).toEqual({
+      vapidPublicKey: 'test-public-key',
+    });
+  });
+});
+
 describe('NOT-02 preferences', () => {
   const choicesOf = async (client: ApiClient, type: string) =>
     (await read<NotificationPreference[]>(await client.get('/notifications/preferences'))).find(
@@ -535,12 +725,14 @@ describe('NOT-02 preferences', () => {
   it('NOT-02 each type starts with its defaults, and a choice is the person’s own', async () => {
     expect(await choicesOf(owner, 'long_shift')).toEqual([
       { channel: 'in_app', enabled: true, locked: false },
+      { channel: 'push', enabled: false, locked: false },
       { channel: 'email', enabled: false, locked: false },
     ]);
     expect((await choose(owner, 'long_shift', 'email', true)).status).toBe(204);
     expect((await choose(owner, 'long_shift', 'in_app', false)).status).toBe(204);
     expect(await choicesOf(owner, 'long_shift')).toEqual([
       { channel: 'in_app', enabled: false, locked: false },
+      { channel: 'push', enabled: false, locked: false },
       { channel: 'email', enabled: true, locked: false },
     ]);
     expect((await choicesOf(managerWeb, 'long_shift'))[0]!.enabled).toBe(true);
@@ -568,6 +760,7 @@ describe('NOT-02 preferences', () => {
     expect((await choose(owner, 'approval_requested', 'in_app', false)).status).toBe(204);
     expect(await choicesOf(owner, 'approval_requested')).toEqual([
       { channel: 'in_app', enabled: false, locked: false },
+      { channel: 'push', enabled: true, locked: false },
       { channel: 'email', enabled: true, locked: true },
     ]);
   });

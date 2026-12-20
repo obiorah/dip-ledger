@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { NotificationItem, NotificationPreference } from '@dip-ledger/contracts';
 import { isNotificationType, NOTIFICATION_RULES, SHIFT_ALERTS_TO } from '@dip-ledger/domain';
 import type { Me } from '../lib/api';
+import type { PushState } from '../lib/push';
 import { can } from '../lib/session';
 import { formatLagos } from '../lib/time';
 
@@ -73,7 +74,39 @@ export function InboxList({
   );
 }
 
-const CHANNEL_NAMES: Record<string, string> = { in_app: 'Inbox', email: 'Email' };
+const CHANNEL_NAMES: Record<string, string> = {
+  in_app: 'Inbox',
+  push: 'Push',
+  email: 'Email',
+};
+
+/** NOT-07: push messages in the browser that shows this. */
+export function PushSwitch({
+  state,
+  onTurn,
+}: {
+  state: PushState | null;
+  onTurn: (on: boolean) => void;
+}) {
+  if (state === null || state === 'unavailable') return null;
+  if (state === 'blocked')
+    return (
+      <p className="muted">
+        This browser blocks push messages from Dip Ledger. Allow notifications in its settings for
+        this site to get them.
+      </p>
+    );
+  return (
+    <p>
+      {state === 'on'
+        ? 'This browser gets your push messages, also while Dip Ledger is closed. '
+        : 'Get push messages in this browser, also while Dip Ledger is closed. '}
+      <button type="button" onClick={() => onTurn(state === 'off')}>
+        {state === 'on' ? 'Turn off here' : 'Turn on here'}
+      </button>
+    </p>
+  );
+}
 
 export function PreferenceTable({
   preferences,

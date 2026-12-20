@@ -1,32 +1,44 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   and,
   asc,
   eq,
+  isNotNull,
   memberships,
   notificationDeliveries,
   notifications,
   notInArray,
+  pushTokens,
   shifts,
   users,
   type TenantDatabase,
+  type TenantTx,
 } from '@dip-ledger/db';
 import { LONG_SHIFT_MS, notificationText, type NotificationType } from '@dip-ledger/domain';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { MailService } from '../mail/mail.service.js';
 import { JobQueue } from './job-queue.js';
 import { LiveBus } from './live-bus.js';
+import { PushService } from './push.service.js';
 import { ShiftAlertsService } from './shift-alerts.service.js';
 
 /** After this many tries a delivery is given up; the inbox still has the notification. */
 const MAX_ATTEMPTS = 5;
+/** When Expo is asked what became of a message: it knows within 15 minutes and forgets after a day. */
+const RECEIPTS_AFTER_MS = 15 * 60_000;
 
-/** What the worker does for one tenant. Both jobs may run again at any time without harm. */
+/** Trying again would not help. */
+class Unreachable extends Error {}
+
+/** What the worker does for one tenant: one method for each job. All of them may run again at any time without harm. */
 @Injectable()
 export class DeliveryService {
+  private readonly logger = new Logger(DeliveryService.name);
+
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly mail: MailService,
+    private readonly pusher: PushService,
     private readonly live: LiveBus,
     private readonly jobs: JobQueue,
     private readonly alerts: ShiftAlertsService,
@@ -80,9 +92,11 @@ export class DeliveryService {
       } else {
         try {
           if (delivery.channel === 'email') await this.email(email, notification);
+          else if (delivery.channel === 'push') await this.push(tx, notification);
           else await this.live.publish({ tenantId, userId: notification.userId });
         } catch (caught) {
           error = String(caught).slice(0, 500);
+          if (caught instanceof Unreachable) final = true;
         }
       }
       const status = error === null ? 'sent' : final ? 'failed' : 'pending';
@@ -91,6 +105,68 @@ export class DeliveryService {
         .set({ status, attempts, lastError: error, updatedAt: new Date() })
         .where(eq(notificationDeliveries.id, delivery.id));
       return status === 'pending' ? 'again' : 'done';
+    });
+  }
+
+  /**
+   * NOT-01, NOT-05: to every phone and browser of the person. One that got it is enough: a second try would
+   * tell them twice. An address that no longer works is forgotten (NOT-07).
+   */
+  private async push(tx: TenantTx, notification: typeof notifications.$inferSelect): Promise<void> {
+    const { title, body } = notificationText(
+      notification.type as NotificationType,
+      notification.params,
+    );
+    const addresses = await tx
+      .select()
+      .from(pushTokens)
+      .where(eq(pushTokens.userId, notification.userId));
+    const results = await Promise.allSettled(
+      addresses.map((to) => this.pusher.send(to, { notificationId: notification.id, title, body })),
+    );
+    let sent = 0;
+    const errors: unknown[] = [];
+    for (const [index, result] of results.entries()) {
+      const mine = eq(pushTokens.id, addresses[index]!.id);
+      if (result.status === 'rejected') errors.push(result.reason);
+      else if (result.value.kind === 'gone') await tx.delete(pushTokens).where(mine);
+      else {
+        sent++;
+        const { ticketId } = result.value;
+        if (ticketId) {
+          await tx.update(pushTokens).set({ ticketId }).where(mine);
+          this.jobs.add({
+            name: 'receipts',
+            tenantId: notification.tenantId,
+            delayMs: RECEIPTS_AFTER_MS,
+            id: `receipts-${notification.tenantId}`,
+          });
+        }
+      }
+    }
+    if (sent > 0) return;
+    if (errors.length > 0) throw errors[0];
+    throw new Unreachable('No phone or browser to send to');
+  }
+
+  /** NOT-07: forgets the phones Expo could not reach because the app is gone from them. */
+  async receipts(tenantId: string): Promise<void> {
+    const ticketIds = await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
+      const rows = await tx
+        .select({ ticketId: pushTokens.ticketId })
+        .from(pushTokens)
+        .where(isNotNull(pushTokens.ticketId));
+      return rows.map(({ ticketId }) => ticketId!);
+    });
+    if (ticketIds.length === 0) return;
+    const found = await this.pusher.receipts(ticketIds);
+    await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
+      for (const { ticketId, gone, error } of found) {
+        const mine = eq(pushTokens.ticketId, ticketId);
+        if (gone) await tx.delete(pushTokens).where(mine);
+        else await tx.update(pushTokens).set({ ticketId: null }).where(mine);
+        if (error && !gone) this.logger.error(`Push message not delivered: ${error}`);
+      }
     });
   }
 

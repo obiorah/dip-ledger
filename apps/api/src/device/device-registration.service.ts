@@ -32,6 +32,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
 import type { TenantAuth } from '../common/http.js';
 import { actorOf, assertStationExists, tenantContext } from '../staff/staff-access.js';
+import { dropDevicePush } from '../notifications/push-tokens.js';
 import { hashInviteCode, randomInviteCode, randomToken, sha256 } from '../auth/tokens.js';
 
 /** DEV-01: registration codes expire after 15 minutes. */
@@ -240,6 +241,7 @@ export class DeviceRegistrationService {
         .set({ revokedAt: sql`now()`, revokedBy: auth.userId })
         .where(eq(devices.id, device.id));
       await tx.delete(sessions).where(eq(sessions.deviceId, device.id));
+      await dropDevicePush(tx, device.id);
       await this.audit.record(tx, actorOf(auth), {
         action: 'device.revoke',
         entityType: 'device',

@@ -5,10 +5,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { NotificationInbox } from '@dip-ledger/contracts';
 import { ApiError, type Me, type Station } from '../lib/api';
+import { forgetPush, thisBrowser, type PushState } from '../lib/push';
 import { can, PAGES, tenantStep } from '../lib/session';
 import { api } from './api-client';
 import { BusinessChooser } from './BusinessChooser';
 import { useInbox } from './useInbox';
+import { usePush } from './usePush';
 
 interface Office {
   me: Me;
@@ -17,6 +19,9 @@ interface Office {
   /** NOT-01: null until it has loaded. */
   inbox: NotificationInbox | null;
   reloadInbox: () => Promise<void>;
+  /** NOT-07: push messages in this browser. null until it is known. */
+  push: PushState | null;
+  turnPush: (on: boolean) => Promise<void>;
 }
 
 const OfficeContext = createContext<Office | null>(null);
@@ -41,6 +46,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [state, setState] = useState<State>({ kind: 'loading' });
   const { inbox, reload } = useInbox(state.kind === 'ready' ? state.me.activeTenantId : null);
+  const { push, turnPush } = usePush(state.kind === 'ready' ? state.me : null);
 
   const apply = useCallback(
     (next: State | 'signed-out') => {
@@ -78,6 +84,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     try {
+      await Promise.allSettled([forgetPush(thisBrowser())]);
       await api.signOut();
     } finally {
       router.replace('/sign-in');
@@ -124,6 +131,8 @@ export function BackOffice({ children }: { children: ReactNode }) {
     stationName: (id) => (id === null ? 'All stations' : (names.get(id) ?? 'Another station')),
     inbox,
     reloadInbox: reload,
+    push,
+    turnPush,
   };
   return (
     <OfficeContext.Provider value={office}>
