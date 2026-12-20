@@ -82,24 +82,54 @@ const WAITING: ShiftState = {
 
 const press = (name: string | RegExp) => fireEvent.press(screen.getByRole('button', { name }));
 
-async function signedIn(as: StaffSession, rows: NotificationRow[]) {
+/** A phone's push messages: `tap` is a message tapped in Android. */
+function phonePush(address: string | null = 'ExponentPushToken[phone]') {
+  let listener: ((id: string) => void) | null = null;
+  return {
+    address: jest.fn(async () => address),
+    onTapped: (given: (id: string) => void) => {
+      listener = given;
+      return () => undefined;
+    },
+    tap: (id: string) => act(async () => listener!(id)),
+  };
+}
+
+const pushOn = jest.fn<Promise<void>, [string, string]>();
+beforeEach(() => pushOn.mockReset().mockResolvedValue(undefined));
+
+async function signedIn(
+  as: StaffSession,
+  rows: NotificationRow[],
+  push?: ReturnType<typeof phonePush>,
+  before?: () => Promise<void>,
+) {
   const local = memoryLocalSync({ clockOffsetMs: 0, shifts: [WAITING], inbox: inboxItems(rows) });
   const vault = memoryStaffVault();
   await vault.setContact({ reachedAt: NOW, seenAt: NOW });
   await render(
     <StationApp
-      api={{ signIn: async () => as, signOut: async () => undefined } as unknown as StationApi}
+      api={
+        {
+          signIn: async () => as,
+          signOut: async () => undefined,
+          pushOn,
+        } as unknown as StationApi
+      }
       store={memoryDeviceStore(DEVICE)}
       vault={vault}
       Scanner={() => null}
       local={local}
+      push={push}
       now={() => NOW}
     />,
   );
-  await fireEvent.changeText(await screen.findByLabelText('Staff number'), '0002');
+  await screen.findByLabelText('Staff number');
+  await before?.();
+  await fireEvent.changeText(screen.getByLabelText('Staff number'), '0002');
   await enterPin('PIN', '2468');
   await press('Sign in');
-  await screen.findByText(`Hello, ${as.name}`);
+  if (!before) await screen.findByText(`Hello, ${as.name}`);
   return local;
 }
 
@@ -160,5 +190,59 @@ describe('NOT-01 the inbox on the device', () => {
 
   it('NOT-01 leaves out a type this build does not know', () => {
     expect(inboxItems([row(61, { type: 'from_the_future' }), row(62)])).toHaveLength(1);
+  });
+});
+
+describe('NOT-01 push messages on the phone', () => {
+  it('NOT-01 the signed-in person gets theirs on this device', async () => {
+    await signedIn(MANAGER, [], phonePush());
+    expect(pushOn.mock.calls).toEqual([[MANAGER.token, 'ExponentPushToken[phone]']]);
+  });
+
+  it('NOT-01 without permission nothing is sent here', async () => {
+    await signedIn(MANAGER, [], phonePush(null));
+    expect(pushOn).not.toHaveBeenCalled();
+  });
+
+  it('NOT-01 when the server can’t be told, work goes on', async () => {
+    pushOn.mockRejectedValue(new Error('no answer'));
+    await signedIn(MANAGER, [], phonePush());
+    expect(screen.getByText('Hello, Tunde Ajayi')).toBeTruthy();
+  });
+
+  it('NOT-01 SHF-12 tapping one opens the variance it is about, and reads it', async () => {
+    const push = phonePush();
+    const local = await signedIn(MANAGER, [row(61)], push);
+    await push.tap(uuid(61));
+    expect(screen.getByText('Short by ₦5,000.00.')).toBeTruthy();
+    expect(local.saved).toMatchObject([{ values: { notification_id: uuid(61) } }]);
+  });
+
+  it('NOT-01 tapped before signing in, it opens only after the PIN', async () => {
+    const push = phonePush();
+    await signedIn(MANAGER, [row(61)], push, async () => {
+      await push.tap(uuid(61));
+      expect(screen.getByLabelText('Staff number')).toBeTruthy();
+    });
+    expect(await screen.findByText('Short by ₦5,000.00.')).toBeTruthy();
+  });
+
+  it('NOT-05 one for somebody else leads only to the person’s own inbox', async () => {
+    const push = phonePush();
+    const local = await signedIn(ATTENDANT, [row(61)], push);
+    await push.tap(uuid(61));
+    expect(screen.getByText('Nothing yet.')).toBeTruthy();
+    expect(local.saved).toEqual([]);
+  });
+
+  it('NOT-01 never takes a half-filled form away', async () => {
+    const push = phonePush();
+    await signedIn(MANAGER, [row(61)], push);
+    await press('Notifications (1 new)');
+    await press('Decide this variance');
+    await push.tap(uuid(62));
+    expect(screen.getByText('Short by ₦5,000.00.')).toBeTruthy();
+    await press('Back');
+    expect(await screen.findByText('Cash variance to approve')).toBeTruthy();
   });
 });

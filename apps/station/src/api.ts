@@ -104,6 +104,8 @@ export interface StationApi {
   ): Promise<SyncUploadResponse>;
   /** DEV-09: what managers decided about changes of this device that the server held. */
   syncDecisions(token: string, opIds: string[]): Promise<SyncDecisions>;
+  /** NOT-01: sends the signed-in person's push messages to this device, until they sign out. */
+  pushOn(token: string, address: string): Promise<void>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -198,6 +200,13 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
     },
     syncDecisions: (token, opIds) =>
       call<SyncDecisions>('/sync/decisions', { opIds }, { authorization: `Bearer ${token}` }),
+    async pushOn(token, address) {
+      await call(
+        '/notifications/push',
+        { kind: 'app', token: address },
+        { authorization: `Bearer ${token}` },
+      );
+    },
     async signOut(token) {
       // Best effort: the session also ends on the server after 12 hours.
       try {

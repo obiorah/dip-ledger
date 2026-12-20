@@ -27,6 +27,14 @@
       ],
       "expo-secure-store",
       [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#0F1E3D",
+          "defaultChannel": "alerts"
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "Dip Ledger uses the camera to scan the device registration QR code.",

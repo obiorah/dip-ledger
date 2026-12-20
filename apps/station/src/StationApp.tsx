@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { DEVICE_REVOKED, type RegisteredDevice } from '@dip-ledger/contracts';
 import {
+  ApiError,
   messageFor,
+  serverUnreachable,
   watchForRevocation,
   type StaffSession,
   type StationApi,
@@ -27,7 +29,7 @@ import { ShiftReportScreen } from './screens/ShiftReportScreen';
 import { ShiftReportsScreen } from './screens/ShiftReportsScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
 import { VarianceScreen } from './screens/VarianceScreen';
-import { NotificationsScreen } from './screens/NotificationsScreen';
+import { NotificationsScreen, targetOf, type InboxTarget } from './screens/NotificationsScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
 import { PumpsScreen } from './screens/PumpsScreen';
@@ -35,6 +37,7 @@ import { LockScreen } from './screens/LockScreen';
 import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
 import { RemovedScreen } from './screens/RemovedScreen';
 import { SignInScreen } from './screens/SignInScreen';
+import type { PushMessages } from './push';
 import { reportHtml } from './report-pdf';
 import { memoryStaffVault, type StaffVault } from './staff-vault';
 import {
@@ -43,6 +46,7 @@ import {
   type SaveValues,
   type SyncSnapshot,
 } from './sync/local-sync';
+import type { InboxItem } from './sync/notifications';
 import { shiftCard } from './sync/reports';
 import { priceChanges, sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
@@ -55,6 +59,9 @@ import { Button, Screen } from './ui';
 
 /** DEV-07: how long after a failed try an offline sign-in is tried with the server again. */
 export const RESUME_AFTER_MS = 15_000;
+
+/** NOT-01: how long after a failed try push messages are asked for again. */
+export const PUSH_AGAIN_MS = 60_000;
 
 /** PLT-07: how long a sign-out at shift close waits for the closing to upload. */
 export const SEND_CLOSING_MS = 5_000;
@@ -71,6 +78,8 @@ export interface StationServices {
   syncRefusals?: SyncRefusals;
   /** SHF-15: makes a PDF of a page and offers it to other apps. Without one, reports only show. */
   sharePdf?: (html: string, title: string) => Promise<void>;
+  /** NOT-01: push messages. Without it the inbox still works. */
+  push?: PushMessages;
   now?: () => number;
 }
 
@@ -129,6 +138,15 @@ const OPEN_KINDS = [
   'report',
   'notifications',
 ] as const;
+/** Screens with something half entered: a tapped push message waits until the person leaves them. */
+const FORMS: readonly string[] = [
+  'open-shift',
+  'sell',
+  'close-shift',
+  'variance',
+  'price-readings',
+  'pump-tests',
+];
 type OpenKind = (typeof OPEN_KINDS)[number];
 
 /** A signed-in person's screen is showing: the idle lock applies (PLT-07). */
@@ -154,6 +172,7 @@ export function StationApp({
   local,
   syncRefusals,
   sharePdf,
+  push,
   now = Date.now,
 }: StationServices) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
@@ -219,6 +238,34 @@ export function StationApp({
       void local.disconnect().catch(() => undefined);
     };
   }, [local, syncToken]);
+
+  // NOT-01: once signed in with the server, this device gets that person's push messages. The server stops
+  // them at sign-out and when someone else signs in.
+  useEffect(() => {
+    if (!push || !syncToken) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = async () => {
+      try {
+        const address = await push.address();
+        if (live && address) await api.pushOn(syncToken, address);
+      } catch (error) {
+        // Never in the way of the work: without push the inbox still has everything.
+        if (!(error instanceof ApiError) || serverUnreachable(error)) {
+          if (live) timer = setTimeout(() => void ask(), PUSH_AGAIN_MS);
+        }
+      }
+    };
+    void ask();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [push, api, syncToken]);
+
+  /** NOT-01: the notification of a tapped push message, until its screen can open. */
+  const [tapped, setTapped] = useState<string | null>(null);
+  useEffect(() => push?.onTapped(setTapped), [push]);
 
   // DEV-07: signed in offline. Repeat the sign-in with the server until it answers, so sync can start.
   // A refusal (PIN reset, person deactivated or locked) signs them out; what they recorded stays and
@@ -371,6 +418,35 @@ export function StationApp({
   /** NOT-01: the device may still hold the last person's notifications until it has synced. */
   const inboxOf = (session: StaffSession) =>
     data.inbox.filter((item) => item.userId === session.userId);
+  /** NOT-01: reads a notification and goes to what it is about. */
+  const openItem = async (
+    current: { device: RegisteredDevice; session: StaffSession },
+    item: InboxItem,
+    target: InboxTarget,
+  ) => {
+    const { device, session } = current;
+    if (!item.read) await save('notification_reads', { notification_id: item.id }, session);
+    setPhase(
+      target === 'variance'
+        ? { kind: 'variance', device, session, shiftId: item.entityId }
+        : { kind: 'shifts', device, session },
+    );
+  };
+
+  // A tapped push message opens once its person has signed in or unlocked. When it is not in their inbox, as
+  // it has not synced yet or was for someone else who used this device, they get their own inbox instead.
+  const mayOpenTapped = isOpen(phase) && !FORMS.includes(phase.kind);
+  useEffect(() => {
+    if (!tapped || !mayOpenTapped || !isOpen(phase)) return;
+    setTapped(null);
+    const { device, session } = phase;
+    const item = inboxOf(session).find(({ id }) => id === tapped);
+    const target = item && targetOf(item, may(session, MANAGES_SHIFTS));
+    const inbox = () => setPhase({ kind: 'notifications', device, session });
+    if (item && target) void openItem({ device, session }, item, target).catch(inbox);
+    else inbox();
+  });
+
   const readingsNotice = (
     current: { device: RegisteredDevice; session: StaffSession },
     from: 'home' | 'sell',
@@ -557,14 +633,7 @@ export function StationApp({
             items={inboxOf(phase.session)}
             mayDecide={may(phase.session, MANAGES_SHIFTS)}
             onRead={read}
-            onOpen={async (item, target) => {
-              if (!item.read) await read([item.id]);
-              setPhase(
-                target === 'variance'
-                  ? { ...phase, kind: 'variance', shiftId: item.entityId }
-                  : { ...phase, kind: 'shifts' },
-              );
-            }}
+            onOpen={(item, target) => openItem(phase, item, target)}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
