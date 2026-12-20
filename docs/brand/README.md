@@ -8,15 +8,40 @@ Design board: https://claude.ai/artifact/Fc1PTsHyRcdR2b6tmPPuou
 The mark is a dipstick gauge: a tube with three tick marks and an amber fuel level, on a rounded ink tile.
 The wordmark is **Dip** in Plus Jakarta Sans ExtraBold and **Ledger** in Plus Jakarta Sans Medium, set as one word
 with tight tracking (-0.02em). The SVGs have the wordmark outlined, so they need no font installed.
+The wordmark is ink `#0F1E3D` (white in the reversed files): 15.0:1 on paper, 16.5:1 on white and on ink.
 
 | File                                                | Use                                                        |
 | --------------------------------------------------- | ---------------------------------------------------------- |
 | `logo/dipledger-logo.svg` / `.png`                  | Full logo on paper or white                                |
 | `logo/dipledger-logo-reversed.svg` / `.png`         | Full logo on ink or dark backgrounds                       |
+| `logo/dipledger-lockup.svg` / `.png`                | Logo with the "by Brunze" line, on paper or white          |
+| `logo/dipledger-lockup-reversed.svg` / `.png`       | Logo with the "by Brunze" line, on ink or dark             |
 | `logo/dipledger-mark.svg`, `dipledger-mark-512.png` | Mark alone (tile), avatars, favicon                        |
 | `logo/dipledger-mark-reversed.svg`                  | Mark alone on ink backgrounds                              |
 | `logo/dipledger-gauge.svg`                          | Gauge without the tile, on light backgrounds               |
 | `logo/dipledger-gauge-mono.svg`                     | One-colour gauge (`currentColor`), for receipts and stamps |
+
+### "by Brunze" endorsement lockup
+
+Agreed with the product owner on 20 Dec 2026. Brunze is the company behind Dip Ledger; "by Brunze" is an
+endorsement line, not part of the product name. The name stays **DipLedger**, one word, unchanged.
+
+- "by Brunze" sits under the wordmark, right-aligned to the end of "Ledger", clear of the "g" descender.
+- Plus Jakarta Sans Medium (500), not italic, lowercase "by". Its cap height is about a third of the wordmark's.
+- Colour: slate `#4A5468` on paper or white (6.9:1 / 7.6:1); slate-on-ink `#B8C0D0` in the reversed lockup (9.0:1).
+- The SVGs have the line outlined, so they need no font installed. Don't retype or restyle it.
+
+Which version where:
+
+| Use the lockup (with "by Brunze")                            | Use the plain logo or mark                                    |
+| ------------------------------------------------------------ | ------------------------------------------------------------- |
+| Website and landing page header, sign-in screens, app splash | App icon, favicon, Android adaptive icon (mark only)          |
+| Dip Ledger's own subscription invoices and receipts          | Small headers and nav bars in the web, admin and station apps |
+| Sales decks, brochures, posters, email signatures, documents | "Powered by" on tenant receipts, invoices and the portal      |
+|                                                              | Thermal receipts (`dipledger-gauge-mono.svg`)                 |
+
+Smallest size for the lockup: 200 px wide on screen (50 mm in print), so "by Brunze" stays readable.
+Below that, use the plain logo.
 
 Rules:
 
