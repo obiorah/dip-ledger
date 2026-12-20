@@ -10,6 +10,7 @@ import {
 import {
   and,
   asc,
+  desc,
   eq,
   inArray,
   shiftClosings,
@@ -135,7 +136,10 @@ export class ShiftApprovalService implements OnModuleInit {
           testedMilli: last.testedMilli,
           canDecide: refusal === null,
           waitingFor: refusal ?? 'decision',
-          declarations: parts.map((part) => declarationItem(part, name)),
+          // SHF-17: the counts of an earlier version were against other figures; the report has them.
+          declarations: parts
+            .filter((part) => part.declaration.closingId === declaration.closingId)
+            .map((part) => declarationItem(part, name)),
         };
       });
     });
@@ -189,11 +193,16 @@ export class ShiftApprovalService implements OnModuleInit {
         'OWN_VARIANCE',
         'You sold or counted this shift, so someone else must decide it.',
       );
-    const [decided] = await tx
-      .select({ id: shiftDecisions.id })
-      .from(shiftDecisions)
-      .where(eq(shiftDecisions.declarationId, declarationId));
-    if (decided || shift.status !== 'pending_approval')
+    // Only the last count waits: an earlier version's was accepted before the shift was reopened (SHF-17).
+    const [last] = await tx
+      .select({ id: shiftDeclarations.id, decision: shiftDecisions.id })
+      .from(shiftDeclarations)
+      .innerJoin(shiftClosings, eq(shiftClosings.id, shiftDeclarations.closingId))
+      .leftJoin(shiftDecisions, eq(shiftDecisions.declarationId, shiftDeclarations.id))
+      .where(eq(shiftDeclarations.shiftId, shift.id))
+      .orderBy(desc(shiftClosings.version), desc(shiftDeclarations.attempt))
+      .limit(1);
+    if (shift.status !== 'pending_approval' || last?.id !== declarationId || last.decision)
       throw new SyncRejection('ALREADY_DECIDED', 'This variance has already been decided.');
     const approved = input.decision === 'approve';
     const name = await namesOf(tx, [approver.userId]);

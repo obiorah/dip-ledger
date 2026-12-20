@@ -354,7 +354,7 @@ const shift_closing_segments = new Table({
   nozzle_id: column.text,
   segment: column.integer,
   price_kobo: column.text,
-  start_meter: column.text,
+  opening_meter: column.text,
   end_meter: column.text,
   returned_milli: column.text,
   sold_milli: column.text,
@@ -747,11 +747,13 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     const countColumns = `id, shift_id, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo,
       declared_cash_kobo, variance_kobo, band, created_by, declared_at`;
     const closings = await db.getAll<ClosingRow>(
-      `SELECT ${countColumns}, 1 AS attempt, nozzles FROM shift_closings
+      `SELECT ${countColumns}, 1 AS attempt, NULL AS version, nozzles FROM shift_closings
         WHERE nozzles IS NOT NULL ORDER BY declared_at`,
     );
     const counts = await db.getAll<CountRow>(
-      `SELECT ${countColumns}, attempt FROM shift_declarations ORDER BY declared_at`,
+      `SELECT ${countColumns}, attempt,
+              (SELECT version FROM shift_closings c WHERE c.id = shift_declarations.closing_id) AS version
+         FROM shift_declarations ORDER BY declared_at`,
     );
     const decisions = await db.getAll<DecisionRow>(
       'SELECT declaration_id, decision, comment, decided_by_name FROM shift_decisions',
@@ -761,8 +763,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
          FROM shift_closings WHERE nozzles IS NULL`,
     );
     const segments = await db.getAll<SegmentRow>(
-      `SELECT closing_id, nozzle_id, segment, price_kobo, end_meter, returned_milli, sold_milli,
-              value_kobo, estimated
+      `SELECT closing_id, nozzle_id, segment, opening_meter, price_kobo, end_meter, returned_milli,
+              sold_milli, value_kobo, estimated
          FROM shift_closing_segments`,
     );
     const terminals = await db.getAll<TerminalRow>(

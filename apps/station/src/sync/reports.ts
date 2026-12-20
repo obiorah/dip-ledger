@@ -38,7 +38,9 @@ export interface ReportNozzle {
 export interface ReportState {
   shiftId: string;
   attendantName: string | null;
-  status: 'pending_approval' | 'closed';
+  status: 'pending_approval' | 'closed' | 'reopened';
+  /** SHF-17: above 1 when an owner has corrected it. */
+  version: number;
   tradingDay: string;
   openedAt: Date;
   closedAt: Date;
@@ -67,6 +69,8 @@ export interface SegmentRow {
   closing_id: string;
   nozzle_id: string;
   segment: number;
+  /** Null for a closing from before corrections existed: the shift's own opening meter holds. */
+  opening_meter: string | null;
   price_kobo: string;
   end_meter: string;
   returned_milli: string;
@@ -104,7 +108,7 @@ interface StationInfo {
   prices: readonly PriceRecord[];
   tradingDayStart: string;
 }
-type Figures = Pick<ReportState, 'closedAt' | 'latePriceReading' | 'nozzles'>;
+type Figures = Pick<ReportState, 'version' | 'closedAt' | 'latePriceReading' | 'nozzles'>;
 
 /** Newest first. */
 export function reportStates(
@@ -140,6 +144,7 @@ function syncedFigures(shift: KnownShift, rows: Rows, station: StationInfo): Fig
   const segments = rows.segments.filter((row) => row.closing_id === closing?.id);
   if (!closing || segments.length === 0) return null;
   return {
+    version: closing.version,
     closedAt: syncedTime(closing.closed_at),
     latePriceReading: closing.late_price_reading === 1,
     nozzles: inStationOrder(shift.nozzleIds, station.nozzles).map((id) => {
@@ -150,7 +155,7 @@ function syncedFigures(shift: KnownShift, rows: Rows, station: StationInfo): Fig
         parts.reduce((sum, part) => sum + BigInt(part[key]), 0n);
       return {
         ...named(id, station.nozzles),
-        openingMeter: shift.openingMeters[id] ?? '',
+        openingMeter: parts[0]?.opening_meter ?? shift.openingMeters[id] ?? '',
         closingMeter: parts.at(-1)?.end_meter ?? '',
         testedMilli: total('returned_milli'),
         soldMilli: total('sold_milli'),
@@ -182,6 +187,7 @@ function localFigures(shift: KnownShift, rows: Rows, station: StationInfo): Figu
   const outcome = closingTotals(shift, nozzles, prices, id, meters, closedAt, last);
   if ('problem' in outcome) return null;
   return {
+    version: 1,
     closedAt,
     latePriceReading: outcome.totals.latePriceReading,
     nozzles: outcome.totals.nozzles.map((result) => ({

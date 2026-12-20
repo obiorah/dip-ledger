@@ -53,9 +53,21 @@ type Closing = (typeof shiftClosingUpload)['_output'];
 type Recount = (typeof shiftRecountUpload)['_output'];
 type Shift = typeof shifts.$inferSelect;
 
+/** Who enters a closing: a member of staff on a device, or an owner in the back office (SHF-17). */
+export interface ClosedBy {
+  tenantId: string;
+  stationId: string;
+  userId: string;
+  deviceId: string | null;
+  deviceAt: Date;
+}
+type Cash = Pick<Recount, 'declared_cash_kobo'> &
+  Partial<Pick<Recount, 'cash_count' | 'expected_cash_kobo'>>;
+
 /**
  * SHF-07, SHF-09 to SHF-12: closing a shift and counting its cash, and counting it again after a rejection.
- * The server works out every figure itself; the device's are a preview.
+ * The server works out every figure itself; the device's are a preview. A correction (SHF-17) goes through
+ * the same `closeVersion`.
  */
 @Injectable()
 export class ShiftClosingService implements OnModuleInit {
@@ -88,31 +100,77 @@ export class ShiftClosingService implements OnModuleInit {
       throw new SyncRejection('SHIFT_CLOSED', 'The shift is already closed.');
     if (context.deviceAt < shift.openedAt)
       throw new SyncRejection('INVALID_RECORD', 'The shift closes before it opened.');
-    const nonCash = await this.nonCash(tx, shift, input);
-    const { totals, closing, readings } = await this.totals(tx, shift, input, nonCash, context);
-
-    await tx.insert(shiftClosings).values({
+    const closing = new Map(input.nozzles.map((item) => [item.nozzle_id, item.closing_meter]));
+    const after = await this.closeVersion(tx, context, {
       id,
-      tenantId: context.tenantId,
-      stationId: context.stationId,
-      shiftId: shift.id,
+      shift,
       version: 1,
       closedAt: context.deviceAt,
+      closing,
+      nonCash: await this.nonCash(tx, shift, input),
+      cash: input,
+    });
+    await this.setMeters(tx, closing, context.deviceAt);
+    // SHF-11: the nozzles are free for the next shift even while the variance waits.
+    await tx
+      .update(shiftNozzles)
+      .set({ releasedAt: context.deviceAt })
+      .where(eq(shiftNozzles.shiftId, shift.id));
+    await this.audit.record(tx, auditActorFor(context), {
+      action: 'shift.close',
+      entityType: 'shift',
+      entityId: shift.id,
+      stationId: context.stationId,
+      before: { status: shift.status },
+      after,
+      deviceAt: context.deviceAt,
+    });
+  }
+
+  /**
+   * SHF-09, SHF-17: saves one version of a shift's closing with its first count of the cash, and says whether
+   * that closes the shift. The caller has locked the shift and writes the audit entry, with what this returns.
+   */
+  async closeVersion(
+    tx: TenantTx,
+    by: ClosedBy,
+    made: {
+      id: string;
+      shift: Shift;
+      version: number;
+      closedAt: Date;
+      closing: ReadonlyMap<string, string>;
+      /** A corrected shift's opening meters; otherwise those it was opened with. */
+      opening?: ReadonlyMap<string, string>;
+      nonCash: Pick<NonCash, 'cardKobo' | 'transferKobo'>;
+      cash: Cash;
+    },
+  ) {
+    const { id, shift, closing, nonCash } = made;
+    const { totals, opening, readings } = await this.totals(tx, made);
+    await tx.insert(shiftClosings).values({
+      id,
+      tenantId: by.tenantId,
+      stationId: by.stationId,
+      shiftId: shift.id,
+      version: made.version,
+      closedAt: made.closedAt,
       expectedSalesKobo: totals.expectedSalesKobo,
       latePriceReading: totals.latePriceReading,
-      createdBy: context.userId,
-      deviceId: context.deviceId,
+      createdBy: by.userId,
+      deviceId: by.deviceId,
     });
     await tx.insert(shiftClosingSegments).values(
       totals.nozzles.flatMap((nozzle) =>
         nozzle.segments.map((segment, index) => ({
-          tenantId: context.tenantId,
-          stationId: context.stationId,
+          tenantId: by.tenantId,
+          stationId: by.stationId,
           shiftId: shift.id,
           closingId: id,
           nozzleId: nozzle.nozzleId,
           segment: index,
           startsAt: segment.from,
+          openingMeter: opening.get(nozzle.nozzleId)!,
           priceKobo: segment.priceKobo,
           // BR-SHF-05: the meter when the next price began; the last price ends at the closing meter.
           endMeter:
@@ -129,6 +187,35 @@ export class ShiftClosingService implements OnModuleInit {
         })),
       ),
     );
+    const declared = await this.declare(tx, by, {
+      id,
+      shift,
+      closingId: id,
+      attempt: 1,
+      expectedSalesKobo: totals.expectedSalesKobo,
+      nonCash,
+      cash: made.cash,
+    });
+    return {
+      closingId: id,
+      version: made.version,
+      closedAt: made.closedAt.toISOString(),
+      nozzles: totals.nozzles.map((nozzle) => ({
+        nozzleId: nozzle.nozzleId,
+        openingMeter: opening.get(nozzle.nozzleId),
+        closingMeter: closing.get(nozzle.nozzleId),
+        returnedMilli: nozzle.returned.toString(),
+        soldMilli: nozzle.sold.toString(),
+        valueKobo: nozzle.valueKobo.toString(),
+      })),
+      latePriceReading: totals.latePriceReading,
+      ...declared,
+    };
+  }
+
+  /** BR-SHF-03: the readings the next shift starts from. */
+  async setMeters(tx: TenantTx, closing: ReadonlyMap<string, string>, closedAt: Date) {
+    if (closing.size === 0) return;
     // SET-05: a closing that arrives after a meter was replaced doesn't bring the old meter's reading back.
     const replaced = await tx
       .select({ nozzleId: meterResets.nozzleId })
@@ -136,47 +223,12 @@ export class ShiftClosingService implements OnModuleInit {
       .where(
         and(
           inArray(meterResets.nozzleId, [...closing.keys()]),
-          gt(meterResets.createdAt, context.deviceAt),
+          gt(meterResets.createdAt, closedAt),
         ),
       );
     for (const [nozzleId, meterReading] of closing)
       if (!replaced.some((reset) => reset.nozzleId === nozzleId))
         await tx.update(nozzles).set({ meterReading }).where(eq(nozzles.id, nozzleId));
-    // SHF-11: the nozzles are free for the next shift even while the variance waits.
-    await tx
-      .update(shiftNozzles)
-      .set({ releasedAt: context.deviceAt })
-      .where(eq(shiftNozzles.shiftId, shift.id));
-    const declared = await this.declare(tx, context, {
-      id,
-      shift,
-      closingId: id,
-      attempt: 1,
-      expectedSalesKobo: totals.expectedSalesKobo,
-      nonCash,
-      input,
-    });
-    await this.audit.record(tx, auditActorFor(context), {
-      action: 'shift.close',
-      entityType: 'shift',
-      entityId: shift.id,
-      stationId: context.stationId,
-      before: { status: shift.status },
-      after: {
-        closingId: id,
-        closedAt: context.deviceAt.toISOString(),
-        nozzles: totals.nozzles.map((nozzle) => ({
-          nozzleId: nozzle.nozzleId,
-          closingMeter: closing.get(nozzle.nozzleId),
-          returnedMilli: nozzle.returned.toString(),
-          soldMilli: nozzle.sold.toString(),
-          valueKobo: nozzle.valueKobo.toString(),
-        })),
-        latePriceReading: totals.latePriceReading,
-        ...declared,
-      },
-      deviceAt: context.deviceAt,
-    });
   }
 
   /** SHF-12: the manager counts the cash again. The meters and the earlier declarations stay as they were. */
@@ -186,7 +238,11 @@ export class ShiftClosingService implements OnModuleInit {
     if (!closesForOthers(context))
       throw new SyncRejection('PERMISSION_DENIED', 'A manager counts the cash again.');
     const [last] = await tx
-      .select({ declaration: shiftDeclarations, decision: shiftDecisions.decision })
+      .select({
+        declaration: shiftDeclarations,
+        decision: shiftDecisions.decision,
+        version: shiftClosings.version,
+      })
       .from(shiftDeclarations)
       .innerJoin(shiftClosings, eq(shiftClosings.id, shiftDeclarations.closingId))
       .leftJoin(shiftDecisions, eq(shiftDecisions.declarationId, shiftDeclarations.id))
@@ -197,14 +253,17 @@ export class ShiftClosingService implements OnModuleInit {
       throw new SyncRejection('NO_RECOUNT_NEEDED', 'This shift was not sent back for a recount.');
     // TODO(PRD-GAP): SHF-12 says "recount". May the manager also correct a closing meter then? For now only
     // the money is counted again, and a wrong meter needs the owner's reopening (SHF-17).
+    const entered = await this.nonCash(tx, shift, input);
     const declared = await this.declare(tx, context, {
       id,
       shift,
       closingId: last.declaration.closingId,
       attempt: last.declaration.attempt + 1,
       expectedSalesKobo: last.declaration.expectedSalesKobo,
-      nonCash: await this.nonCash(tx, shift, input),
-      input,
+      // SHF-17: a correction may have changed what was paid by card and transfer, and single sales stay as
+      // they were, so after one the corrected totals count.
+      nonCash: last.version > 1 && shift.mode !== 'totals' ? last.declaration : entered,
+      cash: input,
     });
     await this.audit.record(tx, auditActorFor(context), {
       action: 'shift.recount',
@@ -224,7 +283,7 @@ export class ShiftClosingService implements OnModuleInit {
   /** BR-SHF-06 to BR-SHF-08: one count of the cash, and whether it closes the shift. */
   private async declare(
     tx: TenantTx,
-    context: SyncContext,
+    by: ClosedBy,
     count: {
       id: string;
       shift: Shift;
@@ -232,26 +291,25 @@ export class ShiftClosingService implements OnModuleInit {
       attempt: number;
       expectedSalesKobo: bigint;
       nonCash: Pick<NonCash, 'cardKobo' | 'transferKobo'>;
-      input: Recount | Closing;
+      cash: Cash;
     },
   ) {
-    const { input, nonCash, shift } = count;
+    const { cash, nonCash, shift } = count;
     if (
-      input.cash_count &&
-      countedCashKobo(input.cash_count.notes, input.cash_count.coins_kobo) !==
-        input.declared_cash_kobo
+      cash.cash_count &&
+      countedCashKobo(cash.cash_count.notes, cash.cash_count.coins_kobo) !== cash.declared_cash_kobo
     )
       throw new SyncRejection('INVALID_RECORD', 'The notes and coins do not add up to the total.');
     const [limits] = await tx
       .select({ tier1Kobo: tenants.varianceTier1Kobo, tier2Kobo: tenants.varianceTier2Kobo })
       .from(tenants);
     const expectedCashKobo = count.expectedSalesKobo - nonCash.cardKobo - nonCash.transferKobo;
-    const varianceKobo = cashVarianceKobo(input.declared_cash_kobo, expectedCashKobo);
+    const varianceKobo = cashVarianceKobo(cash.declared_cash_kobo, expectedCashKobo);
     const band = varianceBand(varianceKobo, limits!);
     await tx.insert(shiftDeclarations).values({
       id: count.id,
-      tenantId: context.tenantId,
-      stationId: context.stationId,
+      tenantId: by.tenantId,
+      stationId: by.stationId,
       shiftId: shift.id,
       closingId: count.closingId,
       attempt: count.attempt,
@@ -259,15 +317,15 @@ export class ShiftClosingService implements OnModuleInit {
       transferKobo: nonCash.transferKobo,
       expectedSalesKobo: count.expectedSalesKobo,
       expectedCashKobo,
-      declaredCashKobo: input.declared_cash_kobo,
-      cashCount: input.cash_count
-        ? { notes: input.cash_count.notes, coinsKobo: input.cash_count.coins_kobo.toString() }
+      declaredCashKobo: cash.declared_cash_kobo,
+      cashCount: cash.cash_count
+        ? { notes: cash.cash_count.notes, coinsKobo: cash.cash_count.coins_kobo.toString() }
         : null,
       varianceKobo,
       band,
-      declaredAt: context.deviceAt,
-      createdBy: context.userId,
-      deviceId: context.deviceId,
+      declaredAt: by.deviceAt,
+      createdBy: by.userId,
+      deviceId: by.deviceId,
     });
     const status = band === 'automatic' ? 'closed' : 'pending_approval';
     if (status !== shift.status)
@@ -279,12 +337,12 @@ export class ShiftClosingService implements OnModuleInit {
       cardKobo: nonCash.cardKobo.toString(),
       transferKobo: nonCash.transferKobo.toString(),
       expectedCashKobo: expectedCashKobo.toString(),
-      declaredCashKobo: input.declared_cash_kobo.toString(),
+      declaredCashKobo: cash.declared_cash_kobo.toString(),
       varianceKobo: varianceKobo.toString(),
       // A device that had not yet downloaded something showed another figure before the person agreed.
-      ...(input.expected_cash_kobo === expectedCashKobo
+      ...(cash.expected_cash_kobo === undefined || cash.expected_cash_kobo === expectedCashKobo
         ? {}
-        : { shownExpectedCashKobo: input.expected_cash_kobo.toString() }),
+        : { shownExpectedCashKobo: cash.expected_cash_kobo.toString() }),
     };
   }
 
@@ -310,13 +368,22 @@ export class ShiftClosingService implements OnModuleInit {
   /** SHF-09, BR-SHF-02, BR-SHF-04, BR-SHF-05: what the meters say was sold. */
   private async totals(
     tx: TenantTx,
-    shift: Shift,
-    input: Closing,
-    nonCash: NonCash,
-    context: SyncContext,
+    {
+      shift,
+      closing,
+      closedAt,
+      nonCash,
+      ...made
+    }: {
+      shift: Shift;
+      closing: ReadonlyMap<string, string>;
+      opening?: ReadonlyMap<string, string>;
+      closedAt: Date;
+      nonCash: NonCash;
+    },
   ): Promise<{
     totals: ShiftTotals;
-    closing: Map<string, string>;
+    opening: ReadonlyMap<string, string>;
     readings: (typeof shiftPriceReadings.$inferSelect)[];
   }> {
     const held = await tx
@@ -332,7 +399,8 @@ export class ShiftClosingService implements OnModuleInit {
       .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
       .where(eq(shiftNozzles.shiftId, shift.id))
       .orderBy(asc(nozzles.id));
-    const closing = new Map(input.nozzles.map((item) => [item.nozzle_id, item.closing_meter]));
+    const opening =
+      made.opening ?? new Map(held.map((nozzle) => [nozzle.nozzleId, nozzle.openingMeter]));
     if (closing.size !== held.length || held.some(({ nozzleId }) => !closing.has(nozzleId)))
       throw new SyncRejection(
         'CLOSING_METER_MISSING',
@@ -341,7 +409,7 @@ export class ShiftClosingService implements OnModuleInit {
     const prices = await pricesAt(
       tx,
       held.map(({ productId }) => productId),
-      context.stationId,
+      shift.stationId,
     );
     const resets = await tx
       .select()
@@ -353,7 +421,7 @@ export class ShiftClosingService implements OnModuleInit {
             held.map(({ nozzleId }) => nozzleId),
           ),
           gte(meterResets.createdAt, shift.openedAt),
-          lte(meterResets.createdAt, context.deviceAt),
+          lte(meterResets.createdAt, closedAt),
         ),
       );
     const readings = await tx
@@ -373,15 +441,15 @@ export class ShiftClosingService implements OnModuleInit {
         const segments = priceSegments(
           prices,
           nozzle.productId,
-          context.stationId,
+          shift.stationId,
           shift.openedAt,
-          context.deviceAt,
+          closedAt,
         );
         if (!segments)
           throw new SyncRejection('NO_PRICE', `${label(nozzle.nozzleId)} had no price.`);
         return {
           nozzleId: nozzle.nozzleId,
-          opening: meterReadingToMl(nozzle.openingMeter)!,
+          opening: meterReadingToMl(opening.get(nozzle.nozzleId)!)!,
           closing: meterReadingToMl(closing.get(nozzle.nozzleId)!)!,
           segments,
           interimReadings: readings
@@ -402,7 +470,7 @@ export class ShiftClosingService implements OnModuleInit {
       nonCash,
     );
     if ('problems' in outcome) throw refusal(outcome.problems[0]!, label);
-    return { totals: outcome.totals, closing, readings };
+    return { totals: outcome.totals, opening, readings };
   }
 }
 

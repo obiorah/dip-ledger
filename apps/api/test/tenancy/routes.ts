@@ -148,6 +148,38 @@ async function pendingShiftOfB({ adminUrl, b }: TwoTenants): Promise<string> {
   return declarationId;
 }
 
+/** SHF-17: A's owner finds no shift of B's to reopen or correct, and A's manager may do neither. */
+async function notTheirShift(env: TwoTenants, action: 'reopen' | 'corrections', body: object) {
+  const declarationId = await pendingShiftOfB(env);
+  const what = `POST /shifts/:shiftId/${action}`;
+  const state = `SELECT s.id::text || s.status || (SELECT count(*) FROM shift_closings c WHERE c.shift_id = s.id)
+      || (SELECT count(*) FROM shift_reopenings r WHERE r.shift_id = s.id) AS value
+    FROM shift_declarations d JOIN shifts s ON s.id = d.shift_id WHERE d.id = $1`;
+  return unchanged(env, state, [declarationId], async () => {
+    const shiftId = await withClient(
+      env.adminUrl,
+      async (admin) =>
+        (
+          await admin.query<{ id: string }>(
+            'SELECT shift_id AS id FROM shift_declarations WHERE id = $1',
+            [declarationId],
+          )
+        ).rows[0]!.id,
+    );
+    const failures: string[] = [];
+    for (const [caller, expected] of [
+      [env.ownerA, 404],
+      [env.managerA, 403],
+    ] as const) {
+      const response = await caller.post(`/shifts/${shiftId}/${action}`, body);
+      if (response.status !== expected)
+        failures.push(`${what}: expected ${expected}, got ${response.status}`);
+      failures.push(...(await refused(response, env.b, what)));
+    }
+    return failures;
+  });
+}
+
 const membershipState = `SELECT row_to_json(m)::text AS value FROM (
   SELECT m.deactivated_at, (SELECT json_agg(r ORDER BY r.id) FROM role_assignments r WHERE r.membership_id = m.id) AS roles,
          (SELECT row_to_json(p) FROM staff_pins p WHERE p.membership_id = m.id) AS pin,
@@ -793,6 +825,22 @@ export const ROUTES: Record<string, RouteEntry> = {
         },
       );
     },
+  },
+
+  'POST /shifts/:shiftId/reopen': {
+    access: 'tenant',
+    crossTenant: (env) => notTheirShift(env, 'reopen', { reason: 'Not mine' }),
+  },
+
+  'POST /shifts/:shiftId/corrections': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      notTheirShift(env, 'corrections', {
+        nozzles: [{ nozzleId: randomUUID(), openingMeter: '1', closingMeter: '2' }],
+        cardKobo: '0',
+        transferKobo: '0',
+        declaredCashKobo: '0',
+      }),
   },
 
   'GET /shifts/reports': {

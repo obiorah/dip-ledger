@@ -113,7 +113,8 @@ export interface ShiftState {
 
 /** SHF-15: also a closed shift, whose report stays on the device for a day or two. */
 export type KnownShift = Omit<ShiftState, 'status'> & {
-  status: ShiftState['status'] | 'closed';
+  /** SHF-17: 'reopened' while an owner corrects it in the back office. */
+  status: ShiftState['status'] | 'closed' | 'reopened';
   /** Null until the server has answered. */
   tradingDay: string | null;
 };
@@ -156,6 +157,8 @@ export interface CountRow {
   shift_id: string;
   /** Null until the server has numbered it. */
   attempt: number | null;
+  /** SHF-17: the version of the closing it belongs to; null or absent until the server has answered. */
+  version?: number | null;
   /** Null when made here in a shift that records single sales: they follow from the sales. */
   card_kobo: string | null;
   transfer_kobo: string | null;
@@ -254,7 +257,10 @@ export function shiftStates(...rows: Parameters<typeof knownShifts>): ShiftState
   return workingShifts(knownShifts(...rows));
 }
 export function workingShifts(shifts: readonly KnownShift[]): ShiftState[] {
-  return shifts.filter((shift): shift is KnownShift & ShiftState => shift.status !== 'closed');
+  return shifts.filter(
+    (shift): shift is KnownShift & ShiftState =>
+      shift.status === 'open' || shift.status === 'pending_approval',
+  );
 }
 
 export function knownShifts(
@@ -311,11 +317,13 @@ export function knownShifts(
       return {
         id: row.id,
         status:
-          closedHere || row.status === 'closed'
-            ? 'closed'
-            : last || row.status === 'pending_approval'
-              ? 'pending_approval'
-              : 'open',
+          row.status === 'reopened'
+            ? 'reopened'
+            : closedHere || row.status === 'closed'
+              ? 'closed'
+              : last || row.status === 'pending_approval'
+                ? 'pending_approval'
+                : 'open',
         tradingDay: row.trading_day ?? null,
         attendantId: row.attendant_id,
         attendantName: nameOf.get(row.attendant_id) ?? null,
@@ -430,7 +438,10 @@ export function testedMilli(shift: ShiftState): bigint {
     .reduce((total, test) => total + test.returnedMilli, 0n);
 }
 
-/** A shift's counts in the order they were made: the rows come in time order, and the server's numbers win. */
+/**
+ * A shift's counts in the order they were made: the rows come in time order, and the server's numbers win.
+ * SHF-17: only those of the latest version; the back office shows the earlier ones.
+ */
 function countStates(
   shiftId: string,
   sales: readonly SaleState[],
@@ -443,8 +454,10 @@ function countStates(
       .filter((row) => row.shift_id === shiftId)
       .map((row) => [row.id, row]),
   );
+  const latest = Math.max(0, ...[...rows.values()].map((row) => row.version ?? 0));
+  const standing = [...rows.values()].filter((row) => (row.version ?? latest) === latest);
   const counts: CountState[] = [];
-  for (const row of [...rows.values()].sort(
+  for (const row of standing.sort(
     (a, b) => (a.attempt ?? Infinity) - (b.attempt ?? Infinity) || 0,
   )) {
     const known = counts[counts.length - 1] ?? nonCashOf(sales);

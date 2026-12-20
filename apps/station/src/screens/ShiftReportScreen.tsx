@@ -41,7 +41,11 @@ export function ShiftReportScreen({
       title={t('report.title')}
       subtitle={[report.attendantName, timesText(report)].filter(Boolean).join(' · ')}
     >
-      {report.status === 'closed' ? null : <Text style={styles.note}>{t('report.waiting')}</Text>}
+      {stateTexts(report).map((text) => (
+        <Text key={text} style={styles.note}>
+          {text}
+        </Text>
+      ))}
       {report.nozzles.map((nozzle) => (
         <View key={nozzle.nozzleId} style={{ gap: 4 }}>
           <Text style={[styles.label, { fontSize: 18 }]}>
@@ -68,6 +72,16 @@ export function ShiftReportScreen({
       <Button title={t('common.back')} variant="secondary" onPress={onBack} />
     </Screen>
   );
+}
+
+/** What the reader should know about the figures before reading them. */
+export function stateTexts(report: ReportState): string[] {
+  return [
+    ...(report.version > 1 ? [t('report.corrected', { version: report.version })] : []),
+    ...(report.status === 'closed'
+      ? []
+      : [t(report.status === 'reopened' ? 'report.reopened' : 'report.waiting')]),
+  ];
 }
 
 export function timesText(report: ReportState): string {

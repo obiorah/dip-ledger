@@ -205,6 +205,28 @@ export type VarianceDecisionInput = z.infer<typeof varianceDecisionInput>;
 /** SHF-12: a row of `shift_decisions` from a device. */
 export const shiftDecisionUpload = varianceDecisionInput.extend({ declaration_id: id });
 
+/** SHF-17: an owner opens a closed shift again. */
+export const shiftReopenInput = z.object({
+  reason: z.string().trim().min(1, 'Say why').max(300),
+});
+export type ShiftReopenInput = z.input<typeof shiftReopenInput>;
+
+/** SHF-17, BR-SHF-12: the whole closing as it should have been. It becomes the shift's next version. */
+export const shiftCorrectionInput = z.object({
+  nozzles: z
+    .array(z.object({ nozzleId: id, openingMeter: meter, closingMeter: meter }))
+    .min(1)
+    .max(50)
+    .refine(
+      (list) => new Set(list.map(({ nozzleId }) => nozzleId)).size === list.length,
+      'Give each nozzle once',
+    ),
+  cardKobo: amount,
+  transferKobo: amount,
+  declaredCashKobo: amount,
+});
+export type ShiftCorrectionInput = z.input<typeof shiftCorrectionInput>;
+
 const terminal = {
   /** Null for a terminal that served the whole station that day. */
   shift_id: id.nullable(),
@@ -279,23 +301,35 @@ export interface CardCheckItem {
   alert: boolean;
 }
 
-/** SHF-15: what one shift sold and how it was paid. */
-export interface ShiftReport {
-  shiftId: string;
-  attendantName: string | null;
-  mode: (typeof RECORDING_MODES)[number];
-  status: 'pending_approval' | 'closed';
-  openedAt: string;
-  closedAt: string;
+/** SHF-15, SHF-17: one version of a shift's closing. */
+export interface ShiftVersion {
+  /** 1 is the closing made on the device; each correction adds one. */
+  version: number;
   latePriceReading: boolean;
   nozzles: ShiftReportNozzle[];
   /** Oldest first; the last one counts. */
   declarations: ShiftDeclarationItem[];
+  /** Why this version was opened again, or null while it stands. */
+  reopened: { reason: string; at: string; byName: string | null } | null;
+}
+
+/** SHF-15: what one shift sold and how it was paid, by its latest version. */
+export interface ShiftReport extends ShiftVersion {
+  shiftId: string;
+  attendantName: string | null;
+  mode: (typeof RECORDING_MODES)[number];
+  /** 'reopened' until its correction is entered; the figures are then still the wrong ones. */
+  status: 'pending_approval' | 'closed' | 'reopened';
+  openedAt: string;
+  closedAt: string;
   card: CardCheckItem;
+  /** SHF-17: the versions this one replaced, oldest first. */
+  earlier: ShiftVersion[];
 }
 
 /** Quantities are thousandths of the unit, meters as read: "1040.50". */
 export interface ShiftReportNozzle {
+  nozzleId: string;
   label: string;
   productName: string;
   unit: string;
@@ -316,5 +350,7 @@ export interface ShiftDay {
   card: CardCheckItem;
   /** The caller may enter terminal totals. */
   mayEnter: boolean;
+  /** SHF-17: the caller may open a closed shift again and correct it. */
+  mayReopen: boolean;
   shifts: ShiftReport[];
 }

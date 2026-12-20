@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { tradingDayOf } from '@dip-ledger/domain';
 import { api } from '../../../components/api-client';
-import { DayReport, terminalKobo } from '../../../components/shift-reports';
+import { correctionInput, DayReport, terminalKobo } from '../../../components/shift-reports';
 import { errorText, Outcome, useData } from '../../../components/useData';
 import { ApiError, type Station } from '../../../lib/api';
 
-/** SHF-13, SHF-15: a station's shift reports for one trading day, and its card terminals' totals. */
+/** SHF-13, SHF-15, SHF-17: a station's shift reports for one trading day, and its card terminals' totals. */
 export default function ShiftReportsPage() {
   const [stations, setStations] = useState<Station[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -99,6 +99,15 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
               `Total of ${label} saved.`,
             )
           }
+          corrections={{
+            onReopen: (shiftId, reason) =>
+              act(() => api.reopenShift(shiftId, reason), 'Shift reopened. Now correct it.'),
+            onCorrect: (shiftId, typed) =>
+              act(
+                async () => api.correctShift(shiftId, correctionInput(typed)),
+                'Correction saved.',
+              ),
+          }}
         />
       ) : message ? null : (
         <p>Loading…</p>

@@ -27,6 +27,9 @@ import {
   takings,
   testedMilli,
   varianceStep,
+  workingShifts,
+  type ClosingRow,
+  type CountRow,
   type CountState,
   type NozzleState,
   type PumpTestState,
@@ -1221,6 +1224,7 @@ const report = (more: Partial<ReportState> = {}): ReportState => ({
   shiftId: uuid(21),
   attendantName: 'Musa Bello',
   status: 'closed',
+  version: 1,
   tradingDay: '2026-12-19',
   openedAt: new Date(NOW - 3_600_000),
   closedAt: new Date(NOW - 300_000),
@@ -1415,6 +1419,7 @@ describe('SHF-15 the shift report on the device', () => {
       closing_id: 'z',
       nozzle_id: A.id,
       segment: 1,
+      opening_meter: '1000.00',
       price_kobo: '95000',
       end_meter: '1100.00',
       returned_milli: '0',
@@ -1428,7 +1433,7 @@ describe('SHF-15 the shift report on the device', () => {
       prices: STATION_DATA.fuel![0]!.prices,
       tradingDayStart: '06:00',
     };
-    const states = (status: string, closings: (typeof local)[], counts: (typeof counted)[]) =>
+    const states = (status: string, closings: ClosingRow[], counts: CountRow[]) =>
       knownShifts([{ ...row, status }], [], [], [], STATION_DATA.attendants!, {
         closings,
         counts,
@@ -1453,6 +1458,49 @@ describe('SHF-15 the shift report on the device', () => {
     );
     expect(here).toHaveLength(1);
     expect(here).toEqual(server);
+
+    // SHF-17: an owner reopens it, and then corrects its meters.
+    const being = states('reopened', [], [{ ...counted, version: 1 }]);
+    expect(being[0]!.status).toBe('reopened');
+    expect(workingShifts(being)).toEqual([]);
+    const v1 = {
+      id: 'z',
+      shift_id: 's',
+      version: 1,
+      closed_at: declared_at,
+      late_price_reading: 0,
+    };
+    const second = { ...counted, id: 'y', version: 2, variance_kobo: '-1', band: 'manager' };
+    const corrected = states('pending_approval', [], [{ ...counted, version: 1 }, second]);
+    expect(corrected[0]!.status).toBe('pending_approval');
+    expect(corrected[0]!.counts.map(({ id }) => id)).toEqual(['y']);
+    const recounted = { ...counted, id: 'x', attempt: null, version: null };
+    const pending = states('pending_approval', [], [{ ...counted, version: 1 }, second, recounted]);
+    expect(pending[0]!.counts.map(({ id }) => id)).toEqual(['y', 'x']);
+    const [after] = reportStates(
+      corrected,
+      {
+        closings: [],
+        synced: [v1, { ...v1, id: 'y', version: 2 }],
+        segments: [segment, { ...segment, closing_id: 'y', opening_meter: '1010.00' }],
+      },
+      station,
+    );
+    expect(after).toMatchObject({ version: 2, nozzles: [{ openingMeter: '1010.00' }] });
+  });
+
+  it('SHF-17 says when a report is being corrected, and when it was', async () => {
+    await open({ status: 'reopened' });
+    expect(screen.getByText(t('report.reopened'))).toBeTruthy();
+    expect(screen.queryByText('Attendant shortage, uncharged.')).toBeNull();
+  });
+
+  it('SHF-17 says which version of a corrected report this is, also in the PDF', async () => {
+    const { sharePdf } = await open({ version: 2 });
+    const text = 'Corrected in the back office. This is version 2.';
+    expect(screen.getByText(text)).toBeTruthy();
+    await press('Share as PDF');
+    expect(sharePdf.mock.calls[0]![0]).toContain(text);
   });
 
   it('SHF-13 reads the synced terminal totals', () => {
