@@ -10,6 +10,7 @@ jest.mock('expo-secure-store', () => ({
   setItemAsync: jest.fn(async () => undefined),
   deleteItemAsync: jest.fn(async () => undefined),
 }));
+jest.mock('./src/push', () => ({ phonePush: undefined }));
 
 // The real on-device database is native (op-sqlite); App only needs to hand one to StationApp.
 jest.mock('./src/sync/powersync', () => {

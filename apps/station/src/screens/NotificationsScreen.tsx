@@ -8,7 +8,7 @@ import { formatLagos } from './NeedsAttentionScreen';
 /** Where a notification leads. */
 export type InboxTarget = 'variance' | 'shifts';
 
-function targetOf(item: InboxItem, mayDecide: boolean): InboxTarget | null {
+export function targetOf(item: InboxItem, mayDecide: boolean): InboxTarget | null {
   if (item.type === 'approval_decided') return 'shifts';
   const asksDecision = item.type === 'approval_requested' || item.type === 'variance_above_tier2';
   return asksDecision && mayDecide ? 'variance' : null;

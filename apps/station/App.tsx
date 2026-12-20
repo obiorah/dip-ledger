@@ -9,6 +9,7 @@ import {
 import { secureDeviceStore } from './src/device-store';
 import { recordContact } from './src/offline-sign-in';
 import { CameraScanner } from './src/screens/CameraScanner';
+import { phonePush } from './src/push';
 import { sharePdf } from './src/share-pdf';
 import { createPowerSyncLocal } from './src/sync/powersync';
 import { secureStaffVault } from './src/staff-vault';
@@ -49,6 +50,7 @@ export default function App() {
         local={local}
         syncRefusals={refusals}
         sharePdf={sharePdf}
+        push={phonePush}
       />
       <StatusBar style="dark" />
     </>

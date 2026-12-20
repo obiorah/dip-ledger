@@ -47,6 +47,15 @@ When it finishes, download the APK from the build page and install it:
 adb install -r path/to/build.apk
 ```
 
+Push messages (NOT-01) need two things from the Firebase project, set up once in the Expo project:
+
+- its Android config, as the secret file `GOOGLE_SERVICES_JSON`. It is never committed:
+  `eas env:create development --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret`
+- a service account key for FCM V1, uploaded with `eas credentials` (Android → Google Service Account → push
+  notifications). Expo's push service uses it; the app and our server never see it.
+
+Without them the app works, but gets no push messages.
+
 Rebuild only after a native dependency or `app.json` changes. JavaScript changes reload from Metro.
 
 ## 4. Run
@@ -93,4 +102,6 @@ build, so a pass with it is the stricter one. P1.3 adds sales to what it does.
 - **Sign-in says there is no connection:** the API is not running, or port 4000 is not reversed.
 - **Home says "Offline" while the API works:** PowerSync is not running (`pnpm sync:up`) or port 8080 is not
   reversed.
+- **No push messages:** `last_error` in `notification_deliveries` has the reason. `InvalidCredentials` means the FCM V1
+  key is missing from the Expo project.
 - **`unauthorized` in `adb devices`:** unplug, revoke USB debugging authorisations on the phone, plug in again.
