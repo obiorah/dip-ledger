@@ -23,7 +23,12 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { effectiveGrant, stationsWithPermission, type RoleAssignment } from '@dip-ledger/domain';
+import {
+  effectiveGrant,
+  isSelfApproval,
+  stationsWithPermission,
+  type RoleAssignment,
+} from '@dip-ledger/domain';
 import {
   shiftDecisionUpload,
   type ShiftApproval,
@@ -122,13 +127,14 @@ export class ShiftApprovalService implements OnModuleInit {
       const byShift = new Map<string, typeof rows>();
       for (const row of rows)
         byShift.set(row.shift.id, [...(byShift.get(row.shift.id) ?? []), row]);
-      return [...byShift.values()].map((parts): ShiftApproval => {
+      const approvals: ShiftApproval[] = [];
+      for (const parts of byShift.values()) {
         const last = parts[parts.length - 1]!;
         const { shift, stationName, closedAt, declaration, decision } = last;
         const refusal = decision
           ? 'recount'
-          : mayNot(auth, { ...declaration, attendantId: shift.attendantId });
-        return {
+          : await this.mayNot(tx, auth, { ...declaration, attendantId: shift.attendantId });
+        approvals.push({
           shiftId: shift.id,
           stationId: shift.stationId,
           stationName,
@@ -144,8 +150,9 @@ export class ShiftApprovalService implements OnModuleInit {
           declarations: parts
             .filter((part) => part.declaration.closingId === declaration.closingId)
             .map((part) => declarationItem(part, name)),
-        };
-      });
+        });
+      }
+      return approvals;
     });
   }
 
@@ -190,7 +197,10 @@ export class ShiftApprovalService implements OnModuleInit {
     )
       throw new SyncRejection('NOT_FOUND', 'There is no such shift to approve.');
     const shift = await lockedShift(tx, declaration.shiftId, declaration.stationId);
-    const refusal = mayNot(approver, { ...declaration, attendantId: shift.attendantId });
+    const refusal = await this.mayNot(tx, approver, {
+      ...declaration,
+      attendantId: shift.attendantId,
+    });
     if (refusal === 'owner')
       throw new SyncRejection('OWNER_REQUIRED', 'An owner must decide a variance this large.');
     if (refusal === 'someone_else')
@@ -211,7 +221,8 @@ export class ShiftApprovalService implements OnModuleInit {
       throw new SyncRejection('ALREADY_DECIDED', 'This variance has already been decided.');
     const approved = input.decision === 'approve';
     const name = await namesOf(tx, [approver.userId]);
-    const selfApproved = approved && isOwn(approver.userId, declaration, shift.attendantId);
+    const selfApproved =
+      approved && isOwn(approver.userId, { ...declaration, attendantId: shift.attendantId });
     await tx.insert(shiftDecisions).values({
       id,
       tenantId: shift.tenantId,
@@ -252,20 +263,35 @@ export class ShiftApprovalService implements OnModuleInit {
       ...(from.deviceId ? { deviceAt: from.at } : {}),
     });
   }
+
+  /**
+   * BR-SHF-08, ROLE-03: why this person can't decide, or null. Nobody decides a variance on their own shift
+   * or their own count, owners included. Only when nobody else could does it come back to an owner, and the
+   * decision is then labelled as BR-APR-04 says.
+   */
+  private async mayNot(
+    tx: TenantTx,
+    approver: Approver,
+    declared: Declared,
+  ): Promise<'owner' | 'someone_else' | null> {
+    const { stationId } = declared;
+    const isOwner = effectiveGrant(approver.assignments, 'shift.variance.approve.tier2', stationId);
+    if (declared.band === 'owner' && !isOwner) return 'owner';
+    if (!isOwn(approver.userId, declared)) return null;
+    if (!isOwner) return 'someone_else';
+    const eligible = await this.notifications.holders(
+      tx,
+      declared.band === 'owner' ? 'shift.variance.approve.tier2' : 'shift.variance.approve.tier1',
+      stationId,
+    );
+    return eligible.some((userId) => !isOwn(userId, declared)) ? 'someone_else' : null;
+  }
 }
 
-const isOwn = (userId: string, declared: Pick<Declared, 'createdBy'>, attendantId: string) =>
-  attendantId === userId || declared.createdBy === userId;
-
-/**
- * BR-SHF-08, ROLE-03, BR-APR-04: why this person can't decide, or null. Nobody decides a variance on their
- * own shift or their own count, except an owner, and then the decision says so.
- * TODO(PRD-GAP): SHF-S4 has a manager close a shift and approve its variance on the spot. If they entered
- * the cash themselves, ROLE-03 forbids it; ROLE-03 is followed, so another manager or the owner decides.
- */
-function mayNot(approver: Approver, declared: Declared): 'owner' | 'someone_else' | null {
-  if (effectiveGrant(approver.assignments, 'shift.variance.approve.tier2', declared.stationId))
-    return null;
-  if (declared.band === 'owner') return 'owner';
-  return isOwn(approver.userId, declared, declared.attendantId) ? 'someone_else' : null;
-}
+/** Whose shift it is, or who counted its cash. */
+const isOwn = (userId: string, declared: Pick<Declared, 'createdBy' | 'attendantId'>) =>
+  isSelfApproval({
+    approverUserId: userId,
+    raisedByUserId: declared.createdBy,
+    subjectUserIds: [declared.attendantId],
+  });
