@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, AuditEntry, Device, Invitation, StaffMember } from '../lib/api';
-import { AttentionTable } from '../components/attention';
+import { AttentionTable, DecisionForm } from '../components/attention';
 import { auditFilters, AuditTable, EMPTY_AUDIT_FORM } from '../components/audit';
 import { BusinessChooser } from '../components/BusinessChooser';
 import { clockText, DeviceTable } from '../components/devices';
@@ -130,6 +130,9 @@ describe('devices', () => {
       revokedAt: null,
       lastSyncedAt: '2026-12-18T09:30:00Z',
       clockOffsetMs: 7 * 60_000,
+      pendingUploads: 12,
+      appVersion: '0.1.0',
+      batteryPercent: 64,
     },
     {
       id: 'd-2',
@@ -140,6 +143,9 @@ describe('devices', () => {
       revokedAt: '2026-12-10T08:00:00Z',
       lastSyncedAt: null,
       clockOffsetMs: null,
+      pendingUploads: null,
+      appVersion: null,
+      batteryPercent: null,
     },
     {
       id: 'd-3',
@@ -150,8 +156,21 @@ describe('devices', () => {
       revokedAt: null,
       lastSyncedAt: '2026-12-18T09:00:00Z',
       clockOffsetMs: -20_000,
+      pendingUploads: 0,
+      appVersion: '0.1.0',
+      batteryPercent: null,
     },
   ];
+
+  it('DEV-10 shows pending uploads, app version and battery, or that they are not known', () => {
+    const html = renderToStaticMarkup(
+      <DeviceTable devices={devices} mayRevoke={() => false} onRevoke={nothing} />,
+    );
+    expect(html).toContain('<td>12</td><td>0.1.0</td><td>64%</td>');
+    expect(html).toContain('<td>Not known</td><td>Not known</td><td>Not known</td>');
+    // None waiting is not the same as not known; a device may not be able to tell its battery level.
+    expect(html).toContain('<td>0</td><td>0.1.0</td><td>Not known</td>');
+  });
 
   it('DEV-01 lists devices with revoke only where the user may revoke and the device is active', () => {
     const html = renderToStaticMarkup(
@@ -204,6 +223,7 @@ describe('needs attention (DEV-09)', () => {
     createdAt: '2026-12-18T08:00:00Z',
     receivedAt: '2026-12-18T09:00:00Z',
     fromRevokedDevice: false,
+    data: { opening_meter_milli: '1250000' },
   };
 
   it('DEV-09 lists held and refused uploads with who made them, where and why', () => {
@@ -220,6 +240,8 @@ describe('needs attention (DEV-09)', () => {
           },
           { ...base, id: 'a-3', status: 'held', fromRevokedDevice: true, createdByName: null },
         ]}
+        mayDecide={() => true}
+        onDecide={nothing}
       />,
     );
     expect(html).toContain('Refused');
@@ -231,10 +253,36 @@ describe('needs attention (DEV-09)', () => {
     expect(html).toContain('18 Dec 2026, 10:00');
   });
 
+  it('DEV-09 offers approve and refuse on held records only, and shows what the record says', () => {
+    const html = (item: AttentionItem, mayDecide = true) =>
+      renderToStaticMarkup(
+        <AttentionTable items={[item]} mayDecide={() => mayDecide} onDecide={nothing} />,
+      );
+    expect(html(base)).not.toContain('Approve');
+    expect(html(base)).toContain('Opening meter milli: 1250000');
+    const held = html({ ...base, status: 'held', code: 'CREATOR_CHANGED' });
+    expect(held).toContain('>Approve</button>');
+    expect(held).toContain('>Refuse</button>');
+    // Without sync.attention.decide the same record is only shown.
+    const looking = html({ ...base, status: 'held', code: 'CREATOR_CHANGED' }, false);
+    expect(looking).toContain('Held for approval');
+    expect(looking).not.toContain('<button');
+  });
+
+  it('DEV-09 needs a reason to refuse, not to approve', () => {
+    const html = (decision: 'approve' | 'refuse') =>
+      renderToStaticMarkup(
+        <DecisionForm item={base} decision={decision} onSubmit={nothing} onCancel={nothing} />,
+      );
+    expect(html('refuse')).toContain('required=""');
+    expect(html('approve')).not.toContain('required=""');
+    expect(html('approve')).toContain('as made by Musa Bello');
+  });
+
   it('DEV-09 says so when nothing needs attention', () => {
-    expect(renderToStaticMarkup(<AttentionTable items={[]} />)).toContain(
-      'Nothing needs attention',
-    );
+    expect(
+      renderToStaticMarkup(<AttentionTable items={[]} mayDecide={() => true} onDecide={nothing} />),
+    ).toContain('Nothing needs attention');
   });
 });
 

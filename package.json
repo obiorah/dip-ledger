@@ -22,7 +22,8 @@
     "db:generate": "pnpm --filter @dip-ledger/db db:generate",
     "db:migrate": "pnpm --filter @dip-ledger/db db:migrate",
     "db:seed": "pnpm --filter @dip-ledger/db db:seed",
-    "db:check-rls": "pnpm --filter @dip-ledger/db db:check-rls"
+    "db:check-rls": "pnpm --filter @dip-ledger/db db:check-rls",
+    "db:min-app-version": "pnpm --filter @dip-ledger/db db:min-app-version"
   },
   "devDependencies": {
     "@dip-ledger/config": "workspace:*",

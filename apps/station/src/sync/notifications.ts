@@ -1,0 +1,49 @@
+import {
+  isNotificationType,
+  notificationText,
+  type NotificationParams,
+  type NotificationText,
+  type NotificationType,
+} from '@dip-ledger/domain';
+
+// NOT-01: the inbox on the device, from the rows that sync down.
+
+export interface NotificationRow {
+  id: string;
+  user_id: string;
+  type: string;
+  entity_id: string;
+  /** JSON, as it syncs. */
+  params: string;
+  created_at: string;
+  /** SQLite has no booleans. */
+  is_read: number;
+}
+
+export interface InboxItem extends NotificationText {
+  id: string;
+  userId: string;
+  type: NotificationType;
+  entityId: string;
+  createdAt: string;
+  read: boolean;
+}
+
+/** A type this build doesn't know yet, from a newer server, is left out until the app is updated. */
+export function inboxItems(rows: readonly NotificationRow[]): InboxItem[] {
+  return rows.flatMap((row) =>
+    isNotificationType(row.type)
+      ? [
+          {
+            id: row.id,
+            userId: row.user_id,
+            type: row.type,
+            entityId: row.entity_id,
+            createdAt: row.created_at,
+            read: row.is_read === 1,
+            ...notificationText(row.type, JSON.parse(row.params) as NotificationParams),
+          },
+        ]
+      : [],
+  );
+}

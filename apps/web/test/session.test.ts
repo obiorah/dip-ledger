@@ -70,6 +70,20 @@ describe('ROLE-06 showing only what the user may do', () => {
     ]);
   });
 
+  it('SHF-12 shows Shifts to people who can approve a variance', () => {
+    const approver = me({ permissions: { 'shift.variance.approve.tier1': ['s-1'] } });
+    expect(PAGES.filter((page) => can(approver, page.permission)).map((p) => p.href)).toEqual([
+      '/shifts',
+    ]);
+  });
+
+  it('SHF-15 shows Shift reports to people who see a station’s reports', () => {
+    const accountant = me({ permissions: { 'reports.station.view': 'all' } });
+    expect(PAGES.filter((page) => can(accountant, page.permission)).map((p) => p.href)).toEqual([
+      '/shift-reports',
+    ]);
+  });
+
   it('ROLE-06 limits station actions to the stations where the permission is held', () => {
     expect(can(manager, 'device.register', 's-1')).toBe(true);
     expect(can(manager, 'device.register', 's-2')).toBe(false);

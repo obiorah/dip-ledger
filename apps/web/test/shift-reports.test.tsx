@@ -1,0 +1,191 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { CardCheckItem, ShiftDay, ShiftReport } from '@dip-ledger/contracts';
+import { cardText, correctionInput, DayReport, terminalKobo } from '../components/shift-reports';
+
+const none: CardCheckItem = {
+  terminals: [],
+  cardSalesKobo: '475000',
+  differenceKobo: null,
+  alert: false,
+};
+const report = (more: Partial<ShiftReport> = {}): ShiftReport => ({
+  shiftId: 's',
+  attendantName: 'Musa Bello',
+  mode: 'per_transaction',
+  status: 'closed',
+  openedAt: '2026-12-19T05:00:00Z',
+  closedAt: '2026-12-19T13:00:00Z',
+  version: 1,
+  earlier: [],
+  reopened: null,
+  latePriceReading: false,
+  nozzles: [
+    {
+      nozzleId: 'n',
+      label: 'Pump 1 A',
+      productName: 'PMS',
+      unit: 'litre',
+      openingMeter: '1000.00',
+      closingMeter: '1120.00',
+      testedMilli: '20000',
+      soldMilli: '100000',
+      valueKobo: '9540000',
+      prices: [
+        { priceKobo: '95000', soldMilli: '60000', valueKobo: '5700000', estimated: true },
+        { priceKobo: '96000', soldMilli: '40000', valueKobo: '3840000', estimated: false },
+      ],
+    },
+  ],
+  declarations: [
+    {
+      id: 'd',
+      expectedSalesKobo: '9540000',
+      cardKobo: '475000',
+      transferKobo: '0',
+      expectedCashKobo: '9065000',
+      declaredCashKobo: '8565000',
+      varianceKobo: '-500000',
+      declaredAt: '2026-12-19T13:00:00Z',
+      declaredByName: 'Musa Bello',
+      decision: {
+        decision: 'approve',
+        comment: 'Till robbed',
+        decidedAt: '2026-12-19T14:00:00Z',
+        decidedByName: 'Tunde Ajayi',
+      },
+    },
+  ],
+  card: none,
+  ...more,
+});
+const html = (more: Partial<ShiftDay> = {}) =>
+  renderToStaticMarkup(
+    <DayReport
+      day={{
+        openShifts: 0,
+        card: none,
+        mayEnter: true,
+        mayReopen: false,
+        shifts: [report()],
+        ...more,
+      }}
+      onEnter={async () => true}
+      corrections={{ onReopen: async () => true, onCorrect: async () => true }}
+    />,
+  );
+
+describe('shift reports', () => {
+  it('SHF-15 shows meters, pump tests, litres, prices, payments, cash, variance and approvals', () => {
+    const page = html();
+    for (const text of [
+      'Pump 1 A',
+      '1000.00',
+      '1120.00',
+      '20 l',
+      '100 l',
+      '60 l at ₦950.00 (estimate)',
+      '40 l at ₦960.00',
+      '₦95,400.00',
+      '₦4,750.00',
+      '₦90,650.00',
+      '₦85,650.00',
+      'Short by ₦5,000.00',
+      'Approved by Tunde Ajayi',
+      'Till robbed',
+    ])
+      expect(page).toContain(text);
+  });
+
+  it('BR-SHF-13 records a closed shift’s shortage as uncharged, and no other', () => {
+    expect(html()).toContain('Attendant shortage, uncharged');
+    expect(html({ shifts: [report({ status: 'pending_approval' })] })).not.toContain('uncharged');
+  });
+
+  it('SHF-13 BR-SHF-09 shows the card difference apart from the cash, and flags a large one', () => {
+    expect(cardText(none)).toBe('No terminal total entered');
+    const off = {
+      ...none,
+      terminals: [{ label: 'POS 1', totalKobo: '415000' }],
+      differenceKobo: '-60000',
+      alert: true,
+    };
+    expect(cardText(off)).toBe('Terminals ₦600.00 below the card sales');
+    const page = html({ card: off });
+    expect(page).toContain('POS 1');
+    expect(page).toContain('class="error"');
+    expect(html()).not.toContain('class="error"');
+  });
+
+  it('SHF-13 offers the form only to who may enter totals, and takes naira', () => {
+    expect(html().match(/<form/g)).toHaveLength(2);
+    expect(html({ mayEnter: false })).not.toContain('<form');
+    expect(terminalKobo('4,150.50')).toBe('415050');
+    expect(() => terminalKobo('a lot')).toThrow('in naira');
+  });
+
+  it('SHF-17 offers reopening a closed shift, and correcting a reopened one, to an owner only', () => {
+    const reopened = {
+      reason: 'Meter misread',
+      at: '2026-12-20T08:00:00Z',
+      byName: 'Adaeze Nwosu',
+    };
+    const being = report({ status: 'reopened', reopened });
+    expect(html()).not.toContain('Reopen to correct');
+    expect(html({ shifts: [being] })).not.toContain('Save the correction');
+    expect(html({ mayReopen: true })).toContain('Reopen to correct');
+    const page = html({ mayReopen: true, shifts: [being] });
+    expect(page).not.toContain('Reopen to correct');
+    expect(page).toContain('Save the correction');
+    expect(page).toContain('value="1120.00"');
+    expect(page).toContain('value="85,650.00"');
+    expect(page).toContain('Meter misread');
+    expect(page).not.toContain('uncharged');
+    const waiting = html({ mayReopen: true, shifts: [report({ status: 'pending_approval' })] });
+    expect(waiting).not.toContain('Reopen to correct');
+  });
+
+  it('SHF-17 shows the version that counts first, and the earlier ones with who reopened them and why', () => {
+    const { version, latePriceReading, nozzles, declarations } = report();
+    const page = html({
+      shifts: [
+        report({
+          version: 2,
+          earlier: [
+            {
+              version,
+              latePriceReading,
+              nozzles,
+              declarations,
+              reopened: {
+                reason: 'Meter misread',
+                at: '2026-12-20T08:00:00Z',
+                byName: 'Adaeze Nwosu',
+              },
+            },
+          ],
+        }),
+      ],
+    });
+    expect(page).toContain('this is version 2');
+    expect(page.indexOf('Earlier versions')).toBeGreaterThan(page.indexOf('Counts and approvals'));
+    expect(page).toContain('Version 1');
+    expect(page).toContain('Reopened by Adaeze Nwosu');
+    expect(page.match(/uncharged/g)).toHaveLength(1);
+  });
+
+  it('SHF-17 takes a correction in naira', () => {
+    const typed = { nozzles: [], card: '4,750', transfer: '0', cash: '90,650.50' };
+    expect(correctionInput(typed)).toEqual({
+      nozzles: [],
+      cardKobo: '475000',
+      transferKobo: '0',
+      declaredCashKobo: '9065050',
+    });
+    expect(() => correctionInput({ ...typed, cash: 'a lot' })).toThrow('the cash in naira');
+  });
+
+  it('SHF-15 says when shifts of the day are still open', () => {
+    expect(html({ openShifts: 2, shifts: [] })).toContain('2 shifts of this day are still open');
+  });
+});

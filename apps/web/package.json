@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@dip-ledger/contracts": "workspace:*",
     "@dip-ledger/domain": "workspace:*",
     "next": "^16.5.1",
     "qrcode": "^1.5.4",

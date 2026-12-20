@@ -3,17 +3,13 @@
 //
 // Each tenant check acts as tenant A (its owner, who holds every permission in A, or A's device) and
 // aims at tenant B's ids. It passes when A gets none of B's data and B's rows are unchanged.
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { hashPin } from '@dip-ledger/db';
+import { STARTER_CATEGORIES } from '@dip-ledger/domain';
 import { withClient } from '@dip-ledger/db/testing';
-import {
-  client,
-  deviceSignIn,
-  leaks,
-  signIn,
-  type ApiClient,
-  type World,
-} from '../support/world.js';
+import { client, deviceSignIn, leaks, type ApiClient, type World } from '../support/world.js';
+import { createForecourt } from './fixtures.js';
 
 export interface TwoTenants {
   app: INestApplication;
@@ -23,6 +19,8 @@ export interface TwoTenants {
   b: World;
   /** A's owner, signed in on the web with A active. */
   ownerA: ApiClient;
+  /** A's station manager, signed in on the web: holds price.station.end, pump.service.set and so on. */
+  managerA: ApiClient;
   /** A's attendant, signed in by PIN on A's device. */
   deviceA: ApiClient;
 }
@@ -89,11 +87,243 @@ async function unchanged(
   return failures;
 }
 
+/** A change of B's, held for B's manager. */
+async function holdForB(env: TwoTenants): Promise<{ id: string; opId: string }> {
+  const opId = `cross-tenant-held-${randomUUID()}`;
+  return withClient(env.adminUrl, async (admin) => {
+    const { rows } = await admin.query<{ id: string }>(
+      `INSERT INTO sync_uploads (tenant_id, device_id, op_id, op, table_name, record_id, payload,
+         client_created_at, created_by, status, code, reason)
+       VALUES ($1, $2, $3, 'PUT', 'probe', $3, '{}', now(), $4, 'held', 'CREATOR_CHANGED', 'x')
+       RETURNING id`,
+      [env.b.tenantId, env.b.device.id, opId, env.b.attendant.userId],
+    );
+    return { id: rows[0]!.id, opId };
+  });
+}
+
+/** DEV-09: neither holder of sync.attention.decide in A finds B's held change, and it stays held. */
+async function decideHeldOfB(env: TwoTenants, decision: 'approve' | 'refuse'): Promise<string[]> {
+  const { id } = await holdForB(env);
+  const what = `POST /sync/attention/:id/${decision}`;
+  return unchanged(
+    env,
+    'SELECT status AS value FROM sync_uploads WHERE id = $1',
+    [id],
+    async () => {
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.managerA]) {
+        const response = await caller.post(`/sync/attention/${id}/${decision}`, {
+          reason: 'Not mine',
+        });
+        if (response.status !== 404) failures.push(`${what}: expected 404, got ${response.status}`);
+        failures.push(...(await refused(response, env.b, what)));
+      }
+      return failures;
+    },
+  );
+}
+
+/** A notification of B's owner, unread (NOT-01). */
+async function notificationOfB({ adminUrl, b }: TwoTenants): Promise<string> {
+  const id = randomUUID();
+  await withClient(adminUrl, (admin) =>
+    admin.query(
+      `INSERT INTO notifications (id, tenant_id, user_id, type, station_id, entity_type, entity_id, params, in_app, dedupe_key)
+       VALUES ($1, $2, $3, 'long_shift', $4, 'shift', $1, $5, true, $6)`,
+      [
+        id,
+        b.tenantId,
+        b.owner.userId,
+        b.stationId,
+        JSON.stringify({ person: b.attendant.name }),
+        `cross-tenant:${id}`,
+      ],
+    ),
+  );
+  return id;
+}
+
+/** A shift of B's whose cash variance waits for a decision (SHF-11). Gives its declaration. */
+async function pendingShiftOfB({ adminUrl, b }: TwoTenants): Promise<string> {
+  const [shiftId, declarationId] = [randomUUID(), randomUUID()];
+  await withClient(adminUrl, async (admin) => {
+    await admin.query(
+      `INSERT INTO shifts (id, tenant_id, station_id, attendant_id, mode, status, opened_at, trading_day, created_by)
+       VALUES ($1, $2, $3, $4, 'totals', 'pending_approval', now(), current_date, $4)`,
+      [shiftId, b.tenantId, b.stationId, b.attendant.userId],
+    );
+    await admin.query(
+      `INSERT INTO shift_closings (id, tenant_id, station_id, shift_id, version, closed_at, expected_sales_kobo, created_by)
+       VALUES ($1, $2, $3, $4, 1, now(), 500000, $5)`,
+      [declarationId, b.tenantId, b.stationId, shiftId, b.attendant.userId],
+    );
+    await admin.query(
+      `INSERT INTO shift_declarations (id, tenant_id, station_id, shift_id, closing_id, attempt, card_kobo, transfer_kobo,
+         expected_sales_kobo, expected_cash_kobo, declared_cash_kobo, variance_kobo, band, declared_at, created_by)
+       VALUES ($1, $2, $3, $4, $1, 1, 0, 0, 500000, 500000, 0, -500000, 'manager', now(), $5)`,
+      [declarationId, b.tenantId, b.stationId, shiftId, b.attendant.userId],
+    );
+  });
+  return declarationId;
+}
+
+/** SHF-17: A's owner finds no shift of B's to reopen or correct, and A's manager may do neither. */
+async function notTheirShift(env: TwoTenants, action: 'reopen' | 'corrections', body: object) {
+  const declarationId = await pendingShiftOfB(env);
+  const what = `POST /shifts/:shiftId/${action}`;
+  const state = `SELECT s.id::text || s.status || (SELECT count(*) FROM shift_closings c WHERE c.shift_id = s.id)
+      || (SELECT count(*) FROM shift_reopenings r WHERE r.shift_id = s.id) AS value
+    FROM shift_declarations d JOIN shifts s ON s.id = d.shift_id WHERE d.id = $1`;
+  return unchanged(env, state, [declarationId], async () => {
+    const shiftId = await withClient(
+      env.adminUrl,
+      async (admin) =>
+        (
+          await admin.query<{ id: string }>(
+            'SELECT shift_id AS id FROM shift_declarations WHERE id = $1',
+            [declarationId],
+          )
+        ).rows[0]!.id,
+    );
+    const failures: string[] = [];
+    for (const [caller, expected] of [
+      [env.ownerA, 404],
+      [env.managerA, 403],
+    ] as const) {
+      const response = await caller.post(`/shifts/${shiftId}/${action}`, body);
+      if (response.status !== expected)
+        failures.push(`${what}: expected ${expected}, got ${response.status}`);
+      failures.push(...(await refused(response, env.b, what)));
+    }
+    return failures;
+  });
+}
+
 const membershipState = `SELECT row_to_json(m)::text AS value FROM (
   SELECT m.deactivated_at, (SELECT json_agg(r ORDER BY r.id) FROM role_assignments r WHERE r.membership_id = m.id) AS roles,
          (SELECT row_to_json(p) FROM staff_pins p WHERE p.membership_id = m.id) AS pin,
          (SELECT json_agg(l ORDER BY l.device_id) FROM pin_lockouts l WHERE l.membership_id = m.id) AS lockouts
   FROM memberships m WHERE m.id = $1) m`;
+
+type Forecourt = Awaited<ReturnType<typeof createForecourt>> & {
+  categoryId: string;
+  fieldId: string;
+  scheduledPriceId: string;
+};
+const forecourts = new WeakMap<TwoTenants, Promise<{ a: Forecourt; b: Forecourt }>>();
+
+/** Each tenant's tank, pump, nozzle, item, category, custom field and station price, made once. */
+function setupOf(env: TwoTenants) {
+  const make = (world: World) =>
+    withClient(env.adminUrl, async (admin) => {
+      const forecourt = await createForecourt(admin, world.tenantId, world.stationId);
+      const named = async (table: string) => {
+        const result = await admin.query<{ id: string }>(
+          `INSERT INTO ${table} (tenant_id, name) VALUES ($1, $2) RETURNING id`,
+          [world.tenantId, `Ref of ${world.name}`],
+        );
+        return result.rows[0]!.id;
+      };
+      for (const [stationId, kobo] of [
+        [null, 90_000],
+        [world.stationId, 95_000],
+      ])
+        await admin.query(
+          `INSERT INTO prices (tenant_id, product_id, station_id, price_kobo, effective_at, set_by)
+           VALUES ($1, $2, $3, $4, now() - interval '1 day', $5)`,
+          [world.tenantId, forecourt.fuelProductId, stationId, kobo, world.owner.userId],
+        );
+      const scheduled = await admin.query<{ id: string }>(
+        `INSERT INTO prices (tenant_id, product_id, station_id, price_kobo, effective_at, set_by)
+         VALUES ($1, $2, $3, 99000, now() + interval '1 day', $4) RETURNING id`,
+        [world.tenantId, forecourt.fuelProductId, world.stationId, world.owner.userId],
+      );
+      return {
+        ...forecourt,
+        scheduledPriceId: scheduled.rows[0]!.id,
+        categoryId: await named('product_categories'),
+        fieldId: await named('product_custom_fields'),
+      };
+    });
+  let made = forecourts.get(env);
+  if (!made) {
+    made = Promise.all([make(env.a), make(env.b)]).then(([a, b]) => ({ a, b }));
+    forecourts.set(env, made);
+  }
+  return made;
+}
+
+/** Everything B has set up, so any change to it shows. */
+const setupState = `SELECT md5(coalesce(string_agg(x, '|' ORDER BY x), '')) AS value FROM (
+  ${[
+    'stations',
+    'tanks',
+    'tank_calibration_rows',
+    'pumps',
+    'pump_service_events',
+    'nozzles',
+    'meter_resets',
+    'products',
+    'product_categories',
+    'product_custom_fields',
+    'product_units',
+    'product_variants',
+    'barcodes',
+    'product_reorder_levels',
+    'prices',
+  ]
+    .map((table) => `SELECT row_to_json(t)::text AS x FROM ${table} t WHERE tenant_id = $1`)
+    .join(' UNION ALL ')}) rows`;
+
+type Aim = { what: string; response: Response };
+/** A's owner aims at B's setup: every attempt is refused and nothing of B changes. */
+function refusesSetup(
+  aims: (env: TwoTenants, a: Forecourt, b: Forecourt) => Promise<Aim[]>,
+): RouteEntry {
+  return {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const { a, b } = await setupOf(env);
+      return unchanged(env, setupState, [env.b.tenantId], async () => {
+        const failures: string[] = [];
+        for (const { what, response } of await aims(env, a, b)) {
+          const text = await response.clone().text();
+          failures.push(...(await refused(response, env.b, what)));
+          if (text.includes(b.tankId) || text.includes(b.itemId))
+            failures.push(`${what}: names B's setup`);
+        }
+        return failures;
+      });
+    },
+  };
+}
+/** A's owner reads or adds in A: it works, names nothing of B and changes nothing of B. */
+function servesOwnSetup(act: (env: TwoTenants, a: Forecourt) => Promise<Response>): RouteEntry {
+  return {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const { a, b } = await setupOf(env);
+      return unchanged(env, setupState, [env.b.tenantId], async () => {
+        const response = await act(env, a);
+        const text = await response.clone().text();
+        const failures = await clean(response, env.b, 'own setup');
+        for (const id of Object.values(b))
+          if (text.includes(id)) failures.push(`response contains B's ${id}`);
+        return failures;
+      });
+    },
+  };
+}
+
+const newStation = {
+  name: 'Added',
+  code: 'ADDED',
+  address: '1 Road',
+  state: 'Lagos',
+  lga: 'Ikeja',
+};
+const csvFile = (text: string) => new TextEncoder().encode(text);
 
 /** Keyed by `METHOD /path`, with Nest's path syntax (`/stations/:id`). */
 export const ROUTES: Record<string, RouteEntry> = {
@@ -575,6 +805,127 @@ export const ROUTES: Record<string, RouteEntry> = {
     },
   },
 
+  'GET /shifts/approvals': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      await pendingShiftOfB(env);
+      return [
+        ...(await clean(await env.ownerA.get('/shifts/approvals'), env.b, 'GET /shifts/approvals')),
+        ...(await clean(
+          await env.managerA.get('/shifts/approvals'),
+          env.b,
+          'GET /shifts/approvals (mgr)',
+        )),
+      ];
+    },
+  },
+
+  'POST /shifts/approvals/:declarationId/decision': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const id = await pendingShiftOfB(env);
+      const what = 'POST /shifts/approvals/:declarationId/decision';
+      return unchanged(
+        env,
+        `SELECT s.status || (SELECT count(*) FROM shift_decisions) AS value
+         FROM shift_declarations d JOIN shifts s ON s.id = d.shift_id WHERE d.id = $1`,
+        [id],
+        async () => {
+          const failures: string[] = [];
+          for (const caller of [env.ownerA, env.managerA]) {
+            const response = await caller.post(`/shifts/approvals/${id}/decision`, {
+              decision: 'approve',
+              comment: 'Not mine',
+            });
+            if (response.status !== 404)
+              failures.push(`${what}: expected 404, got ${response.status}`);
+            failures.push(...(await refused(response, env.b, what)));
+          }
+          return failures;
+        },
+      );
+    },
+  },
+
+  'POST /shifts/:shiftId/reopen': {
+    access: 'tenant',
+    crossTenant: (env) => notTheirShift(env, 'reopen', { reason: 'Not mine' }),
+  },
+
+  'POST /shifts/:shiftId/corrections': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      notTheirShift(env, 'corrections', {
+        nozzles: [{ nozzleId: randomUUID(), openingMeter: '1', closingMeter: '2' }],
+        cardKobo: '0',
+        transferKobo: '0',
+        declaredCashKobo: '0',
+      }),
+  },
+
+  'GET /shifts/reports': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      await pendingShiftOfB(env);
+      const failures: string[] = [];
+      const today = new Date().toISOString().slice(0, 10);
+      for (const caller of [env.ownerA, env.managerA]) {
+        const what = 'GET /shifts/reports';
+        const response = await caller.get(
+          `/shifts/reports?stationId=${env.b.stationId}&tradingDay=${today}`,
+        );
+        if (response.status !== 404) failures.push(`${what}: expected 404, got ${response.status}`);
+        failures.push(...(await refused(response, env.b, what)));
+      }
+      return failures;
+    },
+  },
+
+  'POST /shifts/terminal-totals': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const declarationId = await pendingShiftOfB(env);
+      const what = 'POST /shifts/terminal-totals';
+      return unchanged(
+        env,
+        `SELECT (SELECT shift_id FROM shift_declarations WHERE id = $1)::text
+           || (SELECT count(*) FROM terminal_totals) AS value`,
+        [declarationId],
+        async () => {
+          const failures: string[] = [];
+          const [shift] = await withClient(
+            env.adminUrl,
+            async (admin) =>
+              (
+                await admin.query<{ id: string }>(
+                  'SELECT shift_id AS id FROM shift_declarations WHERE id = $1',
+                  [declarationId],
+                )
+              ).rows,
+          );
+          for (const caller of [env.ownerA, env.managerA])
+            for (const [stationId, shiftId] of [
+              [env.b.stationId, null],
+              [env.b.stationId, shift!.id],
+              [env.a.stationId, shift!.id],
+            ] as const) {
+              const response = await caller.post('/shifts/terminal-totals', {
+                stationId,
+                shiftId,
+                tradingDay: '2026-12-19',
+                label: 'POS 1',
+                totalKobo: '100',
+              });
+              if (response.status !== 404 && response.status !== 403)
+                failures.push(`${what}: expected 403 or 404, got ${response.status}`);
+              failures.push(...(await refused(response, env.b, what)));
+            }
+          return failures;
+        },
+      );
+    },
+  },
+
   'GET /sync/attention': {
     access: 'tenant',
     // B has a refused upload; neither of A's sync.attention.view holders (the owner company-wide,
@@ -594,11 +945,37 @@ export const ROUTES: Record<string, RouteEntry> = {
           ],
         ),
       );
-      const managerA = await signIn(env.baseUrl, env.a.manager.email, env.a.tenantId);
       return [
         ...(await clean(await env.ownerA.get('/sync/attention'), env.b, 'GET /sync/attention')),
-        ...(await clean(await managerA.get('/sync/attention'), env.b, 'GET /sync/attention (mgr)')),
+        ...(await clean(
+          await env.managerA.get('/sync/attention'),
+          env.b,
+          'GET /sync/attention (mgr)',
+        )),
       ];
+    },
+  },
+
+  'POST /sync/attention/:id/approve': {
+    access: 'tenant',
+    crossTenant: (env) => decideHeldOfB(env, 'approve'),
+  },
+
+  'POST /sync/attention/:id/refuse': {
+    access: 'tenant',
+    crossTenant: (env) => decideHeldOfB(env, 'refuse'),
+  },
+
+  'POST /sync/decisions': {
+    access: 'tenant',
+    // A's device asks about B's change by its exact opId and is told nothing.
+    crossTenant: async (env) => {
+      const { opId } = await holdForB(env);
+      const response = await env.deviceA.post('/sync/decisions', { opIds: [opId] });
+      const text = await response.text();
+      return text === '{"decisions":[]}' && response.status === 200
+        ? []
+        : [`POST /sync/decisions: ${response.status} ${text.slice(0, 200)}`];
     },
   },
 
@@ -651,4 +1028,390 @@ export const ROUTES: Record<string, RouteEntry> = {
         },
       ),
   },
+
+  // SET-01 to SET-14.
+  'GET /stations/details': servesOwnSetup((env) => env.ownerA.get('/stations/details')),
+  'GET /stations/:id': refusesSetup(async (env) => [
+    { what: "B's station", response: await env.ownerA.get(`/stations/${env.b.stationId}`) },
+  ]),
+  'POST /stations': servesOwnSetup((env) => env.ownerA.post('/stations', newStation)),
+  'PATCH /stations/:id': refusesSetup(async (env) => [
+    {
+      what: "rename B's station",
+      response: await env.ownerA.patch(`/stations/${env.b.stationId}`, { name: 'Taken' }),
+    },
+  ]),
+  'POST /stations/:id/tanks': refusesSetup(async (env, a, b) => [
+    {
+      what: "a tank at B's station",
+      response: await env.ownerA.post(`/stations/${env.b.stationId}/tanks`, {
+        name: 'T',
+        productId: a.fuelProductId,
+        capacityMilli: '1000',
+      }),
+    },
+    {
+      what: "a tank of B's product",
+      response: await env.ownerA.post(`/stations/${env.a.stationId}/tanks`, {
+        name: 'T',
+        productId: b.fuelProductId,
+        capacityMilli: '1000',
+      }),
+    },
+  ]),
+  'POST /stations/:id/pumps': refusesSetup(async (env, a, b) => [
+    {
+      what: "a pump at B's station",
+      response: await env.ownerA.post(`/stations/${env.b.stationId}/pumps`, {
+        name: 'P',
+        nozzles: [{ name: 'N', tankId: a.tankId, startingMeter: '0' }],
+      }),
+    },
+    {
+      what: "a pump on B's tank",
+      response: await env.ownerA.post(`/stations/${env.a.stationId}/pumps`, {
+        name: 'P',
+        nozzles: [{ name: 'N', tankId: b.tankId, startingMeter: '0' }],
+      }),
+    },
+  ]),
+  'PATCH /tanks/:id': refusesSetup(async (env, _a, b) => [
+    { what: "B's tank", response: await env.ownerA.patch(`/tanks/${b.tankId}`, { name: 'X' }) },
+  ]),
+  'PUT /tanks/:id/calibration': refusesSetup(async (env, _a, b) => [
+    {
+      what: "B's chart",
+      response: await env.ownerA.request('PUT', `/tanks/${b.tankId}/calibration`, {
+        rows: [
+          { dipMm: 0, volumeMilli: '0' },
+          { dipMm: 10, volumeMilli: '1000' },
+        ],
+      }),
+    },
+  ]),
+  'PATCH /pumps/:id': refusesSetup(async (env, _a, b) => [
+    { what: "B's pump", response: await env.ownerA.patch(`/pumps/${b.pumpId}`, { name: 'X' }) },
+  ]),
+  'POST /pumps/:id/service': refusesSetup(async (env, _a, b) => [
+    {
+      what: "B's pump out of service",
+      response: await env.ownerA.post(`/pumps/${b.pumpId}/service`, {
+        outOfService: true,
+        reason: 'x',
+      }),
+    },
+    {
+      what: "B's pump out of service, by A's manager",
+      response: await env.managerA.post(`/pumps/${b.pumpId}/service`, {
+        outOfService: true,
+        reason: 'x',
+      }),
+    },
+  ]),
+  'POST /pumps/:id/nozzles': refusesSetup(async (env, a, b) => [
+    {
+      what: "a nozzle on B's pump",
+      response: await env.ownerA.post(`/pumps/${b.pumpId}/nozzles`, {
+        name: 'N',
+        tankId: a.tankId,
+        startingMeter: '0',
+      }),
+    },
+    {
+      what: "a nozzle on B's tank",
+      response: await env.ownerA.post(`/pumps/${a.pumpId}/nozzles`, {
+        name: 'N',
+        tankId: b.tankId,
+        startingMeter: '0',
+      }),
+    },
+  ]),
+  'PATCH /nozzles/:id': refusesSetup(async (env, a, b) => [
+    {
+      what: "B's nozzle",
+      response: await env.ownerA.patch(`/nozzles/${b.nozzleId}`, { name: 'X' }),
+    },
+    {
+      what: "A's nozzle onto B's tank",
+      response: await env.ownerA.patch(`/nozzles/${a.nozzleId}`, { tankId: b.tankId }),
+    },
+  ]),
+  'GET /nozzles/:id/meter-resets': refusesSetup(async (env, _a, b) => [
+    {
+      what: "B's meter resets",
+      response: await env.ownerA.get(`/nozzles/${b.nozzleId}/meter-resets`),
+    },
+  ]),
+  'POST /nozzles/:id/meter-resets': refusesSetup(async (env, _a, b) => [
+    {
+      what: "reset B's meter",
+      response: await env.ownerA.post(`/nozzles/${b.nozzleId}/meter-resets`, {
+        oldFinal: '200',
+        newStart: '0',
+        reason: 'x',
+      }),
+    },
+  ]),
+  'POST /meter-resets/photo-upload': servesOwnSetup((env) =>
+    env.ownerA.post('/meter-resets/photo-upload', { contentType: 'image/png' }),
+  ),
+  'GET /products': servesOwnSetup((env) => env.ownerA.get('/products')),
+  'POST /products': servesOwnSetup((env) =>
+    env.ownerA.post('/products', { name: 'CNG', unit: 'scm' }),
+  ),
+  'PATCH /products/:id': refusesSetup(async (env, _a, b) => [
+    {
+      what: "B's fuel product",
+      response: await env.ownerA.patch(`/products/${b.fuelProductId}`, { name: 'X' }),
+    },
+  ]),
+  'GET /catalogue': servesOwnSetup((env) => env.ownerA.get('/catalogue?limit=200')),
+  'GET /catalogue/options': servesOwnSetup((env) => env.ownerA.get('/catalogue/options')),
+  'POST /catalogue/categories': servesOwnSetup((env) =>
+    env.ownerA.post('/catalogue/categories', { name: `Ref of ${env.a.name} too` }),
+  ),
+  'POST /catalogue/categories/starter': servesOwnSetup((env) =>
+    env.ownerA.post('/catalogue/categories/starter', { keys: [STARTER_CATEGORIES[0]!.key] }),
+  ),
+  'PATCH /catalogue/categories/:id': refusesSetup(async (env, _a, b) => [
+    {
+      what: "B's category",
+      response: await env.ownerA.patch(`/catalogue/categories/${b.categoryId}`, { name: 'X' }),
+    },
+  ]),
+  'POST /catalogue/custom-fields': servesOwnSetup((env) =>
+    env.ownerA.post('/catalogue/custom-fields', { name: 'Shelf' }),
+  ),
+  'PATCH /catalogue/custom-fields/:id': refusesSetup(async (env, _a, b) => [
+    {
+      what: "B's custom field",
+      response: await env.ownerA.patch(`/catalogue/custom-fields/${b.fieldId}`, { name: 'X' }),
+    },
+  ]),
+  'GET /catalogue/import/template': servesOwnSetup((env) =>
+    env.ownerA.get('/catalogue/import/template'),
+  ),
+  'POST /catalogue/import/check': servesOwnSetup((env) =>
+    env.ownerA.upload('/catalogue/import/check', csvFile('Name,Base unit\nWater,bottle\n')),
+  ),
+  'POST /catalogue/import': servesOwnSetup((env) =>
+    env.ownerA.upload('/catalogue/import', csvFile('Name,Base unit\nImported water,bottle\n')),
+  ),
+  'GET /catalogue/:id': refusesSetup(async (env, _a, b) => [
+    { what: "B's item", response: await env.ownerA.get(`/catalogue/${b.itemId}`) },
+  ]),
+  'POST /catalogue': refusesSetup(async (env, _a, b) => [
+    {
+      what: "an item in B's category",
+      response: await env.ownerA.post('/catalogue', {
+        name: 'Mine',
+        unit: 'piece',
+        categoryId: b.categoryId,
+      }),
+    },
+    {
+      what: "an item with B's custom field",
+      response: await env.ownerA.post('/catalogue', {
+        name: 'Mine',
+        unit: 'piece',
+        customFields: { [b.fieldId]: 'x' },
+      }),
+    },
+    {
+      what: "a reorder level at B's station",
+      response: await env.ownerA.post('/catalogue', {
+        name: 'Mine',
+        unit: 'piece',
+        reorderLevels: [{ stationId: env.b.stationId, levelMilli: '1000' }],
+      }),
+    },
+  ]),
+  'PATCH /catalogue/:id': refusesSetup(async (env, _a, b) => [
+    { what: "B's item", response: await env.ownerA.patch(`/catalogue/${b.itemId}`, { name: 'X' }) },
+  ]),
+  'GET /prices': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const { b } = await setupOf(env);
+      const own = await env.ownerA.get('/prices');
+      const text = await own.clone().text();
+      return [
+        ...(await clean(own, env.b, 'GET /prices')),
+        ...(text.includes(b.fuelProductId) ? ["GET /prices names B's product"] : []),
+        ...(await refused(
+          await env.ownerA.get(`/prices?productId=${b.fuelProductId}`),
+          env.b,
+          "prices of B's product",
+        )),
+      ];
+    },
+  },
+  'POST /prices': refusesSetup(async (env, a, b) => [
+    {
+      what: "a price for B's product",
+      response: await env.ownerA.post('/prices', {
+        productId: b.fuelProductId,
+        stationIds: null,
+        priceKobo: '100',
+      }),
+    },
+    {
+      what: "a price at B's station",
+      response: await env.ownerA.post('/prices', {
+        productId: a.fuelProductId,
+        stationIds: [env.a.stationId, env.b.stationId],
+        priceKobo: '100',
+      }),
+    },
+  ]),
+  'POST /prices/:id/cancel': refusesSetup(async (env, _a, b) => [
+    {
+      what: "cancel B's scheduled price",
+      response: await env.ownerA.post(`/prices/${b.scheduledPriceId}/cancel`, {}),
+    },
+  ]),
+  'POST /prices/return-to-company': refusesSetup(async (env, a, b) => [
+    {
+      what: "end B's station price",
+      response: await env.ownerA.post('/prices/return-to-company', {
+        productId: b.fuelProductId,
+        stationId: env.b.stationId,
+      }),
+    },
+    {
+      what: "end a price at B's station",
+      response: await env.ownerA.post('/prices/return-to-company', {
+        productId: a.fuelProductId,
+        stationId: env.b.stationId,
+      }),
+    },
+    {
+      what: "end B's station price, by A's manager",
+      response: await env.managerA.post('/prices/return-to-company', {
+        productId: b.fuelProductId,
+        stationId: env.b.stationId,
+      }),
+    },
+  ]),
+  'GET /prices/history': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const { b } = await setupOf(env);
+      return [
+        ...(await clean(await env.ownerA.get('/prices/history'), env.b, 'history')),
+        ...(await clean(await env.ownerA.get('/prices/history?format=csv'), env.b, 'history CSV')),
+        ...(await noLeak(
+          await env.ownerA.get(`/prices/history?stationId=${env.b.stationId}`),
+          env.b,
+          "history of B's station",
+        )),
+        ...(await noLeak(
+          await env.ownerA.get(`/prices/history?productId=${b.fuelProductId}`),
+          env.b,
+          "history of B's product",
+        )),
+      ];
+    },
+  },
+  'GET /notifications': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const id = await notificationOfB(env);
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.deviceA]) {
+        const response = await caller.get('/notifications');
+        if ((await response.clone().text()).includes(id)) failures.push('inbox names B’s');
+        failures.push(...(await clean(response, env.b, 'GET /notifications')));
+      }
+      return failures;
+    },
+  },
+  'POST /notifications/read': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const id = await notificationOfB(env);
+      return unchanged(
+        env,
+        'SELECT count(*) AS value FROM notification_reads WHERE notification_id = $1',
+        [id],
+        async () =>
+          refused(
+            await env.ownerA.post('/notifications/read', { ids: [id] }),
+            env.b,
+            'read B’s notification',
+          ),
+      );
+    },
+  },
+  'GET /notifications/preferences': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/notifications/preferences'), env.b, 'preferences'),
+  },
+  // Names no one: it is always the caller's own choice. B's stay as they were.
+  'PUT /notifications/preferences': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT count(*) AS value FROM notification_preferences WHERE tenant_id = $1',
+        [env.b.tenantId],
+        async () =>
+          clean(
+            await env.ownerA.request('PUT', '/notifications/preferences', {
+              type: 'long_shift',
+              channel: 'email',
+              enabled: true,
+            }),
+            env.b,
+            'own preference',
+          ),
+      ),
+  },
+  'GET /notifications/push': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/notifications/push'), env.b, 'push settings'),
+  },
+  // A browser B's owner uses, now turned on by A's: B's stays B's, and only B's own alerts go to it.
+  'POST /notifications/push': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      withPushOfB(env, async (browser) =>
+        clean(await env.ownerA.post('/notifications/push', browser), env.b, 'push on'),
+      ),
+  },
+  'POST /notifications/push/off': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      withPushOfB(env, async ({ endpoint }) =>
+        clean(await env.ownerA.post('/notifications/push/off', { endpoint }), env.b, 'push off'),
+      ),
+  },
 };
+
+/** Runs it with the address of a browser B's owner gets push messages in, which must stay as it was. */
+async function withPushOfB(
+  env: TwoTenants,
+  run: (browser: {
+    kind: 'browser';
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+  }) => Promise<string[]>,
+): Promise<string[]> {
+  const endpoint = `https://fcm.googleapis.com/fcm/send/${randomUUID()}`;
+  const keys = { p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) };
+  await withClient(env.adminUrl, (admin) =>
+    admin.query(
+      `INSERT INTO push_tokens (tenant_id, user_id, kind, token, p256dh, auth, session_id)
+       VALUES ($1, $2, 'web', $3, $4, $5, gen_random_uuid())`,
+      [env.b.tenantId, env.b.owner.userId, endpoint, keys.p256dh, keys.auth],
+    ),
+  );
+  return unchanged(
+    env,
+    'SELECT row_to_json(p)::text AS value FROM push_tokens p WHERE tenant_id = $1 AND token = $2',
+    [env.b.tenantId, endpoint],
+    () => run({ kind: 'browser', endpoint, keys }),
+  );
+}

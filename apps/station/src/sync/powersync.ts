@@ -6,28 +6,78 @@ import {
   type AbstractPowerSyncDatabase,
   type PowerSyncBackendConnector,
 } from '@powersync/react-native';
-import type { RegisteredDevice } from '@dip-ledger/contracts';
-import { correctedTime } from '@dip-ledger/domain';
+import {
+  CREATOR_CHANGED,
+  FROM_REVOKED_DEVICE,
+  type RegisteredDevice,
+  type SyncUploadResponse,
+} from '@dip-ledger/contracts';
+import {
+  appVersionSupported,
+  correctedTime,
+  DEFAULT_TRADING_DAY_START,
+  DEFAULT_VARIANCE_THRESHOLDS,
+} from '@dip-ledger/domain';
 import type { StaffSession, StationApi } from '../api';
-import { NetworkError } from '../api';
+import { NetworkError, updateRequiredBy } from '../api';
+import { APP_VERSION } from '../app-version';
 import type { LocalSync, SyncSnapshot } from './local-sync';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
+import { readDeviceStatus } from './device-status';
 import { newId } from './ids';
+import { inboxItems, type NotificationRow } from './notifications';
+import { UploadBatch } from './upload-batch';
+import { renewUploadTarget } from './upload-target';
 import { inOrder } from './in-order';
+import {
+  fuelPrices,
+  pumpStates,
+  type NozzleRow,
+  type PriceRow,
+  type ProductRow,
+  type PumpEventRow,
+  type PumpRow,
+} from './station-setup';
+import {
+  reportStates,
+  terminalStates,
+  type SegmentRow,
+  type SyncedClosingRow,
+  type TerminalRow,
+} from './reports';
+import {
+  knownShifts,
+  nozzleStates,
+  workingShifts,
+  type PumpTestRow,
+  type ReadingRow,
+  type ResetRow,
+  type ClosingRow,
+  type CountRow,
+  type DecisionRow,
+  type RecordingMode,
+  type SaleRow,
+  type ShiftNozzleLink,
+  type ShiftNozzleRow,
+  type ShiftRow,
+  type VoidRow,
+} from './shifts';
 import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-now';
 import {
   attentionFrom,
   insertStatement,
   newMetadata,
+  settleHeld,
   toUploadEntries,
+  withFirstOutcome,
   type AttentionItem,
   type QueuedChange,
 } from './outbox';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
 // mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is
-// listed in both. Tables the app writes are added with their module (P1.3 shifts, SET); each sets
+// listed in both. Tables the app writes are added with their module; each sets
 // trackMetadata so a change carries who made it and when.
 
 const tenants = new Table({
@@ -37,15 +87,348 @@ const tenants = new Table({
   currency_display: column.text,
   receipt_footer: column.text,
   device_idle_minutes: column.integer,
+  variance_tier1_kobo: column.integer,
+  variance_tier2_kobo: column.integer,
 });
 
 const stations = new Table({
   tenant_id: column.text,
   name: column.text,
+  recording_mode: column.text,
   archived_at: column.text,
 });
 
-/** DEV-09: changes the server refused. Local only: never uploaded, cleared by a wipe. */
+/** PLT-10: people deactivated in the business; they may not sign in here offline. */
+const deactivated_staff = new Table(
+  { tenant_id: column.text, user_id: column.text },
+  { indexes: { user: ['user_id'] } },
+);
+
+// SET-01 to SET-13: station setup, the catalogue and prices. Amounts are read back as text, so they
+// never pass through a floating-point number (BR-NUM-01).
+const tanks = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  product_id: column.text,
+  name: column.text,
+  capacity_milli: column.integer,
+  low_level_milli: column.integer,
+  low_level_percent: column.integer,
+  dead_stock_milli: column.integer,
+  archived_at: column.text,
+});
+const tank_calibration_rows = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    tank_id: column.text,
+    dip_mm: column.integer,
+    volume_milli: column.integer,
+  },
+  { indexes: { tank: ['tank_id', 'dip_mm'] } },
+);
+const pumps = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  name: column.text,
+  out_of_service_at: column.text,
+  out_of_service_reason: column.text,
+  service_changed_at: column.text,
+  archived_at: column.text,
+});
+const nozzles = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  pump_id: column.text,
+  tank_id: column.text,
+  name: column.text,
+  meter_reading: column.text,
+  archived_at: column.text,
+});
+const products = new Table(
+  {
+    tenant_id: column.text,
+    kind: column.text,
+    name: column.text,
+    unit: column.text,
+    preset_key: column.text,
+    category_id: column.text,
+    brand: column.text,
+    sku: column.text,
+    vat_status: column.text,
+    track_expiry: column.integer,
+    archived_at: column.text,
+  },
+  { indexes: { kind: ['kind'] } },
+);
+const product_units = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    name: column.text,
+    factor_milli: column.integer,
+    archived_at: column.text,
+  },
+  { indexes: { product: ['product_id'] } },
+);
+const product_variants = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    size: column.text,
+    grade: column.text,
+    colour: column.text,
+    archived_at: column.text,
+  },
+  { indexes: { product: ['product_id'] } },
+);
+const barcodes = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    code: column.text,
+  },
+  { indexes: { code: ['code'] } },
+);
+const product_categories = new Table({
+  tenant_id: column.text,
+  name: column.text,
+  archived_at: column.text,
+});
+const product_reorder_levels = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  product_id: column.text,
+  level_milli: column.integer,
+});
+const prices = new Table(
+  {
+    tenant_id: column.text,
+    product_id: column.text,
+    unit_id: column.text,
+    station_id: column.text,
+    price_kobo: column.integer,
+    effective_at: column.text,
+    ends_at: column.text,
+  },
+  { indexes: { product: ['product_id'] } },
+);
+
+/** SET-06: written here and uploaded, never synced down: the server's answer is on the pump. */
+const pump_service_events = new Table(
+  { pump_id: column.text, out_of_service: column.integer, reason: column.text },
+  { trackMetadata: true },
+);
+
+// SHF-01 to SHF-06: the station's open shifts. Written here, uploaded, and replaced by the server's copy
+// when it comes down; a closed shift leaves the device. Amounts and quantities are kept as text.
+const shifts = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    attendant_id: column.text,
+    mode: column.text,
+    status: column.text,
+    opened_at: column.text,
+    trading_day: column.text,
+    /** Uploaded with the shift, as JSON. Never synced down: the server's copy is `shift_nozzles`. */
+    nozzles: column.text,
+  },
+  { trackMetadata: true },
+);
+const shift_nozzles = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    nozzle_id: column.text,
+    product_id: column.text,
+    opening_meter: column.text,
+  },
+  { indexes: { shift: ['shift_id'] } },
+);
+const fuel_sales = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    nozzle_id: column.text,
+    product_id: column.text,
+    entered_as: column.text,
+    quantity_milli: column.text,
+    unit_price_kobo: column.text,
+    amount_kobo: column.text,
+    method: column.text,
+    reference: column.text,
+    sold_at: column.text,
+  },
+  { indexes: { shift: ['shift_id'] }, trackMetadata: true },
+);
+const fuel_sale_voids = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    sale_id: column.text,
+    reason: column.text,
+    note: column.text,
+    approved_by: column.text,
+    voided_at: column.text,
+  },
+  { indexes: { sale: ['sale_id'] }, trackMetadata: true },
+);
+
+// BR-SHF-05, SHF-08: the meters at a price change, and pump tests. Entered here and by others at the station.
+const shift_price_readings = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    nozzle_id: column.text,
+    effective_at: column.text,
+    meter: column.text,
+    read_at: column.text,
+  },
+  { trackMetadata: true },
+);
+const pump_tests = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    nozzle_id: column.text,
+    dispensed_milli: column.text,
+    returned_milli: column.text,
+    witness: column.text,
+    reverses_id: column.text,
+    /** Uploaded with an entry that takes a test back; never synced down. */
+    reason: column.text,
+    tested_at: column.text,
+  },
+  { trackMetadata: true },
+);
+/** SET-05: meters replaced in the back office, for nozzles in an open shift. */
+const meter_resets = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  nozzle_id: column.text,
+  old_final: column.text,
+  new_start: column.text,
+  created_at: column.text,
+});
+
+/** SHF-10: a count of the cash. The money is text; what only the server needs is uploaded with it. */
+const COUNT_COLUMNS = {
+  shift_id: column.text,
+  cash_count: column.text,
+  card_kobo: column.text,
+  transfer_kobo: column.text,
+  expected_sales_kobo: column.text,
+  expected_cash_kobo: column.text,
+  declared_cash_kobo: column.text,
+  variance_kobo: column.text,
+  band: column.text,
+  declared_at: column.text,
+  created_by: column.text,
+};
+/**
+ * SHF-09: a closing. Written here with the count and `nozzles`; the server's copy (SHF-15) replaces that with
+ * the columns below, and its figures are in shift_closing_segments.
+ */
+const shift_closings = new Table(
+  {
+    ...COUNT_COLUMNS,
+    nozzles: column.text,
+    tenant_id: column.text,
+    station_id: column.text,
+    version: column.integer,
+    closed_at: column.text,
+    late_price_reading: column.integer,
+  },
+  { trackMetadata: true },
+);
+/** SHF-15: what each nozzle sold at each price, as the server worked it out. */
+const shift_closing_segments = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  shift_id: column.text,
+  closing_id: column.text,
+  nozzle_id: column.text,
+  segment: column.integer,
+  price_kobo: column.text,
+  opening_meter: column.text,
+  end_meter: column.text,
+  returned_milli: column.text,
+  sold_milli: column.text,
+  value_kobo: column.text,
+  estimated: column.integer,
+});
+/** SHF-13: a card terminal's end-of-day total. */
+const terminal_totals = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    trading_day: column.text,
+    shift_id: column.text,
+    label: column.text,
+    total_kobo: column.text,
+    entered_at: column.text,
+  },
+  { trackMetadata: true },
+);
+const shift_declarations = new Table(
+  {
+    ...COUNT_COLUMNS,
+    tenant_id: column.text,
+    station_id: column.text,
+    closing_id: column.text,
+    attempt: column.integer,
+  },
+  { trackMetadata: true },
+);
+const shift_decisions = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    declaration_id: column.text,
+    decision: column.text,
+    comment: column.text,
+    decided_by_name: column.text,
+    decided_at: column.text,
+  },
+  { trackMetadata: true },
+);
+/** SHF-01: who a manager can open a shift for. */
+const station_attendants = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  user_id: column.text,
+  name: column.text,
+});
+
+// NOT-01: the inbox of the person signed in, and what they read here or elsewhere.
+const notifications = new Table({
+  tenant_id: column.text,
+  user_id: column.text,
+  type: column.text,
+  station_id: column.text,
+  entity_type: column.text,
+  entity_id: column.text,
+  params: column.text,
+  created_at: column.text,
+});
+const notification_reads = new Table(
+  {
+    tenant_id: column.text,
+    user_id: column.text,
+    notification_id: column.text,
+    read_at: column.text,
+  },
+  { indexes: { notification: ['notification_id'] }, trackMetadata: true },
+);
+
+/** DEV-09: changes the server refused or held. Local only: never uploaded, cleared by a wipe. */
 const needs_attention = new Table(
   {
     op_id: column.text,
@@ -66,19 +449,92 @@ const device_clock = new Table(
   { localOnly: true },
 );
 
-export const schema = new Schema({ tenants, stations, needs_attention, device_clock });
+export const schema = new Schema({
+  tenants,
+  stations,
+  deactivated_staff,
+  tanks,
+  tank_calibration_rows,
+  pumps,
+  nozzles,
+  products,
+  product_units,
+  product_variants,
+  barcodes,
+  product_categories,
+  product_reorder_levels,
+  prices,
+  pump_service_events,
+  shifts,
+  shift_nozzles,
+  fuel_sales,
+  fuel_sale_voids,
+  shift_price_readings,
+  pump_tests,
+  meter_resets,
+  shift_closings,
+  shift_closing_segments,
+  shift_declarations,
+  shift_decisions,
+  terminal_totals,
+  station_attendants,
+  notifications,
+  notification_reads,
+  needs_attention,
+  device_clock,
+});
 
 const CLOCK_ROW = 'clock';
 
-/** Tables the app may write, and their columns (checked by insertStatement). None until P1.3. */
-const WRITABLE: Record<string, readonly string[]> = {};
+/** Tables the app may write, and their columns (checked by insertStatement). */
+const WRITABLE: Record<string, readonly string[]> = {
+  pump_service_events: ['pump_id', 'out_of_service', 'reason'],
+  shifts: ['attendant_id', 'mode', 'status', 'opened_at', 'nozzles'],
+  fuel_sales: [
+    'shift_id',
+    'nozzle_id',
+    'product_id',
+    'entered_as',
+    'quantity_milli',
+    'unit_price_kobo',
+    'amount_kobo',
+    'method',
+    'reference',
+    'sold_at',
+  ],
+  fuel_sale_voids: ['sale_id', 'reason', 'note', 'approved_by', 'voided_at'],
+  shift_price_readings: ['shift_id', 'nozzle_id', 'effective_at', 'meter', 'read_at'],
+  pump_tests: [
+    'shift_id',
+    'nozzle_id',
+    'dispensed_milli',
+    'returned_milli',
+    'witness',
+    'reverses_id',
+    'reason',
+    'tested_at',
+  ],
+  shift_closings: [...Object.keys(COUNT_COLUMNS), 'nozzles'],
+  shift_declarations: Object.keys(COUNT_COLUMNS),
+  shift_decisions: ['shift_id', 'declaration_id', 'decision', 'comment'],
+  terminal_totals: ['shift_id', 'trading_day', 'label', 'total_kobo', 'entered_at'],
+  notification_reads: ['notification_id'],
+};
 
-const BATCH = 100;
+const batchSize = new UploadBatch();
+
+/** Changes not uploaded yet. */
+async function countPending(db: AbstractPowerSyncDatabase): Promise<number> {
+  const [row] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
+  return row?.n ?? 0;
+}
 
 async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionItem[]) {
   if (items.length === 0) return;
   await db.writeTransaction(async (tx) => {
     for (const item of items) {
+      // Kept once, also when the app stopped between this and marking the batch done.
+      await tx.execute('DELETE FROM needs_attention WHERE op_id = ?', [item.opId]);
       await tx.execute(
         `INSERT INTO needs_attention (id, op_id, table_name, record_id, code, reason, created_at, created_by, data)
          VALUES (uuid(), ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -98,6 +554,35 @@ async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionI
 }
 
 /**
+ * DEV-09: asks what managers decided about the changes held here, and updates the device's list.
+ * Asked at every sync token, so at each connect and every few minutes while online.
+ */
+async function refreshHeld(db: AbstractPowerSyncDatabase, api: StationApi, token: string) {
+  const held = await db.getAll<{ op_id: string }>(
+    'SELECT op_id FROM needs_attention WHERE code IN (?, ?) ORDER BY created_at LIMIT 500',
+    [CREATOR_CHANGED, FROM_REVOKED_DEVICE],
+  );
+  if (held.length === 0) return;
+  const answer = await api.syncDecisions(
+    token,
+    held.map((row) => row.op_id),
+  );
+  const { approved, refused } = settleHeld(answer.decisions);
+  await db.writeTransaction(async (tx) => {
+    for (const opId of approved) {
+      await tx.execute('DELETE FROM needs_attention WHERE op_id = ?', [opId]);
+    }
+    for (const item of refused) {
+      await tx.execute('UPDATE needs_attention SET code = ?, reason = ? WHERE op_id = ?', [
+        item.code,
+        item.reason,
+        item.opId,
+      ]);
+    }
+  });
+}
+
+/**
  * Uploads every queued change once. A refused change goes to "needs attention" before the batch is
  * marked done, so nothing is dropped (offline rule 6). A network failure throws and PowerSync
  * retries; the server makes the retry a no-op for changes it already has (DEV-05).
@@ -109,14 +594,31 @@ async function uploadQueue(
   fallbackCreator: string,
 ): Promise<{ deviceRevoked: boolean }> {
   for (;;) {
-    const batch = await db.getCrudBatch(BATCH);
+    const batch = await db.getCrudBatch(batchSize.size);
     if (!batch) return { deviceRevoked: false };
     const entries = toUploadEntries(
       batch.crud as unknown as QueuedChange[],
       fallbackCreator,
       new Date(),
     );
-    const response = await api.syncUpload(auth, entries);
+    // DEV-10: the server shows the manager what is left after this batch.
+    const left = Math.max(0, (await countPending(db)) - entries.length);
+    let response: SyncUploadResponse;
+    try {
+      response = await api.syncUpload(auth, entries, await readDeviceStatus(left));
+    } catch (error) {
+      batchSize.failed(error);
+      throw error;
+    }
+    batchSize.succeeded();
+    const repeated = response.results.filter((result) => result.status === 'duplicate');
+    if ('token' in auth && repeated.length > 0) {
+      const { decisions } = await api.syncDecisions(
+        auth.token,
+        repeated.map((result) => result.opId),
+      );
+      response = withFirstOutcome(response, decisions);
+    }
     await keepForAttention(db, attentionFrom(entries, response));
     await batch.complete();
     if (response.deviceRevoked) return { deviceRevoked: true };
@@ -128,6 +630,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   let session: StaffSession | null = null;
   /** DEV-04: the last known clock offset; undefined until read from the local table. */
   let offsetMs: number | null | undefined;
+  /** DEV-12: the minimum app version when this build is older. Worked out again at every token. */
+  let updateRequired: string | null = null;
   const knownOffset = async (): Promise<number | null> => {
     if (offsetMs === undefined) {
       const row = await db.getOptional<{ offset_ms: number }>(
@@ -142,8 +646,16 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   const connector: PowerSyncBackendConnector = {
     async fetchCredentials() {
       if (!session) return null;
-      const { token, clockOffsetMs } = await fetchTokenAndClock(api, session.token);
+      const sessionToken = session.token;
+      const { token, clockOffsetMs } = await fetchTokenAndClock(
+        api,
+        sessionToken,
+        await readDeviceStatus(await countPending(db)),
+      );
       offsetMs = clockOffsetMs;
+      updateRequired = appVersionSupported(APP_VERSION, token.minimumAppVersion)
+        ? null
+        : token.minimumAppVersion;
       // Local-only tables are views with triggers: replace the row by deleting it first.
       await db.writeTransaction(async (tx) => {
         await tx.execute('DELETE FROM device_clock WHERE id = ?', [CLOCK_ROW]);
@@ -153,11 +665,20 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
           token.serverTime,
         ]);
       });
+      // Never delays or fails the sync; the next token asks again.
+      void refreshHeld(db, api, session.token).catch(() => undefined);
       return { endpoint: token.endpoint, token: token.token };
     },
     async uploadData(database) {
       if (!session) throw new Error('No one is signed in; uploads wait');
-      await uploadQueue(database, api, { token: session.token }, session.userId);
+      // DEV-12: a too old build keeps its queue; the server would refuse the upload as a whole.
+      if (updateRequired) throw new Error('Update the app to upload');
+      try {
+        await uploadQueue(database, api, { token: session.token }, session.userId);
+      } catch (error) {
+        updateRequired = updateRequiredBy(error);
+        throw error;
+      }
     },
   };
 
@@ -179,7 +700,6 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
 
   const read = async (): Promise<SyncSnapshot> => {
     const status = db.currentStatus;
-    const [pending] = await db.getAll<{ n: number }>('SELECT count(*) AS n FROM ps_crud');
     const attention = await db.getAll<{
       op_id: string;
       table_name: string;
@@ -190,16 +710,128 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       created_by: string;
       data: string;
     }>('SELECT * FROM needs_attention ORDER BY created_at');
-    const station = await db.getOptional<{ name: string }>('SELECT name FROM stations LIMIT 1');
+    const station = await db.getOptional<{
+      id: string;
+      name: string;
+      recording_mode: string | null;
+    }>('SELECT id, name, recording_mode FROM stations LIMIT 1');
     const clock = await db.getOptional<{ offset_ms: number }>(
       'SELECT offset_ms FROM device_clock WHERE id = ?',
       [CLOCK_ROW],
+    );
+    // SET-10: fuel only; mart prices are looked up when needed, not held in every snapshot.
+    const fuel = await db.getAll<ProductRow>(
+      `SELECT id, name, unit FROM products WHERE kind = 'fuel' AND archived_at IS NULL ORDER BY name`,
+    );
+    const priceRows = await db.getAll<PriceRow>(
+      `SELECT product_id, station_id, CAST(price_kobo AS TEXT) AS price_kobo, effective_at, ends_at
+         FROM prices
+        WHERE unit_id IS NULL AND product_id IN (SELECT id FROM products WHERE kind = 'fuel')`,
+    );
+    const pumpRows = await db.getAll<PumpRow>(
+      `SELECT id, name, out_of_service_at, out_of_service_reason
+         FROM pumps WHERE archived_at IS NULL ORDER BY name`,
+    );
+    const nozzleRows = await db.getAll<NozzleRow>(
+      'SELECT pump_id, name FROM nozzles WHERE archived_at IS NULL ORDER BY name',
+    );
+    const pumpEvents = await db.getAll<PumpEventRow>(
+      'SELECT pump_id, out_of_service, reason FROM pump_service_events ORDER BY id',
+    );
+    const pumps = pumpStates(pumpRows, nozzleRows, pumpEvents);
+    const shiftNozzleRows = await db.getAll<ShiftNozzleRow>(
+      `SELECT n.id, n.name, n.pump_id, n.meter_reading, p.name AS pump_name,
+              t.product_id, f.name AS product_name, f.unit
+         FROM nozzles n
+         JOIN pumps p ON p.id = n.pump_id
+         JOIN tanks t ON t.id = n.tank_id
+         JOIN products f ON f.id = t.product_id
+        WHERE n.archived_at IS NULL AND p.archived_at IS NULL
+        ORDER BY p.name, n.name`,
+    );
+    const shiftRows = await db.getAll<ShiftRow>(
+      'SELECT id, attendant_id, mode, status, opened_at, trading_day, nozzles FROM shifts',
+    );
+    const shiftLinks = await db.getAll<ShiftNozzleLink>(
+      'SELECT shift_id, nozzle_id, opening_meter FROM shift_nozzles',
+    );
+    const saleRows = await db.getAll<SaleRow>(
+      `SELECT id, shift_id, nozzle_id, product_id, quantity_milli, amount_kobo, method, reference, sold_at
+         FROM fuel_sales`,
+    );
+    const voidRows = await db.getAll<VoidRow>('SELECT sale_id, reason FROM fuel_sale_voids');
+    const readings = await db.getAll<ReadingRow>(
+      'SELECT shift_id, nozzle_id, effective_at, meter, read_at FROM shift_price_readings',
+    );
+    const tests = await db.getAll<PumpTestRow>(
+      `SELECT id, shift_id, nozzle_id, dispensed_milli, returned_milli, witness, reverses_id, tested_at
+         FROM pump_tests`,
+    );
+    const resets = await db.getAll<ResetRow>(
+      'SELECT nozzle_id, old_final, new_start, created_at FROM meter_resets',
+    );
+    const countColumns = `id, shift_id, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo,
+      declared_cash_kobo, variance_kobo, band, created_by, declared_at`;
+    const closings = await db.getAll<ClosingRow>(
+      `SELECT ${countColumns}, 1 AS attempt, NULL AS version, nozzles FROM shift_closings
+        WHERE nozzles IS NOT NULL ORDER BY declared_at`,
+    );
+    const counts = await db.getAll<CountRow>(
+      `SELECT ${countColumns}, attempt,
+              (SELECT version FROM shift_closings c WHERE c.id = shift_declarations.closing_id) AS version
+         FROM shift_declarations ORDER BY declared_at`,
+    );
+    const decisions = await db.getAll<DecisionRow>(
+      'SELECT declaration_id, decision, comment, decided_by_name FROM shift_decisions',
+    );
+    const syncedClosings = await db.getAll<SyncedClosingRow>(
+      `SELECT id, shift_id, version, closed_at, late_price_reading
+         FROM shift_closings WHERE nozzles IS NULL`,
+    );
+    const segments = await db.getAll<SegmentRow>(
+      `SELECT closing_id, nozzle_id, segment, opening_meter, price_kobo, end_meter, returned_milli,
+              sold_milli, value_kobo, estimated
+         FROM shift_closing_segments`,
+    );
+    const terminals = await db.getAll<TerminalRow>(
+      'SELECT shift_id, trading_day, label, total_kobo, entered_at FROM terminal_totals',
+    );
+    const limits = await db.getOptional<{
+      tier1: string | null;
+      tier2: string | null;
+      day_start: string | null;
+    }>(
+      `SELECT CAST(variance_tier1_kobo AS TEXT) AS tier1, CAST(variance_tier2_kobo AS TEXT) AS tier2,
+              trading_day_start AS day_start
+         FROM tenants LIMIT 1`,
+    );
+    const attendants = (
+      await db.getAll<{ user_id: string; name: string }>(
+        'SELECT user_id, name FROM station_attendants ORDER BY name',
+      )
+    ).map((row) => ({ userId: row.user_id, name: row.name }));
+    const notificationRows = await db.getAll<NotificationRow>(
+      `SELECT id, user_id, type, entity_id, params, created_at,
+              EXISTS (SELECT 1 FROM notification_reads r WHERE r.notification_id = notifications.id) AS is_read
+         FROM notifications ORDER BY created_at DESC LIMIT 100`,
+    );
+    const fuelProducts = fuelPrices(fuel, priceRows);
+    const nozzles = nozzleStates(shiftNozzleRows, pumps, closings);
+    const tradingDayStart = limits?.day_start ?? DEFAULT_TRADING_DAY_START;
+    const shifts = knownShifts(
+      shiftRows,
+      shiftLinks,
+      saleRows,
+      voidRows,
+      attendants,
+      { closings, counts, decisions },
+      { readings, tests, resets },
     );
     return {
       connected: status.connected,
       syncing: status.uploading || status.downloading,
       lastSyncedAt: status.lastSyncedAt?.toISOString() ?? null,
-      pending: pending?.n ?? 0,
+      pending: await countPending(db),
       attention: attention.map((row) => ({
         opId: row.op_id,
         table: row.table_name,
@@ -212,12 +844,38 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       })),
       stationName: station?.name ?? null,
       clockOffsetMs: clock?.offset_ms ?? null,
+      updateRequired,
+      fuel: fuelProducts,
+      pumps,
+      recordingMode: (station?.recording_mode ?? null) as RecordingMode | null,
+      nozzles,
+      varianceLimits:
+        limits?.tier1 && limits.tier2
+          ? { tier1Kobo: BigInt(limits.tier1), tier2Kobo: BigInt(limits.tier2) }
+          : DEFAULT_VARIANCE_THRESHOLDS,
+      shifts: workingShifts(shifts),
+      attendants,
+      reports: reportStates(
+        shifts,
+        { closings, synced: syncedClosings, segments },
+        {
+          id: station?.id ?? '',
+          nozzles,
+          prices: fuelProducts.flatMap(({ prices }) => prices),
+          tradingDayStart,
+        },
+      ),
+      terminals: terminalStates(terminals),
+      inbox: inboxItems(notificationRows),
+      tradingDayStart,
     };
   };
 
   return {
     async connect(_device: RegisteredDevice, next: StaffSession) {
       session = next;
+      // A shared device: the last person's upload must not hold back this person's downloads.
+      await db.writeTransaction((tx) => renewUploadTarget(tx));
       await db.connect(connector);
     },
     async syncNow() {
@@ -253,12 +911,19 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         WRITABLE,
         table,
         id,
-        values,
+        typeof values === 'function' ? values(new Date(at)) : values,
         newMetadata(createdBy, now, newId(at), offset),
       );
       // Committed to SQLite before this resolves (DEV-03).
       await db.writeTransaction((tx) => tx.execute(sql, params));
       return id;
+    },
+    async isDeactivated(userId) {
+      const row = await db.getOptional(
+        'SELECT id FROM deactivated_staff WHERE user_id = ? LIMIT 1',
+        [userId],
+      );
+      return row !== null;
     },
     async wipe(device) {
       session = null;
@@ -274,6 +939,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       }
       await db.disconnectAndClear({ clearLocal: true });
       offsetMs = undefined;
+      updateRequired = null;
     },
     watch(onChange) {
       let live = true;
@@ -289,7 +955,34 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       db.onChangeWithCallback(
         { onChange: emit },
         {
-          tables: ['ps_crud', 'needs_attention', 'stations', 'device_clock'],
+          tables: [
+            'ps_crud',
+            'needs_attention',
+            'stations',
+            'device_clock',
+            'products',
+            'prices',
+            'pumps',
+            'nozzles',
+            'pump_service_events',
+            'tanks',
+            'shifts',
+            'shift_nozzles',
+            'fuel_sales',
+            'fuel_sale_voids',
+            'shift_price_readings',
+            'pump_tests',
+            'meter_resets',
+            'shift_closings',
+            'shift_closing_segments',
+            'shift_declarations',
+            'shift_decisions',
+            'terminal_totals',
+            'tenants',
+            'station_attendants',
+            'notifications',
+            'notification_reads',
+          ],
           signal: abort.signal,
         },
       );

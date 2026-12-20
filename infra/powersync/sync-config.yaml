@@ -15,9 +15,73 @@ streams:
   # The business itself: name and the settings the station app uses.
   tenant:
     auto_subscribe: true
-    query: SELECT id, name, logo, trading_day_start, currency_display, receipt_footer, device_idle_minutes FROM tenants WHERE id = auth.parameter('tenant_id')
+    query: SELECT id, name, logo, trading_day_start, currency_display, receipt_footer, device_idle_minutes, variance_tier1_kobo, variance_tier2_kobo FROM tenants WHERE id = auth.parameter('tenant_id')
 
   # The device's own station.
   station:
     auto_subscribe: true
-    query: SELECT id, tenant_id, name, archived_at FROM stations WHERE tenant_id = auth.parameter('tenant_id') AND id IN auth.parameter('station_ids')
+    query: SELECT id, tenant_id, name, recording_mode, archived_at FROM stations WHERE tenant_id = auth.parameter('tenant_id') AND id IN auth.parameter('station_ids')
+
+  # PLT-10 (CTO decision, 19 Dec 2026): everyone deactivated in the business, so a device refuses their
+  # offline sign-in. Ids only: the device knows the people who signed in on it.
+  deactivated_staff:
+    auto_subscribe: true
+    query: SELECT id, tenant_id, user_id FROM memberships AS deactivated_staff WHERE tenant_id = auth.parameter('tenant_id') AND deactivated_at IS NOT NULL
+
+  # SET-01 to SET-07, SET-14: the station's tanks, pumps and nozzles. Archived rows come too, because
+  # older records on the device still name them.
+  forecourt:
+    auto_subscribe: true
+    queries:
+      - SELECT id, tenant_id, station_id, product_id, name, capacity_milli, low_level_milli, low_level_percent, dead_stock_milli, archived_at FROM tanks WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+      - SELECT id, tenant_id, station_id, tank_id, dip_mm, volume_milli FROM tank_calibration_rows WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+      - SELECT id, tenant_id, station_id, name, out_of_service_at, out_of_service_reason, service_changed_at, archived_at FROM pumps WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+      - SELECT id, tenant_id, station_id, pump_id, tank_id, name, meter_reading, archived_at FROM nozzles WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+
+  # SET-02, SET-07: the catalogue is the same at every station; reorder levels are the station's own.
+  catalogue:
+    auto_subscribe: true
+    queries:
+      - SELECT id, tenant_id, kind, name, unit, preset_key, category_id, brand, sku, vat_status, track_expiry, archived_at FROM products WHERE tenant_id = auth.parameter('tenant_id')
+      - SELECT id, tenant_id, product_id, name, factor_milli, archived_at FROM product_units WHERE tenant_id = auth.parameter('tenant_id')
+      - SELECT id, tenant_id, product_id, size, grade, colour, archived_at FROM product_variants WHERE tenant_id = auth.parameter('tenant_id')
+      - SELECT id, tenant_id, product_id, code FROM barcodes WHERE tenant_id = auth.parameter('tenant_id')
+      - SELECT id, tenant_id, name, archived_at FROM product_categories WHERE tenant_id = auth.parameter('tenant_id')
+      - SELECT id, tenant_id, station_id, product_id, level_milli FROM product_reorder_levels WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+
+  # SET-10 to SET-13, BR-PRC-02: company prices and the station's own, future ones included, so a price
+  # takes effect on time offline. Another station's prices and cancelled ones never reach the device.
+  prices:
+    auto_subscribe: true
+    queries:
+      - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND cancelled_at IS NULL AND station_id IS NULL
+      - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND cancelled_at IS NULL AND station_id IN auth.parameter('station_ids')
+
+  # SHF-01 to SHF-17: the station's shifts until they are closed, with their nozzles, sales, voids, meter
+  # readings at a price change, pump tests, meters replaced meanwhile, and the people a shift can be opened for.
+  # What a shift report needs (closing, counts, decisions, card terminals) stays a day or two longer, until
+  # `off_device_at` is set by a later shift's opening. A device keeps what it wrote itself until the server's copy replaces it.
+  shifts:
+    auto_subscribe: true
+    queries:
+      - SELECT id, tenant_id, station_id, attendant_id, mode, status, opened_at, trading_day FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND off_device_at IS NULL
+      - SELECT id, tenant_id, station_id, shift_id, nozzle_id, product_id, opening_meter FROM shift_nozzles WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND off_device_at IS NULL)
+      - SELECT id, tenant_id, station_id, shift_id, nozzle_id, product_id, entered_as, quantity_milli, unit_price_kobo, amount_kobo, method, reference, sold_at FROM fuel_sales WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
+      - SELECT id, tenant_id, station_id, shift_id, sale_id, reason, voided_at FROM fuel_sale_voids WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
+      - SELECT id, tenant_id, station_id, shift_id, nozzle_id, effective_at, meter, read_at FROM shift_price_readings WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
+      - SELECT id, tenant_id, station_id, shift_id, nozzle_id, dispensed_milli, returned_milli, witness, reverses_id, tested_at FROM pump_tests WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
+      - SELECT id, tenant_id, station_id, nozzle_id, old_final, new_start, created_at FROM meter_resets WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND nozzle_id IN (SELECT nozzle_id FROM shift_nozzles WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND released_at IS NULL)
+      - SELECT id, tenant_id, station_id, shift_id, closing_id, attempt, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo, declared_cash_kobo, variance_kobo, band, declared_at, created_by FROM shift_declarations WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND off_device_at IS NULL)
+      - SELECT id, tenant_id, station_id, shift_id, declaration_id, decision, comment, decided_by_name, decided_at FROM shift_decisions WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND off_device_at IS NULL)
+      - SELECT id, tenant_id, station_id, shift_id, version, closed_at, late_price_reading FROM shift_closings WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND off_device_at IS NULL)
+      - SELECT id, tenant_id, station_id, shift_id, closing_id, nozzle_id, segment, opening_meter, price_kobo, end_meter, returned_milli, sold_milli, value_kobo, estimated FROM shift_closing_segments WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND off_device_at IS NULL)
+      - SELECT id, tenant_id, station_id, trading_day, shift_id, label, total_kobo, entered_at FROM terminal_totals WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND off_device_at IS NULL
+      - SELECT id, tenant_id, station_id, user_id, name FROM station_attendants WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
+
+  # NOT-01: the inbox of the person signed in, and what they have read. Another person's notifications never
+  # reach the device, so signing in as someone else replaces them.
+  notifications:
+    auto_subscribe: true
+    queries:
+      - SELECT id, tenant_id, user_id, type, station_id, entity_type, entity_id, params, created_at FROM notifications WHERE tenant_id = auth.parameter('tenant_id') AND user_id = auth.parameter('user_id') AND in_app = true
+      - SELECT id, tenant_id, user_id, notification_id, read_at FROM notification_reads WHERE tenant_id = auth.parameter('tenant_id') AND user_id = auth.parameter('user_id')

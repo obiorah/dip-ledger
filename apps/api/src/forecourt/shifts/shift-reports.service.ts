@@ -1,0 +1,194 @@
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  nozzles,
+  products,
+  pumps,
+  shiftClosings,
+  shiftClosingSegments,
+  shiftDecisions,
+  shiftDeclarations,
+  shiftNozzles,
+  shiftReopenings,
+  shifts,
+  stations,
+  terminalTotals,
+  type TenantDatabase,
+} from '@dip-ledger/db';
+import {
+  cardCheck,
+  dayCardCheck,
+  effectiveGrant,
+  standingTerminalTotals,
+  type CardCheck,
+  type TerminalTotal,
+} from '@dip-ledger/domain';
+import type { CardCheckItem, ShiftDay, ShiftReport, ShiftVersion } from '@dip-ledger/contracts';
+import type { TenantAuth } from '../../common/http.js';
+import { TENANT_DATABASE } from '../../database/database.module.js';
+import { tenantContext } from '../../staff/staff-access.js';
+import { closesForOthers, declarationItem, namesOf } from './shift-records.js';
+
+/** SHF-13, SHF-15, SHF-17: the shifts of one trading day that closed, with their versions and card terminals. */
+@Injectable()
+export class ShiftReportsService {
+  constructor(@Inject(TENANT_DATABASE) private readonly db: TenantDatabase) {}
+
+  async day(auth: TenantAuth, stationId: string, tradingDay: string): Promise<ShiftDay> {
+    const grant = effectiveGrant(auth.assignments, 'reports.station.view', stationId);
+    const notFound = new NotFoundException({ code: 'NOT_FOUND', message: 'No such station' });
+    // A storekeeper's reports are of stock, not of cash.
+    if (!grant || grant.qualifier === 'stock_only') throw notFound;
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const [station] = await tx
+        .select({ id: stations.id })
+        .from(stations)
+        .where(eq(stations.id, stationId));
+      if (!station) throw notFound;
+      const rows = await tx
+        .select()
+        .from(shifts)
+        .where(and(eq(shifts.stationId, stationId), eq(shifts.tradingDay, tradingDay)))
+        .orderBy(asc(shifts.openedAt), asc(shifts.id));
+      const closed = rows.filter((shift) => shift.status !== 'open');
+      const entries = await tx
+        .select()
+        .from(terminalTotals)
+        .where(
+          and(eq(terminalTotals.stationId, stationId), eq(terminalTotals.tradingDay, tradingDay)),
+        )
+        .orderBy(asc(terminalTotals.enteredAt), asc(terminalTotals.id));
+      const terminalsOf = (shiftId: string | null) =>
+        standingTerminalTotals(entries.filter((entry) => entry.shiftId === shiftId));
+      const ids = closed.map((shift) => shift.id);
+      const closings = await tx
+        .select()
+        .from(shiftClosings)
+        .where(inArray(shiftClosings.shiftId, ids))
+        .orderBy(asc(shiftClosings.version));
+      const held = await tx
+        .select({
+          shiftId: shiftNozzles.shiftId,
+          nozzleId: shiftNozzles.nozzleId,
+          openingMeter: shiftNozzles.openingMeter,
+          name: nozzles.name,
+          pump: pumps.name,
+          productName: products.name,
+          unit: products.unit,
+        })
+        .from(shiftNozzles)
+        .innerJoin(nozzles, eq(nozzles.id, shiftNozzles.nozzleId))
+        .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
+        .innerJoin(products, eq(products.id, shiftNozzles.productId))
+        .where(inArray(shiftNozzles.shiftId, ids))
+        .orderBy(asc(pumps.name), asc(nozzles.name));
+      const segments = await tx
+        .select()
+        .from(shiftClosingSegments)
+        .where(inArray(shiftClosingSegments.shiftId, ids))
+        .orderBy(asc(shiftClosingSegments.segment));
+      const counts = await tx
+        .select({ declaration: shiftDeclarations, decision: shiftDecisions })
+        .from(shiftDeclarations)
+        .innerJoin(shiftClosings, eq(shiftClosings.id, shiftDeclarations.closingId))
+        .leftJoin(shiftDecisions, eq(shiftDecisions.declarationId, shiftDeclarations.id))
+        .where(inArray(shiftDeclarations.shiftId, ids))
+        .orderBy(asc(shiftClosings.version), asc(shiftDeclarations.attempt));
+      const reopenings = await tx
+        .select()
+        .from(shiftReopenings)
+        .where(inArray(shiftReopenings.shiftId, ids));
+      const name = await namesOf(tx, [
+        ...reopenings.map((reopening) => reopening.reopenedBy),
+        ...closed.map((shift) => shift.attendantId),
+        ...counts.flatMap(({ declaration, decision }) => [
+          declaration.createdBy,
+          ...(decision ? [decision.decidedBy] : []),
+        ]),
+      ]);
+      const versionOf = (closing: typeof shiftClosings.$inferSelect): ShiftVersion => {
+        const reopening = reopenings.find((each) => each.closingId === closing.id);
+        return {
+          version: closing.version,
+          latePriceReading: closing.latePriceReading,
+          nozzles: held
+            .filter((nozzle) => nozzle.shiftId === closing.shiftId)
+            .map((nozzle) => {
+              const parts = segments.filter(
+                (part) => part.closingId === closing.id && part.nozzleId === nozzle.nozzleId,
+              );
+              const total = (key: 'returnedMilli' | 'soldMilli' | 'valueKobo') =>
+                parts.reduce((sum, part) => sum + part[key], 0n).toString();
+              return {
+                nozzleId: nozzle.nozzleId,
+                label: `${nozzle.pump} ${nozzle.name}`,
+                productName: nozzle.productName,
+                unit: nozzle.unit,
+                openingMeter: parts[0]!.openingMeter ?? nozzle.openingMeter,
+                closingMeter: parts.at(-1)!.endMeter,
+                testedMilli: total('returnedMilli'),
+                soldMilli: total('soldMilli'),
+                valueKobo: total('valueKobo'),
+                prices: parts.map((part) => ({
+                  priceKobo: part.priceKobo.toString(),
+                  soldMilli: part.soldMilli.toString(),
+                  valueKobo: part.valueKobo.toString(),
+                  estimated: part.estimated,
+                })),
+              };
+            }),
+          declarations: counts
+            .filter(({ declaration }) => declaration.closingId === closing.id)
+            .map((row) => declarationItem(row, name)),
+          reopened: reopening
+            ? {
+                reason: reopening.reason,
+                at: reopening.reopenedAt.toISOString(),
+                byName: name(reopening.reopenedBy),
+              }
+            : null,
+        };
+      };
+      const cards: { cardKobo: bigint; terminals: TerminalTotal[] }[] = [];
+      const reports = closed.map((shift): ShiftReport => {
+        const versions = closings.filter((each) => each.shiftId === shift.id);
+        const closing = versions.at(-1)!;
+        const mine = counts.filter(({ declaration }) => declaration.shiftId === shift.id);
+        const card = {
+          cardKobo: mine.at(-1)!.declaration.cardKobo,
+          terminals: terminalsOf(shift.id),
+        };
+        cards.push(card);
+        return {
+          shiftId: shift.id,
+          attendantName: name(shift.attendantId),
+          mode: shift.mode as ShiftReport['mode'],
+          status: shift.status as ShiftReport['status'],
+          openedAt: shift.openedAt.toISOString(),
+          closedAt: closing.closedAt.toISOString(),
+          ...versionOf(closing),
+          earlier: versions.slice(0, -1).map(versionOf),
+          card: cardItem(card.terminals, cardCheck(card.terminals, card.cardKobo)),
+        };
+      });
+      const day = terminalsOf(null);
+      return {
+        openShifts: rows.length - closed.length,
+        card: cardItem(day, dayCardCheck(day, cards)),
+        mayEnter: closesForOthers({ assignments: auth.assignments, stationId }),
+        mayReopen: effectiveGrant(auth.assignments, 'shift.reopen', stationId) !== null,
+        shifts: reports,
+      };
+    });
+  }
+}
+
+const cardItem = (terminals: readonly TerminalTotal[], check: CardCheck): CardCheckItem => ({
+  terminals: terminals.map(({ label, totalKobo }) => ({ label, totalKobo: totalKobo.toString() })),
+  cardSalesKobo: check.cardSalesKobo.toString(),
+  differenceKobo: check.differenceKobo?.toString() ?? null,
+  alert: check.alert,
+});

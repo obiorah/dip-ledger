@@ -7,7 +7,7 @@ import { tenantContext } from '../staff/staff-access.js';
 
 /**
  * The stations the caller works at, for the back office's pickers and labels (staff roles,
- * device codes, audit filters). Read-only: creating and archiving stations is SET-01 (later sprint).
+ * device codes, audit filters). Setting stations up is SET-01 (setup/).
  * A company-wide role sees every open station; anyone else sees only the stations of their roles.
  */
 @Controller('stations')

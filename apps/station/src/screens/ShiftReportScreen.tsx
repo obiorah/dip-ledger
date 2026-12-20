@@ -1,0 +1,139 @@
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import { formatNaira, formatQuantity } from '@dip-ledger/domain';
+import { t } from '../i18n';
+import { isUncharged, type CardReport, type ReportNozzle, type ReportState } from '../sync/reports';
+import { Button, ErrorText, Screen, styles } from '../ui';
+import { CardTerminals, Line } from './CardTerminals';
+import { CashFigures, varianceText } from './CashFigures';
+import { formatLagos } from './NeedsAttentionScreen';
+import { unitName } from './SellScreen';
+
+/** SHF-15: what one shift sold, how it was paid, and who accepted its cash. */
+export function ShiftReportScreen({
+  report,
+  card,
+  onEnter,
+  onShare,
+  onBack,
+}: {
+  report: ReportState;
+  card: CardReport;
+  onEnter: (label: string, totalKobo: bigint) => Promise<unknown>;
+  /** Makes a PDF and opens Android's share sheet. */
+  onShare?: () => Promise<void>;
+  onBack: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const share = async () => {
+    if (!onShare) return;
+    setBusy(true);
+    setError(null);
+    await onShare().catch(() => setError(t('report.notShared')));
+    setBusy(false);
+  };
+
+  return (
+    <Screen
+      scroll
+      title={t('report.title')}
+      subtitle={[report.attendantName, timesText(report)].filter(Boolean).join(' · ')}
+    >
+      {stateTexts(report).map((text) => (
+        <Text key={text} style={styles.note}>
+          {text}
+        </Text>
+      ))}
+      {report.nozzles.map((nozzle) => (
+        <View key={nozzle.nozzleId} style={{ gap: 4 }}>
+          <Text style={[styles.label, { fontSize: 18 }]}>
+            {nozzle.label} · {nozzle.productName}
+          </Text>
+          {nozzleLines(nozzle).map(([label, value]) => (
+            <Line key={label} label={label} value={value} />
+          ))}
+        </View>
+      ))}
+      {report.latePriceReading ? <Text style={styles.note}>{t('close.late')}</Text> : null}
+      <CashFigures count={report.counts.at(-1)!} />
+      {isUncharged(report) ? <Text style={styles.note}>{t('report.uncharged')}</Text> : null}
+      {report.counts.map((count, index) => (
+        <Text key={count.id} style={styles.note}>
+          {countText(report, index)}
+        </Text>
+      ))}
+      <CardTerminals card={card} onEnter={onEnter} />
+      <ErrorText>{error}</ErrorText>
+      {onShare ? (
+        <Button title={t('report.share')} busy={busy} onPress={() => void share()} />
+      ) : null}
+      <Button title={t('common.back')} variant="secondary" onPress={onBack} />
+    </Screen>
+  );
+}
+
+/** What the reader should know about the figures before reading them. */
+export function stateTexts(report: ReportState): string[] {
+  return [
+    ...(report.version > 1 ? [t('report.corrected', { version: report.version })] : []),
+    ...(report.status === 'closed'
+      ? []
+      : [t(report.status === 'reopened' ? 'report.reopened' : 'report.waiting')]),
+  ];
+}
+
+export function timesText(report: ReportState): string {
+  return t('report.times', {
+    from: formatLagos(report.openedAt.toISOString()),
+    to: formatLagos(report.closedAt.toISOString()),
+  });
+}
+
+/** SHF-15: opening, closing, pump tests, litres sold, price and value, on screen and in the PDF. */
+export function nozzleLines(nozzle: ReportNozzle): [string, string][] {
+  const amount = (milli: bigint) => `${formatQuantity(milli)} ${unitName(nozzle.unit)}`;
+  const [only, ...more] = nozzle.prices;
+  return [
+    [t('report.opening'), nozzle.openingMeter],
+    [t('report.closing'), nozzle.closingMeter],
+    [t('report.tests'), amount(nozzle.testedMilli)],
+    [t('report.sold'), amount(nozzle.soldMilli)],
+    [
+      t('report.price'),
+      only && more.length === 0
+        ? `₦${formatNaira(only.priceKobo)}`
+        : nozzle.prices
+            .map((part) =>
+              t(part.estimated ? 'report.estimated' : 'report.at', {
+                quantity: amount(part.soldMilli),
+                price: formatNaira(part.priceKobo),
+              }),
+            )
+            .join('; '),
+    ],
+    [t('report.value'), `₦${formatNaira(nozzle.valueKobo)}`],
+  ];
+}
+
+/** SHF-12, SHF-15: one count of the cash and what was decided about it. */
+export function countText(report: ReportState, index: number): string {
+  const count = report.counts[index]!;
+  const { decision } = count;
+  return [
+    t('report.count', {
+      number: index + 1,
+      time: formatLagos(count.declaredAt.toISOString()),
+      amount: formatNaira(count.declaredCashKobo),
+      variance: varianceText(count.varianceKobo),
+    }),
+    decision
+      ? t(decision.approved ? 'report.approved' : 'report.sentBack', {
+          // A decision made here has no name until the server's copy comes.
+          by: decision.byName ?? t('report.here'),
+          comment: decision.comment,
+        })
+      : t(count.band === 'automatic' ? 'report.automatic' : 'report.undecided'),
+  ].join(' ');
+}

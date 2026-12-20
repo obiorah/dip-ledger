@@ -36,6 +36,14 @@ export function can(me: Me | null, permission: Permission, stationId?: string | 
 
 /** The back office's pages, each shown only with the permission it needs. */
 export const PAGES: readonly { href: string; label: string; permission: Permission }[] = [
+  // SHF-11, SHF-12: cash differences waiting for someone to accept them.
+  { href: '/shifts', label: 'Shifts', permission: 'shift.variance.approve.tier1' },
+  // SHF-13, SHF-15: what each shift sold and how it was paid, and the card terminals.
+  { href: '/shift-reports', label: 'Shift reports', permission: 'reports.station.view' },
+  // SET-01 to SET-14: station managers look; the API says what each person may change.
+  { href: '/stations', label: 'Stations', permission: 'station.setup' },
+  { href: '/products', label: 'Products', permission: 'station.setup' },
+  { href: '/prices', label: 'Prices', permission: 'station.setup' },
   { href: '/staff', label: 'Staff', permission: 'staff.edit' },
   { href: '/devices', label: 'Devices', permission: 'device.register' },
   // DEV-09 (CTO decision, 18 Dec 2026): uploads the server held or refused.

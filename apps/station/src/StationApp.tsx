@@ -1,30 +1,85 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import type { RegisteredDevice } from '@dip-ledger/contracts';
-import { watchForRevocation, type StaffSession, type StationApi } from './api';
+import { DEVICE_REVOKED, type RegisteredDevice } from '@dip-ledger/contracts';
+import {
+  ApiError,
+  messageFor,
+  serverUnreachable,
+  watchForRevocation,
+  type StaffSession,
+  type StationApi,
+  type SyncRefusals,
+} from './api';
 import type { DeviceStore } from './device-store';
+import { t, type StringKey } from './i18n';
 import { useIdleLock } from './idle';
+import { correctedTime, tradingDayOf, type Permission } from '@dip-ledger/domain';
+import { createStaffSignIn, isOfflineSession, signInRefused } from './offline-sign-in';
+import { usePriceClock } from './price-clock';
+import { varianceText } from './screens/CashFigures';
 import { ChangePinScreen } from './screens/ChangePinScreen';
+import { CloseShiftScreen, type ShiftCount } from './screens/CloseShiftScreen';
 import { HomeScreen } from './screens/HomeScreen';
+import { OpenShiftScreen } from './screens/OpenShiftScreen';
+import { PriceReadingsScreen, ReadingsDue } from './screens/PriceReadingsScreen';
+import { PumpTestsScreen } from './screens/PumpTestsScreen';
+import { SalesScreen } from './screens/SalesScreen';
+import { SellScreen } from './screens/SellScreen';
+import { ShiftReportScreen } from './screens/ShiftReportScreen';
+import { ShiftReportsScreen } from './screens/ShiftReportsScreen';
+import { ShiftsScreen } from './screens/ShiftsScreen';
+import { VarianceScreen } from './screens/VarianceScreen';
+import { NotificationsScreen, targetOf, type InboxTarget } from './screens/NotificationsScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
+import { PumpsScreen } from './screens/PumpsScreen';
 import { LockScreen } from './screens/LockScreen';
 import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
 import { RemovedScreen } from './screens/RemovedScreen';
 import { SignInScreen } from './screens/SignInScreen';
-import type { LocalSync, SyncSnapshot } from './sync/local-sync';
-import { Screen } from './ui';
+import type { PushMessages } from './push';
+import { reportHtml } from './report-pdf';
+import { memoryStaffVault, type StaffVault } from './staff-vault';
+import {
+  EMPTY_SNAPSHOT,
+  type LocalSync,
+  type SaveValues,
+  type SyncSnapshot,
+} from './sync/local-sync';
+import type { InboxItem } from './sync/notifications';
+import { shiftCard } from './sync/reports';
+import { priceChanges, sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
+import type { SyncResult } from './sync/sync-now';
+import { Button, Screen } from './ui';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
 // wipes itself (DEV-02). While someone is signed in the device syncs its local database (DEV-03).
+// Without a connection staff still sign in and unlock, and the server confirms it later (DEV-07).
+
+/** DEV-07: how long after a failed try an offline sign-in is tried with the server again. */
+export const RESUME_AFTER_MS = 15_000;
+
+/** NOT-01: how long after a failed try push messages are asked for again. */
+export const PUSH_AGAIN_MS = 60_000;
+
+/** PLT-07: how long a sign-out at shift close waits for the closing to upload. */
+export const SEND_CLOSING_MS = 5_000;
 
 export interface StationServices {
   api: StationApi;
   store: DeviceStore;
+  /** DEV-07: what is kept to check PINs offline. Without one it lasts only until a restart. */
+  vault?: StaffVault;
   Scanner: QrScanner;
   /** DEV-03: the on-device database. Optional so screens can be previewed without one. */
   local?: LocalSync;
+  /** PLT-10, DEV-02: 401 answers to the sync calls `local` makes. */
+  syncRefusals?: SyncRefusals;
+  /** SHF-15: makes a PDF of a page and offers it to other apps. Without one, reports only show. */
+  sharePdf?: (html: string, title: string) => Promise<void>;
+  /** NOT-01: push messages. Without it the inbox still works. */
+  push?: PushMessages;
   now?: () => number;
 }
 
@@ -32,18 +87,92 @@ type Phase =
   | { kind: 'loading' }
   | { kind: 'register' }
   | { kind: 'removed'; tenantName: string }
-  | { kind: 'sign-in'; device: RegisteredDevice }
+  | { kind: 'sign-in'; device: RegisteredDevice; notice?: string }
   | { kind: 'join'; device: RegisteredDevice }
   | { kind: 'change-pin'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'home'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'attention'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'pumps'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'shifts'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'open-shift'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'sell'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'sales'; device: RegisteredDevice; session: StaffSession; shiftId: string }
+  | { kind: 'close-shift'; device: RegisteredDevice; session: StaffSession; shiftId: string }
+  | { kind: 'variance'; device: RegisteredDevice; session: StaffSession; shiftId: string }
+  | {
+      kind: 'price-readings';
+      device: RegisteredDevice;
+      session: StaffSession;
+      shiftId: string;
+      /** Where saving leads. */
+      from: 'home' | 'sell' | 'shifts' | 'close-shift';
+    }
+  | { kind: 'pump-tests'; device: RegisteredDevice; session: StaffSession }
+  /** SHF-13, SHF-15. Without a day, today's. */
+  | { kind: 'reports'; device: RegisteredDevice; session: StaffSession; day?: string }
+  | {
+      kind: 'report';
+      device: RegisteredDevice;
+      session: StaffSession;
+      day: string;
+      shiftId: string;
+    }
+  | { kind: 'notifications'; device: RegisteredDevice; session: StaffSession }
+  /** PLT-07: an attendant closed their shift; it uploads, then they are signed out. */
+  | { kind: 'ending'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
+
+const OPEN_KINDS = [
+  'home',
+  'attention',
+  'pumps',
+  'shifts',
+  'open-shift',
+  'sell',
+  'sales',
+  'close-shift',
+  'variance',
+  'price-readings',
+  'pump-tests',
+  'reports',
+  'report',
+  'notifications',
+] as const;
+/** Screens with something half entered: a tapped push message waits until the person leaves them. */
+const FORMS: readonly string[] = [
+  'open-shift',
+  'sell',
+  'close-shift',
+  'variance',
+  'price-readings',
+  'pump-tests',
+];
+type OpenKind = (typeof OPEN_KINDS)[number];
+
+/** A signed-in person's screen is showing: the idle lock applies (PLT-07). */
+function isOpen(phase: Phase): phase is Extract<Phase, { kind: OpenKind }> {
+  return (OPEN_KINDS as readonly string[]).includes(phase.kind);
+}
+
+/**
+ * Who manages this station's shifts: they see every shift here and approve voids (SHF-06). Attendants
+ * hold the shift permissions too, for their own records, so those can't tell the two apart.
+ */
+const MANAGES_SHIFTS: Permission = 'shift.variance.approve.tier1';
+
+function may(session: StaffSession, permission: Permission): boolean {
+  return session.permissions?.includes(permission) ?? false;
+}
 
 export function StationApp({
   api: rawApi,
   store,
+  vault: givenVault,
   Scanner,
   local,
+  syncRefusals,
+  sharePdf,
+  push,
   now = Date.now,
 }: StationServices) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
@@ -52,45 +181,186 @@ export function StationApp({
   phaseRef.current = phase;
   const wiping = useRef(false);
 
+  const vault = useMemo(() => givenVault ?? memoryStaffVault(), [givenVault]);
+
   // DEV-02: the API answers DEVICE_REVOKED to any call from a removed device. Forget the
-  // registration (the credential in secure storage) and every signed-in session, then say why.
-  const api = useMemo(
+  // registration (the credential in secure storage), every signed-in session and every PIN kept for
+  // offline use, then say why.
+  const onRemoved = useCallback(() => {
+    void store.clear();
+    void vault.clear();
+    // Then the local database: one last upload with the device credential (the server keeps
+    // what was made before removal for a manager), then every local table is deleted.
+    const current = phaseRef.current;
+    if (local && !wiping.current && 'device' in current) {
+      wiping.current = true;
+      void local.wipe(current.device).finally(() => (wiping.current = false));
+    }
+    setPhase((latest) =>
+      latest.kind === 'removed'
+        ? latest
+        : {
+            kind: 'removed',
+            tenantName: 'device' in latest ? latest.device.tenantName : 'the business',
+          },
+    );
+  }, [store, vault, local]);
+  const staff = useMemo(
     () =>
-      watchForRevocation(rawApi, () => {
-        void store.clear();
-        // Then the local database: one last upload with the device credential (the server keeps
-        // what was made before removal for a manager), then every local table is deleted.
-        const current = phaseRef.current;
-        if (local && !wiping.current) {
-          wiping.current = true;
-          void local
-            .wipe('device' in current ? current.device : null)
-            .finally(() => (wiping.current = false));
-        }
-        setPhase((latest) => ({
-          kind: 'removed',
-          tenantName: 'device' in latest ? latest.device.tenantName : 'the business',
-        }));
-      }),
-    [rawApi, store, local],
+      createStaffSignIn(watchForRevocation(rawApi, onRemoved), vault, async (userId) =>
+        local ? local.isDeactivated(userId) : false,
+      ),
+    [rawApi, onRemoved, vault, local],
   );
+  const api = staff.api;
+
+  /** DEV-06: a "Sync now" pressed while signed in offline, waiting for the server session. */
+  const syncOnConnect = useRef<((result: Promise<SyncResult>) => void) | null>(null);
+  /** DEV-07: tries an offline sign-in with the server now; whether it was accepted. */
+  const resumeNow = useRef<(() => Promise<boolean>) | null>(null);
 
   // DEV-03: sync as whoever is signed in. Locking keeps the session, so sync carries on; signing
   // out stops it, and queued changes wait on the device for the next person.
   const signedInAs =
-    phase.kind === 'home' || phase.kind === 'locked' || phase.kind === 'attention' ? phase : null;
+    phase.kind === 'locked' || phase.kind === 'ending' || isOpen(phase) ? phase : null;
   const signedInRef = useRef(signedInAs);
   signedInRef.current = signedInAs;
   // Reconnect only when the session changes, not on every phase change.
-  const syncToken = signedInAs?.session.token ?? null;
+  // DEV-07: signed in offline there is no token yet; saving works and sync starts once there is.
+  const syncToken = signedInAs?.session.token || null;
   useEffect(() => {
     const current = signedInRef.current;
     if (!local || !syncToken || !current) return;
     void local.connect(current.device, current.session).catch(() => undefined);
+    syncOnConnect.current?.(local.syncNow());
+    syncOnConnect.current = null;
     return () => {
       void local.disconnect().catch(() => undefined);
     };
   }, [local, syncToken]);
+
+  // NOT-01: once signed in with the server, this device gets that person's push messages. The server stops
+  // them at sign-out and when someone else signs in.
+  useEffect(() => {
+    if (!push || !syncToken) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = async () => {
+      try {
+        const address = await push.address();
+        if (live && address) await api.pushOn(syncToken, address);
+      } catch (error) {
+        // Never in the way of the work: without push the inbox still has everything.
+        if (!(error instanceof ApiError) || serverUnreachable(error)) {
+          if (live) timer = setTimeout(() => void ask(), PUSH_AGAIN_MS);
+        }
+      }
+    };
+    void ask();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [push, api, syncToken]);
+
+  /** NOT-01: the notification of a tapped push message, until its screen can open. */
+  const [tapped, setTapped] = useState<string | null>(null);
+  useEffect(() => push?.onTapped(setTapped), [push]);
+
+  // DEV-07: signed in offline. Repeat the sign-in with the server until it answers, so sync can start.
+  // A refusal (PIN reset, person deactivated or locked) signs them out; what they recorded stays and
+  // uploads with the next person, in their name.
+  const offlineSession =
+    signedInAs && isOfflineSession(signedInAs.session) ? signedInAs.session : null;
+  useEffect(() => {
+    if (!offlineSession) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let trying: Promise<boolean> | null = null;
+    const again = () => {
+      timer = setTimeout(() => void attempt(), RESUME_AFTER_MS);
+      return false;
+    };
+    // One try at a time: "Sync now" joins one under way, so the server never makes two sessions.
+    const attempt = () => {
+      clearTimeout(timer);
+      trying ??= tryOnce().finally(() => (trying = null));
+      return trying;
+    };
+    const tryOnce = async (): Promise<boolean> => {
+      try {
+        const fresh = await staff.resume();
+        if (!fresh) return false;
+        if (!live) {
+          void rawApi.signOut(fresh.token);
+          return false;
+        }
+        setPhase((current) => {
+          if (!('session' in current) || current.session !== offlineSession) return current;
+          return fresh.mustChangePin && current.kind !== 'locked'
+            ? { kind: 'change-pin', device: current.device, session: fresh }
+            : { ...current, session: fresh };
+        });
+        return true;
+      } catch (error) {
+        if (!live) return false;
+        if (!signInRefused(error)) return again();
+        setPhase((current) =>
+          'session' in current && current.session === offlineSession
+            ? {
+                kind: 'sign-in',
+                device: current.device,
+                notice: `You were signed out when the connection came back. ${messageFor(error)}`,
+              }
+            : current,
+        );
+        return false;
+      }
+    };
+    again();
+    resumeNow.current = attempt;
+    return () => {
+      live = false;
+      resumeNow.current = null;
+      clearTimeout(timer);
+    };
+  }, [offlineSession, staff, rawApi]);
+
+  // DEV-06 / DEV-07: signed in offline, "Sync now" first repeats the sign-in with the server instead of
+  // waiting for the next automatic try, then syncs with the session it gets.
+  const syncNow = async (): Promise<SyncResult> => {
+    if (!local) return 'failed';
+    if (!resumeNow.current) return local.syncNow();
+    const synced = new Promise<SyncResult>((resolve) => (syncOnConnect.current = resolve));
+    if (await resumeNow.current()) return synced;
+    syncOnConnect.current = null;
+    return 'failed';
+  };
+
+  // Sync learns that a session ended (PLT-10) or the device was removed (DEV-02) before any screen
+  // makes a call. A session that ran out only locks; one the server ended early signs out, and that
+  // person must sign in with a connection before they can work offline again.
+  useEffect(
+    () =>
+      syncRefusals?.listen(({ error, token }) => {
+        if (error.code === DEVICE_REVOKED) return onRemoved();
+        const current = phaseRef.current;
+        if (!('session' in current) || !token || current.session.token !== token) return;
+        if (Date.parse(current.session.expiresAt) <= now()) {
+          if (current.kind !== 'locked' && current.kind !== 'change-pin') {
+            setPhase({ ...current, kind: 'locked' });
+          }
+          return;
+        }
+        void staff.forget(current.session.staffNumber);
+        setPhase({
+          kind: 'sign-in',
+          device: current.device,
+          notice: 'Your session was ended. Sign in again.',
+        });
+      }),
+    [syncRefusals, onRemoved, staff, now],
+  );
 
   useEffect(() => (local ? local.watch(setSync) : undefined), [local]);
 
@@ -105,23 +375,179 @@ export function StationApp({
   }, [store]);
 
   const lock = useCallback(() => {
-    setPhase((current) =>
-      current.kind === 'home' || current.kind === 'attention'
-        ? { ...current, kind: 'locked' }
-        : current,
-    );
+    setPhase((current) => (isOpen(current) ? { ...current, kind: 'locked' } : current));
   }, []);
 
-  const active = phase.kind === 'home' || phase.kind === 'attention';
-  const touched = useIdleLock(active, active ? phase.session.idleMinutes : 5, lock, now);
+  const active = isOpen(phase);
+  const touched = useIdleLock(active, isOpen(phase) ? phase.session.idleMinutes : 5, lock, now);
 
   const signedIn = (device: RegisteredDevice, session: StaffSession) =>
     setPhase({ kind: session.mustChangePin ? 'change-pin' : 'home', device, session });
 
-  const signOut = (device: RegisteredDevice, session: StaffSession) => {
-    void api.signOut(session.token);
-    setPhase({ kind: 'sign-in', device });
+  const signOut = (device: RegisteredDevice, session: StaffSession, notice?: string) => {
+    staff.signedOut();
+    if (!isOfflineSession(session)) void api.signOut(session.token);
+    setPhase({ kind: 'sign-in', device, notice });
   };
+
+  /** DEV-03: saves on the device, or says why not; the screen that was saving shows it. */
+  const save = async (table: string, values: SaveValues, session: StaffSession) => {
+    if (!local) throw new Error('This device has no local database.');
+    return local.save(table, values, session.userId);
+  };
+  const data = sync ?? EMPTY_SNAPSHOT;
+
+  // BR-SHF-05: renders again when a price changes, to ask for the meters at that moment.
+  const stationId = 'device' in phase ? phase.device.stationId : '';
+  usePriceClock(data.fuel, stationId, data.clockOffsetMs, now);
+  const changesOf = (shift: ShiftState) =>
+    priceChanges(
+      shift,
+      data.nozzles,
+      data.fuel.flatMap(({ prices }) => prices),
+      stationId,
+      // A change at this very moment counts too.
+      new Date(correctedTime(now(), data.clockOffsetMs) + 1),
+    );
+  const isDue = (shift: ShiftState) => changesOf(shift).some((change) => !change.reading);
+  /** The shifts this person sees: their own, or the whole station's for who manages it. */
+  const shiftsOf = (session: StaffSession) =>
+    data.shifts.filter(
+      (shift) => may(session, MANAGES_SHIFTS) || shift.attendantId === session.userId,
+    );
+  /** NOT-01: the device may still hold the last person's notifications until it has synced. */
+  const inboxOf = (session: StaffSession) =>
+    data.inbox.filter((item) => item.userId === session.userId);
+  /** NOT-01: reads a notification and goes to what it is about. */
+  const openItem = async (
+    current: { device: RegisteredDevice; session: StaffSession },
+    item: InboxItem,
+    target: InboxTarget,
+  ) => {
+    const { device, session } = current;
+    if (!item.read) await save('notification_reads', { notification_id: item.id }, session);
+    setPhase(
+      target === 'variance'
+        ? { kind: 'variance', device, session, shiftId: item.entityId }
+        : { kind: 'shifts', device, session },
+    );
+  };
+
+  // A tapped push message opens once its person has signed in or unlocked. When it is not in their inbox, as
+  // it has not synced yet or was for someone else who used this device, they get their own inbox instead.
+  const mayOpenTapped = isOpen(phase) && !FORMS.includes(phase.kind);
+  useEffect(() => {
+    if (!tapped || !mayOpenTapped || !isOpen(phase)) return;
+    setTapped(null);
+    const { device, session } = phase;
+    const item = inboxOf(session).find(({ id }) => id === tapped);
+    const target = item && targetOf(item, may(session, MANAGES_SHIFTS));
+    const inbox = () => setPhase({ kind: 'notifications', device, session });
+    if (item && target) void openItem({ device, session }, item, target).catch(inbox);
+    else inbox();
+  });
+
+  const readingsNotice = (
+    current: { device: RegisteredDevice; session: StaffSession },
+    from: 'home' | 'sell',
+  ) => {
+    const { device, session } = current;
+    if (!may(session, 'shift.close')) return null;
+    return (
+      <ReadingsDue
+        due={shiftsOf(session)
+          .filter((shift) => shift.status === 'open' && isDue(shift))
+          .map((shift) => ({
+            shift,
+            changes: changesOf(shift).filter((change) => !change.reading),
+          }))}
+        onEnter={(shift) =>
+          setPhase({ kind: 'price-readings', device, session, shiftId: shift.id, from })
+        }
+      />
+    );
+  };
+
+  /** SHF-09, SHF-10, SHF-12: saves a closing, or a recount of one that was sent back. */
+  const saveCount = async (
+    current: { device: RegisteredDevice; session: StaffSession },
+    shift: ShiftState,
+    count: ShiftCount,
+  ) => {
+    const { device, session } = current;
+    const { closingMeters, ...money } = count;
+    await save(
+      closingMeters ? 'shift_closings' : 'shift_declarations',
+      (at) => ({
+        shift_id: shift.id,
+        ...(closingMeters ? { nozzles: JSON.stringify(closingMeters) } : {}),
+        declared_cash_kobo: money.declaredCashKobo.toString(),
+        cash_count: money.cashCount ? JSON.stringify(money.cashCount) : null,
+        card_kobo: money.cardKobo?.toString() ?? null,
+        transfer_kobo: money.transferKobo?.toString() ?? null,
+        expected_cash_kobo: money.expectedCashKobo.toString(),
+        // For this device until the server's copy comes; the server works these out itself.
+        expected_sales_kobo: money.expectedSalesKobo.toString(),
+        variance_kobo: money.varianceKobo.toString(),
+        band: money.band,
+        declared_at: at.toISOString(),
+        created_by: session.userId,
+      }),
+      session,
+    );
+    if (shift.attendantId !== session.userId || may(session, MANAGES_SHIFTS)) {
+      setPhase({ kind: 'shifts', device, session });
+      return;
+    }
+    // PLT-07: closing their own shift ends an attendant's session. Uploads stop with it, so a device
+    // that is online sends the closing first; it is already saved either way.
+    const ending: Phase = { kind: 'ending', device, session };
+    setPhase(ending);
+    // Known at once, so the check below holds before the next render too.
+    phaseRef.current = ending;
+    if (local && data.connected && !isOfflineSession(session)) {
+      let timer: ReturnType<typeof setTimeout>;
+      const limit = new Promise((resolve) => (timer = setTimeout(resolve, SEND_CLOSING_MS)));
+      await Promise.race([local.syncNow().catch(() => undefined), limit]);
+      clearTimeout(timer!);
+    }
+    // Removed or signed out by the server meanwhile.
+    if (phaseRef.current.kind !== 'ending') return;
+    signOut(
+      device,
+      session,
+      t(money.band === 'automatic' ? 'close.signedOut' : 'close.signedOutWaiting', {
+        variance: varianceText(money.varianceKobo),
+      }),
+    );
+  };
+
+  /** SHF-13: a terminal's total, for one shift or, without one, the whole station's day. */
+  const saveTerminal = (
+    session: StaffSession,
+    tradingDay: string,
+    shiftId: string | null,
+    label: string,
+    totalKobo: bigint,
+  ) =>
+    save(
+      'terminal_totals',
+      (at) => ({
+        shift_id: shiftId,
+        trading_day: tradingDay,
+        label,
+        total_kobo: totalKobo.toString(),
+        entered_at: at.toISOString(),
+      }),
+      session,
+    );
+
+  /** The shift left this device (closed elsewhere, or refused by the server) while its screen showed. */
+  const shiftGone = (title: string, back: () => void, why: StringKey = 'sales.gone') => (
+    <Screen title={title} subtitle={t(why)}>
+      <Button title={t('common.back')} variant="secondary" onPress={back} />
+    </Screen>
+  );
 
   const screen = (() => {
     switch (phase.kind) {
@@ -154,6 +580,7 @@ export function StationApp({
           <SignInScreen
             api={api}
             device={phase.device}
+            notice={phase.notice}
             onSignedIn={(session) => signedIn(phase.device, session)}
             onJoin={() => setPhase({ kind: 'join', device: phase.device })}
           />
@@ -184,16 +611,356 @@ export function StationApp({
             sync={local ? sync : null}
             onLock={lock}
             onSwitchUser={() => signOut(phase.device, phase.session)}
-            onSyncNow={async () => (local ? local.syncNow() : 'failed')}
+            onSyncNow={syncNow}
             onNeedsAttention={() => setPhase({ ...phase, kind: 'attention' })}
+            onPumps={() => setPhase({ ...phase, kind: 'pumps' })}
+            onShifts={() => setPhase({ ...phase, kind: 'shifts' })}
+            onSell={() => setPhase({ ...phase, kind: 'sell' })}
+            onPumpTests={() => setPhase({ ...phase, kind: 'pump-tests' })}
+            unread={inboxOf(phase.session).filter((item) => !item.read).length}
+            onNotifications={() => setPhase({ ...phase, kind: 'notifications' })}
+            notice={readingsNotice(phase, 'home')}
+            now={now}
           />
         );
+      case 'notifications': {
+        const read = async (ids: readonly string[]) => {
+          for (const id of ids)
+            await save('notification_reads', { notification_id: id }, phase.session);
+        };
+        return (
+          <NotificationsScreen
+            items={inboxOf(phase.session)}
+            mayDecide={may(phase.session, MANAGES_SHIFTS)}
+            onRead={read}
+            onOpen={(item, target) => openItem(phase, item, target)}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      }
       case 'attention':
         return (
           <NeedsAttentionScreen
             items={sync?.attention ?? []}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
+        );
+      case 'pumps':
+        return (
+          <PumpsScreen
+            pumps={sync?.pumps ?? []}
+            mayChange={may(phase.session, 'pump.service.set')}
+            onChange={(pump, outOfService, reason) =>
+              save(
+                'pump_service_events',
+                { pump_id: pump.id, out_of_service: outOfService ? 1 : 0, reason },
+                phase.session,
+              )
+            }
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'shifts': {
+        const wholeStation = may(phase.session, MANAGES_SHIFTS);
+        return (
+          <ShiftsScreen
+            shifts={shiftsOf(phase.session)}
+            nozzles={data.nozzles}
+            wholeStation={wholeStation}
+            mayOpen={may(phase.session, 'shift.open')}
+            onOpen={() => setPhase({ ...phase, kind: 'open-shift' })}
+            onSales={(shift) => setPhase({ ...phase, kind: 'sales', shiftId: shift.id })}
+            mayClose={may(phase.session, 'shift.close')}
+            onClose={(shift) =>
+              setPhase(
+                shift.status === 'open' && isDue(shift)
+                  ? { ...phase, kind: 'price-readings', shiftId: shift.id, from: 'close-shift' }
+                  : { ...phase, kind: 'close-shift', shiftId: shift.id },
+              )
+            }
+            repriced={
+              new Set(
+                data.shifts
+                  .filter((shift) => shift.status === 'open' && changesOf(shift).length > 0)
+                  .map(({ id }) => id),
+              )
+            }
+            onReadings={(shift) =>
+              setPhase({ ...phase, kind: 'price-readings', shiftId: shift.id, from: 'shifts' })
+            }
+            onVariance={(shift) => setPhase({ ...phase, kind: 'variance', shiftId: shift.id })}
+            onReports={() =>
+              setPhase({ kind: 'reports', device: phase.device, session: phase.session })
+            }
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      }
+      case 'open-shift':
+        return (
+          <OpenShiftScreen
+            self={{ userId: phase.session.userId, name: phase.session.name }}
+            attendants={data.attendants}
+            forOthers={may(phase.session, MANAGES_SHIFTS)}
+            nozzles={data.nozzles}
+            shifts={data.shifts}
+            onOpen={async (attendantId, nozzles) => {
+              await save(
+                'shifts',
+                (at) => ({
+                  attendant_id: attendantId,
+                  mode: data.recordingMode ?? 'per_transaction',
+                  status: 'open',
+                  opened_at: at.toISOString(),
+                  nozzles: JSON.stringify(nozzles),
+                }),
+                phase.session,
+              );
+              setPhase((current) =>
+                current.kind === 'open-shift' ? { ...current, kind: 'shifts' } : current,
+              );
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'shifts' })}
+          />
+        );
+      case 'sell':
+        return (
+          <SellScreen
+            shifts={sellingShifts(data.shifts, phase.session.userId)}
+            nozzles={data.nozzles}
+            fuel={data.fuel}
+            stationId={phase.device.stationId}
+            clockOffsetMs={data.clockOffsetMs}
+            notice={readingsNotice(phase, 'sell')}
+            onSell={(sale) =>
+              save(
+                'fuel_sales',
+                (at) => ({
+                  shift_id: sale.shiftId,
+                  nozzle_id: sale.nozzle.id,
+                  product_id: sale.nozzle.productId,
+                  entered_as: sale.enteredAs,
+                  quantity_milli: sale.quantityMilli.toString(),
+                  unit_price_kobo: sale.unitPriceKobo.toString(),
+                  amount_kobo: sale.amountKobo.toString(),
+                  method: sale.method,
+                  reference: sale.reference,
+                  sold_at: at.toISOString(),
+                }),
+                phase.session,
+              )
+            }
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+            now={now}
+          />
+        );
+      case 'sales': {
+        const shift = data.shifts.find((each) => each.id === phase.shiftId);
+        const back = () => setPhase({ ...phase, kind: 'shifts' });
+        if (shift?.status !== 'open') return shiftGone(t('sales.title'), back);
+        return (
+          <SalesScreen
+            shift={shift}
+            nozzles={data.nozzles}
+            isManager={may(phase.session, MANAGES_SHIFTS)}
+            clockOffsetMs={data.clockOffsetMs}
+            checkManager={async (staffNumber, pin) => {
+              const manager = await staff.check(phase.device.credential, staffNumber, pin);
+              if (manager.mustChangePin) throw new Error(t('approve.mustChangePin'));
+              if (!may(manager, MANAGES_SHIFTS)) throw new Error(t('approve.notManager'));
+              return manager.userId;
+            }}
+            onVoid={(sale, reason, note, approvedBy) =>
+              save(
+                'fuel_sale_voids',
+                (at) => ({
+                  sale_id: sale.id,
+                  reason,
+                  note,
+                  approved_by: approvedBy,
+                  voided_at: at.toISOString(),
+                }),
+                phase.session,
+              )
+            }
+            onBack={back}
+            now={now}
+          />
+        );
+      }
+      case 'close-shift': {
+        const shift = data.shifts.find((each) => each.id === phase.shiftId);
+        const back = () => setPhase({ ...phase, kind: 'shifts' });
+        if (!shift) return shiftGone(t('close.title'), back);
+        return (
+          <CloseShiftScreen
+            shift={shift}
+            nozzles={data.nozzles}
+            fuel={data.fuel}
+            stationId={phase.device.stationId}
+            limits={data.varianceLimits}
+            clockOffsetMs={data.clockOffsetMs}
+            onSubmit={(count) => saveCount(phase, shift, count)}
+            onReadings={() => setPhase({ ...phase, kind: 'price-readings', from: 'close-shift' })}
+            onBack={back}
+            now={now}
+          />
+        );
+      }
+      case 'variance': {
+        const shift = data.shifts.find((each) => each.id === phase.shiftId);
+        const back = () => setPhase({ ...phase, kind: 'shifts' });
+        if (shift?.status !== 'pending_approval') return shiftGone(t('variance.title'), back);
+        return (
+          <VarianceScreen
+            shift={shift}
+            step={varianceStep(
+              shift,
+              phase.session.userId,
+              may(phase.session, 'shift.variance.approve.tier2'),
+            )}
+            onDecide={async (declarationId, decision, comment) => {
+              await save(
+                'shift_decisions',
+                { shift_id: shift.id, declaration_id: declarationId, decision, comment },
+                phase.session,
+              );
+              if (decision === 'approve') back();
+            }}
+            onRecount={() => setPhase({ ...phase, kind: 'close-shift' })}
+            onBack={back}
+          />
+        );
+      }
+      case 'price-readings': {
+        const { device, session, shiftId, from } = phase;
+        const shift = data.shifts.find((each) => each.id === shiftId);
+        const back = () =>
+          setPhase({ kind: from === 'close-shift' ? 'shifts' : from, device, session });
+        if (shift?.status !== 'open') return shiftGone(t('readings.title'), back);
+        return (
+          <PriceReadingsScreen
+            shift={shift}
+            changes={changesOf(shift)}
+            readAt={() => new Date(correctedTime(now(), data.clockOffsetMs))}
+            onSave={async (readings) => {
+              for (const { change, meter } of readings) {
+                await save(
+                  'shift_price_readings',
+                  (at) => ({
+                    shift_id: shiftId,
+                    nozzle_id: change.nozzle.id,
+                    effective_at: change.effectiveAt.toISOString(),
+                    meter,
+                    read_at: at.toISOString(),
+                  }),
+                  session,
+                );
+              }
+              setPhase((current) => {
+                if (current.kind !== 'price-readings') return current;
+                return from === 'close-shift'
+                  ? { kind: from, device, session: current.session, shiftId }
+                  : { kind: from, device, session: current.session };
+              });
+            }}
+            onBack={back}
+          />
+        );
+      }
+      case 'pump-tests':
+        return (
+          <PumpTestsScreen
+            shifts={data.shifts.filter(({ status }) => status === 'open')}
+            nozzles={data.nozzles}
+            onTest={(test) =>
+              save(
+                'pump_tests',
+                (at) => ({
+                  shift_id: test.shiftId,
+                  nozzle_id: test.nozzleId,
+                  dispensed_milli: test.dispensedMilli.toString(),
+                  returned_milli: test.returnedMilli.toString(),
+                  witness: test.witness,
+                  reverses_id: null,
+                  reason: null,
+                  tested_at: at.toISOString(),
+                }),
+                phase.session,
+              )
+            }
+            onTakeBack={(test, reason) =>
+              save(
+                'pump_tests',
+                (at) => ({ reverses_id: test.id, reason, tested_at: at.toISOString() }),
+                phase.session,
+              )
+            }
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'reports': {
+        const at = correctedTime(now(), data.clockOffsetMs);
+        const dayOf = (time: number) => tradingDayOf(new Date(time), data.tradingDayStart);
+        const today = dayOf(at);
+        const names = new Map([
+          [today, t('reports.today')],
+          [dayOf(at - 24 * 60 * 60 * 1000), t('reports.yesterday')],
+        ]);
+        const day = phase.day ?? today;
+        const days = new Set([...names.keys(), ...data.reports.map((each) => each.tradingDay)]);
+        return (
+          <ShiftReportsScreen
+            days={[...days]
+              .sort()
+              .reverse()
+              .map((each) => ({ day: each, title: names.get(each) ?? each }))}
+            day={day}
+            onDay={(next) => setPhase({ ...phase, day: next })}
+            reports={data.reports}
+            terminals={data.terminals}
+            openShifts={
+              data.shifts.filter(
+                (shift) => shift.status === 'open' && dayOf(shift.openedAt.getTime()) === day,
+              ).length
+            }
+            onEnter={(label, totalKobo) => saveTerminal(phase.session, day, null, label, totalKobo)}
+            onReport={({ shiftId }) => setPhase({ ...phase, kind: 'report', day, shiftId })}
+            onBack={() => setPhase({ ...phase, kind: 'shifts' })}
+          />
+        );
+      }
+      case 'report': {
+        const report = data.reports.find((each) => each.shiftId === phase.shiftId);
+        const back = () => setPhase({ ...phase, kind: 'reports' });
+        if (!report) return shiftGone(t('report.title'), back, 'report.gone');
+        const card = shiftCard(report, data.terminals);
+        const businessName = phase.device.tenantName;
+        const stationName = data.stationName ?? phase.device.stationName;
+        return (
+          <ShiftReportScreen
+            report={report}
+            card={card}
+            onEnter={(label, totalKobo) =>
+              saveTerminal(phase.session, report.tradingDay, report.shiftId, label, totalKobo)
+            }
+            onShare={
+              sharePdf &&
+              (() =>
+                sharePdf(
+                  reportHtml(report, card, { businessName, stationName }),
+                  t('report.title'),
+                ))
+            }
+            onBack={back}
+          />
+        );
+      }
+      case 'ending':
+        return (
+          <Screen title={t('close.ending')} subtitle={t('close.sending')}>
+            {null}
+          </Screen>
         );
       case 'locked':
         return (
@@ -202,7 +969,7 @@ export function StationApp({
             device={phase.device}
             session={phase.session}
             onUnlocked={(fresh) => {
-              void api.signOut(phase.session.token);
+              if (!isOfflineSession(phase.session)) void api.signOut(phase.session.token);
               signedIn(phase.device, fresh);
             }}
             onSwitchUser={() => signOut(phase.device, phase.session)}

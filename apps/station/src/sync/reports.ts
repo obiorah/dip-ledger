@@ -1,0 +1,259 @@
+import {
+  cardCheck,
+  dayCardCheck,
+  standingTerminalTotals,
+  tradingDayOf,
+  type CardCheck,
+  type PriceRecord,
+  type TerminalTotal,
+} from '@dip-ledger/domain';
+import {
+  closingTotals,
+  type ClosingRow,
+  type CountState,
+  type KnownShift,
+  type NozzleState,
+} from './shifts';
+import { syncedTime } from './station-setup';
+
+// SHF-13, SHF-15: a shift's report from what this device has: the server's figures once they are here, and
+// until then the same formula over what was typed. Pure, so it is tested without native SQLite.
+
+export interface ReportNozzle {
+  nozzleId: string;
+  /** "Pump 1 A" */
+  label: string;
+  productName: string;
+  unit: string;
+  openingMeter: string;
+  closingMeter: string;
+  testedMilli: bigint;
+  soldMilli: bigint;
+  valueKobo: bigint;
+  /** One per price; `estimated` when the meter at the change was entered late (BR-SHF-05). */
+  prices: { priceKobo: bigint; soldMilli: bigint; valueKobo: bigint; estimated: boolean }[];
+}
+
+/** A shift that has closed, or waits for its variance to be accepted. */
+export interface ReportState {
+  shiftId: string;
+  attendantName: string | null;
+  status: 'pending_approval' | 'closed' | 'reopened';
+  /** SHF-17: above 1 when an owner has corrected it. */
+  version: number;
+  tradingDay: string;
+  openedAt: Date;
+  closedAt: Date;
+  latePriceReading: boolean;
+  nozzles: ReportNozzle[];
+  /** Oldest first; the last one counts. Never empty. */
+  counts: CountState[];
+}
+
+/** SHF-13: an entry of a card terminal's end-of-day total. */
+export interface TerminalState extends TerminalTotal {
+  /** Null for a terminal that served the whole station that day. */
+  shiftId: string | null;
+  tradingDay: string;
+}
+
+/** The server's copy of a closing. */
+export interface SyncedClosingRow {
+  id: string;
+  shift_id: string;
+  version: number;
+  closed_at: string;
+  late_price_reading: number;
+}
+export interface SegmentRow {
+  closing_id: string;
+  nozzle_id: string;
+  segment: number;
+  /** Null for a closing from before corrections existed: the shift's own opening meter holds. */
+  opening_meter: string | null;
+  price_kobo: string;
+  end_meter: string;
+  returned_milli: string;
+  sold_milli: string;
+  value_kobo: string;
+  estimated: number;
+}
+export interface TerminalRow {
+  shift_id: string | null;
+  trading_day: string;
+  label: string;
+  total_kobo: string;
+  entered_at: string;
+}
+
+export function terminalStates(rows: readonly TerminalRow[]): TerminalState[] {
+  return rows.map((row) => ({
+    shiftId: row.shift_id,
+    tradingDay: row.trading_day,
+    label: row.label,
+    totalKobo: BigInt(row.total_kobo),
+    enteredAt: syncedTime(row.entered_at),
+  }));
+}
+
+interface Rows {
+  /** Made here and not answered by the server yet, oldest first. */
+  closings: readonly ClosingRow[];
+  synced: readonly SyncedClosingRow[];
+  segments: readonly SegmentRow[];
+}
+interface StationInfo {
+  id: string;
+  nozzles: readonly NozzleState[];
+  prices: readonly PriceRecord[];
+  tradingDayStart: string;
+}
+type Figures = Pick<ReportState, 'version' | 'closedAt' | 'latePriceReading' | 'nozzles'>;
+
+/** Newest first. */
+export function reportStates(
+  shifts: readonly KnownShift[],
+  rows: Rows,
+  station: StationInfo,
+): ReportState[] {
+  return shifts
+    .flatMap((shift): ReportState[] => {
+      if (shift.status === 'open' || shift.counts.length === 0) return [];
+      const figures = syncedFigures(shift, rows, station) ?? localFigures(shift, rows, station);
+      if (!figures) return [];
+      return [
+        {
+          shiftId: shift.id,
+          attendantName: shift.attendantName,
+          status: shift.status,
+          tradingDay: shift.tradingDay ?? tradingDayOf(shift.openedAt, station.tradingDayStart),
+          openedAt: shift.openedAt,
+          counts: shift.counts,
+          ...figures,
+        },
+      ];
+    })
+    .sort((a, b) => b.openedAt.getTime() - a.openedAt.getTime());
+}
+
+function syncedFigures(shift: KnownShift, rows: Rows, station: StationInfo): Figures | null {
+  const closing = rows.synced
+    .filter((row) => row.shift_id === shift.id)
+    .sort((a, b) => a.version - b.version)
+    .at(-1);
+  const segments = rows.segments.filter((row) => row.closing_id === closing?.id);
+  if (!closing || segments.length === 0) return null;
+  return {
+    version: closing.version,
+    closedAt: syncedTime(closing.closed_at),
+    latePriceReading: closing.late_price_reading === 1,
+    nozzles: inStationOrder(shift.nozzleIds, station.nozzles).map((id) => {
+      const parts = segments
+        .filter((row) => row.nozzle_id === id)
+        .sort((a, b) => a.segment - b.segment);
+      const total = (key: 'returned_milli' | 'sold_milli' | 'value_kobo') =>
+        parts.reduce((sum, part) => sum + BigInt(part[key]), 0n);
+      return {
+        ...named(id, station.nozzles),
+        openingMeter: parts[0]?.opening_meter ?? shift.openingMeters[id] ?? '',
+        closingMeter: parts.at(-1)?.end_meter ?? '',
+        testedMilli: total('returned_milli'),
+        soldMilli: total('sold_milli'),
+        valueKobo: total('value_kobo'),
+        prices: parts.map((part) => ({
+          priceKobo: BigInt(part.price_kobo),
+          soldMilli: BigInt(part.sold_milli),
+          valueKobo: BigInt(part.value_kobo),
+          estimated: part.estimated === 1,
+        })),
+      };
+    }),
+  };
+}
+
+/** Null when this device can't work it out, such as without a price: the server's answer brings it. */
+function localFigures(shift: KnownShift, rows: Rows, station: StationInfo): Figures | null {
+  const closing = rows.closings.filter((row) => row.shift_id === shift.id).at(-1);
+  const last = shift.counts.at(-1);
+  if (!closing || !last) return null;
+  const meters = Object.fromEntries(
+    (JSON.parse(closing.nozzles) as { nozzle_id: string; closing_meter: string }[]).map((row) => [
+      row.nozzle_id,
+      row.closing_meter,
+    ]),
+  );
+  const closedAt = syncedTime(closing.declared_at);
+  const { id, nozzles, prices } = station;
+  const outcome = closingTotals(shift, nozzles, prices, id, meters, closedAt, last);
+  if ('problem' in outcome) return null;
+  return {
+    version: 1,
+    closedAt,
+    latePriceReading: outcome.totals.latePriceReading,
+    nozzles: outcome.totals.nozzles.map((result) => ({
+      ...named(result.nozzleId, nozzles),
+      openingMeter: shift.openingMeters[result.nozzleId] ?? '',
+      closingMeter: meters[result.nozzleId] ?? '',
+      testedMilli: result.returned,
+      soldMilli: result.sold,
+      valueKobo: result.valueKobo,
+      prices: result.segments.map(({ priceKobo, sold, valueKobo, estimated }) => ({
+        priceKobo,
+        soldMilli: sold,
+        valueKobo,
+        estimated,
+      })),
+    })),
+  };
+}
+
+function inStationOrder(ids: readonly string[], nozzles: readonly NozzleState[]): string[] {
+  const known = nozzles.map(({ id }) => id).filter((id) => ids.includes(id));
+  return [...known, ...ids.filter((id) => !known.includes(id))];
+}
+
+/** A nozzle archived since the shift is no longer on the device, so its name is not known here. */
+function named(id: string, nozzles: readonly NozzleState[]) {
+  const nozzle = nozzles.find((each) => each.id === id);
+  return {
+    nozzleId: id,
+    label: nozzle?.label ?? '?',
+    productName: nozzle?.productName ?? '',
+    unit: nozzle?.unit ?? 'litre',
+  };
+}
+
+/** BR-SHF-13: until payroll (Phase 2) a closed shift's shortage is recorded and charged to nobody. */
+export function isUncharged(report: ReportState): boolean {
+  return report.status === 'closed' && report.counts.at(-1)!.varianceKobo < 0n;
+}
+
+export interface CardReport extends CardCheck {
+  terminals: TerminalState[];
+}
+
+/** BR-SHF-09 for one shift: the terminals that served only this shift. */
+export function shiftCard(report: ReportState, entries: readonly TerminalState[]): CardReport {
+  const terminals = standingTerminalTotals(
+    entries.filter((entry) => entry.shiftId === report.shiftId),
+  );
+  return { terminals, ...cardCheck(terminals, report.counts.at(-1)!.cardKobo) };
+}
+
+/** BR-SHF-09 at day close: the terminals that served the whole station. */
+export function dayCard(
+  day: string,
+  reports: readonly ReportState[],
+  entries: readonly TerminalState[],
+): CardReport {
+  const terminals = standingTerminalTotals(
+    entries.filter((entry) => entry.shiftId === null && entry.tradingDay === day),
+  );
+  const shifts = reports
+    .filter((report) => report.tradingDay === day)
+    .map((report) => ({
+      cardKobo: report.counts.at(-1)!.cardKobo,
+      terminals: shiftCard(report, entries).terminals,
+    }));
+  return { terminals, ...dayCardCheck(terminals, shifts) };
+}

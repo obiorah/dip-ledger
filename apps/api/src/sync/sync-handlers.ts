@@ -18,8 +18,11 @@ export interface SyncContext {
   userId: string;
   /** The creator's role assignments, which the handler's permission is checked against. */
   assignments: RoleAssignment[];
-  /** Signed in when the record was uploaded; the same person when uploaded straight away. */
-  uploadedBy: string;
+  /**
+   * Signed in when the record was uploaded; the same person when uploaded straight away;
+   * null from a removed device, which uploads without a session (DEV-02).
+   */
+  uploadedBy: string | null;
   /** Device time the record was made (entry.createdAt). */
   deviceAt: Date;
 }
@@ -39,14 +42,24 @@ export function auditActorFor(context: SyncContext): AuditActor {
  * (docs/ARCHITECTURE.md offline rule 3). Each module registers one handler per synced table.
  */
 export interface SyncHandler {
-  /** ROLE-02: checked at the device's station before apply runs. */
-  permission: Permission;
+  /**
+   * ROLE-02: checked at the device's station before apply runs. Null for a person's own records that need
+   * no permission: any role at the station will do.
+   */
+  permission: Permission | null;
   /**
    * BIL-08: when the plan lacks it, a change made before the device was shown the removal is applied
    * and flagged FEATURE_NOT_IN_PLAN; a later one is refused (BR-SUB-09, CTO decision 18 Dec 2026).
    */
   entitlement?: FeatureKey;
   apply(tx: TenantTx, entry: SyncUploadEntry, context: SyncContext): Promise<void>;
+  /** After `apply` refused and nothing of it was kept: what must be kept all the same. */
+  refused?(
+    tx: TenantTx,
+    entry: SyncUploadEntry,
+    context: SyncContext,
+    refusal: SyncRejection,
+  ): Promise<void>;
 }
 
 /** A validation or business-rule refusal: the device keeps the record in "needs attention" (DEV-09). */

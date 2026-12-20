@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm';
 import { loadRootEnv, requireEnv } from '../src/env.js';
 import { hashPin, sha256 } from '../src/secrets.js';
 import { createTenantDatabase, type TenantTx } from '../src/tenant.js';
+import { seedMart, seedStationSetup, type StationSetup } from './seed-setup.js';
 
 loadRootEnv();
 const db = createTenantDatabase(requireEnv('DATABASE_URL'), { max: 2 });
@@ -22,6 +23,8 @@ interface Person {
   email: string | null;
   staffNumber: string;
   pin?: string;
+  /** PLT-10: has left, so devices must refuse their offline sign-in. */
+  deactivated?: boolean;
   roles: { role: string; station: string | null }[];
 }
 
@@ -30,6 +33,7 @@ interface Business {
   name: string;
   slug: string;
   stations: Record<string, string>;
+  setup: StationSetup[];
   device?: { id: string; station: string; secret: string };
   people: Person[];
 }
@@ -51,6 +55,10 @@ const businesses: Business[] = [
     name: 'Sunrise Fuels Ltd (demo)',
     slug: 'sunrise-fuels-demo',
     stations: { ikeja: id(101), lekki: id(102) },
+    setup: [
+      { id: id(101), code: 'IKJ', address: '1 Demo Avenue', state: 'Lagos', lga: 'Ikeja' },
+      { id: id(102), code: 'LEK', address: '2 Demo Road', state: 'Lagos', lga: 'Eti-Osa' },
+    ],
     device: { id: id(110), station: 'ikeja', secret: 'demo-device-secret-sunrise' },
     people: [
       {
@@ -76,6 +84,14 @@ const businesses: Business[] = [
         pin: '1234',
         roles: [{ role: 'pump_attendant', station: 'ikeja' }],
       },
+      {
+        id: id(5),
+        name: 'Grace Effiong',
+        email: null,
+        staffNumber: '0008',
+        deactivated: true,
+        roles: [{ role: 'pump_attendant', station: 'ikeja' }],
+      },
       shared,
     ],
   },
@@ -84,6 +100,7 @@ const businesses: Business[] = [
     name: 'Harbour Petroleum (demo)',
     slug: 'harbour-petroleum-demo',
     stations: { apapa: id(201) },
+    setup: [{ id: id(201), code: 'APP', address: '3 Demo Street', state: 'Lagos', lga: 'Apapa' }],
     people: [
       {
         id: id(4),
@@ -130,8 +147,9 @@ async function seedBusiness(tx: TenantTx, business: Business, passwordHash: stri
         WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE user_id = ${person.id} AND provider_id = 'credential')`);
     }
     const membership = await tx.execute<{ id: string }>(sql`
-      INSERT INTO memberships (tenant_id, user_id, staff_number)
-      VALUES (${business.id}, ${person.id}, ${person.staffNumber})
+      INSERT INTO memberships (tenant_id, user_id, staff_number, deactivated_at, deactivated_by)
+      VALUES (${business.id}, ${person.id}, ${person.staffNumber},
+              ${person.deactivated ? sql`now()` : null}, ${person.deactivated ? business.people[0]!.id : null})
       ON CONFLICT (tenant_id, user_id) DO UPDATE SET staff_number = memberships.staff_number
       RETURNING id`);
     const membershipId = membership.rows[0]!.id;
@@ -151,6 +169,10 @@ async function seedBusiness(tx: TenantTx, business: Business, passwordHash: stri
         ON CONFLICT (membership_id) DO NOTHING`);
     }
   }
+  const owner = business.people[0]!.id;
+  await seedStationSetup(tx, business.id, owner, business.setup);
+  // A pilot-sized catalogue (SET-08), so the first-sync test measures a real load (DEV-08).
+  if (business.device) await seedMart(tx, business.id, owner);
 }
 
 function titleCase(value: string): string {
@@ -168,7 +190,9 @@ try {
   for (const business of businesses) {
     console.log(`\n${business.name} (${business.id})`);
     for (const person of business.people) {
-      const login = person.email ?? `staff number ${person.staffNumber}, PIN ${person.pin}`;
+      const login = person.deactivated
+        ? 'deactivated'
+        : (person.email ?? `staff number ${person.staffNumber}, PIN ${person.pin}`);
       const roles = person.roles.map((r) => (r.station ? `${r.role}@${r.station}` : r.role));
       console.log(`  ${person.name.padEnd(16)} ${roles.join(', ').padEnd(26)} ${login}`);
     }

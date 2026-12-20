@@ -2,8 +2,8 @@ import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import nodemailer, { type Transporter } from 'nodemailer';
 
 // Sends email over SMTP: Mailpit locally, ZeptoMail's SMTP in staging and production (SMTP_URL).
-// TODO: send through a BullMQ job (apps/worker) with retries once the worker has its first queue;
-// today a failed send is logged and the request still succeeds.
+// Notifications go through a job with retries (DeliveryService). A sign-in code or an invitation is sent
+// within the request: a failure is logged, and the person asks for another.
 
 export interface MailMessage {
   to: string;
@@ -33,17 +33,23 @@ export class MailService implements OnModuleDestroy {
     this.transport = nodemailer.createTransport(url);
   }
 
+  /** Never fails the caller. */
   async send(message: MailMessage): Promise<void> {
+    try {
+      await this.deliver(message);
+    } catch (error) {
+      this.logger.error(`Email to ${message.to} failed: ${String(error)}`);
+    }
+  }
+
+  /** Throws when the mail server does not take it. */
+  async deliver(message: MailMessage): Promise<void> {
     if (!isDeliverable(message.to)) return;
     if (process.env.MAIL_CAPTURE === 'true') {
       this.sent.push(message);
       return;
     }
-    try {
-      await this.transport.sendMail({ from: this.from, ...message });
-    } catch (error) {
-      this.logger.error(`Email to ${message.to} failed: ${String(error)}`);
-    }
+    await this.transport.sendMail({ from: this.from, ...message });
   }
 
   onModuleDestroy(): void {

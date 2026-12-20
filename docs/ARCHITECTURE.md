@@ -7,6 +7,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 
 - Money: `bigint` kobo. Column suffix `_kobo`. In TS use `bigint` or a branded `Kobo` type; never `number` for money.
 - Volume: `bigint` millilitres, suffix `_ml`. Other units: `bigint` thousandths of base unit, suffix `_milli`.
+- A tank's quantities (capacity, alert, dead stock, dip chart) and an item's packs and reorder levels are in
+  thousandths of the product's own unit, suffix `_milli`: for a fuel sold by the litre that is millilitres, for
+  LPG it is grams (SET-02, SET-03).
 - Meter readings: stored as entered (`numeric(14,2)` litres) and converted to ml for arithmetic.
 - Amount = qty × price, integer maths, rounded half-up to kobo once per line (`lineAmountKobo` in
   `packages/domain/src/money.ts`). Read typed amounts with `parseNaira`, `parseQuantity` and `meterReadingToMl`,
@@ -14,6 +17,11 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 - Time: `timestamptz` in UTC, suffix `_at`. Display in Africa/Lagos. Every record has a `trading_day` (date)
   computed from the tenant's day-start time (`tradingDayOf`, `trading-day.ts`).
 - Price in force: `priceInForce` (`prices.ts`, BR-PRC-01, 02). On a device, pass the corrected time.
+  Prices are append-only. Two prices for the same product, pack, scope and time are refused (a unique key, with
+  a clear message). Only a station price can have an end. A price that has not started can be cancelled, by
+  whom and when; a correction is a cancel plus a new price. "Return to company price" ends the station's price
+  now and cancels its scheduled ones, after the person confirms the list. The end and the cancellation are the
+  only things a trigger lets change on a price. Cancelled prices stay in the history and never reach a device.
 - No floating point in any stored value or business calculation.
 
 ## Tenancy and security rules
@@ -136,7 +144,18 @@ gauge_readings.
    the manager (DEV-09). Never drop a record silently. The manager's notice is the web back office page
    "Needs attention" (`GET /sync/attention`), read from `sync_uploads`: held and refused uploads at the stations
    where the user holds `sync.attention.view` (owner company-wide, station manager at own stations; CTO
-   decision, 18 Dec 2026). Push notifications come later.
+   decision, 18 Dec 2026). Push notifications come later. Deciding held uploads there needs
+   `sync.attention.decide` (same roles; CTO decision, 19 Dec 2026):
+   - `POST /sync/attention/:id/approve` applies the change through its module's handler, as its creator, with
+     the same checks as an upload except that the creator may have left or lost the role since. If it cannot be
+     applied the answer is `409 CANNOT_APPLY` and it stays held.
+   - `POST /sync/attention/:id/refuse` needs a reason. The change is never applied and stays listed
+     (`REFUSED_BY_MANAGER`).
+   - Both write an audit entry (`sync.approve`, `sync.refuse`) in the same transaction. Nobody approves their own
+     record except the owner, labelled "owner self-approved" (BR-APR-04).
+   - The device asks `POST /sync/decisions` about its held changes at every sync token: an approved one leaves its
+     list, a refused one shows the manager's reason. It also asks about every "duplicate" answer, so a refusal
+     whose first answer was lost is still listed.
 7. Business logic that the device and server both need (shift maths, wet stock, pricing, credit checks) lives in
    `packages/domain` and is imported by both. Do not duplicate formulas.
 8. Device clock (DEV-04): `POST /sync/token` takes `{deviceTime}` and answers with `serverTime`. The server
@@ -147,9 +166,18 @@ gauge_readings.
    screen beyond 5 minutes (`CLOCK_WARNING_MS`), and stamps every change's `createdAt` with
    `correctedTime(deviceNow, offset)`. Price effective times and other time-based rules use `correctedTime`
    too (BR-PRC-02).
+   DEV-10: the token request and every upload also carry `status` (`deviceStatus` in `packages/contracts`:
+   app version, battery percent, pending uploads; on an upload, those left after the batch), stored on
+   `devices` and shown on the same page. An older build that sends none leaves the last values.
    DEV-06: sync runs by itself while someone is signed in and PowerSync retries after a lost connection. The
    home screen's `SyncIndicator` shows online state, pending uploads, last full sync and "Sync now", which
    reconnects so the upload queue and the download are both tried at once.
+   Minimum app version (DEV-12, ADM-09): the app sends its version (`app.json`) as `x-app-version` on every call.
+   `min_app_versions` is platform data with effective dates, append-only; a null version ends the minimum. Until
+   the admin console has the setting, `pnpm db:min-app-version` adds the row. `POST /sync/upload` from an older
+   build, or one that sends no version, gets 426 `APP_UPDATE_REQUIRED` before anything is journaled, so the queue
+   stays on the device. `POST /sync/token` still works and returns `minimumAppVersion`, so the app can say why its
+   work waits. A removed device's last upload is exempt: it is only held, and the device wipes itself after it.
 9. Implementation (DEV-02, ADR 0003):
    - PowerSync replicates the tables in the `powersync` publication as the `powersync_replicator` role
      (REPLICATION, BYPASSRLS, SELECT on published tables only). `infra/powersync/sync-config.yaml` uses Sync
@@ -177,6 +205,13 @@ gauge_readings.
     resolves only after the SQLite commit. The app syncs while someone is signed in (locking keeps syncing) and
     disconnects at sign-out; queued changes stay for the next person. On `DEVICE_REVOKED` it makes one last
     upload with the device credential, then `disconnectAndClear`.
+12. Working offline for 72 hours (DEV-07, ADR 0006): every station call to the API, answer included, has 20 seconds
+    (`API_TIMEOUT_MS`; CTO decision, 19 Dec 2026), then "Could not reach the server". Staff who have signed in on a
+    device online can sign in and unlock on it offline (`offline-sign-in.ts`) for up to 72 hours after the device
+    last reached the server (`OFFLINE_SIGN_IN_LIMIT_MS`; CTO decision, 19 Dec 2026), unless they
+    are on the synced list of deactivated staff (`deactivated_staff`, PLT-10); the server confirms or refuses it
+    when the connection returns. An upload that cannot get through halves the next batch (`upload-batch.ts`), so a
+    slow network still makes progress. Screens read local tables only and must never wait for the API.
 
 ## Expo account
 
@@ -252,4 +287,8 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   accounts and transfers always use the tenant's own credentials; never fall back to platform keys.
 - Errors: report to GlitchTip with tenant id and release tag, never with personal data in the message.
 - Push payloads contain no amounts or names (NOT-05).
+- Push (NOT-01): `push_tokens` holds one row per person and app or browser. Only the API reads it; it is never synced.
+  A row goes when its owner signs out, is deactivated, someone else signs in on the device or the device is removed,
+  and when the push service says the address is gone. The worker sends to Expo's push service (which uses FCM) for
+  the app and with the `VAPID_*` keys for browsers, then asks Expo 15 minutes later what became of each message.
 

@@ -1,9 +1,12 @@
+import { sql } from 'drizzle-orm';
 import {
   bigint,
   foreignKey,
   integer,
   jsonb,
+  numeric,
   pgTable,
+  smallint,
   text,
   timestamp,
   unique,
@@ -22,17 +25,33 @@ const tenantId = () =>
     .notNull()
     .references(() => tenants.id);
 
-/** Minimal for P1.1, so role assignments can name a station. Station setup (STN) extends it in P1.2. */
+/** SET-01. `archived_at` is its status: active, or archived and hidden from selection (SET-14). */
 export const stations = pgTable(
   'stations',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     tenantId: tenantId(),
     name: text('name').notNull(),
+    /** Short and unique in the tenant, e.g. IKJ. The default only keeps it unique until one is chosen. */
+    code: text('code')
+      .notNull()
+      .default(sql`'S' || upper(substr(md5(random()::text), 1, 7))`),
+    address: text('address'),
+    state: text('state'),
+    lga: text('lga'),
+    /** GPS in degrees. A position, not a quantity: nothing is calculated from it. */
+    latitude: numeric('latitude', { precision: 9, scale: 6 }),
+    longitude: numeric('longitude', { precision: 9, scale: 6 }),
+    nmdpraLicenceNo: text('nmdpra_licence_no'),
+    /** BR-SHF-11: how attendants record sales here, 'per_transaction' or 'totals'. */
+    recordingMode: text('recording_mode').notNull().default('per_transaction'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [unique('stations_tenant_id_id_key').on(table.tenantId, table.id)],
+  (table) => [
+    unique('stations_tenant_id_id_key').on(table.tenantId, table.id),
+    unique('stations_tenant_id_code_key').on(table.tenantId, table.code),
+  ],
 );
 
 /**
@@ -153,6 +172,10 @@ export const devices = pgTable(
      * the device clock is behind). null until a device sends its clock.
      */
     clockOffsetMs: bigint('clock_offset_ms', { mode: 'number' }),
+    /** DEV-10: what the device reported at its last contact. null until it reports. */
+    pendingUploads: integer('pending_uploads'),
+    appVersion: text('app_version'),
+    batteryPercent: smallint('battery_percent'),
   },
   (table) => [
     unique('devices_tenant_id_id_key').on(table.tenantId, table.id),

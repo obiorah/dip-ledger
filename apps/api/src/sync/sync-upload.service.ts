@@ -1,20 +1,17 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import {
   and,
-  auditLog,
   devices,
   eq,
-  memberships,
-  roleAssignments,
   sql,
   syncUploads,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
 import {
+  appVersionSupported,
   effectiveGrant,
   isUuidV7,
-  ROLE_KEYS,
   type FeatureKey,
   type RoleAssignment,
 } from '@dip-ledger/domain';
@@ -33,9 +30,17 @@ import type { RevokedDevice, TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
-import { SyncHandlerRegistry, SyncRejection, type SyncContext } from './sync-handlers.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { hasUsedDevice, rolesAt } from '../staff/staff-access.js';
+import { appUpdateRequired, minimumAppVersionNow } from './app-version.js';
+import {
+  SyncHandlerRegistry,
+  SyncRejection,
+  type SyncContext,
+  type SyncHandler,
+} from './sync-handlers.js';
 
-type Outcome = Omit<SyncUploadResult, 'opId'>;
+export type Outcome = Omit<SyncUploadResult, 'opId'>;
 
 /** The live device an upload comes from, and who is signed in on it now. */
 interface Uploader {
@@ -44,6 +49,15 @@ interface Uploader {
   stationId: string;
   userId: string;
   assignments: RoleAssignment[];
+}
+
+/** Where an upload came from; nobody is signed in on a removed device. */
+type Origin = Pick<Uploader, 'tenantId' | 'deviceId' | 'stationId'> & { userId: string | null };
+
+interface Creator {
+  userId: string;
+  then: RoleAssignment[];
+  now: RoleAssignment[];
 }
 
 /**
@@ -59,9 +73,18 @@ export class SyncUploadService {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly registry: SyncHandlerRegistry,
     private readonly entitlements: EntitlementService,
+    private readonly notifications: NotificationsService,
   ) {}
 
-  async fromDevice(auth: TenantAuth, input: SyncUploadInput): Promise<SyncUploadResponse> {
+  /**
+   * DEV-12: `appVersion` is what the app sent. A build older than the minimum is refused as a whole,
+   * before anything is journaled, so its changes stay queued on the device until it is updated.
+   */
+  async fromDevice(
+    auth: TenantAuth,
+    input: SyncUploadInput,
+    appVersion: string | null,
+  ): Promise<SyncUploadResponse> {
     const deviceId = auth.deviceId;
     if (!deviceId) {
       throw new ForbiddenException({
@@ -76,6 +99,9 @@ export class SyncUploadService {
         .from(devices)
         .where(eq(devices.id, deviceId));
       if (!device || device.revokedAt) throw deviceRevoked();
+      const minimum = await minimumAppVersionNow(tx);
+      if (minimum !== null && !appVersionSupported(appVersion, minimum))
+        throw appUpdateRequired(minimum);
       // DEV-S3: an upload is a sync too.
       await tx.update(devices).set({ lastSyncedAt: new Date() }).where(eq(devices.id, deviceId));
       const current = await this.entitlements.load(tx);
@@ -103,10 +129,21 @@ export class SyncUploadService {
       });
       results.push({ opId: entry.opId, ...outcome });
     }
+    // DEV-10: recorded once the changes are handled, as it counts what is left after them.
+    const { status } = input;
+    if (status) {
+      await this.db.withTenant(scope, (tx) =>
+        tx.update(devices).set(status).where(eq(devices.id, deviceId)),
+      );
+    }
+    this.notifications.announce(auth.tenantId);
     return { results, deviceRevoked: false };
   }
 
-  /** DEV-02: a removed device's last upload, before it wipes itself. */
+  /**
+   * DEV-02: a removed device's last upload, before it wipes itself. DEV-12: any app version may send
+   * it, as what is refused here would be wiped; nothing in it is applied, only held for a manager.
+   */
   async fromRevokedDevice(
     device: RevokedDevice,
     input: SyncUploadInput,
@@ -143,49 +180,28 @@ export class SyncUploadService {
     return { results, deviceRevoked: true };
   }
 
+  /**
+   * DEV-09: applies a held change after a manager approved it, as its creator and with every check an
+   * upload gets except that the creator may have left or changed role since. A refusal means nothing
+   * was written.
+   */
+  async applyApproved(tx: TenantTx, origin: Origin, entry: SyncUploadEntry): Promise<Outcome> {
+    const checked = await this.check(tx, origin, entry, null);
+    if ('refusal' in checked) return checked.refusal;
+    const { entitlements } = await this.entitlements.load(tx);
+    return this.run(tx, origin, entry, entitlements.features, checked);
+  }
+
   private async apply(
     tx: TenantTx,
     uploader: Uploader,
     entry: SyncUploadEntry,
     features: Record<string, boolean>,
   ): Promise<Outcome> {
-    // DEV-05: a record made on a device has a UUIDv7 made there; the id is what makes a re-upload
-    // of the record a no-op, so a record without one is refused, never given a server id.
-    if (entry.op === 'PUT' && !isUuidV7(entry.id)) {
-      return {
-        status: 'rejected',
-        code: INVALID_RECORD_ID,
-        reason: 'A new record needs a UUIDv7 id made on the device',
-      };
-    }
-    const handler = this.registry.get(entry.table);
-    if (!handler) {
-      return { status: 'rejected', code: 'UNKNOWN_TABLE', reason: `${entry.table} is not synced` };
-    }
-    const madeAt = new Date(entry.createdAt);
-    const creator = await this.creator(tx, uploader, entry.createdBy, madeAt);
-    if (!creator) {
-      return {
-        status: 'rejected',
-        code: 'UNKNOWN_CREATOR',
-        reason: 'The person who made this record has never signed in on this device',
-      };
-    }
-    // DEV-03: the actor is the creator, so the permission is theirs, at the device's station.
-    // Decision (CTO, 18 Dec 2026; DEV-03): a queued record is checked against the roles the creator
-    // held when it was made (createdAt, server-corrected per DEV-04). Not allowed then: refused. Allowed
-    // then, but the creator has since been deactivated or lost the role: accepted and held for a
-    // manager to approve, not applied and not refused.
-    if (!effectiveGrant(creator.then, handler.permission, uploader.stationId)) {
-      return {
-        status: 'rejected',
-        code: 'PERMISSION_DENIED',
-        reason: `Missing permission ${handler.permission}`,
-      };
-    }
-    if (!effectiveGrant(creator.now, handler.permission, uploader.stationId)) {
-      // TODO(DEV-09): the approve and refuse actions for held records come with the manager review
-      // screen; until then held records are listed under "Needs attention" on the web.
+    const checked = await this.check(tx, uploader, entry, uploader.assignments);
+    if ('refusal' in checked) return checked.refusal;
+    if (!allowed(checked.creator.now, checked.handler, uploader.stationId)) {
+      // DEV-09: a manager approves or refuses it (SyncAttentionService).
       return {
         status: 'held',
         code: CREATOR_CHANGED,
@@ -193,6 +209,57 @@ export class SyncUploadService {
           'The person who made this has since been deactivated or lost the role. Kept for a manager to approve.',
       };
     }
+    return this.run(tx, uploader, entry, features, checked);
+  }
+
+  /** DEV-03 / DEV-05: whether the creator was allowed to make this change when they made it. */
+  private async check(
+    tx: TenantTx,
+    uploader: Origin,
+    entry: SyncUploadEntry,
+    /** The roles the signed-in uploader's session has; null when there is no session. */
+    sessionRoles: RoleAssignment[] | null,
+  ): Promise<{ refusal: Outcome } | { handler: SyncHandler; creator: Creator }> {
+    const refuse = (code: string, reason: string) => ({
+      refusal: { status: 'rejected', code, reason } as const,
+    });
+    // DEV-05: a record made on a device has a UUIDv7 made there; the id is what makes a re-upload
+    // of the record a no-op, so a record without one is refused, never given a server id.
+    if (entry.op === 'PUT' && !isUuidV7(entry.id)) {
+      return refuse(INVALID_RECORD_ID, 'A new record needs a UUIDv7 id made on the device');
+    }
+    const handler = this.registry.get(entry.table);
+    if (!handler) return refuse('UNKNOWN_TABLE', `${entry.table} is not synced`);
+    const madeAt = new Date(entry.createdAt);
+    const creator = await this.creator(tx, uploader, entry.createdBy, madeAt, sessionRoles);
+    if (!creator) {
+      return refuse(
+        'UNKNOWN_CREATOR',
+        'The person who made this record has never signed in on this device',
+      );
+    }
+    // DEV-03: the actor is the creator, so the permission is theirs, at the device's station.
+    // Decision (CTO, 18 Dec 2026; DEV-03): a queued record is checked against the roles the creator
+    // held when it was made (createdAt, server-corrected per DEV-04). Not allowed then: refused. Allowed
+    // then, but the creator has since been deactivated or lost the role: accepted and held for a
+    // manager to approve, not applied and not refused.
+    if (!allowed(creator.then, handler, uploader.stationId)) {
+      return refuse(
+        'PERMISSION_DENIED',
+        handler.permission ? `Missing permission ${handler.permission}` : 'No role at this station',
+      );
+    }
+    return { handler, creator };
+  }
+
+  /** Writes a change through its module's handler, or refuses it, leaving nothing written. */
+  private async run(
+    tx: TenantTx,
+    uploader: Origin,
+    entry: SyncUploadEntry,
+    features: Record<string, boolean>,
+    { handler, creator }: { handler: SyncHandler; creator: Creator },
+  ): Promise<Outcome> {
     let flag: Outcome | null = null;
     if (handler.entitlement && !features[handler.entitlement]) {
       // BR-SUB-09 / BIL-08 (CTO decision, 18 Dec 2026): made before the device was shown the
@@ -218,7 +285,7 @@ export class SyncUploadService {
       userId: creator.userId,
       assignments: creator.then,
       uploadedBy: uploader.userId,
-      deviceAt: madeAt,
+      deviceAt: new Date(entry.createdAt),
     };
     try {
       // A savepoint: a refused change leaves nothing behind but its journal row.
@@ -226,6 +293,7 @@ export class SyncUploadService {
       return flag ?? { status: 'applied' };
     } catch (error) {
       if (error instanceof SyncRejection) {
+        await handler.refused?.(tx, entry, context, error);
         return { status: 'rejected', code: error.code, reason: error.reason };
       }
       throw error;
@@ -240,51 +308,18 @@ export class SyncUploadService {
    */
   private async creator(
     tx: TenantTx,
-    uploader: Uploader,
+    uploader: Origin,
     userId: string,
     madeAt: Date,
-  ): Promise<{ userId: string; then: RoleAssignment[]; now: RoleAssignment[] } | null> {
+    sessionRoles: RoleAssignment[] | null,
+  ): Promise<Creator | null> {
     const self = userId === uploader.userId;
-    if (!self) {
-      const [seen] = await tx
-        .select({ seq: auditLog.seq })
-        .from(auditLog)
-        .where(and(eq(auditLog.userId, userId), eq(auditLog.deviceId, uploader.deviceId)))
-        .limit(1);
-      if (!seen) return null;
-    }
-    const [membership] = await tx
-      .select({ id: memberships.id, deactivatedAt: memberships.deactivatedAt })
-      .from(memberships)
-      .where(eq(memberships.userId, userId));
-    if (!membership) return self ? null : { userId, then: [], now: [] };
-    const rows = await tx
-      .select({
-        role: roleAssignments.role,
-        stationId: roleAssignments.stationId,
-        createdAt: roleAssignments.createdAt,
-        revokedAt: roleAssignments.revokedAt,
-      })
-      .from(roleAssignments)
-      .where(eq(roleAssignments.membershipId, membership.id));
-    const known = rows.filter((row) => (ROLE_KEYS as readonly string[]).includes(row.role));
-    const role = (row: (typeof known)[number]): RoleAssignment => ({
-      role: row.role as RoleAssignment['role'],
-      stationId: row.stationId,
-    });
-    const activeThen = !membership.deactivatedAt || membership.deactivatedAt > madeAt;
-    const then = activeThen
-      ? known
-          .filter((row) => row.createdAt <= madeAt && (!row.revokedAt || row.revokedAt > madeAt))
-          .map(role)
-      : [];
+    if (!self && !(await hasUsedDevice(tx, userId, uploader.deviceId))) return null;
+    const roles = await rolesAt(tx, userId, madeAt);
+    if (!roles) return self ? null : { userId, then: [], now: [] };
     // The uploader's roles now are the ones their session was signed in with.
-    const now = self
-      ? uploader.assignments
-      : membership.deactivatedAt
-        ? []
-        : known.filter((row) => !row.revokedAt).map(role);
-    return { userId, then, now };
+    const now = self && sessionRoles ? sessionRoles : roles.now;
+    return { userId, then: roles.then, now };
   }
 
   /**
@@ -361,4 +396,9 @@ export class SyncUploadService {
         ),
       );
   }
+}
+
+function allowed(roles: RoleAssignment[], { permission }: SyncHandler, stationId: string): boolean {
+  if (permission) return effectiveGrant(roles, permission, stationId) !== null;
+  return roles.some((role) => role.stationId === null || role.stationId === stationId);
 }
