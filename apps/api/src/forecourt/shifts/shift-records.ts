@@ -44,7 +44,10 @@ export async function lockedShift(tx: TenantTx, shiftId: string, stationId: stri
   return shift;
 }
 
-/** Every price of these products that can apply at this station, past and future. */
+/**
+ * Every price of these products that can apply at this station, past and future. One cancelled before it
+ * started never applied (SET-10).
+ */
 export function pricesAt(tx: TenantTx, productIds: string[], stationId: string) {
   return tx
     .select()
@@ -53,6 +56,7 @@ export function pricesAt(tx: TenantTx, productIds: string[], stationId: string) 
       and(
         inArray(prices.productId, productIds),
         isNull(prices.unitId),
+        isNull(prices.cancelledAt),
         or(isNull(prices.stationId), eq(prices.stationId, stationId)),
       ),
     );
