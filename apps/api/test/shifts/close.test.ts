@@ -302,6 +302,36 @@ describe('closing a shift', () => {
     });
   });
 
+  it('BR-SHF-04 SET-10 a price cancelled before it started plays no part in a shift', async () => {
+    const cancelled = (from: Date) =>
+      rows(
+        `INSERT INTO prices
+           (tenant_id, product_id, price_kobo, effective_at, set_by, set_at, cancelled_at, cancelled_by)
+         VALUES ($1, $2, 96000, $3, $4, $5, $6, $4) RETURNING id`,
+        [
+          world.tenantId,
+          pms,
+          from,
+          world.owner.userId,
+          new Date(from.getTime() - 7_200_000),
+          new Date(from.getTime() - 3_600_000),
+        ],
+      );
+    // One would have been in force at the opening, the other would have started during the shift.
+    await cancelled(at(-5));
+    await cancelled(at(10));
+    const shiftId = await open();
+    expect(await put('fuel_sales', 20, sale(shiftId, 'cash'))).toMatchObject({ status: 'applied' });
+    expect(await put('shift_closings', 50, closing(shiftId, '11447500'))).toMatchObject({
+      status: 'applied',
+    });
+    expect((await declarations())[0]).toMatchObject({
+      expected_sales_kobo: '11447500',
+      variance_kobo: '0',
+    });
+    expect(await status(shiftId)).toBe('closed');
+  });
+
   it('SHF-09 ROLE-02 an attendant closes only their own shift; a manager closes any', async () => {
     const managers = await open('per_transaction', world.manager, manager);
     expect(await put('shift_closings', 50, closing(managers, '11447500'))).toMatchObject({
