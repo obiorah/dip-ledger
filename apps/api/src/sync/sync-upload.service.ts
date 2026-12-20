@@ -30,6 +30,7 @@ import type { RevokedDevice, TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { hasUsedDevice, rolesAt } from '../staff/staff-access.js';
 import { appUpdateRequired, minimumAppVersionNow } from './app-version.js';
 import {
@@ -72,6 +73,7 @@ export class SyncUploadService {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly registry: SyncHandlerRegistry,
     private readonly entitlements: EntitlementService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -134,6 +136,7 @@ export class SyncUploadService {
         tx.update(devices).set(status).where(eq(devices.id, deviceId)),
       );
     }
+    this.notifications.announce(auth.tenantId);
     return { results, deviceRevoked: false };
   }
 
@@ -197,7 +200,7 @@ export class SyncUploadService {
   ): Promise<Outcome> {
     const checked = await this.check(tx, uploader, entry, uploader.assignments);
     if ('refusal' in checked) return checked.refusal;
-    if (!effectiveGrant(checked.creator.now, checked.handler.permission, uploader.stationId)) {
+    if (!allowed(checked.creator.now, checked.handler, uploader.stationId)) {
       // DEV-09: a manager approves or refuses it (SyncAttentionService).
       return {
         status: 'held',
@@ -240,8 +243,11 @@ export class SyncUploadService {
     // held when it was made (createdAt, server-corrected per DEV-04). Not allowed then: refused. Allowed
     // then, but the creator has since been deactivated or lost the role: accepted and held for a
     // manager to approve, not applied and not refused.
-    if (!effectiveGrant(creator.then, handler.permission, uploader.stationId)) {
-      return refuse('PERMISSION_DENIED', `Missing permission ${handler.permission}`);
+    if (!allowed(creator.then, handler, uploader.stationId)) {
+      return refuse(
+        'PERMISSION_DENIED',
+        handler.permission ? `Missing permission ${handler.permission}` : 'No role at this station',
+      );
     }
     return { handler, creator };
   }
@@ -287,6 +293,7 @@ export class SyncUploadService {
       return flag ?? { status: 'applied' };
     } catch (error) {
       if (error instanceof SyncRejection) {
+        await handler.refused?.(tx, entry, context, error);
         return { status: 'rejected', code: error.code, reason: error.reason };
       }
       throw error;
@@ -389,4 +396,9 @@ export class SyncUploadService {
         ),
       );
   }
+}
+
+function allowed(roles: RoleAssignment[], { permission }: SyncHandler, stationId: string): boolean {
+  if (permission) return effectiveGrant(roles, permission, stationId) !== null;
+  return roles.some((role) => role.stationId === null || role.stationId === stationId);
 }

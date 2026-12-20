@@ -9,6 +9,7 @@ import {
 import type { StaffSession } from '../api';
 import type { AttentionItem } from './outbox';
 import { newId } from './ids';
+import type { InboxItem } from './notifications';
 import type { ReportState, TerminalState } from './reports';
 import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './shifts';
 import type { SyncResult } from './sync-now';
@@ -71,6 +72,8 @@ export interface SyncSnapshot {
   reports: ReportState[];
   /** SHF-13: every entry for the card terminals; the last one for a terminal counts. */
   terminals: TerminalState[];
+  /** NOT-01: the last notifications on this device, newest first. Show a person only their own. */
+  inbox: InboxItem[];
   /** BR-NUM-04: when the business's trading day starts, such as "06:00". */
   tradingDayStart: string;
 }
@@ -93,6 +96,7 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   attendants: [],
   reports: [],
   terminals: [],
+  inbox: [],
   tradingDayStart: DEFAULT_TRADING_DAY_START,
 };
 

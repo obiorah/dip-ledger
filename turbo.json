@@ -16,6 +16,7 @@
         "DATABASE_OWNER_URL",
         "DATABASE_URL",
         "S3_*",
+        "REDIS_URL",
         "SMTP_URL",
         "MAIL_*",
         "BETTER_AUTH_SECRET",

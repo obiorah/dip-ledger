@@ -25,6 +25,7 @@ import type { shiftCorrectionInput } from '@dip-ledger/contracts';
 import { AuditService } from '../../audit/audit.service.js';
 import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
+import { NotificationsService } from '../../notifications/notifications.service.js';
 import { actorOf, tenantContext } from '../../staff/staff-access.js';
 import { SyncRejection } from '../../sync/sync-handlers.js';
 import { ShiftClosingService } from './shift-closing.service.js';
@@ -50,6 +51,7 @@ export class ShiftReopeningService {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly audit: AuditService,
     private readonly closings: ShiftClosingService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   reopen(auth: TenantAuth, shiftId: string, input: { reason: string }): Promise<void> {
@@ -153,6 +155,7 @@ export class ShiftReopeningService {
       if (CONFLICTS.includes(error.code)) throw new ConflictException(body);
       throw new BadRequestException(body);
     }
+    this.notifications.announce(auth.tenantId);
   }
 }
 

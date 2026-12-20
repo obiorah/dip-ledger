@@ -11,6 +11,9 @@ process.env.DATABASE_URL = inject('testDatabase').appUrl;
 // Auth and mail defaults for tests, used only where the environment has none. Mail is captured in
 // memory (MailService.sent) rather than sent, so tests can read codes and links.
 process.env.MAIL_CAPTURE = 'true';
+// Jobs and live messages stay in this process (JobQueue.captured); queue.test.ts uses the real Redis.
+process.env.JOBS_CAPTURE = 'true';
+process.env.REDIS_URL ??= 'redis://127.0.0.1:6380';
 process.env.BETTER_AUTH_SECRET ??= 'test-only-secret-not-for-any-real-environment-000';
 process.env.API_URL ??= 'http://localhost:4000';
 process.env.APP_URL ??= 'http://localhost:3000';

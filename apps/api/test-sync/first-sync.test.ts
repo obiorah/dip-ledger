@@ -1,5 +1,5 @@
 // DEV-08: what a device really downloads, asked of a running PowerSync with the sync config the app
-// uses. Needs the seeded demo database and `pnpm sync:up`; it only reads. CI runs it too.
+// uses. Needs the seeded demo database and `pnpm sync:up`; it leaves the demo data as it found it. CI runs it too.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -242,6 +242,58 @@ describe('DEV-08 what a device downloads', () => {
         expect(sent.sort(), table).toEqual(wanted[table]);
       }
     }
+  });
+
+  it('NOT-01 gives a person their own inbox and what they read, and nobody else’s', async () => {
+    // A business of its own: notifications can't be deleted afterwards, and the demo's inboxes stay as they are.
+    const [tenantId, me, other] = [randomUUID(), randomUUID(), randomUUID()];
+    const ids = { mine: randomUUID(), hidden: randomUUID(), theirs: randomUUID() };
+    await withClient(process.env.DATABASE_ADMIN_URL!, async (admin) => {
+      await admin.query('INSERT INTO tenants (id, name) VALUES ($1, $2)', [tenantId, 'Sync test']);
+      for (const userId of [me, other]) {
+        await admin.query('INSERT INTO users (id, name, email) VALUES ($1, $2, $3)', [
+          userId,
+          'Sync test',
+          `${userId}@example.com`,
+        ]);
+        await admin.query('INSERT INTO memberships (tenant_id, user_id) VALUES ($1, $2)', [
+          tenantId,
+          userId,
+        ]);
+      }
+      for (const [id, userId, inApp] of [
+        [ids.hidden, me, false],
+        [ids.theirs, other, true],
+        [ids.mine, me, true],
+      ] as const) {
+        await admin.query(
+          `INSERT INTO notifications (id, tenant_id, user_id, type, entity_type, entity_id, params, in_app, dedupe_key)
+           VALUES ($1, $2, $3, 'long_shift', 'shift', $1, '{}', $4, 'sync-test:' || $1::uuid::text)`,
+          [id, tenantId, userId, inApp],
+        );
+        await admin.query(
+          `INSERT INTO notification_reads (id, tenant_id, user_id, notification_id, read_at)
+           VALUES ($1, $2, $3, $1, now())`,
+          [id, tenantId, userId],
+        );
+      }
+    });
+    const sent = async (userId: string) =>
+      (await firstSync(tokenFor(tenantId, [randomUUID()], { sub: userId, user_id: userId })))
+        .filter((row) => row.table.startsWith('notification'))
+        .map((row) => [row.table, row.id, row.data.user_id])
+        .sort();
+    // PowerSync copies a change a moment after it is committed. `theirs` and `hidden` went in first.
+    await expect
+      .poll(() => sent(me), { timeout: 60_000, interval: 1000 })
+      .toEqual(
+        [
+          ['notification_reads', ids.hidden, me],
+          ['notification_reads', ids.mine, me],
+          ['notifications', ids.mine, me],
+        ].sort(),
+      );
+    expect(await sent(randomUUID())).toEqual([]);
   });
 
   it('DEV-08 refuses a device without a valid, current token', async () => {

@@ -1,0 +1,292 @@
+import { randomUUID } from 'node:crypto';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  memberships,
+  notificationDeliveries,
+  notificationPreferences,
+  notificationReads,
+  notifications,
+  roleAssignments,
+  stations,
+  users,
+  type TenantDatabase,
+  type TenantTx,
+} from '@dip-ledger/db';
+import {
+  channelLocked,
+  channelsFor,
+  effectiveGrant,
+  isNotificationType,
+  NOTIFICATION_CHANNELS,
+  NOTIFICATION_RULES,
+  NOTIFICATION_TYPES,
+  notificationText,
+  type NotificationParams,
+  type NotificationType,
+  type Permission,
+  type RoleAssignment,
+} from '@dip-ledger/domain';
+import type {
+  NotificationInbox,
+  NotificationPreference,
+  NotificationPreferenceInput,
+} from '@dip-ledger/contracts';
+import type { TenantAuth } from '../common/http.js';
+import { TENANT_DATABASE } from '../database/database.module.js';
+import { isDeliverable } from '../mail/mail.service.js';
+import { tenantContext } from '../staff/staff-access.js';
+import { JobQueue } from './job-queue.js';
+import { LiveBus } from './live-bus.js';
+
+/** The newest ones an inbox shows. */
+const INBOX_LIMIT = 100;
+
+export interface RaisedEvent {
+  tenantId: string;
+  stationId: string;
+  type: NotificationType;
+  entityType: string;
+  entityId: string;
+  /** The same event, seen again, tells nobody twice. */
+  dedupeKey: string;
+  params: Omit<NotificationParams, 'station'>;
+  to: string[];
+}
+
+/** NOT-01, NOT-02: tells people about events, and serves each person their own inbox and choices. */
+@Injectable()
+export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(
+    @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
+    private readonly jobs: JobQueue,
+    private readonly live: LiveBus,
+  ) {}
+
+  /**
+   * Writes the notifications of an event in the event's own transaction, so neither exists without the
+   * other. The caller announces once that is committed.
+   */
+  async raise(tx: TenantTx, event: RaisedEvent): Promise<void> {
+    if (event.to.length === 0) return;
+    const people = await tx
+      .select({ userId: users.id, email: users.email })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(inArray(memberships.userId, event.to), isNull(memberships.deactivatedAt)));
+    if (people.length === 0) return;
+    const choices = await tx
+      .select()
+      .from(notificationPreferences)
+      .where(eq(notificationPreferences.type, event.type));
+    const [station] = await tx
+      .select({ name: stations.name })
+      .from(stations)
+      .where(eq(stations.id, event.stationId));
+    const told = people
+      .map((person) => ({
+        ...person,
+        id: randomUUID() as string,
+        channels: channelsFor(
+          event.type,
+          choices.filter(({ userId }) => userId === person.userId),
+        ).filter((channel) => channel !== 'email' || isDeliverable(person.email)),
+      }))
+      .filter(({ channels }) => channels.length > 0);
+    if (told.length === 0) return;
+    const written = await tx
+      .insert(notifications)
+      .values(
+        told.map(({ id, userId, channels }) => ({
+          id,
+          tenantId: event.tenantId,
+          userId,
+          type: event.type,
+          stationId: event.stationId,
+          entityType: event.entityType,
+          entityId: event.entityId,
+          params: { ...event.params, ...(station ? { station: station.name } : {}) },
+          inApp: channels.includes('in_app'),
+          dedupeKey: event.dedupeKey,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ id: notifications.id });
+    const deliveries = told
+      .filter(({ id }) => written.some((row) => row.id === id))
+      .flatMap(({ id, userId, channels }) =>
+        channels.map((channel) => ({
+          tenantId: event.tenantId,
+          userId,
+          notificationId: id,
+          channel,
+        })),
+      );
+    if (deliveries.length > 0) await tx.insert(notificationDeliveries).values(deliveries);
+  }
+
+  /** The active staff who hold a permission at a station. */
+  async holders(tx: TenantTx, permission: Permission, stationId: string): Promise<string[]> {
+    const rows = await tx
+      .select({
+        userId: memberships.userId,
+        role: roleAssignments.role,
+        stationId: roleAssignments.stationId,
+      })
+      .from(roleAssignments)
+      .innerJoin(memberships, eq(memberships.id, roleAssignments.membershipId))
+      .where(and(isNull(roleAssignments.revokedAt), isNull(memberships.deactivatedAt)));
+    const byPerson = new Map<string, RoleAssignment[]>();
+    for (const { userId, ...assignment } of rows)
+      byPerson.set(userId, [...(byPerson.get(userId) ?? []), assignment as RoleAssignment]);
+    return [...byPerson]
+      .filter(([, assignments]) => effectiveGrant(assignments, permission, stationId))
+      .map(([userId]) => userId);
+  }
+
+  /** After a commit that may have raised something: has the worker send it. */
+  announce(tenantId: string): void {
+    this.jobs.add({ name: 'deliver', tenantId });
+  }
+
+  /** SHF-14: has the worker look at the tenant's open shifts. */
+  checkShifts(tenantId: string): void {
+    this.jobs.add({ name: 'check', tenantId, id: `check-${tenantId}` });
+  }
+
+  async inbox(auth: TenantAuth): Promise<NotificationInbox> {
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const mine = and(eq(notifications.userId, auth.userId), eq(notifications.inApp, true));
+      const rows = await tx
+        .select({ notification: notifications, readAt: notificationReads.readAt })
+        .from(notifications)
+        .leftJoin(notificationReads, eq(notificationReads.notificationId, notifications.id))
+        .where(mine)
+        .orderBy(desc(notifications.createdAt), desc(notifications.id))
+        .limit(INBOX_LIMIT);
+      const [unread] = await tx
+        .select({ count: count() })
+        .from(notifications)
+        .leftJoin(notificationReads, eq(notificationReads.notificationId, notifications.id))
+        .where(and(mine, isNull(notificationReads.id)));
+      return {
+        unread: unread!.count,
+        items: rows.map(({ notification, readAt }) => ({
+          id: notification.id,
+          type: notification.type,
+          ...notificationText(notification.type as NotificationType, notification.params),
+          stationId: notification.stationId,
+          entityType: notification.entityType,
+          entityId: notification.entityId,
+          createdAt: notification.createdAt.toISOString(),
+          readAt: readAt?.toISOString() ?? null,
+        })),
+      };
+    });
+  }
+
+  async markRead(auth: TenantAuth, ids: string[]): Promise<void> {
+    const marked = await this.db.withTenant(tenantContext(auth), (tx) =>
+      this.read(tx, auth, [...new Set(ids)], new Date()),
+    );
+    if (!marked)
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'There is no such notification' });
+    await this.changed(auth);
+  }
+
+  /** False, with nothing written, when one is not this person's. Reading twice keeps the first time. */
+  async read(
+    tx: TenantTx,
+    reader: { tenantId: string; userId: string },
+    ids: string[],
+    readAt: Date,
+    rowId?: string,
+  ): Promise<boolean> {
+    const own = await tx
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(and(eq(notifications.userId, reader.userId), inArray(notifications.id, ids)));
+    if (own.length !== ids.length) return false;
+    await tx
+      .insert(notificationReads)
+      .values(
+        ids.map((notificationId) => ({
+          id: rowId ?? randomUUID(),
+          tenantId: reader.tenantId,
+          userId: reader.userId,
+          notificationId,
+          readAt,
+        })),
+      )
+      .onConflictDoNothing();
+    return true;
+  }
+
+  /** Tells the person's open pages to fetch their inbox again. */
+  async changed({ tenantId, userId }: { tenantId: string; userId: string }): Promise<void> {
+    try {
+      await this.live.publish({ tenantId, userId });
+    } catch (error) {
+      this.logger.error(`Open pages not told: ${String(error)}`);
+    }
+  }
+
+  async preferences(auth: TenantAuth): Promise<NotificationPreference[]> {
+    const choices = await this.db.withTenant(tenantContext(auth), (tx) =>
+      tx
+        .select()
+        .from(notificationPreferences)
+        .where(eq(notificationPreferences.userId, auth.userId)),
+    );
+    return NOTIFICATION_TYPES.map((type) => {
+      const on = channelsFor(type, choices);
+      return {
+        type,
+        name: NOTIFICATION_RULES[type].name,
+        channels: NOTIFICATION_CHANNELS.map((channel) => ({
+          channel,
+          enabled: on.includes(channel),
+          locked: channelLocked(type, channel),
+        })),
+      };
+    });
+  }
+
+  /** NOT-02, NOT-S3: one channel of one type, on or off, for the caller only. */
+  async choose(auth: TenantAuth, input: NotificationPreferenceInput): Promise<void> {
+    const { type } = input;
+    const channel = NOTIFICATION_CHANNELS.find((each) => each === input.channel);
+    if (!isNotificationType(type) || !channel)
+      throw new BadRequestException({
+        code: 'UNKNOWN_NOTIFICATION',
+        message: 'There is no such notification or channel',
+      });
+    if (!input.enabled && channelLocked(type, channel))
+      throw new BadRequestException({
+        code: 'CHANNEL_LOCKED',
+        message: 'Emails about approvals can’t be turned off',
+      });
+    const set = { enabled: input.enabled, updatedAt: new Date() };
+    await this.db.withTenant(tenantContext(auth), (tx) =>
+      tx
+        .insert(notificationPreferences)
+        .values({ tenantId: auth.tenantId, userId: auth.userId, type, channel, ...set })
+        .onConflictDoUpdate({
+          target: [
+            notificationPreferences.tenantId,
+            notificationPreferences.userId,
+            notificationPreferences.type,
+            notificationPreferences.channel,
+          ],
+          set,
+        }),
+    );
+  }
+}

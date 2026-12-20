@@ -29,6 +29,7 @@ import {
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import { SyncUploadService } from './sync-upload.service.js';
 
@@ -47,6 +48,7 @@ export class SyncAttentionService {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly uploads: SyncUploadService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list(auth: TenantAuth): Promise<SyncAttentionItem[]> {
@@ -143,6 +145,7 @@ export class SyncAttentionService {
         note: [own ? 'owner self-approved' : null, reason].filter(Boolean).join(': ') || null,
       });
     });
+    this.notifications.announce(auth.tenantId);
   }
 
   /** DEV-09: a manager refuses a held change. It is never applied; it stays listed, with the reason. */

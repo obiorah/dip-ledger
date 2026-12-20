@@ -32,6 +32,8 @@ import {
 import { AuditService, type AuditActor } from '../../audit/audit.service.js';
 import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
+import { NotificationsService } from '../../notifications/notifications.service.js';
+import { ShiftAlertsService } from '../../notifications/shift-alerts.service.js';
 import { actorOf, tenantContext } from '../../staff/staff-access.js';
 import { auditActorFor, SyncHandlerRegistry, SyncRejection } from '../../sync/sync-handlers.js';
 import { declarationItem, lockedShift, namesOf, newRecord } from './shift-records.js';
@@ -56,6 +58,8 @@ export class ShiftApprovalService implements OnModuleInit {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly audit: AuditService,
     private readonly handlers: SyncHandlerRegistry,
+    private readonly notifications: NotificationsService,
+    private readonly alerts: ShiftAlertsService,
   ) {}
 
   onModuleInit(): void {
@@ -163,6 +167,7 @@ export class ShiftApprovalService implements OnModuleInit {
       if (error.code === 'ALREADY_DECIDED') throw new ConflictException(body);
       throw new ForbiddenException(body);
     }
+    this.notifications.announce(auth.tenantId);
   }
 
   private async record(
@@ -220,6 +225,14 @@ export class ShiftApprovalService implements OnModuleInit {
       decidedByName: name(approver.userId),
       decidedAt: from.at,
       deviceId: from.deviceId,
+    });
+    await this.alerts.decided(tx, shift, {
+      id,
+      ...input,
+      by: approver.userId,
+      byName: name(approver.userId),
+      countedBy: declaration.createdBy,
+      varianceKobo: declaration.varianceKobo,
     });
     if (approved) await tx.update(shifts).set({ status: 'closed' }).where(eq(shifts.id, shift.id));
     await this.audit.record(tx, from.actor, {
