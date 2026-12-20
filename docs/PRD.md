@@ -1,7 +1,9 @@
 <!--
-  Exported 14 Dec 2026 from the PRD Claude Doc (rev 48), word for word. This file is the
+  Exported 14 Dec 2026 from the PRD Claude Doc (rev 48), word for word; back in step with the Doc at rev 74 on 19 Dec 2026. This file is the
   build reference inside the repo. Changes to requirements are agreed with the product owner
   and made here by PR; do not edit requirement text as a side effect of feature work.
+  Updated 19 Dec 2026 with the product owner's 18–19 Dec decisions (one AI add-on, offline
+  sign-in, Needs attention permissions, station price end and cancel, import prices, app version gate).
 -->
 
 # Dip Ledger PRD (all phases)
@@ -41,7 +43,7 @@ This PRD is derived from Dip Ledger: feature spec and tech stack (background onl
 | --- | --- | --- | --- | --- |
 | 1 | Sellable station control | Platform foundations, station setup, fuel shifts, wet stock, mart POS, mart inventory, simple expenses, notifications, reports and compliance outputs, sign-up and onboarding, subscriptions, platform admin | 14 Dec 2026 to 14 Feb 2027 (9 weeks); go-live 15 Feb 2027 | Pilot stations run 4 consecutive weeks on Dip Ledger without paper; at least 1 paying tenant |
 | 2 | Money out and bulk money in | Approval engine, full expenses and budgets, payroll (monthly, daily-wage, commission), wholesale customers and credit, quotes and price lists, mart wholesale (lubricants, auto consumables, FMCG) by unit, pack or carton, bulk orders (station tank and depot-direct), invoicing and virtual accounts, accounting exports, custom roles, compliance registers, AI assistance (paid add-on) | About 10 weeks after the Phase 1 gate **\[Assumption\]** | 2 tenants run a full monthly payroll and a month of wholesale credit sales in Dip Ledger |
-| 3 | Logistics and scale | Truck fleet (owned and hired), dispatch and proof of delivery, fleet cards and vouchers, customer portal, custom reports, open API and webhooks, e-invoicing adapter, tank gauge adapter, local-language labels, scale-out, AI insight and planning (paid add-on) | About 10 weeks after the Phase 2 gate **\[Assumption\]** | General availability |
+| 3 | Logistics and scale | Truck fleet (owned and hired), dispatch and proof of delivery, fleet cards and vouchers, customer portal, custom reports, open API and webhooks, e-invoicing adapter, tank gauge adapter, local-language labels, scale-out, AI insight and planning (with the same AI add-on) | About 10 weeks after the Phase 2 gate **\[Assumption\]** | General availability |
 
 ### Out of scope for all phases
 
@@ -86,10 +88,12 @@ Key: **C** = company-wide, **S** = own stations only, **O** = own records only, 
 | subscription.manage | 1 | C | – | – | – | – | – | – | – | – |
 | staff.invite / staff.edit | 1 | C | S | – | – | – | – | C | – | – |
 | device.register / device.revoke | 1 | C | S | – | – | – | – | – | – | – |
-| sync.attention.view (DEV-09 Needs attention; CTO decision 18 Dec 2026) | 1 | C | S | – | – | – | – | – | – | – |
+| sync.attention.view / sync.attention.decide (DEV-09 Needs attention; decided 18–19 Dec 2026) | 1 | C | S | – | – | – | – | – | – | – |
 | station.setup (tanks, pumps, nozzles) | 1 | C | S (view) | – | – | – | C (view) | – | – | – |
 | product.catalogue.manage | 1 | C | – | – | – | – | C | – | – | – |
 | price.set (fuel and mart) | 1 | C | – | – | – | – | – | – | – | – |
+| price.station.end (end a station price, "Return to company price"; BR-PRC-01, 19 Dec 2026) | 1 | C | S | – | – | – | – | – | – | – |
+| pump.service.set (pump in or out of service; SET-06, 19 Dec 2026) | 1 | C | S | – | – | – | – | – | – | – |
 | shift.open / shift.close | 1 | C | S | O (own nozzles) | – | – | – | – | – | – |
 | fuel.sale.record | 1 | C | S | O | – | – | – | – | – | – |
 | shift.variance.approve (tier 1) | 1 | C | S | – | – | – | – | – | – | – |
@@ -199,7 +203,7 @@ These rules are shared by several modules and live in one shared package (`packa
 
 ### Pricing
 
-1. **BR-PRC-01** Every price has a product, a scope (company or station), an effective date-time and the user who set it. The price in force is the latest effective price for the most specific scope (station beats company).
+1. **BR-PRC-01** Every price has a product, a scope (company or station), an effective date-time and the user who set it. The price in force is the latest effective price for the most specific scope (station beats company). A second price with the same product, scope and effective date-time is refused. A station price may have an end date-time; after it ends the company price applies. "Return to company price" ends the station's price now and, after the user confirms, cancels that station's scheduled (future) prices for the product; it needs price.station.end. A scheduled price can be cancelled before it starts, recording who cancelled it and when; a started price is never edited, and a wrong scheduled price is corrected by cancelling it and setting a new one. (Updated 19 Dec 2026.)
 2. **BR-PRC-02** Price changes may be future-dated; devices receive them on sync and apply them at the effective time using the device clock checked against server time (DEV-04).
 3. **BR-PRC-03** Wholesale fuel prices resolve in this order: a valid quote for the customer, the customer's negotiated price, the customer group's volume-tier price, then the station's pump price (Phase 2). Mart wholesale prices resolve by BR-MWH-02.
 
@@ -235,7 +239,7 @@ These rules are shared by several modules and live in one shared package (`packa
 8. **BR-SUB-08** Changes that take value away (a feature removed, a limit lowered, a price raised) never apply mid-period. Existing subscribers stay on their current version until their first renewal at least 30 days after an email and in-app notice. For each such change the admin chooses either "apply at renewal after notice" (default) or "grandfather", which keeps existing subscribers on their version until they change plan.
 9. **BR-SUB-09** When a removal or lower limit takes effect, no data is ever deleted. A removed feature becomes read-only: its history can be viewed and exported, but no new records can be created. If usage is above a lowered limit, existing users, devices or stations stay active but no new ones can be added until usage is back within the limit; the owner sees what is over and the options to resolve it.
 10. **BR-SUB-10** A retired plan disappears from sign-up and upgrade choices, but existing subscribers keep it and renew on it until the admin moves them to another plan with 30 days' notice (BR-SUB-08 applies if the new plan gives less). A plan with subscribers cannot be deleted.
-11. **BR-SUB-11** A tenant's effective entitlements = its plan version + active add-ons + any tenant override (ADM-11). The most generous value wins for limits, and a feature is on if any source grants it.
+11. **BR-SUB-11** A tenant's effective entitlements = its plan version + active add-ons + any tenant override (ADM-11). The most generous value wins for limits, and a feature is on if any source grants it. An add-on grants only the entitlements it lists for the tenant's plan (BIL-13); for example the AI add-on grants AI3 features on Growth but not on Starter.
 
 ### Customer payment collection (Phase 2)
 
@@ -260,7 +264,7 @@ These rules are shared by several modules and live in one shared package (`packa
 2. **BR-AI-02** The offline core is unchanged. AI features show only when the device or browser is online; work captured offline (such as a document photo) is processed when the connection returns, and the user can always enter the data by hand instead.
 3. **BR-AI-03** AI uses the hosted Claude API, called only from the server (API and worker), never from devices or browsers. The API key never leaves the server.
 4. **BR-AI-04** Every AI call is metered: tenant, feature, user, input and output tokens and cost in kobo. Each tenant has a monthly AI cap from its plan; the owner is notified at 80%; at 100% AI features pause until the next month or until the cap is raised. Core features are never affected.
-5. **BR-AI-05** AI is sold as a paid add-on (BIL-11) and included in Enterprise. Trial tenants get a small capped allowance.
+5. **BR-AI-05** AI is sold as one paid add-on at one price (BIL-11); there is no separate AI3 add-on. The tenant's plan decides which AI features the add-on turns on: AI2 on Starter and Growth, AI3 on Growth only. Enterprise includes AI2 and AI3 without buying the add-on. Trial tenants get a small capped allowance. (Updated 19 Dec 2026.)
 6. **BR-AI-06** Only the data a task needs is sent. Bank account numbers, BVN, RSA PINs, staff home addresses and payroll lines are never sent. Tenants opt in per feature, and the privacy notice and data processing terms cover AI processing before release.
 7. **BR-AI-07** Numbers come from Dip Ledger, not the model. Totals, variances and forecasts are computed by Dip Ledger's own code (packages/domain, report queries, statistical forecasts) and passed to the model or returned by read-only tools; the model explains, ranks and drafts. Every answer shows the data it used.
 8. **BR-AI-08** Each AI feature has an evaluation set built from pilot data and must meet its accuracy target before release and after any model or prompt change.
@@ -330,15 +334,15 @@ The station app keeps working for a full trading day with no network, then syncs
 1. **DEV-01** A manager registers a device by scanning a QR code shown on the web (or entering its 8-character code) on the app; the device is then bound to one tenant and one station. Registration codes expire after 15 minutes.
 2. **DEV-02** Only registered, non-revoked devices can sync or upload. A revoked device is wiped of tenant data at its next sync; records it created before revocation that reach the server are accepted and flagged "from revoked device".
 3. **DEV-03** All station-app writes (shifts, readings, sales, dips, deliveries, counts, expenses) are saved to on-device SQLite before the screen confirms them, and survive the app being killed and the device rebooting.
-4. **DEV-04** Each device records its clock offset from server time at every sync. If the offset exceeds 5 minutes, the app warns the user, and price changes and time-based rules use server-corrected time.
-5. **DEV-05** Every record created on a device has a client-generated UUIDv7 id. Re-uploading the same record is idempotent: the server applies it once.
+4. **DEV-04** Each device records its clock offset from server time at every sync. If the offset exceeds 5 minutes, the app warns the user, and price changes and time-based rules use server-corrected time. The device's last_synced_at (shown by DEV-06 and DEV-10, and used for DEV-07's offline sign-in window) moves only when the device fetches a sync token or completes an upload. (Updated 19 Dec 2026.)
+5. **DEV-05** Every record created on a device has a client-generated UUIDv7 id. Re-uploading the same record is idempotent: the server applies it once. Ids use a cryptographically secure random source only; if none is available the save is refused with a clear error, never generated from a weaker source. (Updated 19 Dec 2026.)
 6. **DEV-06** The app syncs automatically when a connection is available and shows a sync indicator with pending-upload count and last successful sync time. A manual "sync now" action exists.
-7. **DEV-07** The app works offline for at least 72 hours of normal trading (pilot sizes: 5+ pumps, a mart of up to 3,000 items, up to 600 mart sales a day) with no loss of function except: new device registration, new staff invites, and credit checks beyond the offline allowance.
+7. **DEV-07** The app works offline for at least 72 hours of normal trading (pilot sizes: 5+ pumps, a mart of up to 3,000 items, up to 600 mart sales a day) with no loss of function except: new device registration, new staff invites, and credit checks beyond the offline allowance. Offline sign-in (PLT-05): a staff member's first sign-in on a device needs a connection; after that, offline PIN sign-in is allowed until 72 hours have passed since the device last reached the server (last_synced_at, DEV-04). Devices hold a synced list of deactivated staff and refuse offline sign-in for anyone on it. 5 wrong PINs lock the staff member on that device offline too. PINs are typed on an on-screen PIN pad, never the system keyboard; each digit is announced as "Digit entered, N entered" (N = digits so far), and TalkBack reading the touched key aloud is accepted. PIN hashes kept on the device use 1,000 hash rounds (ADR 0006). (Updated 19 Dec 2026.)
 8. **DEV-08** A device downloads only its own tenant and station data (sync buckets by tenant and station), plus company-wide catalogue and prices. First sync of a pilot-sized station completes in under 3 minutes on a 3G-quality connection (1 Mbps).
-9. **DEV-09** When the server rejects an uploaded record (validation or permission failure), the record is kept on the device, shown in a "needs attention" list with the reason, and reported to the station manager; it is never silently dropped.
+9. **DEV-09** When the server rejects an uploaded record (validation or permission failure), the record is kept on the device, shown in a "needs attention" list with the reason, and reported to the station manager; it is never silently dropped. Seeing the list needs sync.attention.view and deciding what happens to a held record needs sync.attention.decide; both are held by station managers (own stations) and business owners (there is no separate tenant admin role). An uploaded record whose creator lost the role it needs, or was deactivated, after the record's createdAt is held with reason CREATOR_CHANGED for that decision rather than applied or rejected. (Updated 19 Dec 2026.)
 10. **DEV-10** The web back office shows, per device: station, last sync time, pending uploads at last contact, app version, and battery level at last sync.
 11. **DEV-11** The app supports a minimum Android version of 8.0 and runs on a 2 GB RAM device without crashing during a 12-hour shift (soak test).
-12. **DEV-12** App updates during pilot are installed by APK; the server can mark a minimum supported app version, and older apps are blocked from uploading until updated, with their pending records preserved.
+12. **DEV-12** App updates during pilot are installed by APK; the server can mark a minimum supported app version, and older apps keep their records on the device but cannot upload and stop receiving new data until updated. (Updated 19 Dec 2026.)
 
 ### SET: Station setup, product catalogue and prices
 
@@ -358,11 +362,11 @@ Each business models its own stations, tanks, pumps, nozzles and products, and c
 3. **SET-03** A tank has station, product, name, capacity, low-level alert (litres or %), dead stock volume, and a calibration chart of (dip mm, litres) pairs. The chart is entered by hand or imported from CSV, must be strictly increasing in both columns, and has at least 2 rows.
 4. **SET-04** A pump has a name and one or more nozzles; each nozzle draws from exactly one tank and has a current meter reading. Changing a nozzle's tank is blocked while it is in an open shift.
 5. **SET-05** A nozzle's starting meter value is set once at setup; later changes need a meter reset record (new meter fitted) with old final reading, new starting reading, reason and photo (optional), and are audited.
-6. **SET-06** Pumps can be set out of service with a reason; out-of-service nozzles cannot be assigned to a new shift, and any sale recorded against one raises an alert (SHF-14).
-7. **SET-07** Mart catalogue items have: name, category, brand, SKU, one or more barcodes, base unit, pack units with conversion factors, variants (e.g. size, grade, colour), VAT status, reorder level per station, track-expiry flag, and up to 10 custom fields defined by the tenant.
-8. **SET-08** Mart items are imported from Excel or CSV using a downloadable template. The import validates every row, shows errors by row and column, and creates nothing until the user confirms a clean file. 3,000 rows import in under 60 seconds.
+6. **SET-06** Pumps can be set out of service, and back in service, with a reason by users with pump.service.set (station managers and owners); out-of-service nozzles cannot be assigned to a new shift, and any sale recorded against one raises an alert (SHF-14).
+7. **SET-07** Mart catalogue items have: name, category, brand, SKU, one or more barcodes, base unit, pack units with conversion factors, variants (e.g. size, grade, colour), VAT status, reorder level per station, track-expiry flag, and up to 10 custom fields defined by the tenant. In Phase 1 variants are descriptive only: they carry no separate price or stock. Variant pricing and stock come with MWH in Phase 2. (Updated 19 Dec 2026.)
+8. **SET-08** Mart items are imported from Excel or CSV using a downloadable template. The import validates every row, shows errors by row and column, and creates nothing until the user confirms a clean file. 3,000 rows import in under 60 seconds. The template has an optional price column: prices in it are applied (as BR-PRC-01 prices) only if the importer has price.set; otherwise the row is flagged and its price is not applied. (Updated 19 Dec 2026.)
 9. **SET-09** The catalogue ships with optional starter categories for lubricants (brand, grade such as 20W-50, pack size 1L/4L/25L/208L), auto consumables and FMCG; the tenant chooses which to load during setup.
-10. **SET-10** Fuel prices are set per product at company level or station level with an effective date-time (now or future), following BR-PRC-01 and BR-PRC-02. Only users with price.set can change them.
+10. **SET-10** Fuel prices are set per product at company level or station level with an effective date-time (now or future), following BR-PRC-01 and BR-PRC-02. Only users with price.set can change them. Station prices may have an end date-time, scheduled prices can be cancelled before they start, and "Return to company price" (price.station.end) works as in BR-PRC-01.
 11. **SET-11** A bulk price change applies one new price to selected stations in one action, effective at one time; devices at those stations show a banner when a future price is pending and switch at the effective time.
 12. **SET-12** Price history shows product, station, old price, new price, effective time, set by, set at, and is exportable. Station managers see their stations' history.
 13. **SET-13** Mart item prices can differ per station; a station price overrides the company price.
@@ -599,9 +603,9 @@ Tenants pay by card or direct debit through Paystack, per station per month, and
 8. **BIL-08** Entitlements and limits are checked on the server on every request through one entitlement guard, and in the web and station app, which hide features the tenant isn't entitled to. Devices receive the tenant's effective entitlements at sync. Hitting a limit or a missing feature shows what the tenant's plan includes and an upgrade prompt. Records created offline before a device learned of a removal are accepted and flagged (BR-SUB-09).
 9. **BIL-09** Coupons (percentage or fixed, duration in months, max redemptions) are applied at checkout; the pilot offer is a 50% coupon for 6 months.
 10. **BIL-10** Volume discounts (10% from 10 stations, 15% from 20) are applied automatically to the station quantity.
-11. **BIL-11** AI add-on: a per-station monthly price for AI features, with a monthly usage cap included (BR-AI-04). Enterprise includes it. Owners can buy cap top-ups in blocks. Proposed price ₦20,000–₦30,000 per station per month against an estimated usage cost of ₦5,000–₦30,000, to be confirmed from real pilot usage before Phase 2 release **\[Assumption\]**.
+11. **BIL-11** AI add-on: one add-on at one per-station monthly price, default ₦25,000 (2,500,000 kobo), stored as admin-editable data (BIL-13, ADM-05), with a monthly usage cap included (BR-AI-04, ADM-12). It attaches to Starter and Growth. Features follow the plan: on Starter it turns on AI2; on Growth it turns on AI2 and AI3. Enterprise includes AI2 and AI3 without it. There is no separate AI3 add-on. Owners can buy cap top-ups in blocks. The price is reviewed against real pilot usage cost (estimated ₦5,000–₦30,000 per station per month) before Phase 2 release. *(Updated 19 Dec 2026, product owner decision.)*
 12. **BIL-12** Entitlement catalogue: every switchable feature has a fixed key defined in code and grouped by module (for example forecourt.shifts, mart.pos, wholesale.mart, ai.document\_reading, ai.anomaly\_alerts, ai.ask\_your\_business). Every numeric limit has a key too: stations, users, devices, AI monthly cap (kobo), storage (GB), API calls per day. A plan sets each feature on or off and each limit to a number or unlimited. The admin can't invent keys; new keys ship with the code that uses them, default off on existing plans.
-13. **BIL-13** Add-ons (AI, dispatch, customer portal and any the admin creates) are priced bundles of entitlements and limits, per station per month, that a tenant can buy on top of chosen plans. Each add-on states which plans it can attach to and is versioned like a plan (BR-SUB-06).
+13. **BIL-13** Add-ons (AI, dispatch, customer portal and any the admin creates) are priced bundles of entitlements and limits, per station per month, that a tenant can buy on top of chosen plans. Each add-on states which plans it can attach to, and which entitlements it grants on each of those plans, and is versioned like a plan (BR-SUB-06).
 14. **BIL-14** The owner's billing page shows the current plan and version, add-ons, every entitlement and limit with current usage, any scheduled change with its date, and a plan comparison for upgrades.
 
 ### ADM: Platform admin console
@@ -621,7 +625,7 @@ The Dip Ledger team runs the business from one console without touching tenant d
 2. **ADM-02** Tenant list shows name, plan, subscription status, stations, users, created date, last activity, trial end, verification status, and filters by each.
 3. **ADM-03** Tenant detail shows metadata, billing history, usage counts (shifts, sales, devices) and support-access history, but no transaction data.
 4. **ADM-04** Admins can verify or reject licence documents, extend a trial, apply a coupon, mark a transfer invoice paid, suspend or reactivate a tenant (with reason, audited, owner emailed).
-5. **ADM-05** Plan management: the admin creates, renames, reorders, activates and retires plans and add-ons, and edits their prices, entitlements and limits, coupons and trial length. Saving a change shows how many subscribers it affects and whether it adds or takes away value; changes that take value away follow BR-SUB-08 (notice, then renewal, or grandfather), and retirement follows BR-SUB-10. Every change is audited with before and after values.
+5. **ADM-05** Plan management: the admin creates, renames, reorders, activates and retires plans and add-ons, and edits their prices (including the AI add-on price, BIL-11), entitlements and limits, coupons and trial length. Saving a change shows how many subscribers it affects and whether it adds or takes away value; changes that take value away follow BR-SUB-08 (notice, then renewal, or grandfather), and retirement follows BR-SUB-10. Every change is audited with before and after values.
 6. **ADM-06** Support access: the owner grants access from their settings for 1, 4 or 24 hours; the admin then sees the tenant's back office read-only; every page viewed is logged in the tenant's audit log, which the owner can see. Write access needs a separate grant.
 7. **ADM-07** Metrics page: MRR, active tenants, active stations, trial conversion rate, churn (logo and revenue) per month.
 8. **ADM-08** Announcements: admins publish an in-app banner or release note to all tenants or a chosen plan, with start and end dates.
@@ -647,7 +651,7 @@ Phase 2 controls every naira that leaves the business (expenses, salaries, advan
 | ROL | Custom roles | Growth+ |
 | CMP | Compliance registers | All |
 | MWH | Mart wholesale: lubricants, auto consumables and FMCG by unit, pack or carton | Growth+ |
-| AI2 | AI assistance: document reading, bank-match suggestions, anomaly alerts, approvals assistant | Paid add-on on Starter and Growth; included in Enterprise |
+| AI2 | AI assistance: document reading, bank-match suggestions, anomaly alerts, approvals assistant | AI add-on on Starter and Growth; included in Enterprise |
 
 ### APR: Approval engine
 
@@ -955,7 +959,7 @@ Phase 3 runs the tanker fleet, lets wholesale customers serve themselves, opens 
 | ATG | Automatic tank gauge adapter | Growth+ |
 | L10N | Local-language labels | All |
 | SCL | Scale and resilience | Platform |
-| AI3 | AI insight and planning: ask your business, briefing explanations, forecasting, pricing suggestions | Paid add-on on Growth; included in Enterprise |
+| AI3 | AI insight and planning: ask your business, briefing explanations, forecasting, pricing suggestions | Same AI add-on as AI2, on Growth only; included in Enterprise; not on Starter |
 
 ### FLT: Truck fleet, owned and hired
 
@@ -1229,7 +1233,7 @@ After go-live, 15 February to 14 March 2027 is stabilisation: pilot fixes, any s
 | 9 | 10–16 May | INVC-05 to INVC-11 (bank-details invoices, statement matching, optional own-Paystack connection with payment links and virtual accounts); ACC-01 to ACC-05 (CMP-01 to CMP-06 moves to the first hypercare week) | A bank transfer with proof is recorded and matched from a statement import; for a tenant with its own Paystack connected, a transfer to a customer's virtual account posts automatically; a month's journal imports into Zoho Books, QuickBooks and Sage trials |
 | 10 | 17–23 May | Security review, restore drill, pilot training on payroll and wholesale | Pilot accountant runs a test payroll and a credit sale unaided |
 
-AI2 is built in the hypercare weeks after the 24 May go-live, which stays unchanged: week of 31 May, AI gateway, settings, metering and document reading (AI2-01 to AI2-06); week of 7 June, bank-match suggestions (AI2-07); week of 14 June, anomaly alerts and approvals assistant (AI2-08 to AI2-12). The AI2 add-on is released on Monday 21 June.
+AI2 is built in the hypercare weeks after the 24 May go-live, which stays unchanged: week of 31 May, AI gateway, settings, metering and document reading (AI2-01 to AI2-06); week of 7 June, bank-match suggestions (AI2-07); week of 14 June, anomaly alerts and approvals assistant (AI2-08 to AI2-12). The AI add-on is released on Monday 21 June with the AI2 features.
 
 Phase 2 gate (target late June 2027): two tenants complete a full monthly payroll and a month of wholesale credit sales in Dip Ledger.
 
@@ -1248,9 +1252,9 @@ Phase 2 gate (target late June 2027): two tenants complete a full monthly payrol
 | 9 | 30 Aug–5 Sep | L10N-01 to L10N-03; SCL-01 to SCL-03 | App runs in all 5 languages; load test passes at 2,000 stations |
 | 10 | 6–12 Sep | SCL-04, SCL-05; security review; GA readiness | DR drill meets RPO and RTO |
 | 11 | 13–19 Sep | AI3-01 to AI3-06 (ask your business, briefing explanations) | Owner asks 20 evaluation questions and at least 18 answers are correct with sources |
-| 12 | 20–26 Sep | AI3-07 to AI3-12 (forecasting, pricing suggestions); AI release readiness | Forecasts beat a 7-day moving average on pilot history; AI3 add-on released Mon 27 Sep |
+| 12 | 20–26 Sep | AI3-07 to AI3-12 (forecasting, pricing suggestions); AI release readiness | Forecasts beat a 7-day moving average on pilot history; AI3 features released Mon 27 Sep to AI add-on holders on Growth and to Enterprise |
 
-General availability stays Monday 13 September without AI3; weeks 11 and 12 build AI3, released as an add-on on Monday 27 September.
+General availability stays Monday 13 September without AI3; weeks 11 and 12 build AI3, released on Monday 27 September through the existing AI add-on (Growth) and in Enterprise.
 
 ## Open questions and assumptions
 
@@ -1285,3 +1289,4 @@ The questions below need the product owner's answer; the assumptions are the def
 | A8 | Driver GPS captured only at trip events, not tracked continuously | DSP-05 | Phase 3 start |
 | A9 | Phase 2 and Phase 3 take about 10 weeks each | Build order | Each gate |
 | A10 | Trial is 30 days on Growth features, read-only after 7 days' grace | BR-SUB-01, 02 | Week 8 |
+| A11 | The Expo project stays on the product owner's personal Expo account and moves to a company organisation before the first store release (decided 19 Dec 2026) | DEV-12, station app builds | Before first store release |
