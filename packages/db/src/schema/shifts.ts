@@ -14,6 +14,7 @@ import {
   unique,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { nozzles, products, tanks } from './setup.js';
 import { memberships, stations } from './staff.js';
@@ -199,6 +200,82 @@ export const fuelSaleVoids = pgTable(
       name: 'fuel_sale_voids_shift_fk',
       columns: [table.tenantId, table.stationId, table.shiftId],
       foreignColumns: [shifts.tenantId, shifts.stationId, shifts.id],
+    }),
+  ],
+);
+
+const shiftNozzleFk = (
+  name: string,
+  table: Record<'tenantId' | 'stationId' | 'shiftId' | 'nozzleId', AnyPgColumn>,
+) =>
+  foreignKey({
+    name,
+    columns: [table.tenantId, table.stationId, table.shiftId, table.nozzleId],
+    foreignColumns: [
+      shiftNozzles.tenantId,
+      shiftNozzles.stationId,
+      shiftNozzles.shiftId,
+      shiftNozzles.nozzleId,
+    ],
+  });
+
+/**
+ * BR-SHF-05: what a nozzle's meter showed when a price changed during the shift. Append-only; the last one
+ * entered for a change counts.
+ */
+export const shiftPriceReadings = pgTable(
+  'shift_price_readings',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    shiftId: uuid('shift_id').notNull(),
+    nozzleId: uuid('nozzle_id').notNull(),
+    /** When the price changed. */
+    effectiveAt: at('effective_at').notNull(),
+    meter: numeric('meter', { precision: 14, scale: 2 }).notNull(),
+    readAt: at('read_at').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    deviceId: uuid('device_id'),
+    receivedAt: at('received_at').notNull().defaultNow(),
+  },
+  (table) => [
+    shiftNozzleFk('shift_price_readings_shift_nozzle_fk', table),
+    index('shift_price_readings_shift_idx').on(table.tenantId, table.shiftId),
+  ],
+);
+
+/**
+ * SHF-08: fuel dispensed to test a pump. What went back to the tank was not sold. Append-only; a mistake is
+ * taken back by a row that names it in reverses_id and repeats its figures.
+ */
+export const pumpTests = pgTable(
+  'pump_tests',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    shiftId: uuid('shift_id').notNull(),
+    nozzleId: uuid('nozzle_id').notNull(),
+    dispensedMilli: bigint('dispensed_milli', { mode: 'bigint' }).notNull(),
+    returnedMilli: bigint('returned_milli', { mode: 'bigint' }).notNull(),
+    witness: text('witness').notNull(),
+    reversesId: uuid('reverses_id'),
+    /** Why a test was taken back. */
+    reason: text('reason'),
+    testedAt: at('tested_at').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    deviceId: uuid('device_id'),
+    receivedAt: at('received_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('pump_tests_shift_key').on(table.tenantId, table.shiftId, table.nozzleId, table.id),
+    unique('pump_tests_reverses_key').on(table.tenantId, table.reversesId),
+    shiftNozzleFk('pump_tests_shift_nozzle_fk', table),
+    foreignKey({
+      name: 'pump_tests_reverses_fk',
+      columns: [table.tenantId, table.shiftId, table.nozzleId, table.reversesId],
+      foreignColumns: [table.tenantId, table.shiftId, table.nozzleId, table.id],
     }),
   ],
 );

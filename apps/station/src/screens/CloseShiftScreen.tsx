@@ -19,6 +19,7 @@ import { t } from '../i18n';
 import type { FuelPrices } from '../sync/local-sync';
 import {
   closingTotals,
+  hasLateReading,
   nonCashOf,
   type ClosingProblem,
   type NozzleState,
@@ -55,6 +56,8 @@ function problemText(problem: ClosingProblem): string {
   switch (problem.code) {
     case 'METER_WENT_DOWN':
       return t('close.down', { nozzle });
+    case 'TESTS_ABOVE_METER':
+      return t('close.testsAbove', { nozzle });
     case 'NO_PRICE':
       return t('close.noPrice', { nozzle });
     case 'NOT_HERE':
@@ -77,6 +80,7 @@ export function CloseShiftScreen({
   limits,
   clockOffsetMs,
   onSubmit,
+  onReadings,
   onBack,
   now = Date.now,
 }: {
@@ -87,6 +91,8 @@ export function CloseShiftScreen({
   limits: VarianceThresholds;
   clockOffsetMs: number | null;
   onSubmit: (count: ShiftCount) => Promise<unknown>;
+  /** BR-SHF-05: the price changed while this screen was open. */
+  onReadings: () => void;
   onBack: () => void;
   now?: () => number;
 }) {
@@ -103,6 +109,7 @@ export function CloseShiftScreen({
   const [review, setReview] = useState<{ count: ShiftCount; sold: NozzleResult[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsReading, setNeedsReading] = useState(false);
 
   // An empty box in a count by notes is none of them; a total must be typed, even when it is 0.
   const coinsKobo = coins.trim() ? parseNaira(coins) : 0n;
@@ -128,13 +135,16 @@ export function CloseShiftScreen({
     (!entered || (entered.cardKobo !== null && entered.transferKobo !== null));
 
   const down = (nozzle: NozzleState) => {
+    // SHF-09, SET-05: a replaced meter starts again; the totals still check it.
+    if (shift.resets.some((reset) => reset.nozzleId === nozzle.id)) return false;
     const [from, to] = [shift.openingMeters[nozzle.id] ?? '', meters[nozzle.id] ?? ''].map(
       (text) => (METER.test(text) ? meterReadingToMl(text) : null),
     );
     return from != null && to != null && to < from;
   };
 
-  const work = (): { count: ShiftCount; sold: NozzleResult[] } | { problem: string } | null => {
+  const work = ():
+    { count: ShiftCount; sold: NozzleResult[] } | { problem: ClosingProblem } | null => {
     if (!ready || declaredCashKobo === null) return null;
     const nonCash = entered
       ? { cardKobo: entered.cardKobo!, transferKobo: entered.transferKobo! }
@@ -152,7 +162,7 @@ export function CloseShiftScreen({
         new Date(correctedTime(now(), clockOffsetMs)),
         nonCash,
       );
-      if ('problem' in outcome) return { problem: problemText(outcome.problem) };
+      if ('problem' in outcome) return { problem: outcome.problem };
       ({ expectedSalesKobo, nozzles: sold } = outcome.totals);
     }
     const expectedCashKobo = expectedSalesKobo - nonCash.cardKobo - nonCash.transferKobo;
@@ -175,22 +185,26 @@ export function CloseShiftScreen({
     };
   };
 
+  const refuse = (problem: ClosingProblem) => {
+    setReview(null);
+    setError(problemText(problem));
+    setNeedsReading(problem.code === 'INTERIM_READING_MISSING');
+  };
+
   const check = () => {
     const outcome = work();
     if (!outcome) return;
-    setError('problem' in outcome ? outcome.problem : null);
-    setReview('problem' in outcome ? null : outcome);
+    if ('problem' in outcome) return refuse(outcome.problem);
+    setNeedsReading(false);
+    setError(null);
+    setReview(outcome);
   };
 
   const submit = async () => {
     // A sale may have arrived, or a price changed, while the figures were being read.
     const outcome = work();
     if (!outcome || !review) return;
-    if ('problem' in outcome) {
-      setReview(null);
-      setError(outcome.problem);
-      return;
-    }
+    if ('problem' in outcome) return refuse(outcome.problem);
     if (
       outcome.count.expectedCashKobo !== review.count.expectedCashKobo ||
       outcome.count.band !== review.count.band
@@ -220,17 +234,40 @@ export function CloseShiftScreen({
       <Screen scroll title={t('close.review')} subtitle={shift.attendantName ?? undefined}>
         {sold.map((result) => {
           const nozzle = held.find((each) => each.id === result.nozzleId);
+          const unit = unitName(nozzle?.unit ?? 'litre');
           return (
-            <Text key={result.nozzleId} style={styles.note}>
-              {t('close.sold', {
-                nozzle: nozzle?.label ?? '',
-                litres: formatQuantity(result.sold),
-                unit: unitName(nozzle?.unit ?? 'litre'),
-                amount: formatNaira(result.valueKobo),
-              })}
-            </Text>
+            <View key={result.nozzleId} style={{ gap: 2 }}>
+              <Text style={styles.note}>
+                {t('close.sold', {
+                  nozzle: nozzle?.label ?? '',
+                  litres: formatQuantity(result.sold),
+                  unit,
+                  amount: formatNaira(result.valueKobo),
+                })}
+              </Text>
+              {result.segments.length > 1
+                ? result.segments.map((segment) => (
+                    <Text key={segment.from.getTime()} style={styles.note}>
+                      {t('close.segment', {
+                        litres: formatQuantity(segment.sold),
+                        unit,
+                        price: formatNaira(segment.priceKobo),
+                        amount: formatNaira(segment.valueKobo),
+                      })}
+                    </Text>
+                  ))
+                : null}
+              {result.returned > 0n ? (
+                <Text style={styles.note}>
+                  {t('close.returned', { litres: formatQuantity(result.returned), unit })}
+                </Text>
+              ) : null}
+            </View>
           );
         })}
+        {sold.length > 0 && hasLateReading(shift) ? (
+          <Text style={styles.note}>{t('close.late')}</Text>
+        ) : null}
         <CashFigures
           count={{
             ...count,
@@ -347,6 +384,7 @@ export function CloseShiftScreen({
       />
       {badAmount ? <ErrorText>{t('close.badAmount')}</ErrorText> : null}
       <ErrorText>{error}</ErrorText>
+      {needsReading ? <Button title={t('close.enterReadings')} onPress={onReadings} /> : null}
       <Button title={t('close.review')} disabled={!ready} onPress={check} />
       <Button title={t('common.back')} variant="secondary" onPress={onBack} />
     </Screen>

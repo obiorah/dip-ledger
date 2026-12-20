@@ -41,7 +41,10 @@ export function priceSegments(
   }
 }
 
-/** BR-SHF-05: what a nozzle's meter showed for the price change at `effectiveAt`, read at `readAt`. */
+/**
+ * BR-SHF-05: what a nozzle's meter showed for the price change at `effectiveAt`, read at `readAt`. A wrong
+ * one is corrected by entering another: the last one entered for a change counts.
+ */
 export interface InterimReading {
   effectiveAt: Date;
   readAt: Date;
@@ -109,9 +112,7 @@ export function nozzleResult(
   const readings: InterimReading[] = [];
   const problems: NozzleProblem[] = [];
   for (const segment of shift.segments.slice(1)) {
-    const reading = shift.interimReadings?.find(
-      ({ effectiveAt }) => effectiveAt.getTime() === segment.from.getTime(),
-    );
+    const reading = readingFor(shift.interimReadings ?? [], segment.from);
     if (reading) readings.push(reading);
     else problems.push({ code: 'INTERIM_READING_MISSING', nozzleId, effectiveAt: segment.from });
   }
@@ -163,6 +164,27 @@ export function nozzleResult(
       valueKobo: sum(segments.map((segment) => segment.valueKobo)),
     },
   };
+}
+
+/** BR-SHF-05: the reading that counts for the price change at `effectiveAt`. */
+export function readingFor<T extends Pick<InterimReading, 'effectiveAt' | 'readAt'>>(
+  readings: readonly T[],
+  effectiveAt: Date,
+): T | undefined {
+  return readings
+    .filter((reading) => reading.effectiveAt.getTime() === effectiveAt.getTime())
+    .reduce<T | undefined>(
+      (last, reading) => (last && last.readAt > reading.readAt ? last : reading),
+      undefined,
+    );
+}
+
+/** SHF-08: the pump tests that count. A mistake is taken back by an entry that reverses it (hard rule 4). */
+export function standingTests<T extends { id: string; reversesId: string | null }>(
+  entries: readonly T[],
+): T[] {
+  const reversed = new Set(entries.map((entry) => entry.reversesId));
+  return entries.filter((entry) => entry.reversesId === null && !reversed.has(entry.id));
 }
 
 /** BR-SHF-05. */

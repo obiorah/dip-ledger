@@ -16,6 +16,8 @@ export function ShiftsScreen({
   onSales,
   mayClose,
   onClose,
+  repriced,
+  onReadings,
   onVariance,
   onBack,
 }: {
@@ -27,6 +29,9 @@ export function ShiftsScreen({
   onSales: (shift: ShiftState) => void;
   mayClose: boolean;
   onClose: (shift: ShiftState) => void;
+  /** BR-SHF-05: ids of open shifts whose price changed, to enter the meters or put one right. */
+  repriced: ReadonlySet<string>;
+  onReadings: (shift: ShiftState) => void;
   /** SHF-11: look at a waiting variance, to decide it or count again. */
   onVariance: (shift: ShiftState) => void;
   onBack: () => void;
@@ -83,6 +88,13 @@ export function ShiftsScreen({
                 />
               </>
             )}
+            {mayClose && repriced.has(shift.id) ? (
+              <Button
+                title={t('shifts.readings', { name: names.join(', ') })}
+                variant="secondary"
+                onPress={() => onReadings(shift)}
+              />
+            ) : null}
             {mayClose && shift.status === 'open' ? (
               <Button
                 title={t('shifts.close', { name: names.join(', ') })}

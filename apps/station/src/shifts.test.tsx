@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import {
   fuelSaleUpload,
   fuelSaleVoidUpload,
+  priceReadingUpload,
+  pumpTestUpload,
   shiftClosingUpload,
   shiftDecisionUpload,
   shiftOpening,
@@ -16,13 +18,17 @@ import { StationApp } from './StationApp';
 import { memoryStaffVault } from './staff-vault';
 import { memoryLocalSync, type SyncSnapshot } from './sync/local-sync';
 import {
+  hasLateReading,
   nozzleStates,
   sellingShifts,
   shiftStates,
   takings,
+  testedMilli,
   varianceStep,
   type CountState,
   type NozzleState,
+  type PumpTestState,
+  type ReadingState,
   type SaleState,
   type ShiftState,
 } from './sync/shifts';
@@ -65,6 +71,7 @@ const MANAGER = person(TUNDE, '0002', 'Tunde Ajayi', [
   'shift.close',
   'fuel.sale.record',
   'shift.variance.approve.tier1',
+  'pump.test.record',
 ]);
 
 const OWNER = person(uuid(7), '0001', 'Adaeze Nwosu', [
@@ -97,6 +104,20 @@ const shift = (more: Partial<ShiftState> = {}): ShiftState => ({
   openingMeters: { [A.id]: '1000.00', [B.id]: '1000.00' },
   counts: [],
   sales: [],
+  readings: [],
+  tests: [],
+  resets: [],
+  ...more,
+});
+/** 20 litres of Pump 1 A, all of it poured back. */
+const pumpTest = (more: Partial<PumpTestState> = {}): PumpTestState => ({
+  id: uuid(51),
+  nozzleId: A.id,
+  dispensedMilli: 20_000n,
+  returnedMilli: 20_000n,
+  witness: 'Grace Effiong',
+  at: new Date(NOW - 600_000),
+  takenBack: false,
   ...more,
 });
 const sale = (agoMs: number, more: Partial<SaleState> = {}): SaleState => ({
@@ -136,6 +157,14 @@ const STATION_DATA: Partial<SyncSnapshot> = {
       ],
     },
   ],
+};
+
+/** PMS went from ₦950 to ₦960 so long ago; below zero is still to come. */
+const repriced = (agoMs: number) => {
+  const [pms] = STATION_DATA.fuel!;
+  const before = { ...pms!.prices[0]!, endsAt: new Date(NOW - agoMs) };
+  const after = { ...before, priceKobo: 96_000n, effectiveAt: before.endsAt, endsAt: null };
+  return [{ ...pms!, prices: [before, after] }];
 };
 
 const PINS: Record<string, { pin: string; session: StaffSession }> = {
@@ -690,18 +719,22 @@ describe('SHF-09 closing a shift on the device', () => {
   });
 
   it('BR-SHF-05 does not close over a price change without the reading from that moment', async () => {
-    const [pms] = STATION_DATA.fuel!;
-    const before = { ...pms!.prices[0]!, endsAt: new Date(NOW - 60_000) };
-    const after = { ...before, priceKobo: 96_000n, effectiveAt: before.endsAt, endsAt: null };
-    const { local } = await closing(ATTENDANT, {
-      shifts: [one()],
-      fuel: [{ ...pms!, prices: [before, after] }],
-    });
+    const { local } = await closing(ATTENDANT, { shifts: [one()], fuel: repriced(60_000) });
+    // Closing asks for it first.
+    expect(screen.getByText('Meters at the price change')).toBeTruthy();
+    await press('Back');
+    expect(screen.getByText('Shifts')).toBeTruthy();
+    await press(/^Close shift: /);
+    await fireEvent.changeText(screen.getByLabelText(/^Meter of Pump 1 A at /), '1040');
+    await press('Save readings');
+    // Not on this device yet, so the closing still refuses, and leads back to the readings.
     await type('Closing meter of Pump 1 A', '1100');
     await type('Cash handed in (₦)', '95000');
     await press('Check the figures');
     expect(screen.getByText(/^The price of Pump 1 A changed at /)).toBeTruthy();
-    expect(local.saved).toHaveLength(0);
+    expect(local.saved.map(({ table }) => table)).toEqual(['shift_price_readings']);
+    await press('Enter the meter reading');
+    expect(screen.getByText('Meters at the price change')).toBeTruthy();
   });
 
   it('SHF-10 a sale that arrives while the figures are read is shown before saving', async () => {
@@ -729,6 +762,227 @@ describe('SHF-09 closing a shift on the device', () => {
     await type('Cash handed in (₦)', '94990');
     await press('Check the figures');
     expect(screen.getByText('An owner must approve this difference.')).toBeTruthy();
+  });
+});
+
+describe('BR-SHF-05 the meters at a price change, on the device', () => {
+  const one = (more: Partial<ShiftState> = {}) =>
+    shift({ nozzleIds: [A.id], openingMeters: { [A.id]: '1000.00' }, ...more });
+  const readingAt = (changedMsAgo: number, readMsAgo: number, meter: string): ReadingState => ({
+    nozzleId: A.id,
+    effectiveAt: new Date(NOW - changedMsAgo),
+    readAt: new Date(NOW - readMsAgo),
+    meter,
+  });
+  const METER = /^Meter of Pump 1 A at /;
+  const typeMeter = (text: string) => fireEvent.changeText(screen.getByLabelText(METER), text);
+
+  it('BR-SHF-05 asks for the meters as soon as the price changes, and sales go on at the new price', async () => {
+    const { clock, local } = await signedIn(ATTENDANT, {
+      shifts: [one()],
+      fuel: repriced(-60_000),
+    });
+    await press('Record a sale');
+    expect(screen.queryByText('The price has changed')).toBeNull();
+    jest.useFakeTimers();
+    try {
+      // New prices arrive, so the wait starts again on the test's timers.
+      await act(async () => local.set({ fuel: repriced(-60_000) }));
+      clock.now += 60_000;
+      await act(async () => jest.advanceTimersByTime(60_000));
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(screen.getByText('The price has changed')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '960');
+    await choose('Cash');
+    await press('Save sale · ₦960.00');
+    expect(local.saved[0]).toMatchObject({
+      table: 'fuel_sales',
+      values: { unit_price_kobo: '96000', quantity_milli: '1000' },
+    });
+    await press('Enter meters: Pump 1 A');
+    await press('Back');
+    expect(screen.getByLabelText('Amount in ₦')).toBeTruthy();
+  });
+
+  it('BR-SHF-05 saves the reading in a form the server takes and stops asking', async () => {
+    const { local } = await signedIn(ATTENDANT, { shifts: [one()], fuel: repriced(60_000) });
+    await press('Enter meters: Pump 1 A');
+    expect(screen.getByText(/^PMS \(petrol\) changed to ₦960\.00 at /)).toBeTruthy();
+    expect(isDisabled('button', 'Save readings')).toBe(true);
+    await typeMeter('999');
+    expect(screen.getByText('This is below the reading before it, 1000.00.')).toBeTruthy();
+    expect(isDisabled('button', 'Save readings')).toBe(true);
+    await typeMeter('1040.50');
+    expect(screen.queryByText(/kept as an estimate/)).toBeNull();
+    await press('Save readings');
+    expect(local.saved).toHaveLength(1);
+    expect(local.saved[0]).toMatchObject({ table: 'shift_price_readings', createdBy: MUSA });
+    expect(priceReadingUpload.parse(local.saved[0]!.values)).toEqual({
+      shift_id: uuid(21),
+      nozzle_id: A.id,
+      effective_at: new Date(NOW - 60_000),
+      meter: '1040.50',
+    });
+    expect(screen.getByText('Hello, Musa Bello')).toBeTruthy();
+    await act(async () =>
+      local.set({ shifts: [one({ readings: [readingAt(60_000, 0, '1040.50')] })] }),
+    );
+    expect(screen.queryByText('The price has changed')).toBeNull();
+  });
+
+  it('BR-SHF-05 says when a reading is so late that it is an estimate, and puts a wrong one right', async () => {
+    const { local } = await signedIn(MANAGER, {
+      shifts: [one({ readings: [readingAt(1_920_000, 60_000, '1040.50')] })],
+      fuel: repriced(1_920_000),
+    });
+    await press('Shifts');
+    await press(/^Meters at the price change: /);
+    expect(screen.getByLabelText(METER).props.value).toBe('1040.50');
+    expect(screen.getByText(/kept as an estimate/)).toBeTruthy();
+    expect(isDisabled('button', 'Save readings')).toBe(true);
+    await typeMeter('1041');
+    await press('Save readings');
+    expect(local.saved[0]).toMatchObject({ createdBy: TUNDE, values: { meter: '1041' } });
+    expect(screen.getByText('Shifts')).toBeTruthy();
+  });
+
+  it('BR-SHF-05 an attendant is asked only about their own shift', async () => {
+    const other = one({ attendantId: GRACE, attendantName: 'Grace Effiong' });
+    await signedIn(ATTENDANT, { shifts: [other], fuel: repriced(60_000) });
+    expect(screen.queryByText('The price has changed')).toBeNull();
+  });
+
+  it('SHF-09 SHF-08 closes with each price on its own line, pump tests left out and a late reading named', async () => {
+    // Made after the meter was read, so it is part of what the second price sold.
+    const test = pumpTest({ at: new Date(NOW - 30_000), returnedMilli: 10_000n });
+    const { local } = await signedIn(ATTENDANT, {
+      shifts: [
+        one({
+          readings: [readingAt(1_920_000, 60_000, '1040.00')],
+          tests: [test, pumpTest({ id: uuid(52), takenBack: true })],
+        }),
+      ],
+      fuel: repriced(1_920_000),
+    });
+    await press('Shifts');
+    await press(/^Close shift: /);
+    await type('Closing meter of Pump 1 A', '1100');
+    await type('Cash handed in (₦)', '86000');
+    await press('Check the figures');
+    // 40 litres at ₦950, then 60 at ₦960 of which 10 went back to the tank.
+    expect(screen.getByText('Pump 1 A: 90 litres · ₦86,000.00')).toBeTruthy();
+    expect(screen.getByText('40 litres at ₦950.00: ₦38,000.00')).toBeTruthy();
+    expect(screen.getByText('50 litres at ₦960.00: ₦48,000.00')).toBeTruthy();
+    expect(screen.getByText('Pump tests, not sold: 10 litres')).toBeTruthy();
+    expect(screen.getByText(/entered more than 30 minutes late/)).toBeTruthy();
+    expect(screen.getByText('No difference.')).toBeTruthy();
+    await press('Close shift');
+    expect(local.saved[0]).toMatchObject({ table: 'shift_closings' });
+  });
+
+  it('SET-05 SHF-09 a replaced meter may close below its opening', async () => {
+    const reset = {
+      nozzleId: A.id,
+      at: new Date(NOW - 600_000),
+      oldFinal: '1060.00',
+      newStart: '0.00',
+    };
+    await signedIn(ATTENDANT, { shifts: [one({ resets: [reset] })] });
+    await press('Shifts');
+    await press(/^Close shift: /);
+    await type('Closing meter of Pump 1 A', '40');
+    await type('Cash handed in (₦)', '95000');
+    await press('Check the figures');
+    expect(screen.getByText('Pump 1 A: 100 litres · ₦95,000.00')).toBeTruthy();
+  });
+
+  it('SHF-08 does not close when tests put back more than the meter moved', async () => {
+    await signedIn(ATTENDANT, { shifts: [one({ tests: [pumpTest()] })] });
+    await press('Shifts');
+    await press(/^Close shift: /);
+    await type('Closing meter of Pump 1 A', '1005');
+    await type('Cash handed in (₦)', '0');
+    await press('Check the figures');
+    expect(screen.getByText(/^Pump tests put back more from Pump 1 A /)).toBeTruthy();
+  });
+
+  it('SHF-12 whoever approves sees a late reading and what was tested', async () => {
+    await signedIn(MANAGER, {
+      shifts: [
+        one({
+          status: 'pending_approval',
+          counts: [count(-500_000n)],
+          readings: [readingAt(3_000_000, 0, '1040.00')],
+          tests: [pumpTest()],
+        }),
+      ],
+    });
+    await press('Shifts');
+    await press(/^Cash of /);
+    expect(screen.getByText('Pump tests, not sold: 20 litres')).toBeTruthy();
+    expect(screen.getByText(/entered more than 30 minutes late/)).toBeTruthy();
+  });
+});
+
+describe('SHF-08 pump tests on the device', () => {
+  const TESTER = { shifts: [shift()] };
+
+  it('SHF-08 records a test with its witness in a form the server takes', async () => {
+    const { local } = await signedIn(MANAGER, TESTER);
+    await press('Pump tests');
+    expect(screen.queryByRole('radio', { name: 'Pump 2 A' })).toBeNull();
+    await choose('Pump 1 B');
+    await type('Litres pumped', '20');
+    await type('Litres returned to the tank', '20.5');
+    await type('Witness', ' Musa Bello ');
+    expect(screen.getByText('More cannot go back than was pumped.')).toBeTruthy();
+    expect(isDisabled('button', 'Save pump test')).toBe(true);
+    await type('Litres returned to the tank', '19.5');
+    await press('Save pump test');
+    expect(local.saved[0]).toMatchObject({ table: 'pump_tests', createdBy: TUNDE });
+    expect(pumpTestUpload.parse(local.saved[0]!.values)).toEqual({
+      reverses_id: null,
+      shift_id: uuid(21),
+      nozzle_id: B.id,
+      dispensed_milli: 20_000n,
+      returned_milli: 19_500n,
+      witness: 'Musa Bello',
+    });
+    expect(screen.getByText('Saved: Pump 1 B, 20 litres pumped.')).toBeTruthy();
+    expect(screen.getByLabelText('Witness').props.value).toBe('');
+  });
+
+  it('SHF-08 takes a wrong test back with a reason and keeps it listed', async () => {
+    const { local } = await signedIn(MANAGER, { shifts: [shift({ tests: [pumpTest()] })] });
+    await press('Pump tests');
+    expect(screen.getByText(/^20 litres pumped, 20 returned · /)).toBeTruthy();
+    await press('Take back: Pump 1 A, 20 litres');
+    expect(isDisabled('button', 'Take back this test')).toBe(true);
+    await type('Why take this test back?', 'Wrong nozzle');
+    await press('Take back this test');
+    expect(pumpTestUpload.parse(local.saved[0]!.values)).toEqual({
+      reverses_id: uuid(51),
+      reason: 'Wrong nozzle',
+    });
+    await act(async () =>
+      local.set({ shifts: [shift({ tests: [pumpTest({ takenBack: true })] })] }),
+    );
+    expect(screen.getByText('Taken back')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Take back/ })).toBeNull();
+  });
+
+  it('SHF-08 is not offered without the permission, and needs an open shift', async () => {
+    await signedIn(ATTENDANT, TESTER);
+    expect(screen.queryByRole('button', { name: 'Pump tests' })).toBeNull();
+  });
+
+  it('SHF-08 says that a test needs an open shift', async () => {
+    await signedIn(MANAGER);
+    await press('Pump tests');
+    expect(screen.getByText(/^A pump test belongs to an open shift/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save pump test' })).toBeNull();
   });
 });
 
@@ -884,5 +1138,61 @@ describe('closing rows on the device', () => {
       [closed('z', 'automatic')],
     );
     expect(state!.meterReading).toBe('1100.00');
+  });
+
+  it('BR-SHF-05 SHF-08 SET-05 puts readings, tests and replaced meters with their shift', () => {
+    const reading = (read_at: string, meter: string, shift_id = 's') => ({
+      shift_id,
+      nozzle_id: 'a',
+      effective_at: '2026-12-19T08:10:00.000Z',
+      read_at,
+      meter,
+    });
+    const tested = (id: string, reverses_id: string | null) => ({
+      id,
+      shift_id: reverses_id ? null : 's',
+      nozzle_id: reverses_id ? null : 'a',
+      dispensed_milli: reverses_id ? null : '20000',
+      returned_milli: reverses_id ? null : '15000',
+      witness: reverses_id ? null : 'Grace',
+      reverses_id,
+      tested_at: '2026-12-19T08:30:00.000Z',
+    });
+    const reset = (nozzle_id: string, created_at: string) => ({
+      nozzle_id,
+      old_final: '1060.00',
+      new_start: '0.00',
+      created_at,
+    });
+    const meters = {
+      readings: [
+        reading('2026-12-19T08:50:00.000Z', '1040.00'),
+        reading('2026-12-19T08:12:00.000Z', '1400.00'),
+        reading('2026-12-19T08:12:00.000Z', '1.00', 'other'),
+      ],
+      tests: [tested('t1', null), tested('t2', null), tested('t3', 't1')],
+      resets: [
+        reset('a', '2026-12-19T08:20:00.000Z'),
+        reset('a', '2026-12-18T08:20:00.000Z'),
+        reset('b', '2026-12-19T08:20:00.000Z'),
+      ],
+    };
+    const none = { closings: [], counts: [], decisions: [] };
+    const [state] = shiftStates([row], [], [], [], [], none, meters);
+    expect(state!.readings.map(({ meter }) => meter)).toEqual(['1400.00', '1040.00']);
+    expect(hasLateReading(state!)).toBe(true);
+    expect(state!.tests.map(({ id, takenBack }) => [id, takenBack])).toEqual([
+      ['t1', true],
+      ['t2', false],
+    ]);
+    expect(testedMilli(state!)).toBe(15_000n);
+    expect(state!.resets).toEqual([
+      {
+        nozzleId: 'a',
+        at: new Date('2026-12-19T08:20:00.000Z'),
+        oldFinal: '1060.00',
+        newStart: '0.00',
+      },
+    ]);
   });
 });

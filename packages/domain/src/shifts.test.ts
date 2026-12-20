@@ -8,13 +8,39 @@ import {
   hasRepeatedShortages,
   nozzleResult,
   priceSegments,
+  readingFor,
   shiftTotals,
+  standingTests,
 } from './shifts.js';
 
 describe('shift maths (BR-SHF)', () => {
   it('SHF-16 has at least 30 worked examples, each with its own name', () => {
     expect(new Set(SHIFT_EXAMPLES.map(({ name }) => name)).size).toBe(SHIFT_EXAMPLES.length);
     expect(SHIFT_EXAMPLES.length).toBeGreaterThanOrEqual(30);
+  });
+
+  it('BR-SHF-05 counts the last reading entered for a price change', () => {
+    const change = new Date('2026-12-28T08:00:00Z');
+    const reading = (readAt: string, meter: bigint, effectiveAt = change) => ({
+      effectiveAt,
+      readAt: new Date(readAt),
+      meter,
+    });
+    const right = reading('2026-12-28T08:12:00Z', 2n);
+    const readings = [
+      right,
+      reading('2026-12-28T08:10:00Z', 1n),
+      reading('2026-12-28T09:05:00Z', 3n, new Date('2026-12-28T09:00:00Z')),
+    ];
+    expect(readingFor(readings, change)).toBe(right);
+    expect(readingFor(readings, new Date('2026-12-28T10:00:00Z'))).toBeUndefined();
+  });
+
+  it('SHF-08 leaves out a pump test that was taken back, and the entry that did it', () => {
+    const stands = { id: 'a', reversesId: null };
+    expect(
+      standingTests([stands, { id: 'b', reversesId: null }, { id: 'c', reversesId: 'b' }]),
+    ).toEqual([stands]);
   });
 
   it.each(SHIFT_EXAMPLES)('SHF-16 worked example: $name', (example) => {

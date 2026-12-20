@@ -14,9 +14,11 @@ import {
   inArray,
   memberships,
   shiftClosings,
+  shiftClosingSegments,
   shiftDecisions,
   shiftDeclarations,
   shifts,
+  sql,
   stations,
   users,
   type TenantDatabase,
@@ -83,6 +85,9 @@ export class ShiftApprovalService implements OnModuleInit {
           shift: shifts,
           stationName: stations.name,
           closedAt: shiftClosings.closedAt,
+          latePriceReading: shiftClosings.latePriceReading,
+          testedMilli: sql<string>`(SELECT coalesce(sum(${shiftClosingSegments.returnedMilli}), 0)::text
+            FROM ${shiftClosingSegments} WHERE ${shiftClosingSegments.closingId} = ${shiftClosings.id})`,
           declaration: shiftDeclarations,
           decision: shiftDecisions,
         })
@@ -116,7 +121,8 @@ export class ShiftApprovalService implements OnModuleInit {
       for (const row of rows)
         byShift.set(row.shift.id, [...(byShift.get(row.shift.id) ?? []), row]);
       return [...byShift.values()].map((parts): ShiftApproval => {
-        const { shift, stationName, closedAt, declaration, decision } = parts[parts.length - 1]!;
+        const last = parts[parts.length - 1]!;
+        const { shift, stationName, closedAt, declaration, decision } = last;
         const refusal = decision
           ? 'recount'
           : mayNot(auth, { ...declaration, attendantId: shift.attendantId });
@@ -128,6 +134,8 @@ export class ShiftApprovalService implements OnModuleInit {
           openedAt: shift.openedAt.toISOString(),
           closedAt: closedAt.toISOString(),
           mode: shift.mode as ShiftApproval['mode'],
+          latePriceReading: last.latePriceReading,
+          testedMilli: last.testedMilli,
           canDecide: refusal === null,
           waitingFor: refusal ?? 'decision',
           declarations: parts.map((part) => ({

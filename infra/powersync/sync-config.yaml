@@ -57,9 +57,9 @@ streams:
       - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND cancelled_at IS NULL AND station_id IS NULL
       - SELECT id, tenant_id, product_id, unit_id, station_id, price_kobo, effective_at, ends_at FROM prices WHERE tenant_id = auth.parameter('tenant_id') AND cancelled_at IS NULL AND station_id IN auth.parameter('station_ids')
 
-  # SHF-01 to SHF-12: the station's shifts until they are closed, with their nozzles, sales, voids, cash
-  # counts and decisions, and the people a shift can be opened for. A device keeps what it wrote itself
-  # until the server's copy replaces it.
+  # SHF-01 to SHF-12: the station's shifts until they are closed, with their nozzles, sales, voids, meter
+  # readings at a price change, pump tests, meters replaced meanwhile, cash counts and decisions, and the people
+  # a shift can be opened for. A device keeps what it wrote itself until the server's copy replaces it.
   shifts:
     auto_subscribe: true
     queries:
@@ -67,6 +67,9 @@ streams:
       - SELECT id, tenant_id, station_id, shift_id, nozzle_id, product_id, opening_meter FROM shift_nozzles WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
       - SELECT id, tenant_id, station_id, shift_id, nozzle_id, product_id, entered_as, quantity_milli, unit_price_kobo, amount_kobo, method, reference, sold_at FROM fuel_sales WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
       - SELECT id, tenant_id, station_id, shift_id, sale_id, reason, voided_at FROM fuel_sale_voids WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
+      - SELECT id, tenant_id, station_id, shift_id, nozzle_id, effective_at, meter, read_at FROM shift_price_readings WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
+      - SELECT id, tenant_id, station_id, shift_id, nozzle_id, dispensed_milli, returned_milli, witness, reverses_id, tested_at FROM pump_tests WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
+      - SELECT id, tenant_id, station_id, nozzle_id, old_final, new_start, created_at FROM meter_resets WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND nozzle_id IN (SELECT nozzle_id FROM shift_nozzles WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND released_at IS NULL)
       - SELECT id, tenant_id, station_id, shift_id, attempt, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo, declared_cash_kobo, variance_kobo, band, declared_at, created_by FROM shift_declarations WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'pending_approval')
       - SELECT id, tenant_id, station_id, shift_id, declaration_id, decision, comment FROM shift_decisions WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'pending_approval')
       - SELECT id, tenant_id, station_id, user_id, name FROM station_attendants WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')

@@ -14,6 +14,8 @@ const waiting = (more: Partial<ShiftApproval> = {}): ShiftApproval => ({
   mode: 'per_transaction',
   canDecide: true,
   waitingFor: 'decision',
+  latePriceReading: false,
+  testedMilli: '0',
   declarations: [
     {
       id: 'd',
@@ -49,6 +51,13 @@ describe('variance approvals', () => {
     expect(page).toContain('required=""');
     expect(page.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
     expect(html([])).toContain('No shift is waiting for approval.');
+  });
+
+  it('BR-SHF-05 SHF-08 flags a late price-change reading and shows what pump tests left out', () => {
+    const page = html([waiting({ latePriceReading: true, testedMilli: '19500' })]);
+    expect(page).toContain('Late price-change reading.');
+    expect(page).toContain('left out of the sales: 19.5 l');
+    expect(html([waiting()])).not.toMatch(/Late price-change|Pump tests/);
   });
 
   it('SHF-12 keeps the first count and its rejection in view, and says who is next', () => {

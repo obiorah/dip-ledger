@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 import { PAYMENT_METHODS, type PaymentMethod } from '@dip-ledger/contracts';
 import {
@@ -40,6 +40,7 @@ export function SellScreen({
   clockOffsetMs,
   onSell,
   onBack,
+  notice,
   now = Date.now,
 }: {
   /** The person's own open shifts that record every sale. */
@@ -50,6 +51,8 @@ export function SellScreen({
   clockOffsetMs: number | null;
   onSell: (sale: NewSale) => Promise<unknown>;
   onBack: () => void;
+  /** Shown above the sale; it never stops one. */
+  notice?: ReactNode;
   now?: () => number;
 }) {
   const own = nozzles.filter((nozzle) =>
@@ -142,6 +145,7 @@ export function SellScreen({
 
   return (
     <Screen scroll title={t('sell.title')}>
+      {notice}
       {saved ? (
         <Text accessibilityRole="alert" style={styles.label}>
           {saved}

@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-// SHF-01 to SHF-12: what a device uploads for a shift, a fuel sale, a void, a closing, a recount and a
-// decision on a variance. Field names are the synced
-// columns'. Amounts and quantities are strings of digits: kobo, and thousandths of the product's unit.
-// When each was made is the upload entry's createdAt, and who by its createdBy.
+// SHF-01 to SHF-12: what a device uploads for a shift, a fuel sale, a void, a meter reading at a price
+// change, a pump test, a closing, a recount and a decision on a variance. Field names are the synced
+// columns'. Amounts and quantities are strings of digits: kobo, and thousandths of the product's unit. When
+// each was made is the upload entry's createdAt, and who by its createdBy.
 
 const id = z.guid('An id is missing');
 const positive = z
@@ -121,6 +121,37 @@ export const fuelSaleVoidUpload = z.object({
   approved_by: id.nullish(),
 });
 
+/** BR-SHF-05: a row of `shift_price_readings` from a device. Read when the upload entry was made. */
+export const priceReadingUpload = z.object({
+  shift_id: id,
+  nozzle_id: id,
+  /** When the price changed. */
+  effective_at: z.iso.datetime().transform((text) => new Date(text)),
+  meter,
+});
+
+/** SHF-08: a row of `pump_tests` from a device: a test, or an entry that takes one back. */
+export const pumpTestUpload = z.union([
+  z.object({
+    reverses_id: id,
+    reason: z.string().trim().min(1, 'Say why').max(300),
+  }),
+  z
+    .object({
+      reverses_id: z.null().optional(),
+      shift_id: id,
+      nozzle_id: id,
+      dispensed_milli: positive,
+      returned_milli: amount,
+      // TODO(PRD-GAP): SHF-08 asks for a witness. A member of staff, or anyone, such as an inspector? For now
+      // any name.
+      witness: z.string().trim().min(1, 'Say who saw the test').max(120),
+    })
+    .refine((test) => test.returned_milli <= test.dispensed_milli, {
+      error: 'More went back to the tank than was dispensed',
+    }),
+]);
+
 /** SHF-10: cash counted note by note. `notes` is the number of each note by its value in naira. */
 export const cashCount = z.object({
   notes: z.partialRecord(
@@ -183,6 +214,10 @@ export interface ShiftApproval {
   openedAt: string;
   closedAt: string;
   mode: (typeof RECORDING_MODES)[number];
+  /** BR-SHF-05: the meter at a price change was entered late, so the split between prices is an estimate. */
+  latePriceReading: boolean;
+  /** SHF-08: pumped for tests and poured back, left out of the sales. Thousandths of a litre. */
+  testedMilli: string;
   /** The caller may decide the latest declaration now; otherwise `waitingFor` says who or what is next. */
   canDecide: boolean;
   waitingFor: 'decision' | 'owner' | 'someone_else' | 'recount';

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Text } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession } from '../api';
@@ -21,6 +22,8 @@ export function HomeScreen({
   onPumps,
   onShifts,
   onSell,
+  onPumpTests,
+  notice,
   now,
 }: {
   device: RegisteredDevice;
@@ -33,6 +36,9 @@ export function HomeScreen({
   onPumps: () => void;
   onShifts: () => void;
   onSell: () => void;
+  onPumpTests: () => void;
+  /** What needs doing first, above everything else. */
+  notice?: ReactNode;
   now?: () => number;
 }) {
   return (
@@ -41,11 +47,15 @@ export function HomeScreen({
       title={`Hello, ${session.name}`}
       subtitle={`${sync?.stationName ?? device.stationName} · ${device.deviceName}`}
     >
+      {notice}
       {sync && sellingShifts(sync.shifts, session.userId).length > 0 ? (
         <Button title={t('home.sell')} onPress={onSell} />
       ) : null}
       {sync && session.permissions?.includes('shift.open') ? (
         <Button title={t('home.shifts')} variant="secondary" onPress={onShifts} />
+      ) : null}
+      {sync && session.permissions?.includes('pump.test.record') ? (
+        <Button title={t('home.pumpTests')} variant="secondary" onPress={onPumpTests} />
       ) : null}
       {sync ? (
         <FuelPriceBoard
