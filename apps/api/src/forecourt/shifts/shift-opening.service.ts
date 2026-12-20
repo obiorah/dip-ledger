@@ -18,6 +18,7 @@ import {
 import { effectiveGrant, meterReadingToMl, priceInForce } from '@dip-ledger/domain';
 import { shiftOpening } from '@dip-ledger/contracts';
 import { AuditService } from '../../audit/audit.service.js';
+import { ShiftAlertsService } from '../../notifications/shift-alerts.service.js';
 import { rolesAt } from '../../staff/staff-access.js';
 import {
   auditActorFor,
@@ -35,6 +36,7 @@ export class ShiftOpeningService implements OnModuleInit {
   constructor(
     private readonly audit: AuditService,
     private readonly handlers: SyncHandlerRegistry,
+    private readonly alerts: ShiftAlertsService,
   ) {}
 
   onModuleInit(): void {
@@ -78,25 +80,33 @@ export class ShiftOpeningService implements OnModuleInit {
       };
     });
     const tradingDay = await tradingDayAt(tx, context.deviceAt);
-    await tx.insert(shifts).values({
-      id,
-      tenantId: context.tenantId,
-      stationId: context.stationId,
-      attendantId: input.attendant_id,
-      mode: input.mode,
-      openedAt: context.deviceAt,
-      tradingDay,
-      createdBy: context.userId,
-      deviceId: context.deviceId,
-    });
+    const [shift] = await tx
+      .insert(shifts)
+      .values({
+        id,
+        tenantId: context.tenantId,
+        stationId: context.stationId,
+        attendantId: input.attendant_id,
+        mode: input.mode,
+        openedAt: context.deviceAt,
+        tradingDay,
+        createdBy: context.userId,
+        deviceId: context.deviceId,
+      })
+      .returning();
     await tx.insert(shiftNozzles).values(opening);
     await this.leaveDevices(tx, context.stationId, tradingDay);
     for (const nozzle of opening)
-      if (!sameMeter(nozzle.openingMeter, nozzle.previousMeter))
+      if (!sameMeter(nozzle.openingMeter, nozzle.previousMeter)) {
         await tx
           .update(nozzles)
           .set({ meterReading: nozzle.openingMeter })
           .where(eq(nozzles.id, nozzle.nozzleId));
+        await this.alerts.openedAtOtherMeter(tx, shift!, context.userId, {
+          ...nozzle,
+          label: chosen.get(nozzle.nozzleId)!.label,
+        });
+      }
     await this.audit.record(tx, auditActorFor(context), {
       action: 'shift.open',
       entityType: 'shift',

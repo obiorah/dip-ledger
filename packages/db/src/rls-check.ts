@@ -65,6 +65,8 @@ export const APPEND_ONLY_TABLES = [
   'meter_resets',
   'pump_service_events',
   'prices',
+  'notifications',
+  'notification_reads',
 ];
 
 /**

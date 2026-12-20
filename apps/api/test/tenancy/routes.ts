@@ -124,6 +124,26 @@ async function decideHeldOfB(env: TwoTenants, decision: 'approve' | 'refuse'): P
   );
 }
 
+/** A notification of B's owner, unread (NOT-01). */
+async function notificationOfB({ adminUrl, b }: TwoTenants): Promise<string> {
+  const id = randomUUID();
+  await withClient(adminUrl, (admin) =>
+    admin.query(
+      `INSERT INTO notifications (id, tenant_id, user_id, type, station_id, entity_type, entity_id, params, in_app, dedupe_key)
+       VALUES ($1, $2, $3, 'long_shift', $4, 'shift', $1, $5, true, $6)`,
+      [
+        id,
+        b.tenantId,
+        b.owner.userId,
+        b.stationId,
+        JSON.stringify({ person: b.attendant.name }),
+        `cross-tenant:${id}`,
+      ],
+    ),
+  );
+  return id;
+}
+
 /** A shift of B's whose cash variance waits for a decision (SHF-11). Gives its declaration. */
 async function pendingShiftOfB({ adminUrl, b }: TwoTenants): Promise<string> {
   const [shiftId, declarationId] = [randomUUID(), randomUUID()];
@@ -1292,5 +1312,60 @@ export const ROUTES: Record<string, RouteEntry> = {
         )),
       ];
     },
+  },
+  'GET /notifications': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const id = await notificationOfB(env);
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.deviceA]) {
+        const response = await caller.get('/notifications');
+        if ((await response.clone().text()).includes(id)) failures.push('inbox names B’s');
+        failures.push(...(await clean(response, env.b, 'GET /notifications')));
+      }
+      return failures;
+    },
+  },
+  'POST /notifications/read': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const id = await notificationOfB(env);
+      return unchanged(
+        env,
+        'SELECT count(*) AS value FROM notification_reads WHERE notification_id = $1',
+        [id],
+        async () =>
+          refused(
+            await env.ownerA.post('/notifications/read', { ids: [id] }),
+            env.b,
+            'read B’s notification',
+          ),
+      );
+    },
+  },
+  'GET /notifications/preferences': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/notifications/preferences'), env.b, 'preferences'),
+  },
+  // Names no one: it is always the caller's own choice. B's stay as they were.
+  'PUT /notifications/preferences': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT count(*) AS value FROM notification_preferences WHERE tenant_id = $1',
+        [env.b.tenantId],
+        async () =>
+          clean(
+            await env.ownerA.request('PUT', '/notifications/preferences', {
+              type: 'long_shift',
+              channel: 'email',
+              enabled: true,
+            }),
+            env.b,
+            'own preference',
+          ),
+      ),
   },
 };

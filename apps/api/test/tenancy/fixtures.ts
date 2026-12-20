@@ -34,6 +34,8 @@ export interface TenantRefs {
   closingId: string;
   /** A shift with no nozzles yet, for the shift_nozzles fixture row. */
   emptyShiftId: string;
+  /** Told to `userId`, with no delivery yet and not read (NOT-01). */
+  notificationId: string;
 }
 
 export interface TableFixture {
@@ -431,6 +433,41 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       name: 'Battery attendant',
     }),
   },
+  notifications: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => notificationRow(tenantId, need(refs), randomUUID()),
+  },
+  notification_deliveries: {
+    column: 'tenant_id',
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      user_id: need(refs).userId,
+      notification_id: need(refs).notificationId,
+      channel: 'email',
+    }),
+  },
+  notification_reads: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      user_id: need(refs).userId,
+      notification_id: need(refs).notificationId,
+      read_at: '2026-12-19T09:00:00Z',
+    }),
+  },
+  notification_preferences: {
+    column: 'tenant_id',
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      user_id: need(refs).userId,
+      type: 'long_shift',
+      channel: 'email',
+      enabled: true,
+    }),
+  },
   // Only ends_at and ended_by can be updated, so moving a price to another tenant is refused.
   prices: {
     column: 'tenant_id',
@@ -483,6 +520,19 @@ const saleRow = (tenantId: string, refs: TenantRefs, id: string) => ({
   created_by: refs.userId,
 });
 
+const notificationRow = (tenantId: string, refs: TenantRefs, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  user_id: refs.userId,
+  type: 'long_shift',
+  station_id: refs.stationId,
+  entity_type: 'shift',
+  entity_id: refs.shiftId,
+  params: '{}',
+  in_app: true,
+  dedupe_key: `battery:${id}`,
+});
+
 const closingRow = (tenantId: string, refs: TenantRefs, id: string, version: number) => ({
   id,
   tenant_id: tenantId,
@@ -532,6 +582,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     saleId: randomUUID(),
     emptyShiftId: randomUUID(),
     closingId: randomUUID(),
+    notificationId: randomUUID(),
     ...(await createForecourt(admin, tenantId, stationId)),
   };
   for (const userId of [refs.userId, refs.spareUserId, refs.attendantId]) {
@@ -569,6 +620,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
   await insert('fuel_sales', saleRow(tenantId, refs, refs.saleId));
   await insert('shift_closings', closingRow(tenantId, refs, refs.closingId, 1));
   await insert('shift_declarations', declarationRow(tenantId, refs, refs.closingId, 1));
+  await insert('notifications', notificationRow(tenantId, refs, refs.notificationId));
   const addonId = randomUUID();
   await admin.query(
     `INSERT INTO addons (id, key, name, display_order, status) VALUES ($1, $2, 'Battery add-on', 99, 'active')`,

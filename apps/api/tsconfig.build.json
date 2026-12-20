@@ -1,5 +1,5 @@
 {
   "extends": "@dip-ledger/config/tsconfig/nest.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
+  "compilerOptions": { "rootDir": "src", "outDir": "dist", "declaration": true },
   "include": ["src"]
 }

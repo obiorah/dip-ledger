@@ -6,3 +6,4 @@ export * from './device.js';
 export * from './sync.js';
 export * from './setup.js';
 export * from './shifts.js';
+export * from './notifications.js';

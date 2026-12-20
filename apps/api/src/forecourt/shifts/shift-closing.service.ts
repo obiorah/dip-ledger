@@ -41,6 +41,7 @@ import {
 } from '@dip-ledger/domain';
 import { shiftClosingUpload, shiftRecountUpload } from '@dip-ledger/contracts';
 import { AuditService } from '../../audit/audit.service.js';
+import { ShiftAlertsService } from '../../notifications/shift-alerts.service.js';
 import {
   auditActorFor,
   SyncHandlerRegistry,
@@ -74,6 +75,7 @@ export class ShiftClosingService implements OnModuleInit {
   constructor(
     private readonly audit: AuditService,
     private readonly handlers: SyncHandlerRegistry,
+    private readonly alerts: ShiftAlertsService,
   ) {}
 
   onModuleInit(): void {
@@ -82,6 +84,12 @@ export class ShiftClosingService implements OnModuleInit {
       entitlement: 'forecourt.shifts',
       apply: (tx, entry, context) =>
         this.close(tx, entry.id, newRecord(entry, shiftClosingUpload), context),
+      // SHF-09, SHF-14: the closing is blocked and the manager hears of it.
+      refused: async (tx, entry, context, { code, reason }) => {
+        if (code !== 'METER_WENT_DOWN') return;
+        const { shift_id } = newRecord(entry, shiftClosingUpload);
+        await this.alerts.closingBelowOpening(tx, shift_id, context.userId, reason);
+      },
     });
     this.handlers.register('shift_declarations', {
       permission: 'shift.close',
@@ -111,6 +119,7 @@ export class ShiftClosingService implements OnModuleInit {
       cash: input,
     });
     await this.setMeters(tx, closing, context.deviceAt);
+    await this.alerts.openTooLong(tx, shift, context.deviceAt);
     // SHF-11: the nozzles are free for the next shift even while the variance waits.
     await tx
       .update(shiftNozzles)
@@ -330,6 +339,12 @@ export class ShiftClosingService implements OnModuleInit {
     const status = band === 'automatic' ? 'closed' : 'pending_approval';
     if (status !== shift.status)
       await tx.update(shifts).set({ status }).where(eq(shifts.id, shift.id));
+    await this.alerts.counted(tx, shift, {
+      declarationId: count.id,
+      band,
+      varianceKobo,
+      by: by.userId,
+    });
     return {
       status,
       band,

@@ -2,6 +2,9 @@
 // (CORS with credentials; in staging and production the cookie is shared across *.dipledger.com).
 // Every check here is for the user's convenience only: the API checks permissions on every call.
 import type {
+  NotificationInbox,
+  NotificationPreference,
+  NotificationPreferenceInput,
   ShiftApproval,
   ShiftCorrectionInput,
   ShiftDay,
@@ -428,6 +431,15 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       json<PriceHistory>('GET', `/prices/history${historyQuery(filters)}`),
     priceHistoryCsv: async (filters: PriceHistoryFilters) =>
       (await call('GET', `/prices/history${historyQuery(filters, 'csv')}`)).blob(),
+
+    // NOT-01, NOT-02.
+    liveUrl: `${root.replace(/^http/, 'ws')}/live`,
+    notifications: () => json<NotificationInbox>('GET', '/notifications'),
+    readNotifications: (ids: string[]) => json<void>('POST', '/notifications/read', { ids }),
+    notificationPreferences: () =>
+      json<NotificationPreference[]>('GET', '/notifications/preferences'),
+    chooseNotification: (input: NotificationPreferenceInput) =>
+      json<void>('PUT', '/notifications/preferences', input),
   };
 }
 

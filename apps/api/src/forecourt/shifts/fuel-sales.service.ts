@@ -19,6 +19,7 @@ import {
 } from '@dip-ledger/domain';
 import { fuelSaleUpload, fuelSaleVoidUpload } from '@dip-ledger/contracts';
 import { AuditService } from '../../audit/audit.service.js';
+import { ShiftAlertsService } from '../../notifications/shift-alerts.service.js';
 import { hasUsedDevice, rolesAt } from '../../staff/staff-access.js';
 import {
   auditActorFor,
@@ -37,6 +38,7 @@ export class FuelSalesService implements OnModuleInit {
   constructor(
     private readonly audit: AuditService,
     private readonly handlers: SyncHandlerRegistry,
+    private readonly alerts: ShiftAlertsService,
   ) {}
 
   onModuleInit(): void {
@@ -94,6 +96,7 @@ export class FuelSalesService implements OnModuleInit {
     // charged the old price, and the difference stays visible beside it.
     // TODO(PRD-GAP): SHF-03 doesn't say what happens to a sale made at an out-of-date price.
     const inForce = await this.priceAt(tx, at.productId, context);
+    const outOfService = at.outOfServiceAt !== null && at.outOfServiceAt <= context.deviceAt;
     await tx.insert(fuelSales).values({
       id,
       tenantId: context.tenantId,
@@ -108,12 +111,21 @@ export class FuelSalesService implements OnModuleInit {
       priceInForceKobo: inForce,
       method: input.method,
       reference: input.reference,
-      outOfService: at.outOfServiceAt !== null && at.outOfServiceAt <= context.deviceAt,
+      outOfService,
       soldAt: context.deviceAt,
       tradingDay: await tradingDayAt(tx, context.deviceAt),
       createdBy: context.userId,
       deviceId: context.deviceId,
     });
+    if (outOfService)
+      await this.alerts.soldOutOfService(tx, {
+        id,
+        tenantId: context.tenantId,
+        stationId: context.stationId,
+        shiftId: input.shift_id,
+        nozzleId: input.nozzle_id,
+        by: context.userId,
+      });
   }
 
   private async void(tx: TenantTx, id: string, input: Void, context: SyncContext) {

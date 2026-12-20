@@ -27,6 +27,7 @@ import { ShiftReportScreen } from './screens/ShiftReportScreen';
 import { ShiftReportsScreen } from './screens/ShiftReportsScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
 import { VarianceScreen } from './screens/VarianceScreen';
+import { NotificationsScreen } from './screens/NotificationsScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
 import { PumpsScreen } from './screens/PumpsScreen';
@@ -107,6 +108,7 @@ type Phase =
       day: string;
       shiftId: string;
     }
+  | { kind: 'notifications'; device: RegisteredDevice; session: StaffSession }
   /** PLT-07: an attendant closed their shift; it uploads, then they are signed out. */
   | { kind: 'ending'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
@@ -125,6 +127,7 @@ const OPEN_KINDS = [
   'pump-tests',
   'reports',
   'report',
+  'notifications',
 ] as const;
 type OpenKind = (typeof OPEN_KINDS)[number];
 
@@ -365,6 +368,9 @@ export function StationApp({
     data.shifts.filter(
       (shift) => may(session, MANAGES_SHIFTS) || shift.attendantId === session.userId,
     );
+  /** NOT-01: the device may still hold the last person's notifications until it has synced. */
+  const inboxOf = (session: StaffSession) =>
+    data.inbox.filter((item) => item.userId === session.userId);
   const readingsNotice = (
     current: { device: RegisteredDevice; session: StaffSession },
     from: 'home' | 'sell',
@@ -535,10 +541,34 @@ export function StationApp({
             onShifts={() => setPhase({ ...phase, kind: 'shifts' })}
             onSell={() => setPhase({ ...phase, kind: 'sell' })}
             onPumpTests={() => setPhase({ ...phase, kind: 'pump-tests' })}
+            unread={inboxOf(phase.session).filter((item) => !item.read).length}
+            onNotifications={() => setPhase({ ...phase, kind: 'notifications' })}
             notice={readingsNotice(phase, 'home')}
             now={now}
           />
         );
+      case 'notifications': {
+        const read = async (ids: readonly string[]) => {
+          for (const id of ids)
+            await save('notification_reads', { notification_id: id }, phase.session);
+        };
+        return (
+          <NotificationsScreen
+            items={inboxOf(phase.session)}
+            mayDecide={may(phase.session, MANAGES_SHIFTS)}
+            onRead={read}
+            onOpen={async (item, target) => {
+              if (!item.read) await read([item.id]);
+              setPhase(
+                target === 'variance'
+                  ? { ...phase, kind: 'variance', shiftId: item.entityId }
+                  : { ...phase, kind: 'shifts' },
+              );
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      }
       case 'attention':
         return (
           <NeedsAttentionScreen

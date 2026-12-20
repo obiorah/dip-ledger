@@ -70,6 +70,49 @@ h3 {
   font-weight: 600;
 }
 
+.topbar .bell {
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.topbar .bell.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.bell .count {
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--highlight);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.inbox {
+  list-style: none;
+  padding: 0;
+}
+
+.inbox li {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: #fff;
+  margin-bottom: 0.5rem;
+}
+
+.inbox li.unread {
+  border-left-color: var(--highlight);
+}
+
+.inbox p {
+  margin: 0 0 0.35rem;
+}
+
 .spacer {
   flex: 1;
 }

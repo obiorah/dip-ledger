@@ -26,6 +26,7 @@ import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
 import { readDeviceStatus } from './device-status';
 import { newId } from './ids';
+import { inboxItems, type NotificationRow } from './notifications';
 import { UploadBatch } from './upload-batch';
 import { renewUploadTarget } from './upload-target';
 import { inOrder } from './in-order';
@@ -406,6 +407,27 @@ const station_attendants = new Table({
   name: column.text,
 });
 
+// NOT-01: the inbox of the person signed in, and what they read here or elsewhere.
+const notifications = new Table({
+  tenant_id: column.text,
+  user_id: column.text,
+  type: column.text,
+  station_id: column.text,
+  entity_type: column.text,
+  entity_id: column.text,
+  params: column.text,
+  created_at: column.text,
+});
+const notification_reads = new Table(
+  {
+    tenant_id: column.text,
+    user_id: column.text,
+    notification_id: column.text,
+    read_at: column.text,
+  },
+  { indexes: { notification: ['notification_id'] }, trackMetadata: true },
+);
+
 /** DEV-09: changes the server refused or held. Local only: never uploaded, cleared by a wipe. */
 const needs_attention = new Table(
   {
@@ -456,6 +478,8 @@ export const schema = new Schema({
   shift_decisions,
   terminal_totals,
   station_attendants,
+  notifications,
+  notification_reads,
   needs_attention,
   device_clock,
 });
@@ -494,6 +518,7 @@ const WRITABLE: Record<string, readonly string[]> = {
   shift_declarations: Object.keys(COUNT_COLUMNS),
   shift_decisions: ['shift_id', 'declaration_id', 'decision', 'comment'],
   terminal_totals: ['shift_id', 'trading_day', 'label', 'total_kobo', 'entered_at'],
+  notification_reads: ['notification_id'],
 };
 
 const batchSize = new UploadBatch();
@@ -785,6 +810,11 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         'SELECT user_id, name FROM station_attendants ORDER BY name',
       )
     ).map((row) => ({ userId: row.user_id, name: row.name }));
+    const notificationRows = await db.getAll<NotificationRow>(
+      `SELECT id, user_id, type, entity_id, params, created_at,
+              EXISTS (SELECT 1 FROM notification_reads r WHERE r.notification_id = notifications.id) AS is_read
+         FROM notifications ORDER BY created_at DESC LIMIT 100`,
+    );
     const fuelProducts = fuelPrices(fuel, priceRows);
     const nozzles = nozzleStates(shiftNozzleRows, pumps, closings);
     const tradingDayStart = limits?.day_start ?? DEFAULT_TRADING_DAY_START;
@@ -836,6 +866,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         },
       ),
       terminals: terminalStates(terminals),
+      inbox: inboxItems(notificationRows),
       tradingDayStart,
     };
   };
@@ -949,6 +980,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
             'terminal_totals',
             'tenants',
             'station_attendants',
+            'notifications',
+            'notification_reads',
           ],
           signal: abort.signal,
         },

@@ -23,6 +23,8 @@ export function HomeScreen({
   onShifts,
   onSell,
   onPumpTests,
+  unread,
+  onNotifications,
   notice,
   now,
 }: {
@@ -37,6 +39,9 @@ export function HomeScreen({
   onShifts: () => void;
   onSell: () => void;
   onPumpTests: () => void;
+  /** NOT-01: how many of this person's notifications are new. */
+  unread: number;
+  onNotifications: () => void;
   /** What needs doing first, above everything else. */
   notice?: ReactNode;
   now?: () => number;
@@ -56,6 +61,13 @@ export function HomeScreen({
       ) : null}
       {sync && session.permissions?.includes('pump.test.record') ? (
         <Button title={t('home.pumpTests')} variant="secondary" onPress={onPumpTests} />
+      ) : null}
+      {sync ? (
+        <Button
+          title={unread ? t('home.notificationsNew', { count: unread }) : t('home.notifications')}
+          variant="secondary"
+          onPress={onNotifications}
+        />
       ) : null}
       {sync ? (
         <FuelPriceBoard

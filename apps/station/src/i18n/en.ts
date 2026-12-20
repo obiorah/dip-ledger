@@ -27,6 +27,16 @@ export const en = {
   'home.sell': 'Record a sale',
   'home.shifts': 'Shifts',
   'home.pumpTests': 'Pump tests',
+  'home.notifications': 'Notifications',
+  'home.notificationsNew': 'Notifications ({count} new)',
+
+  'inbox.title': 'Notifications',
+  'inbox.none': 'Nothing yet.',
+  'inbox.new': 'New',
+  'inbox.readAll': 'Mark all as read',
+  'inbox.decide': 'Decide this variance',
+  'inbox.variance': 'See this variance',
+  'inbox.shifts': 'See my shifts',
 
   'shifts.title': 'Shifts',
   'shifts.none': 'You have no open shift.',

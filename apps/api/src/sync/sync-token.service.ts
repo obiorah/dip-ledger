@@ -12,6 +12,7 @@ import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { minimumAppVersionNow } from './app-version.js';
 import { SYNC_AUDIENCE, SYNC_TOKEN_SECONDS, signJwt, type SyncSettings } from './sync-keys.js';
 
@@ -28,6 +29,7 @@ export class SyncTokenService {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     @Inject(SYNC_SETTINGS) private readonly settings: SyncSettings,
     private readonly entitlements: EntitlementService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -74,6 +76,8 @@ export class SyncTokenService {
     );
     // AuthGuard has already refused a removed device; this covers a removal in between.
     if (!device) throw deviceRevoked();
+    // SHF-14: every device asks for a token at least every few minutes while it is online.
+    this.notifications.checkShifts(auth.tenantId);
 
     const issuedAt = Math.floor(now.getTime() / 1000);
     const expiresAt = issuedAt + SYNC_TOKEN_SECONDS;

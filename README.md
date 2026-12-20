@@ -26,7 +26,7 @@ takes a few minutes. To use Docker instead of Podman, set `CONTAINER_ENGINE=dock
 | `apps/web`      | http://localhost:3000 (`WEB_PORT`)                   |
 | `apps/admin`    | http://localhost:3001 (`ADMIN_PORT`)                 |
 | `apps/api`      | http://localhost:4000 (`API_PORT`)                   |
-| `apps/worker`   | Prints its greeting in the terminal, then exits      |
+| `apps/worker`   | Runs background jobs from Redis (notifications)      |
 | `apps/station`  | Metro on port 8081 (`METRO_PORT`)                    |
 | Postgres        | 127.0.0.1:5433 (`POSTGRES_PORT`)                     |
 | Redis           | 127.0.0.1:6380 (`REDIS_PORT`)                        |

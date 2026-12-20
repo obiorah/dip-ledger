@@ -1118,6 +1118,13 @@ describe('sync config (DEV-08, ADR 0003)', () => {
         );
         continue;
       }
+      // NOT-01: an inbox is its person's own, whichever station they are at.
+      if (table === 'notifications' || table === 'notification_reads') {
+        expect(query).toMatch(
+          /WHERE tenant_id = auth\.parameter\('tenant_id'\) AND user_id = auth\.parameter\('user_id'\)( AND in_app = true)?$/,
+        );
+        continue;
+      }
       // SET-10: company prices belong to no station.
       if (table === 'prices' && /\bstation_id IS NULL$/.test(query)) continue;
       expect(query, query).toMatch(/\b(station_)?id\s+IN\s+auth\.parameter\('station_ids'\)/);

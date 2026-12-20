@@ -3,6 +3,7 @@ import { AppController } from './app.controller.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { ShiftsModule } from './forecourt/shifts/shifts.module.js';
+import { InboxModule, NotificationsModule } from './notifications/notifications.module.js';
 import { SetupModule } from './setup/setup.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { StorageModule } from './storage/storage.module.js';
@@ -11,12 +12,14 @@ import { SyncModule } from './sync/sync.module.js';
 @Module({
   imports: [
     DatabaseModule,
+    NotificationsModule,
     StorageModule,
     AuthModule,
     StaffModule,
     SyncModule,
     SetupModule,
     ShiftsModule,
+    InboxModule,
   ],
   controllers: [AppController],
 })
