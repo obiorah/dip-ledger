@@ -13,6 +13,10 @@ process.env.DATABASE_URL = inject('testDatabase').appUrl;
 process.env.MAIL_CAPTURE = 'true';
 // Jobs and live messages stay in this process (JobQueue.captured); queue.test.ts uses the real Redis.
 process.env.JOBS_CAPTURE = 'true';
+process.env.PUSH_CAPTURE = 'true';
+process.env.VAPID_PUBLIC_KEY = 'test-public-key';
+process.env.VAPID_PRIVATE_KEY = 'test-private-key';
+process.env.VAPID_SUBJECT = 'https://dipledger.com';
 process.env.REDIS_URL ??= 'redis://127.0.0.1:6380';
 process.env.BETTER_AUTH_SECRET ??= 'test-only-secret-not-for-any-real-environment-000';
 process.env.API_URL ??= 'http://localhost:4000';

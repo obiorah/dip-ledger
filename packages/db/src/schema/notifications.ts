@@ -10,7 +10,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { memberships, stations } from './staff.js';
+import { devices, memberships, stations } from './staff.js';
 import { tenants } from './tenants.js';
 
 // NOT-01, NOT-02, SHF-14: what each person was told, on which channels, and whether they read it.
@@ -130,6 +130,47 @@ export const notificationPreferences = pgTable(
       name: 'notification_preferences_membership_fk',
       columns: [table.tenantId, table.userId],
       foreignColumns: [memberships.tenantId, memberships.userId],
+    }),
+  ],
+);
+
+/**
+ * NOT-07: where a person's push messages go: the app on a device, or a browser they turned it on in. Removed
+ * when they sign out there and when the device is removed. A session that only runs out leaves it.
+ */
+export const pushTokens = pgTable(
+  'push_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    userId: uuid('user_id').notNull(),
+    kind: text('kind').$type<'expo' | 'web'>().notNull(),
+    /** The Expo push token of the app, or the browser's push address. */
+    token: text('token').notNull(),
+    /** A browser's own keys, which its messages are encrypted with. */
+    p256dh: text('p256dh'),
+    auth: text('auth'),
+    /** The shared device the app runs on. */
+    deviceId: uuid('device_id'),
+    /** The session it was turned on in. No foreign key: the row outlives a session that runs out. */
+    sessionId: uuid('session_id').notNull(),
+    /** Expo's receipt for the last message, until it has been looked up. */
+    ticketId: text('ticket_id'),
+    createdAt: at('created_at').notNull().defaultNow(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('push_tokens_token_key').on(table.tenantId, table.token),
+    index('push_tokens_person_idx').on(table.tenantId, table.userId),
+    foreignKey({
+      name: 'push_tokens_membership_fk',
+      columns: [table.tenantId, table.userId],
+      foreignColumns: [memberships.tenantId, memberships.userId],
+    }),
+    foreignKey({
+      name: 'push_tokens_device_fk',
+      columns: [table.tenantId, table.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
     }),
   ],
 );

@@ -12,6 +12,7 @@ import {
   notificationPreferences,
   notificationReads,
   notifications,
+  pushTokens,
   roleAssignments,
   stations,
   users,
@@ -36,6 +37,7 @@ import type {
   NotificationInbox,
   NotificationPreference,
   NotificationPreferenceInput,
+  PushTokenInput,
 } from '@dip-ledger/contracts';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
@@ -43,6 +45,7 @@ import { isDeliverable } from '../mail/mail.service.js';
 import { tenantContext } from '../staff/staff-access.js';
 import { JobQueue } from './job-queue.js';
 import { LiveBus } from './live-bus.js';
+import { dropBrowser, keepPushToken } from './push-tokens.js';
 
 /** The newest ones an inbox shows. */
 const INBOX_LIMIT = 100;
@@ -86,6 +89,16 @@ export class NotificationsService {
       .select()
       .from(notificationPreferences)
       .where(eq(notificationPreferences.type, event.type));
+    const reachable = await tx
+      .selectDistinct({ userId: pushTokens.userId })
+      .from(pushTokens)
+      .where(
+        inArray(
+          pushTokens.userId,
+          people.map(({ userId }) => userId),
+        ),
+      );
+    const onPush = new Set(reachable.map(({ userId }) => userId));
     const [station] = await tx
       .select({ name: stations.name })
       .from(stations)
@@ -97,7 +110,10 @@ export class NotificationsService {
         channels: channelsFor(
           event.type,
           choices.filter(({ userId }) => userId === person.userId),
-        ).filter((channel) => channel !== 'email' || isDeliverable(person.email)),
+        ).filter((channel) => {
+          if (channel === 'email') return isDeliverable(person.email);
+          return channel !== 'push' || onPush.has(person.userId);
+        }),
       }))
       .filter(({ channels }) => channels.length > 0);
     if (told.length === 0) return;
@@ -236,6 +252,20 @@ export class NotificationsService {
     } catch (error) {
       this.logger.error(`Open pages not told: ${String(error)}`);
     }
+  }
+
+  async pushOn(auth: TenantAuth, input: PushTokenInput): Promise<void> {
+    // The app only runs on a registered device, and a device has no browser.
+    if ((input.kind === 'app') !== (auth.deviceId !== null))
+      throw new BadRequestException({
+        code: 'WRONG_PUSH_KIND',
+        message: 'Push messages can’t be turned on from here',
+      });
+    await this.db.withTenant(tenantContext(auth), (tx) => keepPushToken(tx, auth, input));
+  }
+
+  async pushOff(auth: TenantAuth, endpoint: string): Promise<void> {
+    await this.db.withTenant(tenantContext(auth), (tx) => dropBrowser(tx, auth.userId, endpoint));
   }
 
   async preferences(auth: TenantAuth): Promise<NotificationPreference[]> {

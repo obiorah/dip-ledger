@@ -1368,4 +1368,50 @@ export const ROUTES: Record<string, RouteEntry> = {
           ),
       ),
   },
+  'GET /notifications/push': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/notifications/push'), env.b, 'push settings'),
+  },
+  // A browser B's owner uses, now turned on by A's: B's stays B's, and only B's own alerts go to it.
+  'POST /notifications/push': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      withPushOfB(env, async (browser) =>
+        clean(await env.ownerA.post('/notifications/push', browser), env.b, 'push on'),
+      ),
+  },
+  'POST /notifications/push/off': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      withPushOfB(env, async ({ endpoint }) =>
+        clean(await env.ownerA.post('/notifications/push/off', { endpoint }), env.b, 'push off'),
+      ),
+  },
 };
+
+/** Runs it with the address of a browser B's owner gets push messages in, which must stay as it was. */
+async function withPushOfB(
+  env: TwoTenants,
+  run: (browser: {
+    kind: 'browser';
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+  }) => Promise<string[]>,
+): Promise<string[]> {
+  const endpoint = `https://fcm.googleapis.com/fcm/send/${randomUUID()}`;
+  const keys = { p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) };
+  await withClient(env.adminUrl, (admin) =>
+    admin.query(
+      `INSERT INTO push_tokens (tenant_id, user_id, kind, token, p256dh, auth, session_id)
+       VALUES ($1, $2, 'web', $3, $4, $5, gen_random_uuid())`,
+      [env.b.tenantId, env.b.owner.userId, endpoint, keys.p256dh, keys.auth],
+    ),
+  );
+  return unchanged(
+    env,
+    'SELECT row_to_json(p)::text AS value FROM push_tokens p WHERE tenant_id = $1 AND token = $2',
+    [env.b.tenantId, endpoint],
+    () => run({ kind: 'browser', endpoint, keys }),
+  );
+}

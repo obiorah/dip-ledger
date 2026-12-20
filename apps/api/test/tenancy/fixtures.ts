@@ -468,6 +468,17 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       enabled: true,
     }),
   },
+  push_tokens: {
+    column: 'tenant_id',
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      user_id: need(refs).userId,
+      kind: 'expo',
+      token: `ExponentPushToken[${randomUUID()}]`,
+      device_id: need(refs).deviceId,
+      session_id: randomUUID(),
+    }),
+  },
   // Only ends_at and ended_by can be updated, so moving a price to another tenant is refused.
   prices: {
     column: 'tenant_id',

@@ -28,6 +28,7 @@ import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { ApiRequest, TenantAuth } from '../common/http.js';
 import { activeAssignments, permissionsAt } from '../staff/staff-access.js';
+import { dropDevicePush, dropPersonPush } from '../notifications/push-tokens.js';
 import { hashPin, randomToken, sameDigest, sha256, verifyPin } from '../auth/tokens.js';
 
 /** Header a registered device sends to sign staff in: `<tenant id>.<device id>.<secret>`. */
@@ -215,6 +216,8 @@ export class DeviceService {
             .set({ failedCount: 0, updatedAt: new Date() })
             .where(eq(pinLockouts.id, lockout.id));
         }
+        // NOT-07: a colleague who left without signing out, or while offline, is not told things here.
+        await dropDevicePush(tx, device.id, person.userId);
         const [tenant] = await tx.select({ idle: tenants.deviceIdleMinutes }).from(tenants);
         const token = await this.createSession(tx, {
           userId: person.userId,
@@ -307,7 +310,7 @@ export class DeviceService {
   }
 }
 
-/** Ends the user's sessions in one tenant (PLT-10). Sessions are global rows keyed by active tenant. */
+/** Ends the user's sessions and push messages in one tenant (PLT-10). Sessions are global rows keyed by active tenant. */
 export async function endSessionsInTenant(
   tx: TenantTx,
   userId: string,
@@ -316,4 +319,5 @@ export async function endSessionsInTenant(
   await tx.execute(
     sql`DELETE FROM sessions WHERE user_id = ${userId} AND active_tenant_id = ${tenantId}`,
   );
+  await dropPersonPush(tx, userId);
 }

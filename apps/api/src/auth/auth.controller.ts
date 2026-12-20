@@ -5,6 +5,7 @@ import { toHeaders, type ApiRequest, type ApiResponse } from '../common/http.js'
 import { AUTH } from './auth.tokens.js';
 import { AUTH_ROUTES, type Auth } from './auth.config.js';
 import { Public } from './decorators.js';
+import { dropSessionPush } from '../notifications/push-tokens.js';
 
 /**
  * Better Auth's endpoints under /auth (PLT-03, PLT-08). Only the paths in AUTH_ROUTES are passed on.
@@ -37,6 +38,13 @@ export class AuthController {
     });
 
     const session = await this.db.withUser(null, () => this.auth.api.getSession({ headers }));
+    // NOT-07: before the session goes, while it still says which browser or device this is.
+    if (session && path === '/sign-out')
+      await dropSessionPush(this.db, {
+        id: session.session.id,
+        userId: session.user.id,
+        deviceId: (session.session as { deviceId?: string | null }).deviceId ?? null,
+      });
     const response = await this.db.withUser(session?.user.id ?? null, () =>
       this.auth.handler(request),
     );

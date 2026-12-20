@@ -5,6 +5,8 @@ import type {
   NotificationInbox,
   NotificationPreference,
   NotificationPreferenceInput,
+  PushSettings,
+  PushTokenInput,
   ShiftApproval,
   ShiftCorrectionInput,
   ShiftDay,
@@ -440,6 +442,11 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       json<NotificationPreference[]>('GET', '/notifications/preferences'),
     chooseNotification: (input: NotificationPreferenceInput) =>
       json<void>('PUT', '/notifications/preferences', input),
+
+    // NOT-07.
+    pushSettings: () => json<PushSettings>('GET', '/notifications/push'),
+    pushOn: (input: PushTokenInput) => json<void>('POST', '/notifications/push', input),
+    pushOff: (endpoint: string) => json<void>('POST', '/notifications/push/off', { endpoint }),
   };
 }
 

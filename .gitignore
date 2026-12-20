@@ -17,5 +17,8 @@ apps/station/ios/
 *.log
 .DS_Store
 
+# Firebase's Android config, per environment (docs/station-device.md)
+apps/station/google-services.json
+
 # Written by `next dev`; not part of the repo
 apps/*/AGENTS.md

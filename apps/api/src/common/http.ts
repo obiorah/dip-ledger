@@ -6,6 +6,7 @@ import type { RoleAssignment } from '@dip-ledger/domain';
 export interface RequestAuth {
   userId: string;
   sessionToken: string;
+  sessionId: string;
   /** The session's active tenant; null until the user picks one. */
   tenantId: string | null;
   /** Set for a shared-device session (PLT-05). */

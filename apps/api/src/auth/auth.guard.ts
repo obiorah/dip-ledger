@@ -37,6 +37,7 @@ import { DEVICE_PIN_CHANGE, IS_PUBLIC, REVOKED_DEVICE_ALLOWED, USER_SCOPED } fro
 
 /** The session fields we read. Better Auth returns the plugin's name for the active tenant. */
 interface SessionFields {
+  id: string;
   token: string;
   activeOrganizationId?: string | null;
   deviceId?: string | null;
@@ -81,6 +82,7 @@ export class AuthGuard implements CanActivate {
     const base: RequestAuth = {
       userId,
       sessionToken: session.token,
+      sessionId: session.id,
       tenantId: null,
       deviceId: session.deviceId ?? null,
       membershipId: null,

@@ -3,8 +3,8 @@ import { formatNaira } from './money.js';
 
 // NOT-01, NOT-02, NOT-05, SHF-14: what people are told about, on which channels, and in which words.
 
-/** Push to the app and the browser joins with NOT-07. */
-export const NOTIFICATION_CHANNELS = ['in_app', 'email'] as const;
+/** `push` is the Android app and any browser the person turned it on in (NOT-07). */
+export const NOTIFICATION_CHANNELS = ['in_app', 'push', 'email'] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 export const NOTIFICATION_TYPES = [
@@ -34,24 +34,24 @@ interface TypeRule {
 /**
  * TODO(PRD-GAP): NOT-02 says each type has a default channel set and doesn't list them, and SHF-14 doesn't
  * say who gets an alert. For now alerts go to whoever approves variances at the station, approvals and
- * large variances also by email, and the other alerts stay in the app until someone turns their email on.
+ * large variances also by push and email, and the other alerts stay in the app until someone turns more on.
  */
 export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = {
   approval_requested: {
     name: 'A cash variance waits for my approval',
-    defaults: ['in_app', 'email'],
+    defaults: ['in_app', 'push', 'email'],
     emailLocked: true,
     forApprovers: true,
   },
   approval_decided: {
     name: 'A variance on my shift was decided',
-    defaults: ['in_app', 'email'],
+    defaults: ['in_app', 'push', 'email'],
     emailLocked: true,
     forApprovers: false,
   },
   variance_above_tier2: {
     name: 'A variance is so large that the owner must decide',
-    defaults: ['in_app', 'email'],
+    defaults: ['in_app', 'push', 'email'],
     emailLocked: false,
     forApprovers: true,
   },
