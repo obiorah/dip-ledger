@@ -9,10 +9,10 @@ import {
   tenants,
   type TenantTx,
 } from '@dip-ledger/db';
-import { tradingDayOf } from '@dip-ledger/domain';
+import { effectiveGrant, tradingDayOf } from '@dip-ledger/domain';
 import type { SyncUploadEntry } from '@dip-ledger/contracts';
 import type { Schema } from '../../common/http.js';
-import { SyncRejection } from '../../sync/sync-handlers.js';
+import { SyncRejection, type SyncContext } from '../../sync/sync-handlers.js';
 
 /** A new record from a device, checked against its contract. These records are never changed (hard rule 4). */
 export function newRecord<T>(entry: SyncUploadEntry, schema: Schema<T>): T {
@@ -21,6 +21,12 @@ export function newRecord<T>(entry: SyncUploadEntry, schema: Schema<T>): T {
   const record = schema.safeParse(entry.data);
   if (!record.success) throw new SyncRejection('INVALID_RECORD', record.error.issues[0]!.message);
   return record.data;
+}
+
+/** ROLE-02: attendants close their own shifts, managers any at their station. */
+export function closesForOthers(context: SyncContext): boolean {
+  const scope = effectiveGrant(context.assignments, 'shift.close', context.stationId)?.scope;
+  return scope === 'station' || scope === 'company';
 }
 
 /** The shift, locked until the transaction ends: closing and deciding happen one at a time. */

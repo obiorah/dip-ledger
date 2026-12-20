@@ -1,9 +1,12 @@
 import type { PaymentMethod, RECORDING_MODES, VoidReason } from '@dip-ledger/contracts';
 import {
+  isLateReading,
   meterReadingToMl,
   nonCashFromSales,
   priceSegments,
+  readingFor,
   shiftTotals,
+  standingTests,
   type NonCash,
   type PriceRecord,
   type ShiftTotals,
@@ -57,6 +60,33 @@ export interface CountState {
   decision: { approved: boolean; comment: string } | null;
 }
 
+/** BR-SHF-05: what a nozzle's meter showed at a price change, such as "1040.50". */
+export interface ReadingState {
+  nozzleId: string;
+  effectiveAt: Date;
+  readAt: Date;
+  meter: string;
+}
+
+/** SHF-08: a pump test, also one that was taken back. */
+export interface PumpTestState {
+  id: string;
+  nozzleId: string;
+  dispensedMilli: bigint;
+  returnedMilli: bigint;
+  witness: string;
+  at: Date;
+  takenBack: boolean;
+}
+
+/** SET-05: a meter replaced during the shift, in the back office. */
+export interface ResetState {
+  nozzleId: string;
+  at: Date;
+  oldFinal: string;
+  newStart: string;
+}
+
 /** A shift at this station that is open, or closed and waiting for its variance to be accepted. */
 export interface ShiftState {
   id: string;
@@ -72,6 +102,11 @@ export interface ShiftState {
   counts: CountState[];
   /** Newest first. */
   sales: SaleState[];
+  /** In the order they were entered; the last one for a price change counts. */
+  readings: ReadingState[];
+  /** Newest first. */
+  tests: PumpTestState[];
+  resets: ResetState[];
 }
 
 /** SHF-01: someone who can be given a shift at this station. */
@@ -148,6 +183,36 @@ export interface VoidRow {
   reason: string;
 }
 
+export interface ReadingRow {
+  shift_id: string;
+  nozzle_id: string;
+  effective_at: string;
+  read_at: string;
+  meter: string;
+}
+/** An entry that takes a test back, made here, has only `reverses_id` until the server's copy comes. */
+export interface PumpTestRow {
+  id: string;
+  shift_id: string | null;
+  nozzle_id: string | null;
+  dispensed_milli: string | null;
+  returned_milli: string | null;
+  witness: string | null;
+  reverses_id: string | null;
+  tested_at: string;
+}
+export interface ResetRow {
+  nozzle_id: string;
+  old_final: string;
+  new_start: string;
+  created_at: string;
+}
+export interface MeterRows {
+  readings: readonly ReadingRow[];
+  tests: readonly PumpTestRow[];
+  resets: readonly ResetRow[];
+}
+
 export function nozzleStates(
   rows: readonly ShiftNozzleRow[],
   pumps: readonly { id: string; outOfService: boolean }[],
@@ -183,6 +248,7 @@ export function shiftStates(
     counts: readonly CountRow[];
     decisions: readonly DecisionRow[];
   } = { closings: [], counts: [], decisions: [] },
+  meters: MeterRows = { readings: [], tests: [], resets: [] },
 ): ShiftState[] {
   const voidOf = new Map(voids.map((row) => [row.sale_id, row.reason as VoidReason]));
   const nameOf = new Map(attendants.map((person) => [person.userId, person.name]));
@@ -221,6 +287,7 @@ export function shiftStates(
           .filter((link) => link.shift_id === row.id)
           .map((link) => [link.nozzle_id, link.opening_meter]),
       ]) as Record<string, string>;
+      const openedAt = syncedTime(row.opened_at);
       return [
         {
           id: row.id,
@@ -228,15 +295,115 @@ export function shiftStates(
           attendantId: row.attendant_id,
           attendantName: nameOf.get(row.attendant_id) ?? null,
           mode: row.mode as RecordingMode,
-          openedAt: syncedTime(row.opened_at),
+          openedAt,
           nozzleIds: Object.keys(openingMeters),
           openingMeters,
           sales: shiftSales,
           counts,
+          ...meterStates(row.id, openedAt, Object.keys(openingMeters), meters),
         },
       ];
     })
     .sort((a, b) => a.openedAt.getTime() - b.openedAt.getTime());
+}
+
+/** BR-SHF-05, SHF-08, SET-05: what was read, tested and replaced while the shift ran. */
+function meterStates(
+  shiftId: string,
+  openedAt: Date,
+  nozzleIds: readonly string[],
+  rows: MeterRows,
+): Pick<ShiftState, 'readings' | 'tests' | 'resets'> {
+  const standing = new Set(
+    standingTests(rows.tests.map((row) => ({ id: row.id, reversesId: row.reverses_id }))).map(
+      ({ id }) => id,
+    ),
+  );
+  return {
+    readings: rows.readings
+      .filter((row) => row.shift_id === shiftId)
+      .map((row) => ({
+        nozzleId: row.nozzle_id,
+        effectiveAt: syncedTime(row.effective_at),
+        readAt: syncedTime(row.read_at),
+        meter: row.meter,
+      }))
+      .sort((a, b) => a.readAt.getTime() - b.readAt.getTime()),
+    tests: rows.tests
+      .filter((row) => row.shift_id === shiftId && !row.reverses_id)
+      .map((row) => ({
+        id: row.id,
+        nozzleId: row.nozzle_id!,
+        dispensedMilli: BigInt(row.dispensed_milli!),
+        returnedMilli: BigInt(row.returned_milli!),
+        witness: row.witness ?? '',
+        at: syncedTime(row.tested_at),
+        takenBack: !standing.has(row.id),
+      }))
+      .sort((a, b) => b.at.getTime() - a.at.getTime()),
+    resets: rows.resets
+      .map((row) => ({
+        nozzleId: row.nozzle_id,
+        at: syncedTime(row.created_at),
+        oldFinal: row.old_final,
+        newStart: row.new_start,
+      }))
+      .filter((reset) => nozzleIds.includes(reset.nozzleId) && reset.at >= openedAt),
+  };
+}
+
+/** BR-SHF-05: a nozzle whose price changed during the shift, with the reading that counts for it. */
+export interface PriceChangeState {
+  nozzle: NozzleState;
+  effectiveAt: Date;
+  priceKobo: bigint;
+  reading: ReadingState | null;
+}
+
+/** BR-SHF-05: every price change of the shift up to `at`, for each of its nozzles, oldest first. */
+export function priceChanges(
+  shift: ShiftState,
+  nozzles: readonly NozzleState[],
+  prices: readonly PriceRecord[],
+  stationId: string,
+  at: Date,
+): PriceChangeState[] {
+  return nozzles
+    .filter((nozzle) => shift.nozzleIds.includes(nozzle.id))
+    .flatMap((nozzle) =>
+      (priceSegments(prices, nozzle.productId, stationId, shift.openedAt, at) ?? [])
+        .slice(1)
+        .map(({ from, priceKobo }) => ({
+          nozzle,
+          effectiveAt: from,
+          priceKobo,
+          reading:
+            readingFor(
+              shift.readings.filter(({ nozzleId }) => nozzleId === nozzle.id),
+              from,
+            ) ?? null,
+        })),
+    )
+    .sort((a, b) => a.effectiveAt.getTime() - b.effectiveAt.getTime());
+}
+
+/** BR-SHF-05: the shift is flagged when a reading that counts was entered more than 30 minutes late. */
+export function hasLateReading(shift: ShiftState): boolean {
+  return shift.readings.some(
+    (reading) =>
+      isLateReading(reading) &&
+      readingFor(
+        shift.readings.filter(({ nozzleId }) => nozzleId === reading.nozzleId),
+        reading.effectiveAt,
+      ) === reading,
+  );
+}
+
+/** SHF-08: what pump tests put back in the tank. */
+export function testedMilli(shift: ShiftState): bigint {
+  return shift.tests
+    .filter((test) => !test.takenBack)
+    .reduce((total, test) => total + test.returnedMilli, 0n);
 }
 
 /** A shift's counts in the order they were made: the rows come in time order, and the server's numbers win. */
@@ -282,7 +449,7 @@ export function nonCashOf(sales: readonly SaleState[]): Pick<NonCash, 'cardKobo'
 }
 
 export type ClosingProblem =
-  | { code: 'METER_WENT_DOWN' | 'NO_PRICE' | 'NOT_HERE'; nozzle: string }
+  | { code: 'METER_WENT_DOWN' | 'TESTS_ABOVE_METER' | 'NO_PRICE' | 'NOT_HERE'; nozzle: string }
   /** BR-SHF-05: the shift can't close until the meter at the price change is known. */
   | { code: 'INTERIM_READING_MISSING'; nozzle: string; at: Date };
 
@@ -310,7 +477,25 @@ export function closingTotals(
       return { problem: { code: 'NOT_HERE', nozzle: nozzle?.label ?? '' } };
     const segments = priceSegments(prices, nozzle.productId, stationId, shift.openedAt, closedAt);
     if (!segments) return { problem: { code: 'NO_PRICE', nozzle: nozzle.label } };
-    parts.push({ nozzleId, opening, closing, segments });
+    const ml = (meter: string) => meterReadingToMl(meter) ?? 0n;
+    const mine = (each: { nozzleId: string }) => each.nozzleId === nozzleId;
+    parts.push({
+      nozzleId,
+      opening,
+      closing,
+      segments,
+      interimReadings: shift.readings
+        .filter(mine)
+        .map((reading) => ({ ...reading, meter: ml(reading.meter) })),
+      pumpTests: shift.tests
+        .filter((test) => mine(test) && !test.takenBack)
+        .map((test) => ({ at: test.at, returned: test.returnedMilli })),
+      meterResets: shift.resets.filter(mine).map((reset) => ({
+        at: reset.at,
+        oldFinal: ml(reset.oldFinal),
+        newStart: ml(reset.newStart),
+      })),
+    });
   }
   const outcome = shiftTotals(parts, nonCash);
   if ('totals' in outcome) return outcome;
@@ -320,7 +505,7 @@ export function closingTotals(
     problem:
       problem.code === 'INTERIM_READING_MISSING'
         ? { code: problem.code, nozzle: label, at: problem.effectiveAt }
-        : { code: 'METER_WENT_DOWN', nozzle: label },
+        : { code: problem.code, nozzle: label },
   };
 }
 

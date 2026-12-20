@@ -1,7 +1,7 @@
 // SHF-10 to SHF-12: the presentational parts of the variance approvals.
 import { useState, type FormEvent } from 'react';
 import type { ShiftApproval, VarianceDecisionInput } from '@dip-ledger/contracts';
-import { formatNaira, parseNaira } from '@dip-ledger/domain';
+import { formatNaira, formatQuantity, parseNaira } from '@dip-ledger/domain';
 import { naira } from '../lib/setup';
 import { formatLagos } from '../lib/time';
 
@@ -88,6 +88,15 @@ export function ApprovalList({
             ))}
           </tbody>
         </table>
+        {shift.latePriceReading ? (
+          <p>
+            <strong>Late price-change reading.</strong> A meter was entered more than 30 minutes
+            after the price changed, so the sales at each price are an estimate.
+          </p>
+        ) : null}
+        {shift.testedMilli !== '0' ? (
+          <p>Pump tests, left out of the sales: {formatQuantity(BigInt(shift.testedMilli))} l</p>
+        ) : null}
         {shift.canDecide && last ? (
           <VarianceForm
             key={last.id}

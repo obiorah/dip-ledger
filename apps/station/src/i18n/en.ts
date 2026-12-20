@@ -26,6 +26,7 @@ export const en = {
 
   'home.sell': 'Record a sale',
   'home.shifts': 'Shifts',
+  'home.pumpTests': 'Pump tests',
 
   'shifts.title': 'Shifts',
   'shifts.none': 'You have no open shift.',
@@ -36,6 +37,7 @@ export const en = {
   'shifts.oneSale': '1 sale · ₦{amount}',
   'shifts.totalsMode': 'Totals are entered when this shift closes.',
   'shifts.viewSales': 'Sales of {name}',
+  'shifts.readings': 'Meters at the price change: {name}',
   'shifts.close': 'Close shift: {name}',
   'shifts.sentBack': 'Sent back: the cash must be counted again. {variance}',
   'shifts.waiting': 'Closed and waiting for approval. {variance}',
@@ -79,9 +81,15 @@ export const en = {
   'close.down': 'The closing meter of {nozzle} is below its opening meter.',
   'close.noPrice': '{nozzle} had no price during this shift. Ask a manager.',
   'close.notHere': 'The opening meter of {nozzle} is not on this device yet. Sync and try again.',
-  // TODO(BR-SHF-05): goes when the app takes the reading at a price change.
   'close.interim':
     'The price of {nozzle} changed at {time}. This shift needs the meter reading from that moment before it can close.',
+  'close.enterReadings': 'Enter the meter reading',
+  'close.testsAbove':
+    'Pump tests put back more from {nozzle} than its meter moved. Check the meter and the pump tests.',
+  'close.segment': '{litres} {unit} at ₦{price}: ₦{amount}',
+  'close.returned': 'Pump tests, not sold: {litres} {unit}',
+  'close.late':
+    'A meter at a price change was entered more than 30 minutes late, so the sales at each price are an estimate.',
   'close.moved': 'The figures changed while you were checking them. Check them again.',
   'close.ending': 'Shift closed',
   'close.sending': 'Sending it now. You will be signed out.',
@@ -97,6 +105,38 @@ export const en = {
   'cash.short': 'Short by ₦{amount}.',
   'cash.over': 'Over by ₦{amount}.',
   'cash.exact': 'No difference.',
+
+  'readings.title': 'Meters at the price change',
+  'readings.intro':
+    'Type what each meter showed when the price changed. Sales can go on meanwhile.',
+  'readings.due': 'The price has changed',
+  'readings.dueFor': 'Enter the meters now: {names}',
+  'readings.enter': 'Enter meters: {names}',
+  'readings.change': '{product} changed to ₦{price} at {time}',
+  'readings.meter': 'Meter of {nozzle} at {time}',
+  'readings.down': 'This is below the reading before it, {meter}.',
+  'readings.late':
+    'More than 30 minutes have passed, so this reading is kept as an estimate and the shift is marked.',
+  'readings.none': 'No price has changed during this shift.',
+  'readings.save': 'Save readings',
+
+  'tests.title': 'Pump tests',
+  'tests.noShift': 'A pump test belongs to an open shift, and no shift is open.',
+  'tests.nozzle': 'Nozzle',
+  'tests.dispensed': 'Litres pumped',
+  'tests.returned': 'Litres returned to the tank',
+  'tests.witness': 'Witness',
+  'tests.badLitres': 'Type litres, with at most 3 decimal places. Type 0 if none went back.',
+  'tests.tooMuch': 'More cannot go back than was pumped.',
+  'tests.save': 'Save pump test',
+  'tests.saved': 'Saved: {nozzle}, {litres} {unit} pumped.',
+  'tests.list': 'Tests in open shifts',
+  'tests.line': '{litres} {unit} pumped, {returned} returned · {time}',
+  'tests.witnessed': 'Witness: {witness}',
+  'tests.takenBack': 'Taken back',
+  'tests.takeBack': 'Take back: {nozzle}, {litres} {unit}',
+  'tests.why': 'Why take this test back?',
+  'tests.confirmTakeBack': 'Take back this test',
 
   'variance.title': 'Cash difference',
   'variance.count': 'Count {number}',

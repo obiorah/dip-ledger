@@ -648,3 +648,221 @@ describe('approving a variance', () => {
       ).rejects.toThrow();
   });
 });
+
+describe('BR-SHF-05 meter readings at a price change', () => {
+  const reading = (shiftId: string, nozzleId: string, meter: string, minute = 10) => ({
+    shift_id: shiftId,
+    nozzle_id: nozzleId,
+    effective_at: at(minute).toISOString(),
+    meter,
+  });
+
+  it('BR-SHF-05 sells at the old price up to the reading and at the new one after it', async () => {
+    const shiftId = await open();
+    await price(96000, at(10));
+    expect(
+      await put('shift_price_readings', 12, reading(shiftId, nozzleA, '1040.50')),
+    ).toMatchObject({ status: 'applied' });
+    expect(await put('shift_closings', 50, closing(shiftId, '11518000'))).toMatchObject({
+      status: 'rejected',
+      code: 'INTERIM_READING_MISSING',
+    });
+    await put('shift_price_readings', 13, reading(shiftId, nozzleB, '2010'));
+    expect(await put('shift_closings', 50, closing(shiftId, '11518000'))).toMatchObject({
+      status: 'applied',
+    });
+    // A: 40 l at ₦950 and 60 at ₦960. B: 10 l at ₦950 and 10.5 at ₦960.
+    expect((await declarations())[0]).toMatchObject({
+      expected_sales_kobo: '11518000',
+      variance_kobo: '0',
+    });
+    expect(
+      await rows(
+        `SELECT segment, price_kobo, end_meter, sold_milli, estimated FROM shift_closing_segments
+         WHERE tenant_id = $1 AND nozzle_id = $2 ORDER BY segment`,
+        [world.tenantId, nozzleA],
+      ),
+    ).toEqual([
+      {
+        segment: 0,
+        price_kobo: '95000',
+        end_meter: '1040.50',
+        sold_milli: '40000',
+        estimated: false,
+      },
+      {
+        segment: 1,
+        price_kobo: '96000',
+        end_meter: '1100.50',
+        sold_milli: '60000',
+        estimated: false,
+      },
+    ]);
+    expect(
+      await rows('SELECT late_price_reading FROM shift_closings WHERE tenant_id = $1'),
+    ).toEqual([{ late_price_reading: false }]);
+  });
+
+  it('BR-SHF-05 marks the shift when a reading was entered more than 30 minutes late', async () => {
+    const shiftId = await open();
+    await price(96000, at(10));
+    await put('shift_price_readings', 40, reading(shiftId, nozzleA, '1040.50'));
+    await put('shift_price_readings', 41, reading(shiftId, nozzleB, '2010'));
+    await put('shift_closings', 50, closing(shiftId, '9000000'));
+    expect(
+      await rows(
+        'SELECT DISTINCT nozzle_id, estimated FROM shift_closing_segments WHERE tenant_id = $1 AND estimated',
+      ),
+    ).toEqual([{ nozzle_id: nozzleB, estimated: true }]);
+    expect((await waiting(owner))[0]).toMatchObject({ latePriceReading: true, testedMilli: '0' });
+  });
+
+  it('BR-SHF-05 a wrong reading is put right by entering another; the first one is kept', async () => {
+    const shiftId = await open();
+    await price(96000, at(10));
+    await put('shift_price_readings', 11, reading(shiftId, nozzleA, '1400.50'));
+    await put('shift_price_readings', 12, reading(shiftId, nozzleB, '2010'));
+    expect(await put('shift_closings', 50, closing(shiftId, '11518000'))).toMatchObject({
+      status: 'rejected',
+      code: 'METER_WENT_DOWN',
+    });
+    await put('shift_price_readings', 13, reading(shiftId, nozzleA, '1040.50'));
+    expect(await put('shift_closings', 50, closing(shiftId, '11518000'))).toMatchObject({
+      status: 'applied',
+    });
+    expect(await rows('SELECT id FROM shift_price_readings WHERE tenant_id = $1')).toHaveLength(3);
+    expect(
+      await rows(
+        `SELECT action FROM audit_log WHERE tenant_id = $1 AND action = 'shift.price_reading'`,
+      ),
+    ).toHaveLength(3);
+  });
+
+  it('BR-SHF-05 takes a reading only for a price change of an open shift, from its attendant or a manager', async () => {
+    const shiftId = await open('per_transaction', world.manager, manager);
+    await price(96000, at(10));
+    expect(
+      await put('shift_price_readings', 12, reading(shiftId, nozzleA, '1040.50')),
+    ).toMatchObject({ status: 'rejected', code: 'PERMISSION_DENIED' });
+    const refusal = async (data: object, minute = 12) =>
+      (await byManager('shift_price_readings', minute, data)).code;
+    expect(await refusal(reading(shiftId, nozzleA, '1040.50', 9))).toBe('NO_PRICE_CHANGE');
+    // Before the price has changed.
+    expect(await refusal(reading(shiftId, nozzleA, '1040.50'), 9)).toBe('NO_PRICE_CHANGE');
+    expect(await refusal(reading(shiftId, world.stationId, '5'))).toBe('NOT_FOUND');
+    for (const [nozzleId, meter] of [
+      [nozzleA, '1040.50'],
+      [nozzleB, '2010'],
+    ] as const)
+      expect(
+        await byManager('shift_price_readings', 12, reading(shiftId, nozzleId, meter)),
+      ).toMatchObject({ status: 'applied' });
+    await byManager('shift_closings', 50, closing(shiftId, '11518000'));
+    expect(await refusal(reading(shiftId, nozzleA, '1041'), 51)).toBe('SHIFT_CLOSED');
+  });
+});
+
+describe('SHF-08 pump tests', () => {
+  const test = (shiftId: string, returned = '20000', more: object = {}) => ({
+    shift_id: shiftId,
+    nozzle_id: nozzleA,
+    dispensed_milli: '20000',
+    returned_milli: returned,
+    witness: 'Grace Effiong',
+    ...more,
+  });
+
+  it('SHF-08 BR-SHF-02 what went back to the tank is not sold', async () => {
+    const shiftId = await open();
+    const tested = await byManager('pump_tests', 20, test(shiftId));
+    expect(tested).toMatchObject({ status: 'applied' });
+    expect(
+      await rows(
+        `SELECT nozzle_id, dispensed_milli, returned_milli, witness, tested_at, created_by
+         FROM pump_tests WHERE tenant_id = $1`,
+      ),
+    ).toEqual([
+      {
+        nozzle_id: nozzleA,
+        dispensed_milli: '20000',
+        returned_milli: '20000',
+        witness: 'Grace Effiong',
+        tested_at: at(20),
+        created_by: world.manager.userId,
+      },
+    ]);
+    // ₦114,475 less 20 l at ₦950; ₦90,000 declared, so the owner or a manager sees the test beside it.
+    await put('shift_closings', 50, closing(shiftId, '9000000'));
+    expect((await declarations())[0]).toMatchObject({ expected_sales_kobo: '9547500' });
+    expect((await waiting(owner))[0]).toMatchObject({
+      testedMilli: '20000',
+      latePriceReading: false,
+    });
+  });
+
+  it('SHF-08 a test entered by mistake is taken back once, with a reason', async () => {
+    const shiftId = await open();
+    const tested = await byManager('pump_tests', 20, test(shiftId));
+    const takeBack = { reverses_id: tested.id, reason: 'Wrong nozzle' };
+    expect(await byManager('pump_tests', 21, { reverses_id: tested.id })).toMatchObject({
+      status: 'rejected',
+      code: 'INVALID_RECORD',
+    });
+    const reversal = await byManager('pump_tests', 21, takeBack);
+    expect(reversal).toMatchObject({ status: 'applied' });
+    expect(await byManager('pump_tests', 22, takeBack)).toMatchObject({ code: 'ALREADY_REVERSED' });
+    expect(
+      await byManager('pump_tests', 22, { ...takeBack, reverses_id: reversal.id }),
+    ).toMatchObject({ code: 'NOT_FOUND' });
+    await put('shift_closings', 50, closing(shiftId, '11447500'));
+    expect((await declarations())[0]).toMatchObject({ expected_sales_kobo: '11447500' });
+    expect(
+      await rows(
+        `SELECT action, reason FROM audit_log WHERE tenant_id = $1 AND action LIKE 'pump_test.%'
+         ORDER BY action`,
+      ),
+    ).toEqual([
+      { action: 'pump_test.record', reason: null },
+      { action: 'pump_test.reverse', reason: 'Wrong nozzle' },
+    ]);
+  });
+
+  it('SHF-08 refuses a test without the permission, a witness or an open shift, or returning too much', async () => {
+    const shiftId = await open();
+    expect(await put('pump_tests', 20, test(shiftId))).toMatchObject({ code: 'PERMISSION_DENIED' });
+    const refusal = async (data: object, minute = 20) =>
+      (await byManager('pump_tests', minute, data)).code;
+    expect(await refusal(test(shiftId, '20001'))).toBe('INVALID_RECORD');
+    expect(await refusal(test(shiftId, '20000', { witness: ' ' }))).toBe('INVALID_RECORD');
+    await put('shift_closings', 50, closing(shiftId, '11447500'));
+    expect(await refusal(test(shiftId), 51)).toBe('SHIFT_CLOSED');
+  });
+
+  it('BR-SHF-02 does not close when more was returned to the tank than the meter moved', async () => {
+    const shiftId = await open();
+    await byManager('pump_tests', 20, test(shiftId, '150000', { dispensed_milli: '150000' }));
+    expect(await put('shift_closings', 50, closing(shiftId, '0'))).toMatchObject({
+      status: 'rejected',
+      code: 'TESTS_ABOVE_METER',
+    });
+  });
+});
+
+describe('SET-05 a meter replaced around a closing', () => {
+  it('SET-05 a late closing does not bring back the reading of a meter replaced since', async () => {
+    const shiftId = await open();
+    await rows(
+      `WITH reset AS (
+         INSERT INTO meter_resets (tenant_id, station_id, nozzle_id, old_reading, old_final, new_start, reason, created_by, created_at)
+         VALUES ($1, $2, $3, '1000.50', '1100.50', '0', 'New meter', $4, $5) RETURNING nozzle_id
+       ) UPDATE nozzles SET meter_reading = '0' FROM reset WHERE nozzles.id = reset.nozzle_id RETURNING nozzles.id`,
+      [world.tenantId, world.stationId, nozzleA, world.manager.userId, at(55)],
+    );
+    expect(await put('shift_closings', 50, closing(shiftId, '11447500'))).toMatchObject({
+      status: 'applied',
+    });
+    expect(await rows('SELECT meter_reading FROM nozzles WHERE id = $1', [nozzleA])).toEqual([
+      { meter_reading: '0.00' },
+    ]);
+  });
+});

@@ -11,13 +11,16 @@ import {
 import type { DeviceStore } from './device-store';
 import { t } from './i18n';
 import { useIdleLock } from './idle';
-import type { Permission } from '@dip-ledger/domain';
+import { correctedTime, type Permission } from '@dip-ledger/domain';
 import { createStaffSignIn, isOfflineSession, signInRefused } from './offline-sign-in';
+import { usePriceClock } from './price-clock';
 import { varianceText } from './screens/CashFigures';
 import { ChangePinScreen } from './screens/ChangePinScreen';
 import { CloseShiftScreen, type ShiftCount } from './screens/CloseShiftScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { OpenShiftScreen } from './screens/OpenShiftScreen';
+import { PriceReadingsScreen, ReadingsDue } from './screens/PriceReadingsScreen';
+import { PumpTestsScreen } from './screens/PumpTestsScreen';
 import { SalesScreen } from './screens/SalesScreen';
 import { SellScreen } from './screens/SellScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
@@ -36,7 +39,7 @@ import {
   type SaveValues,
   type SyncSnapshot,
 } from './sync/local-sync';
-import { sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
+import { priceChanges, sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
 import { Button, Screen } from './ui';
 
@@ -80,6 +83,15 @@ type Phase =
   | { kind: 'sales'; device: RegisteredDevice; session: StaffSession; shiftId: string }
   | { kind: 'close-shift'; device: RegisteredDevice; session: StaffSession; shiftId: string }
   | { kind: 'variance'; device: RegisteredDevice; session: StaffSession; shiftId: string }
+  | {
+      kind: 'price-readings';
+      device: RegisteredDevice;
+      session: StaffSession;
+      shiftId: string;
+      /** Where saving leads. */
+      from: 'home' | 'sell' | 'shifts' | 'close-shift';
+    }
+  | { kind: 'pump-tests'; device: RegisteredDevice; session: StaffSession }
   /** PLT-07: an attendant closed their shift; it uploads, then they are signed out. */
   | { kind: 'ending'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
@@ -94,6 +106,8 @@ const OPEN_KINDS = [
   'sales',
   'close-shift',
   'variance',
+  'price-readings',
+  'pump-tests',
 ] as const;
 type OpenKind = (typeof OPEN_KINDS)[number];
 
@@ -315,6 +329,45 @@ export function StationApp({
   };
   const data = sync ?? EMPTY_SNAPSHOT;
 
+  // BR-SHF-05: renders again when a price changes, to ask for the meters at that moment.
+  const stationId = 'device' in phase ? phase.device.stationId : '';
+  usePriceClock(data.fuel, stationId, data.clockOffsetMs, now);
+  const changesOf = (shift: ShiftState) =>
+    priceChanges(
+      shift,
+      data.nozzles,
+      data.fuel.flatMap(({ prices }) => prices),
+      stationId,
+      // A change at this very moment counts too.
+      new Date(correctedTime(now(), data.clockOffsetMs) + 1),
+    );
+  const isDue = (shift: ShiftState) => changesOf(shift).some((change) => !change.reading);
+  /** The shifts this person sees: their own, or the whole station's for who manages it. */
+  const shiftsOf = (session: StaffSession) =>
+    data.shifts.filter(
+      (shift) => may(session, MANAGES_SHIFTS) || shift.attendantId === session.userId,
+    );
+  const readingsNotice = (
+    current: { device: RegisteredDevice; session: StaffSession },
+    from: 'home' | 'sell',
+  ) => {
+    const { device, session } = current;
+    if (!may(session, 'shift.close')) return null;
+    return (
+      <ReadingsDue
+        due={shiftsOf(session)
+          .filter((shift) => shift.status === 'open' && isDue(shift))
+          .map((shift) => ({
+            shift,
+            changes: changesOf(shift).filter((change) => !change.reading),
+          }))}
+        onEnter={(shift) =>
+          setPhase({ kind: 'price-readings', device, session, shiftId: shift.id, from })
+        }
+      />
+    );
+  };
+
   /** SHF-09, SHF-10, SHF-12: saves a closing, or a recount of one that was sent back. */
   const saveCount = async (
     current: { device: RegisteredDevice; session: StaffSession },
@@ -443,6 +496,8 @@ export function StationApp({
             onPumps={() => setPhase({ ...phase, kind: 'pumps' })}
             onShifts={() => setPhase({ ...phase, kind: 'shifts' })}
             onSell={() => setPhase({ ...phase, kind: 'sell' })}
+            onPumpTests={() => setPhase({ ...phase, kind: 'pump-tests' })}
+            notice={readingsNotice(phase, 'home')}
             now={now}
           />
         );
@@ -472,16 +527,30 @@ export function StationApp({
         const wholeStation = may(phase.session, MANAGES_SHIFTS);
         return (
           <ShiftsScreen
-            shifts={data.shifts.filter(
-              (shift) => wholeStation || shift.attendantId === phase.session.userId,
-            )}
+            shifts={shiftsOf(phase.session)}
             nozzles={data.nozzles}
             wholeStation={wholeStation}
             mayOpen={may(phase.session, 'shift.open')}
             onOpen={() => setPhase({ ...phase, kind: 'open-shift' })}
             onSales={(shift) => setPhase({ ...phase, kind: 'sales', shiftId: shift.id })}
             mayClose={may(phase.session, 'shift.close')}
-            onClose={(shift) => setPhase({ ...phase, kind: 'close-shift', shiftId: shift.id })}
+            onClose={(shift) =>
+              setPhase(
+                shift.status === 'open' && isDue(shift)
+                  ? { ...phase, kind: 'price-readings', shiftId: shift.id, from: 'close-shift' }
+                  : { ...phase, kind: 'close-shift', shiftId: shift.id },
+              )
+            }
+            repriced={
+              new Set(
+                data.shifts
+                  .filter((shift) => shift.status === 'open' && changesOf(shift).length > 0)
+                  .map(({ id }) => id),
+              )
+            }
+            onReadings={(shift) =>
+              setPhase({ ...phase, kind: 'price-readings', shiftId: shift.id, from: 'shifts' })
+            }
             onVariance={(shift) => setPhase({ ...phase, kind: 'variance', shiftId: shift.id })}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
@@ -522,6 +591,7 @@ export function StationApp({
             fuel={data.fuel}
             stationId={phase.device.stationId}
             clockOffsetMs={data.clockOffsetMs}
+            notice={readingsNotice(phase, 'sell')}
             onSell={(sale) =>
               save(
                 'fuel_sales',
@@ -591,6 +661,7 @@ export function StationApp({
             limits={data.varianceLimits}
             clockOffsetMs={data.clockOffsetMs}
             onSubmit={(count) => saveCount(phase, shift, count)}
+            onReadings={() => setPhase({ ...phase, kind: 'price-readings', from: 'close-shift' })}
             onBack={back}
             now={now}
           />
@@ -621,6 +692,73 @@ export function StationApp({
           />
         );
       }
+      case 'price-readings': {
+        const { device, session, shiftId, from } = phase;
+        const shift = data.shifts.find((each) => each.id === shiftId);
+        const back = () =>
+          setPhase({ kind: from === 'close-shift' ? 'shifts' : from, device, session });
+        if (shift?.status !== 'open') return shiftGone(t('readings.title'), back);
+        return (
+          <PriceReadingsScreen
+            shift={shift}
+            changes={changesOf(shift)}
+            readAt={() => new Date(correctedTime(now(), data.clockOffsetMs))}
+            onSave={async (readings) => {
+              for (const { change, meter } of readings) {
+                await save(
+                  'shift_price_readings',
+                  (at) => ({
+                    shift_id: shiftId,
+                    nozzle_id: change.nozzle.id,
+                    effective_at: change.effectiveAt.toISOString(),
+                    meter,
+                    read_at: at.toISOString(),
+                  }),
+                  session,
+                );
+              }
+              setPhase((current) => {
+                if (current.kind !== 'price-readings') return current;
+                return from === 'close-shift'
+                  ? { kind: from, device, session: current.session, shiftId }
+                  : { kind: from, device, session: current.session };
+              });
+            }}
+            onBack={back}
+          />
+        );
+      }
+      case 'pump-tests':
+        return (
+          <PumpTestsScreen
+            shifts={data.shifts.filter(({ status }) => status === 'open')}
+            nozzles={data.nozzles}
+            onTest={(test) =>
+              save(
+                'pump_tests',
+                (at) => ({
+                  shift_id: test.shiftId,
+                  nozzle_id: test.nozzleId,
+                  dispensed_milli: test.dispensedMilli.toString(),
+                  returned_milli: test.returnedMilli.toString(),
+                  witness: test.witness,
+                  reverses_id: null,
+                  reason: null,
+                  tested_at: at.toISOString(),
+                }),
+                phase.session,
+              )
+            }
+            onTakeBack={(test, reason) =>
+              save(
+                'pump_tests',
+                (at) => ({ reverses_id: test.id, reason, tested_at: at.toISOString() }),
+                phase.session,
+              )
+            }
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
       case 'ending':
         return (
           <Screen title={t('close.ending')} subtitle={t('close.sending')}>

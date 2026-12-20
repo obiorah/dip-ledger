@@ -39,6 +39,9 @@ import {
 import {
   nozzleStates,
   shiftStates,
+  type PumpTestRow,
+  type ReadingRow,
+  type ResetRow,
   type ClosingRow,
   type CountRow,
   type DecisionRow,
@@ -264,6 +267,45 @@ const fuel_sale_voids = new Table(
   { indexes: { sale: ['sale_id'] }, trackMetadata: true },
 );
 
+// BR-SHF-05, SHF-08: the meters at a price change, and pump tests. Entered here and by others at the station.
+const shift_price_readings = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    nozzle_id: column.text,
+    effective_at: column.text,
+    meter: column.text,
+    read_at: column.text,
+  },
+  { trackMetadata: true },
+);
+const pump_tests = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    shift_id: column.text,
+    nozzle_id: column.text,
+    dispensed_milli: column.text,
+    returned_milli: column.text,
+    witness: column.text,
+    reverses_id: column.text,
+    /** Uploaded with an entry that takes a test back; never synced down. */
+    reason: column.text,
+    tested_at: column.text,
+  },
+  { trackMetadata: true },
+);
+/** SET-05: meters replaced in the back office, for nozzles in an open shift. */
+const meter_resets = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  nozzle_id: column.text,
+  old_final: column.text,
+  new_start: column.text,
+  created_at: column.text,
+});
+
 /** SHF-10: a count of the cash. The money is text; what only the server needs is uploaded with it. */
 const COUNT_COLUMNS = {
   shift_id: column.text,
@@ -352,6 +394,9 @@ export const schema = new Schema({
   shift_nozzles,
   fuel_sales,
   fuel_sale_voids,
+  shift_price_readings,
+  pump_tests,
+  meter_resets,
   shift_closings,
   shift_declarations,
   shift_decisions,
@@ -379,6 +424,17 @@ const WRITABLE: Record<string, readonly string[]> = {
     'sold_at',
   ],
   fuel_sale_voids: ['sale_id', 'reason', 'note', 'approved_by', 'voided_at'],
+  shift_price_readings: ['shift_id', 'nozzle_id', 'effective_at', 'meter', 'read_at'],
+  pump_tests: [
+    'shift_id',
+    'nozzle_id',
+    'dispensed_milli',
+    'returned_milli',
+    'witness',
+    'reverses_id',
+    'reason',
+    'tested_at',
+  ],
   shift_closings: [...Object.keys(COUNT_COLUMNS), 'nozzles'],
   shift_declarations: Object.keys(COUNT_COLUMNS),
   shift_decisions: ['shift_id', 'declaration_id', 'decision', 'comment'],
@@ -621,6 +677,16 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
          FROM fuel_sales`,
     );
     const voidRows = await db.getAll<VoidRow>('SELECT sale_id, reason FROM fuel_sale_voids');
+    const readings = await db.getAll<ReadingRow>(
+      'SELECT shift_id, nozzle_id, effective_at, meter, read_at FROM shift_price_readings',
+    );
+    const tests = await db.getAll<PumpTestRow>(
+      `SELECT id, shift_id, nozzle_id, dispensed_milli, returned_milli, witness, reverses_id, tested_at
+         FROM pump_tests`,
+    );
+    const resets = await db.getAll<ResetRow>(
+      'SELECT nozzle_id, old_final, new_start, created_at FROM meter_resets',
+    );
     const countColumns = `id, shift_id, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo,
       declared_cash_kobo, variance_kobo, band, created_by`;
     const closings = await db.getAll<ClosingRow>(
@@ -667,11 +733,15 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         limits?.tier1 && limits.tier2
           ? { tier1Kobo: BigInt(limits.tier1), tier2Kobo: BigInt(limits.tier2) }
           : DEFAULT_VARIANCE_THRESHOLDS,
-      shifts: shiftStates(shiftRows, shiftLinks, saleRows, voidRows, attendants, {
-        closings,
-        counts,
-        decisions,
-      }),
+      shifts: shiftStates(
+        shiftRows,
+        shiftLinks,
+        saleRows,
+        voidRows,
+        attendants,
+        { closings, counts, decisions },
+        { readings, tests, resets },
+      ),
       attendants,
     };
   };
@@ -773,6 +843,9 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
             'shift_nozzles',
             'fuel_sales',
             'fuel_sale_voids',
+            'shift_price_readings',
+            'pump_tests',
+            'meter_resets',
             'shift_closings',
             'shift_declarations',
             'shift_decisions',

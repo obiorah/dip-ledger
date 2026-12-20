@@ -205,7 +205,14 @@ describe('DEV-08 what a device downloads', () => {
   });
 
   it('SHF-11 gives a station its open and waiting shifts with their counts, and no closed shift', async () => {
-    const tables = ['shifts', 'shift_nozzles', 'fuel_sales', 'shift_declarations'] as const;
+    const tables = [
+      'shifts',
+      'shift_nozzles',
+      'fuel_sales',
+      'shift_declarations',
+      'shift_price_readings',
+      'pump_tests',
+    ] as const;
     for (const station of stations) {
       const rows = await firstSync(tokenFor(station.tenant_id, [station.id]));
       const wanted = await withClient(process.env.DATABASE_ADMIN_URL!, async (admin) => {
@@ -223,6 +230,8 @@ describe('DEV-08 what a device downloads', () => {
                     shift_nozzles: ['open', 'pending_approval'],
                     fuel_sales: ['open'],
                     shift_declarations: ['pending_approval'],
+                    shift_price_readings: ['open', 'pending_approval'],
+                    pump_tests: ['open', 'pending_approval'],
                   }[table],
                 ],
           );

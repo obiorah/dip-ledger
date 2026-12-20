@@ -6,6 +6,7 @@ import {
   eq,
   fuelSales,
   fuelSaleVoids,
+  gt,
   gte,
   inArray,
   isNull,
@@ -13,11 +14,13 @@ import {
   meterResets,
   nozzles,
   pumps,
+  pumpTests,
   shiftClosings,
   shiftClosingSegments,
   shiftDecisions,
   shiftDeclarations,
   shiftNozzles,
+  shiftPriceReadings,
   shifts,
   tenants,
   type TenantTx,
@@ -25,11 +28,12 @@ import {
 import {
   cashVarianceKobo,
   countedCashKobo,
-  effectiveGrant,
   meterReadingToMl,
   nonCashFromSales,
   priceSegments,
+  readingFor,
   shiftTotals,
+  standingTests,
   varianceBand,
   type NonCash,
   type NozzleProblem,
@@ -43,7 +47,7 @@ import {
   SyncRejection,
   type SyncContext,
 } from '../../sync/sync-handlers.js';
-import { lockedShift, newRecord, pricesAt } from './shift-records.js';
+import { closesForOthers, lockedShift, newRecord, pricesAt } from './shift-records.js';
 
 type Closing = (typeof shiftClosingUpload)['_output'];
 type Recount = (typeof shiftRecountUpload)['_output'];
@@ -85,7 +89,7 @@ export class ShiftClosingService implements OnModuleInit {
     if (context.deviceAt < shift.openedAt)
       throw new SyncRejection('INVALID_RECORD', 'The shift closes before it opened.');
     const nonCash = await this.nonCash(tx, shift, input);
-    const { totals, closing } = await this.totals(tx, shift, input, nonCash, context);
+    const { totals, closing, readings } = await this.totals(tx, shift, input, nonCash, context);
 
     await tx.insert(shiftClosings).values({
       id,
@@ -110,8 +114,14 @@ export class ShiftClosingService implements OnModuleInit {
           segment: index,
           startsAt: segment.from,
           priceKobo: segment.priceKobo,
-          // One price only, until interim readings can be entered (BR-SHF-05).
-          endMeter: closing.get(nozzle.nozzleId)!,
+          // BR-SHF-05: the meter when the next price began; the last price ends at the closing meter.
+          endMeter:
+            nozzle.segments[index + 1] === undefined
+              ? closing.get(nozzle.nozzleId)!
+              : readingFor(
+                  readings.filter(({ nozzleId }) => nozzleId === nozzle.nozzleId),
+                  nozzle.segments[index + 1]!.from,
+                )!.meter,
           returnedMilli: segment.returned,
           soldMilli: segment.sold,
           valueKobo: segment.valueKobo,
@@ -119,8 +129,19 @@ export class ShiftClosingService implements OnModuleInit {
         })),
       ),
     );
+    // SET-05: a closing that arrives after a meter was replaced doesn't bring the old meter's reading back.
+    const replaced = await tx
+      .select({ nozzleId: meterResets.nozzleId })
+      .from(meterResets)
+      .where(
+        and(
+          inArray(meterResets.nozzleId, [...closing.keys()]),
+          gt(meterResets.createdAt, context.deviceAt),
+        ),
+      );
     for (const [nozzleId, meterReading] of closing)
-      await tx.update(nozzles).set({ meterReading }).where(eq(nozzles.id, nozzleId));
+      if (!replaced.some((reset) => reset.nozzleId === nozzleId))
+        await tx.update(nozzles).set({ meterReading }).where(eq(nozzles.id, nozzleId));
     // SHF-11: the nozzles are free for the next shift even while the variance waits.
     await tx
       .update(shiftNozzles)
@@ -147,9 +168,11 @@ export class ShiftClosingService implements OnModuleInit {
         nozzles: totals.nozzles.map((nozzle) => ({
           nozzleId: nozzle.nozzleId,
           closingMeter: closing.get(nozzle.nozzleId),
+          returnedMilli: nozzle.returned.toString(),
           soldMilli: nozzle.sold.toString(),
           valueKobo: nozzle.valueKobo.toString(),
         })),
+        latePriceReading: totals.latePriceReading,
         ...declared,
       },
       deviceAt: context.deviceAt,
@@ -291,7 +314,11 @@ export class ShiftClosingService implements OnModuleInit {
     input: Closing,
     nonCash: NonCash,
     context: SyncContext,
-  ): Promise<{ totals: ShiftTotals; closing: Map<string, string> }> {
+  ): Promise<{
+    totals: ShiftTotals;
+    closing: Map<string, string>;
+    readings: (typeof shiftPriceReadings.$inferSelect)[];
+  }> {
     const held = await tx
       .select({
         nozzleId: shiftNozzles.nozzleId,
@@ -329,6 +356,14 @@ export class ShiftClosingService implements OnModuleInit {
           lte(meterResets.createdAt, context.deviceAt),
         ),
       );
+    const readings = await tx
+      .select()
+      .from(shiftPriceReadings)
+      .where(eq(shiftPriceReadings.shiftId, shift.id))
+      .orderBy(asc(shiftPriceReadings.readAt), asc(shiftPriceReadings.id));
+    const tests = standingTests(
+      await tx.select().from(pumpTests).where(eq(pumpTests.shiftId, shift.id)),
+    );
     const label = (id: string) => {
       const nozzle = held.find(({ nozzleId }) => nozzleId === id)!;
       return `${nozzle.pump} ${nozzle.name}`;
@@ -349,6 +384,12 @@ export class ShiftClosingService implements OnModuleInit {
           opening: meterReadingToMl(nozzle.openingMeter)!,
           closing: meterReadingToMl(closing.get(nozzle.nozzleId)!)!,
           segments,
+          interimReadings: readings
+            .filter(({ nozzleId }) => nozzleId === nozzle.nozzleId)
+            .map((reading) => ({ ...reading, meter: meterReadingToMl(reading.meter)! })),
+          pumpTests: tests
+            .filter(({ nozzleId }) => nozzleId === nozzle.nozzleId)
+            .map((test) => ({ at: test.testedAt, returned: test.returnedMilli })),
           meterResets: resets
             .filter(({ nozzleId }) => nozzleId === nozzle.nozzleId)
             .map((reset) => ({
@@ -361,13 +402,8 @@ export class ShiftClosingService implements OnModuleInit {
       nonCash,
     );
     if ('problems' in outcome) throw refusal(outcome.problems[0]!, label);
-    return { totals: outcome.totals, closing };
+    return { totals: outcome.totals, closing, readings };
   }
-}
-
-function closesForOthers(context: SyncContext): boolean {
-  const scope = effectiveGrant(context.assignments, 'shift.close', context.stationId)?.scope;
-  return scope === 'station' || scope === 'company';
 }
 
 function refusal(problem: NozzleProblem, label: (nozzleId: string) => string): SyncRejection {

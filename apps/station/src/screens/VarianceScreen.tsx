@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import type { VarianceDecisionInput } from '@dip-ledger/contracts';
+import { formatQuantity } from '@dip-ledger/domain';
 import { t } from '../i18n';
-import type { ShiftState, varianceStep } from '../sync/shifts';
+import { hasLateReading, testedMilli, type ShiftState, type varianceStep } from '../sync/shifts';
 import { Button, ErrorText, Field, Screen, styles } from '../ui';
 import { CashFigures } from './CashFigures';
+import { unitName } from './SellScreen';
 
 /** SHF-11, SHF-12: a cash difference that needs a decision, with every count so far. */
 export function VarianceScreen({
@@ -56,6 +58,15 @@ export function VarianceScreen({
           ) : null}
         </View>
       ))}
+      {testedMilli(shift) > 0n ? (
+        <Text style={styles.note}>
+          {t('close.returned', {
+            litres: formatQuantity(testedMilli(shift)),
+            unit: unitName('litre'),
+          })}
+        </Text>
+      ) : null}
+      {hasLateReading(shift) ? <Text style={styles.note}>{t('close.late')}</Text> : null}
       {step === 'decide' ? (
         <>
           <Field

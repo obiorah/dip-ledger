@@ -4,6 +4,7 @@ import { FuelSalesService } from './fuel-sales.service.js';
 import { ShiftApprovalService } from './shift-approval.service.js';
 import { ShiftClosingService } from './shift-closing.service.js';
 import { ShiftOpeningService } from './shift-opening.service.js';
+import { ShiftReadingsService } from './shift-readings.service.js';
 import { ShiftsController } from './shifts.controller.js';
 
 // SHF-01 to SHF-17: shifts and fuel sales. Devices make these records; they arrive through
@@ -11,6 +12,12 @@ import { ShiftsController } from './shifts.controller.js';
 @Module({
   imports: [SyncModule],
   controllers: [ShiftsController],
-  providers: [ShiftOpeningService, FuelSalesService, ShiftClosingService, ShiftApprovalService],
+  providers: [
+    ShiftOpeningService,
+    FuelSalesService,
+    ShiftReadingsService,
+    ShiftClosingService,
+    ShiftApprovalService,
+  ],
 })
 export class ShiftsModule {}
