@@ -57,7 +57,9 @@ export interface CountState {
   varianceKobo: bigint;
   band: VarianceBand;
   createdBy: string;
-  decision: { approved: boolean; comment: string } | null;
+  declaredAt: Date;
+  /** The name comes with the server's copy. */
+  decision: { approved: boolean; comment: string; byName: string | null } | null;
 }
 
 /** BR-SHF-05: what a nozzle's meter showed at a price change, such as "1040.50". */
@@ -109,6 +111,13 @@ export interface ShiftState {
   resets: ResetState[];
 }
 
+/** SHF-15: also a closed shift, whose report stays on the device for a day or two. */
+export type KnownShift = Omit<ShiftState, 'status'> & {
+  status: ShiftState['status'] | 'closed';
+  /** Null until the server has answered. */
+  tradingDay: string | null;
+};
+
 /** SHF-01: someone who can be given a shift at this station. */
 export interface AttendantState {
   userId: string;
@@ -132,6 +141,7 @@ export interface ShiftRow {
   mode: string;
   status: string;
   opened_at: string;
+  trading_day?: string | null;
   /** Only until the server has answered: the nozzles as uploaded, in JSON. */
   nozzles: string | null;
 }
@@ -155,6 +165,7 @@ export interface CountRow {
   variance_kobo: string;
   band: string;
   created_by: string;
+  declared_at: string;
 }
 /** A closing made here and not answered by the server yet. It is also the shift's first count. */
 export interface ClosingRow extends CountRow {
@@ -165,6 +176,7 @@ export interface DecisionRow {
   declaration_id: string;
   decision: string;
   comment: string;
+  decided_by_name?: string | null;
 }
 export interface SaleRow {
   id: string;
@@ -237,7 +249,15 @@ export function nozzleStates(
   }));
 }
 
-export function shiftStates(
+/** The shifts the screens work with: open, or waiting for their variance to be accepted. */
+export function shiftStates(...rows: Parameters<typeof knownShifts>): ShiftState[] {
+  return workingShifts(knownShifts(...rows));
+}
+export function workingShifts(shifts: readonly KnownShift[]): ShiftState[] {
+  return shifts.filter((shift): shift is KnownShift & ShiftState => shift.status !== 'closed');
+}
+
+export function knownShifts(
   shifts: readonly ShiftRow[],
   links: readonly ShiftNozzleLink[],
   sales: readonly SaleRow[],
@@ -249,7 +269,7 @@ export function shiftStates(
     decisions: readonly DecisionRow[];
   } = { closings: [], counts: [], decisions: [] },
   meters: MeterRows = { readings: [], tests: [], resets: [] },
-): ShiftState[] {
+): KnownShift[] {
   const voidOf = new Map(voids.map((row) => [row.sale_id, row.reason as VoidReason]));
   const nameOf = new Map(attendants.map((person) => [person.userId, person.name]));
   const salesOf = new Map<string, SaleState[]>();
@@ -270,14 +290,14 @@ export function shiftStates(
   }
   const decisionOf = new Map(closed.decisions.map((row) => [row.declaration_id, row]));
   return shifts
-    .flatMap((row): ShiftState[] => {
+    .map((row): KnownShift => {
       const shiftSales = (salesOf.get(row.id) ?? []).sort(
         (a, b) => b.soldAt.getTime() - a.soldAt.getTime(),
       );
       const counts = countStates(row.id, shiftSales, closed, decisionOf);
       const last = counts[counts.length - 1];
-      // Closed: by itself, or its variance was accepted here. The server's copy leaves the device.
-      if (last && (last.band === 'automatic' || last.decision?.approved)) return [];
+      // Closed by itself, or its variance was accepted here, before the server says so.
+      const closedHere = last && (last.band === 'automatic' || last.decision?.approved);
       const openingMeters = Object.fromEntries([
         ...(row.nozzles
           ? (JSON.parse(row.nozzles) as { nozzle_id: string; opening_meter: string }[])
@@ -288,21 +308,25 @@ export function shiftStates(
           .map((link) => [link.nozzle_id, link.opening_meter]),
       ]) as Record<string, string>;
       const openedAt = syncedTime(row.opened_at);
-      return [
-        {
-          id: row.id,
-          status: last || row.status === 'pending_approval' ? 'pending_approval' : 'open',
-          attendantId: row.attendant_id,
-          attendantName: nameOf.get(row.attendant_id) ?? null,
-          mode: row.mode as RecordingMode,
-          openedAt,
-          nozzleIds: Object.keys(openingMeters),
-          openingMeters,
-          sales: shiftSales,
-          counts,
-          ...meterStates(row.id, openedAt, Object.keys(openingMeters), meters),
-        },
-      ];
+      return {
+        id: row.id,
+        status:
+          closedHere || row.status === 'closed'
+            ? 'closed'
+            : last || row.status === 'pending_approval'
+              ? 'pending_approval'
+              : 'open',
+        tradingDay: row.trading_day ?? null,
+        attendantId: row.attendant_id,
+        attendantName: nameOf.get(row.attendant_id) ?? null,
+        mode: row.mode as RecordingMode,
+        openedAt,
+        nozzleIds: Object.keys(openingMeters),
+        openingMeters,
+        sales: shiftSales,
+        counts,
+        ...meterStates(row.id, openedAt, Object.keys(openingMeters), meters),
+      };
     })
     .sort((a, b) => a.openedAt.getTime() - b.openedAt.getTime());
 }
@@ -435,8 +459,13 @@ function countStates(
       varianceKobo: BigInt(row.variance_kobo),
       band: row.band as VarianceBand,
       createdBy: row.created_by,
+      declaredAt: syncedTime(row.declared_at),
       decision: decision
-        ? { approved: decision.decision === 'approve', comment: decision.comment }
+        ? {
+            approved: decision.decision === 'approve',
+            comment: decision.comment,
+            byName: decision.decided_by_name ?? null,
+          }
         : null,
     });
   }
@@ -458,7 +487,7 @@ export type ClosingProblem =
  * why the shift can't close. A preview: the server works it out again from its own records.
  */
 export function closingTotals(
-  shift: ShiftState,
+  shift: Omit<ShiftState, 'status'>,
   nozzles: readonly NozzleState[],
   prices: readonly PriceRecord[],
   stationId: string,

@@ -12,7 +12,6 @@ import {
   asc,
   eq,
   inArray,
-  memberships,
   shiftClosings,
   shiftClosingSegments,
   shiftDecisions,
@@ -20,7 +19,6 @@ import {
   shifts,
   sql,
   stations,
-  users,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -35,7 +33,7 @@ import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { actorOf, tenantContext } from '../../staff/staff-access.js';
 import { auditActorFor, SyncHandlerRegistry, SyncRejection } from '../../sync/sync-handlers.js';
-import { lockedShift, newRecord } from './shift-records.js';
+import { declarationItem, lockedShift, namesOf, newRecord } from './shift-records.js';
 
 interface Approver {
   userId: string;
@@ -108,7 +106,7 @@ export class ShiftApprovalService implements OnModuleInit {
           asc(shiftClosings.version),
           asc(shiftDeclarations.attempt),
         );
-      const names = await namesOf(
+      const name = await namesOf(
         tx,
         rows.flatMap(({ shift, declaration, decision }) => [
           shift.attendantId,
@@ -116,7 +114,6 @@ export class ShiftApprovalService implements OnModuleInit {
           ...(decision ? [decision.decidedBy] : []),
         ]),
       );
-      const name = (userId: string) => names.get(userId) ?? null;
       const byShift = new Map<string, typeof rows>();
       for (const row of rows)
         byShift.set(row.shift.id, [...(byShift.get(row.shift.id) ?? []), row]);
@@ -138,23 +135,7 @@ export class ShiftApprovalService implements OnModuleInit {
           testedMilli: last.testedMilli,
           canDecide: refusal === null,
           waitingFor: refusal ?? 'decision',
-          declarations: parts.map((part) => ({
-            id: part.declaration.id,
-            expectedSalesKobo: part.declaration.expectedSalesKobo.toString(),
-            cardKobo: part.declaration.cardKobo.toString(),
-            transferKobo: part.declaration.transferKobo.toString(),
-            expectedCashKobo: part.declaration.expectedCashKobo.toString(),
-            declaredCashKobo: part.declaration.declaredCashKobo.toString(),
-            varianceKobo: part.declaration.varianceKobo.toString(),
-            declaredAt: part.declaration.declaredAt.toISOString(),
-            declaredByName: name(part.declaration.createdBy),
-            decision: part.decision && {
-              decision: part.decision.decision as VarianceDecisionInput['decision'],
-              comment: part.decision.comment,
-              decidedAt: part.decision.decidedAt.toISOString(),
-              decidedByName: name(part.decision.decidedBy),
-            },
-          })),
+          declarations: parts.map((part) => declarationItem(part, name)),
         };
       });
     });
@@ -215,6 +196,7 @@ export class ShiftApprovalService implements OnModuleInit {
     if (decided || shift.status !== 'pending_approval')
       throw new SyncRejection('ALREADY_DECIDED', 'This variance has already been decided.');
     const approved = input.decision === 'approve';
+    const name = await namesOf(tx, [approver.userId]);
     const selfApproved = approved && isOwn(approver.userId, declaration, shift.attendantId);
     await tx.insert(shiftDecisions).values({
       id,
@@ -226,6 +208,7 @@ export class ShiftApprovalService implements OnModuleInit {
       comment: input.comment,
       selfApproved,
       decidedBy: approver.userId,
+      decidedByName: name(approver.userId),
       decidedAt: from.at,
       deviceId: from.deviceId,
     });
@@ -247,16 +230,6 @@ export class ShiftApprovalService implements OnModuleInit {
       ...(from.deviceId ? { deviceAt: from.at } : {}),
     });
   }
-}
-
-async function namesOf(tx: TenantTx, userIds: string[]): Promise<Map<string, string>> {
-  if (userIds.length === 0) return new Map();
-  const rows = await tx
-    .select({ id: users.id, name: users.name })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(inArray(memberships.userId, [...new Set(userIds)]));
-  return new Map(rows.map((row) => [row.id, row.name]));
 }
 
 const isOwn = (userId: string, declared: Pick<Declared, 'createdBy'>, attendantId: string) =>

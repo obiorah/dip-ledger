@@ -293,6 +293,50 @@ export function cardDifference(
   return { differenceKobo, alert: size > CARD_DIFFERENCE_ALERT_KOBO };
 }
 
+/** SHF-13: one entry of a card terminal's end-of-day total. */
+export interface TerminalTotal {
+  label: string;
+  totalKobo: bigint;
+  enteredAt: Date;
+}
+
+/** SHF-13: the total that counts for each terminal: the last one entered. "POS 1" and "pos 1" are the same. */
+export function standingTerminalTotals<T extends TerminalTotal>(entries: readonly T[]): T[] {
+  const last = new Map<string, T>();
+  for (const entry of [...entries].sort((a, b) => a.enteredAt.getTime() - b.enteredAt.getTime()))
+    last.set(entry.label.trim().toLowerCase(), entry);
+  return [...last.values()];
+}
+
+/** BR-SHF-09: what the terminals say against the sales; no difference until a terminal's total is entered. */
+export interface CardCheck {
+  cardSalesKobo: bigint;
+  differenceKobo: bigint | null;
+  alert: boolean;
+}
+
+export function cardCheck(terminals: readonly TerminalTotal[], cardSalesKobo: bigint): CardCheck {
+  if (terminals.length === 0) return { cardSalesKobo, differenceKobo: null, alert: false };
+  const totals = terminals.map(({ totalKobo }) => totalKobo);
+  return { cardSalesKobo, ...cardDifference(totals, cardSalesKobo) };
+}
+
+/**
+ * BR-SHF-09 at day close: the terminals that served the whole station against the card sales of that day's
+ * closed shifts.
+ * TODO(PRD-GAP): BR-SHF-09 says "at shift or day close" but not how the two combine. A shift with terminal
+ * totals of its own is checked by itself and left out of the day's, so no sale is counted twice.
+ */
+export function dayCardCheck(
+  terminals: readonly TerminalTotal[],
+  shifts: readonly { cardKobo: bigint; terminals: readonly TerminalTotal[] }[],
+): CardCheck {
+  return cardCheck(
+    terminals,
+    sum(shifts.filter((shift) => shift.terminals.length === 0).map(({ cardKobo }) => cardKobo)),
+  );
+}
+
 /** SHF-10: the notes counted one by one; coins are entered as an amount. */
 export const NOTES_NAIRA = [1000, 500, 200, 100, 50, 20, 10, 5] as const;
 

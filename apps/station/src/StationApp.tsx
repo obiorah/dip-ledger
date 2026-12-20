@@ -9,9 +9,9 @@ import {
   type SyncRefusals,
 } from './api';
 import type { DeviceStore } from './device-store';
-import { t } from './i18n';
+import { t, type StringKey } from './i18n';
 import { useIdleLock } from './idle';
-import { correctedTime, type Permission } from '@dip-ledger/domain';
+import { correctedTime, tradingDayOf, type Permission } from '@dip-ledger/domain';
 import { createStaffSignIn, isOfflineSession, signInRefused } from './offline-sign-in';
 import { usePriceClock } from './price-clock';
 import { varianceText } from './screens/CashFigures';
@@ -23,6 +23,8 @@ import { PriceReadingsScreen, ReadingsDue } from './screens/PriceReadingsScreen'
 import { PumpTestsScreen } from './screens/PumpTestsScreen';
 import { SalesScreen } from './screens/SalesScreen';
 import { SellScreen } from './screens/SellScreen';
+import { ShiftReportScreen } from './screens/ShiftReportScreen';
+import { ShiftReportsScreen } from './screens/ShiftReportsScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
 import { VarianceScreen } from './screens/VarianceScreen';
 import { JoinScreen } from './screens/JoinScreen';
@@ -32,6 +34,7 @@ import { LockScreen } from './screens/LockScreen';
 import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
 import { RemovedScreen } from './screens/RemovedScreen';
 import { SignInScreen } from './screens/SignInScreen';
+import { reportHtml } from './report-pdf';
 import { memoryStaffVault, type StaffVault } from './staff-vault';
 import {
   EMPTY_SNAPSHOT,
@@ -39,6 +42,7 @@ import {
   type SaveValues,
   type SyncSnapshot,
 } from './sync/local-sync';
+import { shiftCard } from './sync/reports';
 import { priceChanges, sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
 import { Button, Screen } from './ui';
@@ -64,6 +68,8 @@ export interface StationServices {
   local?: LocalSync;
   /** PLT-10, DEV-02: 401 answers to the sync calls `local` makes. */
   syncRefusals?: SyncRefusals;
+  /** SHF-15: makes a PDF of a page and offers it to other apps. Without one, reports only show. */
+  sharePdf?: (html: string, title: string) => Promise<void>;
   now?: () => number;
 }
 
@@ -92,6 +98,15 @@ type Phase =
       from: 'home' | 'sell' | 'shifts' | 'close-shift';
     }
   | { kind: 'pump-tests'; device: RegisteredDevice; session: StaffSession }
+  /** SHF-13, SHF-15. Without a day, today's. */
+  | { kind: 'reports'; device: RegisteredDevice; session: StaffSession; day?: string }
+  | {
+      kind: 'report';
+      device: RegisteredDevice;
+      session: StaffSession;
+      day: string;
+      shiftId: string;
+    }
   /** PLT-07: an attendant closed their shift; it uploads, then they are signed out. */
   | { kind: 'ending'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
@@ -108,6 +123,8 @@ const OPEN_KINDS = [
   'variance',
   'price-readings',
   'pump-tests',
+  'reports',
+  'report',
 ] as const;
 type OpenKind = (typeof OPEN_KINDS)[number];
 
@@ -133,6 +150,7 @@ export function StationApp({
   Scanner,
   local,
   syncRefusals,
+  sharePdf,
   now = Date.now,
 }: StationServices) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
@@ -422,9 +440,29 @@ export function StationApp({
     );
   };
 
+  /** SHF-13: a terminal's total, for one shift or, without one, the whole station's day. */
+  const saveTerminal = (
+    session: StaffSession,
+    tradingDay: string,
+    shiftId: string | null,
+    label: string,
+    totalKobo: bigint,
+  ) =>
+    save(
+      'terminal_totals',
+      (at) => ({
+        shift_id: shiftId,
+        trading_day: tradingDay,
+        label,
+        total_kobo: totalKobo.toString(),
+        entered_at: at.toISOString(),
+      }),
+      session,
+    );
+
   /** The shift left this device (closed elsewhere, or refused by the server) while its screen showed. */
-  const shiftGone = (title: string, back: () => void) => (
-    <Screen title={title} subtitle={t('sales.gone')}>
+  const shiftGone = (title: string, back: () => void, why: StringKey = 'sales.gone') => (
+    <Screen title={title} subtitle={t(why)}>
       <Button title={t('common.back')} variant="secondary" onPress={back} />
     </Screen>
   );
@@ -552,6 +590,7 @@ export function StationApp({
               setPhase({ ...phase, kind: 'price-readings', shiftId: shift.id, from: 'shifts' })
             }
             onVariance={(shift) => setPhase({ ...phase, kind: 'variance', shiftId: shift.id })}
+            onReports={() => setPhase({ ...phase, kind: 'reports' })}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
@@ -759,6 +798,63 @@ export function StationApp({
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
+      case 'reports': {
+        const at = correctedTime(now(), data.clockOffsetMs);
+        const dayOf = (time: number) => tradingDayOf(new Date(time), data.tradingDayStart);
+        const today = dayOf(at);
+        const names = new Map([
+          [today, t('reports.today')],
+          [dayOf(at - 24 * 60 * 60 * 1000), t('reports.yesterday')],
+        ]);
+        const day = phase.day ?? today;
+        const days = new Set([...names.keys(), ...data.reports.map((each) => each.tradingDay)]);
+        return (
+          <ShiftReportsScreen
+            days={[...days]
+              .sort()
+              .reverse()
+              .map((each) => ({ day: each, title: names.get(each) ?? each }))}
+            day={day}
+            onDay={(next) => setPhase({ ...phase, day: next })}
+            reports={data.reports}
+            terminals={data.terminals}
+            openShifts={
+              data.shifts.filter(
+                (shift) => shift.status === 'open' && dayOf(shift.openedAt.getTime()) === day,
+              ).length
+            }
+            onEnter={(label, totalKobo) => saveTerminal(phase.session, day, null, label, totalKobo)}
+            onReport={({ shiftId }) => setPhase({ ...phase, kind: 'report', day, shiftId })}
+            onBack={() => setPhase({ ...phase, kind: 'shifts' })}
+          />
+        );
+      }
+      case 'report': {
+        const report = data.reports.find((each) => each.shiftId === phase.shiftId);
+        const back = () => setPhase({ ...phase, kind: 'reports' });
+        if (!report) return shiftGone(t('report.title'), back, 'report.gone');
+        const card = shiftCard(report, data.terminals);
+        const businessName = phase.device.tenantName;
+        const stationName = data.stationName ?? phase.device.stationName;
+        return (
+          <ShiftReportScreen
+            report={report}
+            card={card}
+            onEnter={(label, totalKobo) =>
+              saveTerminal(phase.session, report.tradingDay, report.shiftId, label, totalKobo)
+            }
+            onShare={
+              sharePdf &&
+              (() =>
+                sharePdf(
+                  reportHtml(report, card, { businessName, stationName }),
+                  t('report.title'),
+                ))
+            }
+            onBack={back}
+          />
+        );
+      }
       case 'ending':
         return (
           <Screen title={t('close.ending')} subtitle={t('close.sending')}>

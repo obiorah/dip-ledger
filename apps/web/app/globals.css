@@ -236,3 +236,30 @@ fieldset {
   color: var(--muted);
   font-size: 0.85rem;
 }
+
+/* SHF-15: a shift report on paper or as a PDF: one shift to a page, without what only works on screen. */
+@media print {
+  body {
+    background: #fff;
+  }
+
+  .topbar,
+  .no-print,
+  form {
+    display: none;
+  }
+
+  main {
+    max-width: none;
+    padding: 0;
+  }
+
+  .panel {
+    border: 0;
+    padding: 0;
+  }
+
+  .report + .report {
+    break-before: page;
+  }
+}

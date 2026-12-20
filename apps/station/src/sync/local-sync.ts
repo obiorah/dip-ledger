@@ -1,6 +1,7 @@
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import {
   correctedTime,
+  DEFAULT_TRADING_DAY_START,
   DEFAULT_VARIANCE_THRESHOLDS,
   type PriceRecord,
   type VarianceThresholds,
@@ -8,6 +9,7 @@ import {
 import type { StaffSession } from '../api';
 import type { AttentionItem } from './outbox';
 import { newId } from './ids';
+import type { ReportState, TerminalState } from './reports';
 import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './shifts';
 import type { SyncResult } from './sync-now';
 
@@ -65,6 +67,12 @@ export interface SyncSnapshot {
   /** SHF-01, SHF-11: the station's open and waiting shifts, made here or downloaded. */
   shifts: ShiftState[];
   attendants: AttendantState[];
+  /** SHF-15: closed and waiting shifts of the last trading days. */
+  reports: ReportState[];
+  /** SHF-13: every entry for the card terminals; the last one for a terminal counts. */
+  terminals: TerminalState[];
+  /** BR-NUM-04: when the business's trading day starts, such as "06:00". */
+  tradingDayStart: string;
 }
 
 export const EMPTY_SNAPSHOT: SyncSnapshot = {
@@ -83,6 +91,9 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   varianceLimits: DEFAULT_VARIANCE_THRESHOLDS,
   shifts: [],
   attendants: [],
+  reports: [],
+  terminals: [],
+  tradingDayStart: DEFAULT_TRADING_DAY_START,
 };
 
 export interface LocalSync {

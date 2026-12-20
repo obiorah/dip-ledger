@@ -3,14 +3,18 @@ import {
   eq,
   inArray,
   isNull,
+  memberships,
   or,
   prices,
   shifts,
   tenants,
+  users,
+  type shiftDecisions,
+  type shiftDeclarations,
   type TenantTx,
 } from '@dip-ledger/db';
 import { effectiveGrant, tradingDayOf } from '@dip-ledger/domain';
-import type { SyncUploadEntry } from '@dip-ledger/contracts';
+import type { ShiftDeclarationItem, SyncUploadEntry } from '@dip-ledger/contracts';
 import type { Schema } from '../../common/http.js';
 import { SyncRejection, type SyncContext } from '../../sync/sync-handlers.js';
 
@@ -24,7 +28,7 @@ export function newRecord<T>(entry: SyncUploadEntry, schema: Schema<T>): T {
 }
 
 /** ROLE-02: attendants close their own shifts, managers any at their station. */
-export function closesForOthers(context: SyncContext): boolean {
+export function closesForOthers(context: Pick<SyncContext, 'assignments' | 'stationId'>): boolean {
   const scope = effectiveGrant(context.assignments, 'shift.close', context.stationId)?.scope;
   return scope === 'station' || scope === 'company';
 }
@@ -58,4 +62,47 @@ export function pricesAt(tx: TenantTx, productIds: string[], stationId: string) 
 export async function tradingDayAt(tx: TenantTx, at: Date): Promise<string> {
   const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
   return tradingDayOf(at, tenant!.dayStart);
+}
+
+/** The names of people in this business, also deactivated ones. */
+export async function namesOf(
+  tx: TenantTx,
+  userIds: string[],
+): Promise<(userId: string) => string | null> {
+  if (userIds.length === 0) return () => null;
+  const rows = await tx
+    .select({ id: users.id, name: users.name })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(inArray(memberships.userId, [...new Set(userIds)]));
+  const names = new Map(rows.map((row) => [row.id, row.name]));
+  return (userId) => names.get(userId) ?? null;
+}
+
+/** SHF-10, SHF-12: a count of the cash with its decision, as the back office shows it. */
+export function declarationItem(
+  row: {
+    declaration: typeof shiftDeclarations.$inferSelect;
+    decision: typeof shiftDecisions.$inferSelect | null;
+  },
+  name: (userId: string) => string | null,
+): ShiftDeclarationItem {
+  const { declaration, decision } = row;
+  return {
+    id: declaration.id,
+    expectedSalesKobo: declaration.expectedSalesKobo.toString(),
+    cardKobo: declaration.cardKobo.toString(),
+    transferKobo: declaration.transferKobo.toString(),
+    expectedCashKobo: declaration.expectedCashKobo.toString(),
+    declaredCashKobo: declaration.declaredCashKobo.toString(),
+    varianceKobo: declaration.varianceKobo.toString(),
+    declaredAt: declaration.declaredAt.toISOString(),
+    declaredByName: name(declaration.createdBy),
+    decision: decision && {
+      decision: decision.decision as NonNullable<ShiftDeclarationItem['decision']>['decision'],
+      comment: decision.comment,
+      decidedAt: decision.decidedAt.toISOString(),
+      decidedByName: name(decision.decidedBy),
+    },
+  };
 }

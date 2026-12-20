@@ -795,6 +795,69 @@ export const ROUTES: Record<string, RouteEntry> = {
     },
   },
 
+  'GET /shifts/reports': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      await pendingShiftOfB(env);
+      const failures: string[] = [];
+      const today = new Date().toISOString().slice(0, 10);
+      for (const caller of [env.ownerA, env.managerA]) {
+        const what = 'GET /shifts/reports';
+        const response = await caller.get(
+          `/shifts/reports?stationId=${env.b.stationId}&tradingDay=${today}`,
+        );
+        if (response.status !== 404) failures.push(`${what}: expected 404, got ${response.status}`);
+        failures.push(...(await refused(response, env.b, what)));
+      }
+      return failures;
+    },
+  },
+
+  'POST /shifts/terminal-totals': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const declarationId = await pendingShiftOfB(env);
+      const what = 'POST /shifts/terminal-totals';
+      return unchanged(
+        env,
+        `SELECT (SELECT shift_id FROM shift_declarations WHERE id = $1)::text
+           || (SELECT count(*) FROM terminal_totals) AS value`,
+        [declarationId],
+        async () => {
+          const failures: string[] = [];
+          const [shift] = await withClient(
+            env.adminUrl,
+            async (admin) =>
+              (
+                await admin.query<{ id: string }>(
+                  'SELECT shift_id AS id FROM shift_declarations WHERE id = $1',
+                  [declarationId],
+                )
+              ).rows,
+          );
+          for (const caller of [env.ownerA, env.managerA])
+            for (const [stationId, shiftId] of [
+              [env.b.stationId, null],
+              [env.b.stationId, shift!.id],
+              [env.a.stationId, shift!.id],
+            ] as const) {
+              const response = await caller.post('/shifts/terminal-totals', {
+                stationId,
+                shiftId,
+                tradingDay: '2026-12-19',
+                label: 'POS 1',
+                totalKobo: '100',
+              });
+              if (response.status !== 404 && response.status !== 403)
+                failures.push(`${what}: expected 403 or 404, got ${response.status}`);
+              failures.push(...(await refused(response, env.b, what)));
+            }
+          return failures;
+        },
+      );
+    },
+  },
+
   'GET /sync/attention': {
     access: 'tenant',
     // B has a refused upload; neither of A's sync.attention.view holders (the owner company-wide,

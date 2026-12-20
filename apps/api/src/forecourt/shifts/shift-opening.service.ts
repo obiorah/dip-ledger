@@ -5,11 +5,14 @@ import {
   eq,
   inArray,
   isNull,
+  lt,
   nozzles,
   pumps,
   shiftNozzles,
   shifts,
+  sql,
   tanks,
+  terminalTotals,
   type TenantTx,
 } from '@dip-ledger/db';
 import { effectiveGrant, meterReadingToMl, priceInForce } from '@dip-ledger/domain';
@@ -87,6 +90,7 @@ export class ShiftOpeningService implements OnModuleInit {
       deviceId: context.deviceId,
     });
     await tx.insert(shiftNozzles).values(opening);
+    await this.leaveDevices(tx, context.stationId, tradingDay);
     for (const nozzle of opening)
       if (!sameMeter(nozzle.openingMeter, nozzle.previousMeter))
         await tx
@@ -114,6 +118,36 @@ export class ShiftOpeningService implements OnModuleInit {
       },
       deviceAt: context.deviceAt,
     });
+  }
+
+  /**
+   * SHF-13, SHF-15: a station's devices keep the reports of this trading day and the one before. A new
+   * shift is when the day moves on, so older closed shifts stop downloading then.
+   */
+  private async leaveDevices(tx: TenantTx, stationId: string, tradingDay: string) {
+    const oldest = sql`${tradingDay}::date - 1`;
+    const offDeviceAt = new Date();
+    await tx
+      .update(shifts)
+      .set({ offDeviceAt })
+      .where(
+        and(
+          eq(shifts.stationId, stationId),
+          eq(shifts.status, 'closed'),
+          isNull(shifts.offDeviceAt),
+          lt(shifts.tradingDay, oldest),
+        ),
+      );
+    await tx
+      .update(terminalTotals)
+      .set({ offDeviceAt })
+      .where(
+        and(
+          eq(terminalTotals.stationId, stationId),
+          isNull(terminalTotals.offDeviceAt),
+          lt(terminalTotals.tradingDay, oldest),
+        ),
+      );
   }
 
   /** SHF-01, ROLE-02: attendants open their own shifts; a manager opens one for anyone who sells here. */
