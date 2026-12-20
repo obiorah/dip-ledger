@@ -27,6 +27,7 @@ import { fetchTokenAndClock } from './clock';
 import { readDeviceStatus } from './device-status';
 import { newId } from './ids';
 import { UploadBatch } from './upload-batch';
+import { renewUploadTarget } from './upload-target';
 import { inOrder } from './in-order';
 import {
   fuelPrices,
@@ -842,6 +843,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   return {
     async connect(_device: RegisteredDevice, next: StaffSession) {
       session = next;
+      // A shared device: the last person's upload must not hold back this person's downloads.
+      await db.writeTransaction((tx) => renewUploadTarget(tx));
       await db.connect(connector);
     },
     async syncNow() {
