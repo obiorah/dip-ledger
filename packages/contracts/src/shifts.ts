@@ -205,6 +205,34 @@ export type VarianceDecisionInput = z.infer<typeof varianceDecisionInput>;
 /** SHF-12: a row of `shift_decisions` from a device. */
 export const shiftDecisionUpload = varianceDecisionInput.extend({ declaration_id: id });
 
+const terminal = {
+  /** Null for a terminal that served the whole station that day. */
+  shift_id: id.nullable(),
+  trading_day: z.iso.date('Choose a day'),
+  label: z.string().trim().min(1, 'Name the terminal').max(40),
+  total_kobo: amount,
+};
+
+/** SHF-13: a row of `terminal_totals` from a device. */
+export const terminalTotalUpload = z.object({
+  ...terminal,
+  // PowerSync leaves empty columns out of an upload.
+  shift_id: id.nullish().transform((shift) => shift ?? null),
+});
+
+/** SHF-13: the same from the back office. */
+export const terminalTotalInput = z.object({
+  stationId: id,
+  shiftId: terminal.shift_id,
+  tradingDay: terminal.trading_day,
+  label: terminal.label,
+  totalKobo: terminal.total_kobo,
+});
+export type TerminalTotalInput = z.input<typeof terminalTotalInput>;
+
+/** SHF-15: which day's reports to show. */
+export const shiftReportQuery = z.object({ stationId: id, tradingDay: terminal.trading_day });
+
 /** SHF-11: a shift waiting for someone to accept its variance, or for a recount. Amounts are kobo. */
 export interface ShiftApproval {
   shiftId: string;
@@ -241,4 +269,52 @@ export interface ShiftDeclarationItem {
     decidedAt: string;
     decidedByName: string | null;
   } | null;
+}
+
+/** BR-SHF-09: kobo. No difference until a terminal's total is entered. */
+export interface CardCheckItem {
+  terminals: { label: string; totalKobo: string }[];
+  cardSalesKobo: string;
+  differenceKobo: string | null;
+  alert: boolean;
+}
+
+/** SHF-15: what one shift sold and how it was paid. */
+export interface ShiftReport {
+  shiftId: string;
+  attendantName: string | null;
+  mode: (typeof RECORDING_MODES)[number];
+  status: 'pending_approval' | 'closed';
+  openedAt: string;
+  closedAt: string;
+  latePriceReading: boolean;
+  nozzles: ShiftReportNozzle[];
+  /** Oldest first; the last one counts. */
+  declarations: ShiftDeclarationItem[];
+  card: CardCheckItem;
+}
+
+/** Quantities are thousandths of the unit, meters as read: "1040.50". */
+export interface ShiftReportNozzle {
+  label: string;
+  productName: string;
+  unit: string;
+  openingMeter: string;
+  closingMeter: string;
+  testedMilli: string;
+  soldMilli: string;
+  valueKobo: string;
+  /** One per price; `estimated` when the meter at the change was entered late (BR-SHF-05). */
+  prices: { priceKobo: string; soldMilli: string; valueKobo: string; estimated: boolean }[];
+}
+
+/** SHF-13, SHF-15: a station's trading day. */
+export interface ShiftDay {
+  /** Shifts of the day that have not closed, so are in no figure here. */
+  openShifts: number;
+  /** The terminals that served the whole station. */
+  card: CardCheckItem;
+  /** The caller may enter terminal totals. */
+  mayEnter: boolean;
+  shifts: ShiftReport[];
 }

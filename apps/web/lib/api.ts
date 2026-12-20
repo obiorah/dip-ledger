@@ -3,6 +3,8 @@
 // Every check here is for the user's convenience only: the API checks permissions on every call.
 import type {
   ShiftApproval,
+  ShiftDay,
+  TerminalTotalInput,
   UpdateSettingsInput,
   VarianceDecisionInput,
 } from '@dip-ledger/contracts';
@@ -307,11 +309,20 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     shiftApprovals: () => json<ShiftApproval[]>('GET', '/shifts/approvals'),
     decideVariance: (declarationId: string, input: VarianceDecisionInput) =>
       json<void>('POST', `/shifts/approvals/${declarationId}/decision`, input),
-    settings: () =>
-      json<Required<Pick<UpdateSettingsInput, 'varianceTier1Kobo' | 'varianceTier2Kobo'>>>(
+    // SHF-13, SHF-15.
+    shiftReports: (stationId: string, tradingDay: string) =>
+      json<ShiftDay>(
         'GET',
-        '/settings',
+        `/shifts/reports?${new URLSearchParams({ stationId, tradingDay }).toString()}`,
       ),
+    enterTerminalTotal: (input: TerminalTotalInput) =>
+      json<void>('POST', '/shifts/terminal-totals', input),
+    settings: () =>
+      json<
+        Required<
+          Pick<UpdateSettingsInput, 'varianceTier1Kobo' | 'varianceTier2Kobo' | 'tradingDayStart'>
+        >
+      >('GET', '/settings'),
     updateSettings: (input: UpdateSettingsInput) => json<unknown>('PATCH', '/settings', input),
 
     // SET-01, SET-03 to SET-06, SET-14.

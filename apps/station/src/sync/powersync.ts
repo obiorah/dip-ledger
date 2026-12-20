@@ -15,6 +15,7 @@ import {
 import {
   appVersionSupported,
   correctedTime,
+  DEFAULT_TRADING_DAY_START,
   DEFAULT_VARIANCE_THRESHOLDS,
 } from '@dip-ledger/domain';
 import type { StaffSession, StationApi } from '../api';
@@ -37,8 +38,16 @@ import {
   type PumpRow,
 } from './station-setup';
 import {
+  reportStates,
+  terminalStates,
+  type SegmentRow,
+  type SyncedClosingRow,
+  type TerminalRow,
+} from './reports';
+import {
+  knownShifts,
   nozzleStates,
-  shiftStates,
+  workingShifts,
   type PumpTestRow,
   type ReadingRow,
   type ResetRow,
@@ -320,9 +329,49 @@ const COUNT_COLUMNS = {
   declared_at: column.text,
   created_by: column.text,
 };
-/** SHF-09: written here and uploaded, never synced down: the server's answer is on the shift. */
+/**
+ * SHF-09: a closing. Written here with the count and `nozzles`; the server's copy (SHF-15) replaces that with
+ * the columns below, and its figures are in shift_closing_segments.
+ */
 const shift_closings = new Table(
-  { ...COUNT_COLUMNS, nozzles: column.text },
+  {
+    ...COUNT_COLUMNS,
+    nozzles: column.text,
+    tenant_id: column.text,
+    station_id: column.text,
+    version: column.integer,
+    closed_at: column.text,
+    late_price_reading: column.integer,
+  },
+  { trackMetadata: true },
+);
+/** SHF-15: what each nozzle sold at each price, as the server worked it out. */
+const shift_closing_segments = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  shift_id: column.text,
+  closing_id: column.text,
+  nozzle_id: column.text,
+  segment: column.integer,
+  price_kobo: column.text,
+  start_meter: column.text,
+  end_meter: column.text,
+  returned_milli: column.text,
+  sold_milli: column.text,
+  value_kobo: column.text,
+  estimated: column.integer,
+});
+/** SHF-13: a card terminal's end-of-day total. */
+const terminal_totals = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    trading_day: column.text,
+    shift_id: column.text,
+    label: column.text,
+    total_kobo: column.text,
+    entered_at: column.text,
+  },
   { trackMetadata: true },
 );
 const shift_declarations = new Table(
@@ -330,6 +379,7 @@ const shift_declarations = new Table(
     ...COUNT_COLUMNS,
     tenant_id: column.text,
     station_id: column.text,
+    closing_id: column.text,
     attempt: column.integer,
   },
   { trackMetadata: true },
@@ -342,6 +392,8 @@ const shift_decisions = new Table(
     declaration_id: column.text,
     decision: column.text,
     comment: column.text,
+    decided_by_name: column.text,
+    decided_at: column.text,
   },
   { trackMetadata: true },
 );
@@ -398,8 +450,10 @@ export const schema = new Schema({
   pump_tests,
   meter_resets,
   shift_closings,
+  shift_closing_segments,
   shift_declarations,
   shift_decisions,
+  terminal_totals,
   station_attendants,
   needs_attention,
   device_clock,
@@ -438,6 +492,7 @@ const WRITABLE: Record<string, readonly string[]> = {
   shift_closings: [...Object.keys(COUNT_COLUMNS), 'nozzles'],
   shift_declarations: Object.keys(COUNT_COLUMNS),
   shift_decisions: ['shift_id', 'declaration_id', 'decision', 'comment'],
+  terminal_totals: ['shift_id', 'trading_day', 'label', 'total_kobo', 'entered_at'],
 };
 
 const batchSize = new UploadBatch();
@@ -629,9 +684,11 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       created_by: string;
       data: string;
     }>('SELECT * FROM needs_attention ORDER BY created_at');
-    const station = await db.getOptional<{ name: string; recording_mode: string | null }>(
-      'SELECT name, recording_mode FROM stations LIMIT 1',
-    );
+    const station = await db.getOptional<{
+      id: string;
+      name: string;
+      recording_mode: string | null;
+    }>('SELECT id, name, recording_mode FROM stations LIMIT 1');
     const clock = await db.getOptional<{ offset_ms: number }>(
       'SELECT offset_ms FROM device_clock WHERE id = ?',
       [CLOCK_ROW],
@@ -667,7 +724,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         ORDER BY p.name, n.name`,
     );
     const shiftRows = await db.getAll<ShiftRow>(
-      'SELECT id, attendant_id, mode, status, opened_at, nozzles FROM shifts',
+      'SELECT id, attendant_id, mode, status, opened_at, trading_day, nozzles FROM shifts',
     );
     const shiftLinks = await db.getAll<ShiftNozzleLink>(
       'SELECT shift_id, nozzle_id, opening_meter FROM shift_nozzles',
@@ -688,18 +745,36 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       'SELECT nozzle_id, old_final, new_start, created_at FROM meter_resets',
     );
     const countColumns = `id, shift_id, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo,
-      declared_cash_kobo, variance_kobo, band, created_by`;
+      declared_cash_kobo, variance_kobo, band, created_by, declared_at`;
     const closings = await db.getAll<ClosingRow>(
-      `SELECT ${countColumns}, 1 AS attempt, nozzles FROM shift_closings ORDER BY declared_at`,
+      `SELECT ${countColumns}, 1 AS attempt, nozzles FROM shift_closings
+        WHERE nozzles IS NOT NULL ORDER BY declared_at`,
     );
     const counts = await db.getAll<CountRow>(
       `SELECT ${countColumns}, attempt FROM shift_declarations ORDER BY declared_at`,
     );
     const decisions = await db.getAll<DecisionRow>(
-      'SELECT declaration_id, decision, comment FROM shift_decisions',
+      'SELECT declaration_id, decision, comment, decided_by_name FROM shift_decisions',
     );
-    const limits = await db.getOptional<{ tier1: string | null; tier2: string | null }>(
-      `SELECT CAST(variance_tier1_kobo AS TEXT) AS tier1, CAST(variance_tier2_kobo AS TEXT) AS tier2
+    const syncedClosings = await db.getAll<SyncedClosingRow>(
+      `SELECT id, shift_id, version, closed_at, late_price_reading
+         FROM shift_closings WHERE nozzles IS NULL`,
+    );
+    const segments = await db.getAll<SegmentRow>(
+      `SELECT closing_id, nozzle_id, segment, price_kobo, end_meter, returned_milli, sold_milli,
+              value_kobo, estimated
+         FROM shift_closing_segments`,
+    );
+    const terminals = await db.getAll<TerminalRow>(
+      'SELECT shift_id, trading_day, label, total_kobo, entered_at FROM terminal_totals',
+    );
+    const limits = await db.getOptional<{
+      tier1: string | null;
+      tier2: string | null;
+      day_start: string | null;
+    }>(
+      `SELECT CAST(variance_tier1_kobo AS TEXT) AS tier1, CAST(variance_tier2_kobo AS TEXT) AS tier2,
+              trading_day_start AS day_start
          FROM tenants LIMIT 1`,
     );
     const attendants = (
@@ -707,6 +782,18 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         'SELECT user_id, name FROM station_attendants ORDER BY name',
       )
     ).map((row) => ({ userId: row.user_id, name: row.name }));
+    const fuelProducts = fuelPrices(fuel, priceRows);
+    const nozzles = nozzleStates(shiftNozzleRows, pumps, closings);
+    const tradingDayStart = limits?.day_start ?? DEFAULT_TRADING_DAY_START;
+    const shifts = knownShifts(
+      shiftRows,
+      shiftLinks,
+      saleRows,
+      voidRows,
+      attendants,
+      { closings, counts, decisions },
+      { readings, tests, resets },
+    );
     return {
       connected: status.connected,
       syncing: status.uploading || status.downloading,
@@ -725,24 +812,28 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       stationName: station?.name ?? null,
       clockOffsetMs: clock?.offset_ms ?? null,
       updateRequired,
-      fuel: fuelPrices(fuel, priceRows),
+      fuel: fuelProducts,
       pumps,
       recordingMode: (station?.recording_mode ?? null) as RecordingMode | null,
-      nozzles: nozzleStates(shiftNozzleRows, pumps, closings),
+      nozzles,
       varianceLimits:
         limits?.tier1 && limits.tier2
           ? { tier1Kobo: BigInt(limits.tier1), tier2Kobo: BigInt(limits.tier2) }
           : DEFAULT_VARIANCE_THRESHOLDS,
-      shifts: shiftStates(
-        shiftRows,
-        shiftLinks,
-        saleRows,
-        voidRows,
-        attendants,
-        { closings, counts, decisions },
-        { readings, tests, resets },
-      ),
+      shifts: workingShifts(shifts),
       attendants,
+      reports: reportStates(
+        shifts,
+        { closings, synced: syncedClosings, segments },
+        {
+          id: station?.id ?? '',
+          nozzles,
+          prices: fuelProducts.flatMap(({ prices }) => prices),
+          tradingDayStart,
+        },
+      ),
+      terminals: terminalStates(terminals),
+      tradingDayStart,
     };
   };
 
@@ -847,8 +938,10 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
             'pump_tests',
             'meter_resets',
             'shift_closings',
+            'shift_closing_segments',
             'shift_declarations',
             'shift_decisions',
+            'terminal_totals',
             'tenants',
             'station_attendants',
           ],

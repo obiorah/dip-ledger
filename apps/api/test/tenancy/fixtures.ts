@@ -394,6 +394,21 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       decided_at: '2026-12-19T17:05:00Z',
     }),
   },
+  terminal_totals: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: need(refs).stationId,
+      trading_day: '2026-12-19',
+      shift_id: need(refs).shiftId,
+      label: 'POS 1',
+      total_kobo: '100000',
+      entered_at: '2026-12-19T17:10:00Z',
+      created_by: need(refs).userId,
+    }),
+  },
   station_attendants: {
     column: 'tenant_id',
     values: (tenantId, refs) => ({

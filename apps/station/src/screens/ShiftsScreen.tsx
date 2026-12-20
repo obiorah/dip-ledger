@@ -19,6 +19,7 @@ export function ShiftsScreen({
   repriced,
   onReadings,
   onVariance,
+  onReports,
   onBack,
 }: {
   shifts: readonly ShiftState[];
@@ -34,6 +35,8 @@ export function ShiftsScreen({
   onReadings: (shift: ShiftState) => void;
   /** SHF-11: look at a waiting variance, to decide it or count again. */
   onVariance: (shift: ShiftState) => void;
+  /** SHF-13, SHF-15: closed shifts and the card terminals, for who manages the station's shifts. */
+  onReports: () => void;
   onBack: () => void;
 }) {
   return (
@@ -105,6 +108,9 @@ export function ShiftsScreen({
           </View>
         );
       })}
+      {wholeStation ? (
+        <Button title={t('shifts.reports')} variant="secondary" onPress={onReports} />
+      ) : null}
       {mayOpen ? <Button title={t('shifts.open')} onPress={onOpen} /> : null}
       <Button title={t('common.back')} variant="secondary" onPress={onBack} />
     </Screen>

@@ -3,13 +3,16 @@ import { lineAmountKobo, quantityForAmount } from './money.js';
 import type { PriceRecord } from './prices.js';
 import { SHIFT_EXAMPLES, workShiftExample } from './shift-examples.js';
 import {
+  cardCheck,
   cardDifference,
   countedCashKobo,
+  dayCardCheck,
   hasRepeatedShortages,
   nozzleResult,
   priceSegments,
   readingFor,
   shiftTotals,
+  standingTerminalTotals,
   standingTests,
 } from './shifts.js';
 
@@ -131,6 +134,46 @@ describe('shift maths (BR-SHF)', () => {
     expect(cardDifference([100_500_00n], 100_000_00n).alert).toBe(false);
     expect(cardDifference([100_500_01n], 100_000_00n).alert).toBe(true);
     expect(cardDifference([], 500_01n)).toEqual({ differenceKobo: -500_01n, alert: true });
+  });
+
+  it('SHF-13 counts the last total entered for each terminal, whatever its capitals', () => {
+    const entry = (label: string, totalKobo: bigint, minute: string) => ({
+      label,
+      totalKobo,
+      enteredAt: at(`2026-12-28T17:${minute}:00Z`),
+    });
+    const right = entry('pos 1 ', 9_000_00n, '10');
+    const other = entry('POS 2', 1_000_00n, '05');
+    expect(standingTerminalTotals([right, entry('POS 1', 90_00n, '00'), other])).toEqual([
+      right,
+      other,
+    ]);
+  });
+
+  it('BR-SHF-09 gives no difference until a terminal total is entered', () => {
+    expect(cardCheck([], 100_00n)).toEqual({
+      cardSalesKobo: 100_00n,
+      differenceKobo: null,
+      alert: false,
+    });
+  });
+
+  it('BR-SHF-09 at day close leaves out shifts that have terminal totals of their own', () => {
+    const terminal = (totalKobo: bigint) => ({
+      label: 'POS 1',
+      totalKobo,
+      enteredAt: at('2026-12-28T17:00:00Z'),
+    });
+    expect(
+      dayCardCheck(
+        [terminal(29_000_00n)],
+        [
+          { cardKobo: 10_000_00n, terminals: [] },
+          { cardKobo: 20_000_00n, terminals: [] },
+          { cardKobo: 50_000_00n, terminals: [terminal(50_000_00n)] },
+        ],
+      ),
+    ).toEqual({ cardSalesKobo: 30_000_00n, differenceKobo: -1_000_00n, alert: true });
   });
 
   it('SHF-10 adds up a count of notes and coins', () => {

@@ -148,6 +148,13 @@
       "when": 1797709692387,
       "tag": "0020_price_readings_and_pump_tests",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797732821844,
+      "tag": "0021_terminal_totals_and_reports",
+      "breakpoints": true
     }
   ]
 }

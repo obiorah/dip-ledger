@@ -47,6 +47,8 @@ export const shifts = pgTable(
     createdBy: uuid('created_by').notNull(),
     deviceId: uuid('device_id'),
     receivedAt: at('received_at').notNull().defaultNow(),
+    /** Set when devices no longer need a closed shift; only its download depends on this. */
+    offDeviceAt: at('off_device_at'),
   },
   (table) => [
     unique('shifts_tenant_id_station_id_id_key').on(table.tenantId, table.stationId, table.id),
@@ -437,6 +439,8 @@ export const shiftDecisions = pgTable(
     /** BR-APR-04: an owner accepted a variance of their own. */
     selfApproved: boolean('self_approved').notNull().default(false),
     decidedBy: uuid('decided_by').notNull(),
+    /** Their name at that moment, for the report on a device (SHF-15), which can't download `users`. */
+    decidedByName: text('decided_by_name'),
     decidedAt: at('decided_at').notNull(),
     /** null when decided in the back office. */
     deviceId: uuid('device_id'),
@@ -454,6 +458,44 @@ export const shiftDecisions = pgTable(
         shiftDeclarations.id,
       ],
     }),
+  ],
+);
+
+/**
+ * SHF-13, BR-SHF-09: the day's card total as one card terminal prints it. Append-only; the last total entered
+ * for a label counts, and a wrong label is put right by entering 0 for it.
+ */
+export const terminalTotals = pgTable(
+  'terminal_totals',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    /** The shift this terminal was used in; null when it served the whole station that day. */
+    shiftId: uuid('shift_id'),
+    label: text('label').notNull(),
+    totalKobo: bigint('total_kobo', { mode: 'bigint' }).notNull(),
+    enteredAt: at('entered_at').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    /** null when entered in the back office. */
+    deviceId: uuid('device_id'),
+    receivedAt: at('received_at').notNull().defaultNow(),
+    /** Set when devices no longer need it; only its download depends on this. */
+    offDeviceAt: at('off_device_at'),
+  },
+  (table) => [
+    foreignKey({
+      name: 'terminal_totals_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'terminal_totals_shift_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId],
+      foreignColumns: [shifts.tenantId, shifts.stationId, shifts.id],
+    }),
+    index('terminal_totals_station_day_idx').on(table.tenantId, table.stationId, table.tradingDay),
   ],
 );
 

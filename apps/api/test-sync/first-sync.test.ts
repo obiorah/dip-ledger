@@ -204,44 +204,40 @@ describe('DEV-08 what a device downloads', () => {
     }
   });
 
-  it('SHF-11 gives a station its open and waiting shifts with their counts, and no closed shift', async () => {
-    const tables = [
-      'shifts',
-      'shift_nozzles',
-      'fuel_sales',
-      'shift_declarations',
-      'shift_price_readings',
-      'pump_tests',
-    ] as const;
+  it('SHF-11 SHF-15 gives a station its open and waiting shifts, and closed ones only for their reports', async () => {
+    const open = `s.status <> 'closed'`;
+    const reported = 's.off_device_at IS NULL';
+    const tables = {
+      shifts: reported,
+      shift_nozzles: reported,
+      fuel_sales: open,
+      shift_price_readings: open,
+      pump_tests: open,
+      shift_closings: reported,
+      shift_closing_segments: reported,
+      shift_declarations: reported,
+      shift_decisions: reported,
+    };
     for (const station of stations) {
       const rows = await firstSync(tokenFor(station.tenant_id, [station.id]));
       const wanted = await withClient(process.env.DATABASE_ADMIN_URL!, async (admin) => {
-        const ids = async (table: (typeof tables)[number]) => {
+        const ids = async ([table, kept]: [string, string]) => {
           const result = await admin.query<{ id: string }>(
             table === 'shifts'
-              ? `SELECT id FROM shifts WHERE station_id = $1 AND status <> 'closed'`
+              ? `SELECT s.id FROM shifts s WHERE s.station_id = $1 AND ${kept}`
               : `SELECT r.id FROM ${table} r JOIN shifts s ON s.id = r.shift_id
-                 WHERE s.station_id = $1 AND s.status = ANY ($2)`,
-            table === 'shifts'
-              ? [station.id]
-              : [
-                  station.id,
-                  {
-                    shift_nozzles: ['open', 'pending_approval'],
-                    fuel_sales: ['open'],
-                    shift_declarations: ['pending_approval'],
-                    shift_price_readings: ['open', 'pending_approval'],
-                    pump_tests: ['open', 'pending_approval'],
-                  }[table],
-                ],
+                 WHERE s.station_id = $1 AND ${kept}`,
+            [station.id],
           );
           return result.rows.map((row) => row.id).sort();
         };
         return Object.fromEntries(
-          await Promise.all(tables.map(async (table) => [table, await ids(table)] as const)),
+          await Promise.all(
+            Object.entries(tables).map(async (table) => [table[0], await ids(table)] as const),
+          ),
         );
       });
-      for (const table of tables) {
+      for (const table of Object.keys(tables)) {
         const sent = rows.filter((r) => r.table === table).map((r) => r.id);
         expect(sent.sort(), table).toEqual(wanted[table]);
       }
