@@ -3,6 +3,7 @@
 // Every check here is for the user's convenience only: the API checks permissions on every call.
 import type {
   ShiftApproval,
+  ShiftCorrectionInput,
   ShiftDay,
   TerminalTotalInput,
   UpdateSettingsInput,
@@ -317,6 +318,10 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       ),
     enterTerminalTotal: (input: TerminalTotalInput) =>
       json<void>('POST', '/shifts/terminal-totals', input),
+    reopenShift: (shiftId: string, reason: string) =>
+      json<void>('POST', `/shifts/${shiftId}/reopen`, { reason }),
+    correctShift: (shiftId: string, input: ShiftCorrectionInput) =>
+      json<void>('POST', `/shifts/${shiftId}/corrections`, input),
     settings: () =>
       json<
         Required<

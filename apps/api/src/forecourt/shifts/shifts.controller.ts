@@ -1,8 +1,15 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { shiftReportQuery, terminalTotalInput, varianceDecisionInput } from '@dip-ledger/contracts';
+import {
+  shiftCorrectionInput,
+  shiftReopenInput,
+  shiftReportQuery,
+  terminalTotalInput,
+  varianceDecisionInput,
+} from '@dip-ledger/contracts';
 import { RequireEntitlement, RequirePermission, TenantCaller } from '../../auth/decorators.js';
 import { parse, type TenantAuth } from '../../common/http.js';
 import { ShiftApprovalService } from './shift-approval.service.js';
+import { ShiftReopeningService } from './shift-reopening.service.js';
 import { ShiftReportsService } from './shift-reports.service.js';
 import { TerminalTotalsService } from './terminal-totals.service.js';
 
@@ -31,12 +38,16 @@ export class ShiftsController {
   }
 }
 
-/** SHF-13, SHF-15: a trading day's shift reports and card terminals. Station scope is in the services. */
+/**
+ * SHF-13, SHF-15, SHF-17: a trading day's shift reports, card terminals and corrections. Station scope is in
+ * the services.
+ */
 @Controller('shifts')
 export class ShiftReportsController {
   constructor(
     private readonly reports: ShiftReportsService,
     private readonly terminals: TerminalTotalsService,
+    private readonly reopenings: ShiftReopeningService,
   ) {}
 
   @Get('reports')
@@ -53,5 +64,29 @@ export class ShiftReportsController {
   @RequireEntitlement('forecourt.shifts')
   enter(@TenantCaller() auth: TenantAuth, @Body() body: unknown): Promise<void> {
     return this.terminals.enter(auth, parse(terminalTotalInput, body));
+  }
+
+  @Post(':shiftId/reopen')
+  @HttpCode(204)
+  @RequirePermission('shift.reopen')
+  @RequireEntitlement('forecourt.shifts')
+  reopen(
+    @TenantCaller() auth: TenantAuth,
+    @Param('shiftId', ParseUUIDPipe) shiftId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    return this.reopenings.reopen(auth, shiftId, parse(shiftReopenInput, body));
+  }
+
+  @Post(':shiftId/corrections')
+  @HttpCode(204)
+  @RequirePermission('shift.reopen')
+  @RequireEntitlement('forecourt.shifts')
+  correct(
+    @TenantCaller() auth: TenantAuth,
+    @Param('shiftId', ParseUUIDPipe) shiftId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    return this.reopenings.correct(auth, shiftId, parse(shiftCorrectionInput, body));
   }
 }

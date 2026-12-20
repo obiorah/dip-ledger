@@ -52,6 +52,7 @@ export const en = {
   'reports.open': '{count} shifts of this day are still open.',
   'reports.closed': 'Closed {time}.',
   'reports.waiting': 'Closed {time}, waiting for approval.',
+  'reports.reopened': 'Closed {time}. It is being corrected in the back office.',
   'reports.view': 'Report: {name}',
   'reports.wholeStation':
     'Enter a terminal here when all shifts of the day used it. When only one shift did, enter it in that shift’s report.',
@@ -59,6 +60,9 @@ export const en = {
   'report.times': '{from} to {to}',
   'report.tradingDay': 'trading day {day}',
   'report.waiting': 'The cash difference is waiting for approval.',
+  'report.reopened':
+    'This shift was reopened and is being corrected in the back office. These figures will change.',
+  'report.corrected': 'Corrected in the back office. This is version {version}.',
   'report.opening': 'Opening meter',
   'report.closing': 'Closing meter',
   'report.tests': 'Pump tests',

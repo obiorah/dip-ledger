@@ -12,6 +12,7 @@ import {
   shiftDecisions,
   shiftDeclarations,
   shiftNozzles,
+  shiftReopenings,
   shifts,
   stations,
   terminalTotals,
@@ -25,13 +26,13 @@ import {
   type CardCheck,
   type TerminalTotal,
 } from '@dip-ledger/domain';
-import type { CardCheckItem, ShiftDay, ShiftReport } from '@dip-ledger/contracts';
+import type { CardCheckItem, ShiftDay, ShiftReport, ShiftVersion } from '@dip-ledger/contracts';
 import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { tenantContext } from '../../staff/staff-access.js';
 import { closesForOthers, declarationItem, namesOf } from './shift-records.js';
 
-/** SHF-13, SHF-15: the closed and waiting shifts of one trading day, with the card terminals. */
+/** SHF-13, SHF-15, SHF-17: the shifts of one trading day that closed, with their versions and card terminals. */
 @Injectable()
 export class ShiftReportsService {
   constructor(@Inject(TENANT_DATABASE) private readonly db: TenantDatabase) {}
@@ -96,16 +97,65 @@ export class ShiftReportsService {
         .leftJoin(shiftDecisions, eq(shiftDecisions.declarationId, shiftDeclarations.id))
         .where(inArray(shiftDeclarations.shiftId, ids))
         .orderBy(asc(shiftClosings.version), asc(shiftDeclarations.attempt));
+      const reopenings = await tx
+        .select()
+        .from(shiftReopenings)
+        .where(inArray(shiftReopenings.shiftId, ids));
       const name = await namesOf(tx, [
+        ...reopenings.map((reopening) => reopening.reopenedBy),
         ...closed.map((shift) => shift.attendantId),
         ...counts.flatMap(({ declaration, decision }) => [
           declaration.createdBy,
           ...(decision ? [decision.decidedBy] : []),
         ]),
       ]);
+      const versionOf = (closing: typeof shiftClosings.$inferSelect): ShiftVersion => {
+        const reopening = reopenings.find((each) => each.closingId === closing.id);
+        return {
+          version: closing.version,
+          latePriceReading: closing.latePriceReading,
+          nozzles: held
+            .filter((nozzle) => nozzle.shiftId === closing.shiftId)
+            .map((nozzle) => {
+              const parts = segments.filter(
+                (part) => part.closingId === closing.id && part.nozzleId === nozzle.nozzleId,
+              );
+              const total = (key: 'returnedMilli' | 'soldMilli' | 'valueKobo') =>
+                parts.reduce((sum, part) => sum + part[key], 0n).toString();
+              return {
+                nozzleId: nozzle.nozzleId,
+                label: `${nozzle.pump} ${nozzle.name}`,
+                productName: nozzle.productName,
+                unit: nozzle.unit,
+                openingMeter: parts[0]!.openingMeter ?? nozzle.openingMeter,
+                closingMeter: parts.at(-1)!.endMeter,
+                testedMilli: total('returnedMilli'),
+                soldMilli: total('soldMilli'),
+                valueKobo: total('valueKobo'),
+                prices: parts.map((part) => ({
+                  priceKobo: part.priceKobo.toString(),
+                  soldMilli: part.soldMilli.toString(),
+                  valueKobo: part.valueKobo.toString(),
+                  estimated: part.estimated,
+                })),
+              };
+            }),
+          declarations: counts
+            .filter(({ declaration }) => declaration.closingId === closing.id)
+            .map((row) => declarationItem(row, name)),
+          reopened: reopening
+            ? {
+                reason: reopening.reason,
+                at: reopening.reopenedAt.toISOString(),
+                byName: name(reopening.reopenedBy),
+              }
+            : null,
+        };
+      };
       const cards: { cardKobo: bigint; terminals: TerminalTotal[] }[] = [];
       const reports = closed.map((shift): ShiftReport => {
-        const closing = closings.filter((each) => each.shiftId === shift.id).at(-1)!;
+        const versions = closings.filter((each) => each.shiftId === shift.id);
+        const closing = versions.at(-1)!;
         const mine = counts.filter(({ declaration }) => declaration.shiftId === shift.id);
         const card = {
           cardKobo: mine.at(-1)!.declaration.cardKobo,
@@ -119,33 +169,8 @@ export class ShiftReportsService {
           status: shift.status as ShiftReport['status'],
           openedAt: shift.openedAt.toISOString(),
           closedAt: closing.closedAt.toISOString(),
-          latePriceReading: closing.latePriceReading,
-          nozzles: held
-            .filter((nozzle) => nozzle.shiftId === shift.id)
-            .map((nozzle) => {
-              const parts = segments.filter(
-                (part) => part.closingId === closing.id && part.nozzleId === nozzle.nozzleId,
-              );
-              const total = (key: 'returnedMilli' | 'soldMilli' | 'valueKobo') =>
-                parts.reduce((sum, part) => sum + part[key], 0n).toString();
-              return {
-                label: `${nozzle.pump} ${nozzle.name}`,
-                productName: nozzle.productName,
-                unit: nozzle.unit,
-                openingMeter: nozzle.openingMeter,
-                closingMeter: parts.at(-1)!.endMeter,
-                testedMilli: total('returnedMilli'),
-                soldMilli: total('soldMilli'),
-                valueKobo: total('valueKobo'),
-                prices: parts.map((part) => ({
-                  priceKobo: part.priceKobo.toString(),
-                  soldMilli: part.soldMilli.toString(),
-                  valueKobo: part.valueKobo.toString(),
-                  estimated: part.estimated,
-                })),
-              };
-            }),
-          declarations: mine.map((row) => declarationItem(row, name)),
+          ...versionOf(closing),
+          earlier: versions.slice(0, -1).map(versionOf),
           card: cardItem(card.terminals, cardCheck(card.terminals, card.cardKobo)),
         };
       });
@@ -154,6 +179,7 @@ export class ShiftReportsService {
         openShifts: rows.length - closed.length,
         card: cardItem(day, dayCardCheck(day, cards)),
         mayEnter: closesForOthers({ assignments: auth.assignments, stationId }),
+        mayReopen: effectiveGrant(auth.assignments, 'shift.reopen', stationId) !== null,
         shifts: reports,
       };
     });

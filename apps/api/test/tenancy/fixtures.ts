@@ -394,6 +394,19 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       decided_at: '2026-12-19T17:05:00Z',
     }),
   },
+  shift_reopenings: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: need(refs).stationId,
+      shift_id: need(refs).shiftId,
+      closing_id: need(refs).closingId,
+      reason: 'Battery',
+      reopened_by: need(refs).userId,
+    }),
+  },
   terminal_totals: {
     column: 'tenant_id',
     appendOnly: true,

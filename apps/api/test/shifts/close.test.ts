@@ -160,6 +160,14 @@ const declarations = () =>
   );
 const waiting = async (client: ApiClient) =>
   read<ShiftApproval[]>(await client.get('/shifts/approvals'));
+const dayOf = async (shiftId: string) =>
+  (
+    await rows<{ day: string }>('SELECT trading_day::text AS day FROM shifts WHERE id = $1', [
+      shiftId,
+    ])
+  )[0]!.day;
+const report = async (client: ApiClient, shiftId: string) =>
+  client.get(`/shifts/reports?stationId=${world.stationId}&tradingDay=${await dayOf(shiftId)}`);
 const decide = (client: ApiClient, declarationId: string, decision: string, comment = 'Counted') =>
   client.post(`/shifts/approvals/${declarationId}/decision`, { decision, comment });
 
@@ -868,14 +876,6 @@ describe('SET-05 a meter replaced around a closing', () => {
 });
 
 describe('SHF-13 SHF-15 card terminals and shift reports', () => {
-  const dayOf = async (shiftId: string) =>
-    (
-      await rows<{ day: string }>('SELECT trading_day::text AS day FROM shifts WHERE id = $1', [
-        shiftId,
-      ])
-    )[0]!.day;
-  const report = async (client: ApiClient, shiftId: string) =>
-    client.get(`/shifts/reports?stationId=${world.stationId}&tradingDay=${await dayOf(shiftId)}`);
   const terminal = (shiftId: string | null, tradingDay: string, kobo: string, label = 'POS 1') => ({
     // As PowerSync sends it: an empty column is left out.
     ...(shiftId ? { shift_id: shiftId } : {}),
@@ -1052,5 +1052,275 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
     await back(1);
     expect(await opened(54)).toMatchObject({ status: 'applied' });
     expect(await left()).toEqual([{ shift: true, terminal: true }]);
+  });
+});
+
+describe('SHF-17 reopening and correcting a closed shift', () => {
+  const reopen = (client: ApiClient, shiftId: string, reason = 'Meter A misread') =>
+    client.post(`/shifts/${shiftId}/reopen`, { reason });
+  /** A really closed at 1090.50: 90 litres there and 20.5 on B, ₦104,975. */
+  const correction = (cash: string, more: object = {}) => ({
+    nozzles: [
+      { nozzleId: nozzleA, openingMeter: '1000.50', closingMeter: '1090.50' },
+      { nozzleId: nozzleB, openingMeter: '2000', closingMeter: '2020.50' },
+    ],
+    cardKobo: '0',
+    transferKobo: '0',
+    declaredCashKobo: cash,
+    ...more,
+  });
+  const correct = (client: ApiClient, shiftId: string, body: object) =>
+    client.post(`/shifts/${shiftId}/corrections`, body);
+  /** Closed with the wrong meter and, so it seemed, ₦9,500 short; a manager approved that. */
+  const closedWrong = async () => {
+    const shiftId = await open();
+    const { id } = await put('shift_closings', 50, closing(shiftId, '10497500'));
+    expect((await decide(managerWeb, id, 'approve', 'Till short')).status).toBe(204);
+    expect(await status(shiftId)).toBe('closed');
+    return { shiftId, closingId: id };
+  };
+  const meterA = async () =>
+    (
+      await rows<{ meter: string }>('SELECT meter_reading AS meter FROM nozzles WHERE id = $1', [
+        nozzleA,
+      ])
+    )[0]!.meter;
+  const code = async (response: Response) => ({
+    status: response.status,
+    code: (await read<{ code?: string }>(response)).code,
+  });
+
+  it('SHF-17 BR-SHF-12 an owner reopens with a reason and corrects; both versions stay', async () => {
+    const { shiftId, closingId } = await closedWrong();
+    expect((await reopen(owner, shiftId, ' ')).status).toBe(400);
+    expect((await reopen(owner, shiftId)).status).toBe(204);
+    expect(await status(shiftId)).toBe('reopened');
+    // Until it is corrected the figures stay those of the version that was wrong.
+    expect(await read<ShiftDay>(await report(owner, shiftId))).toMatchObject({
+      openShifts: 0,
+      mayReopen: true,
+      shifts: [
+        {
+          status: 'reopened',
+          version: 1,
+          earlier: [],
+          reopened: { reason: 'Meter A misread', byName: world.owner.name },
+          declarations: [{ varianceKobo: '-950000' }],
+        },
+      ],
+    });
+    const response = await correct(owner, shiftId, correction('10497500'));
+    expect(response.status).toBe(204);
+    expect(await status(shiftId)).toBe('closed');
+    expect(await read<ShiftDay>(await report(managerWeb, shiftId))).toMatchObject({
+      mayReopen: false,
+      shifts: [
+        {
+          status: 'closed',
+          version: 2,
+          reopened: null,
+          // The shift still ended when it ended.
+          closedAt: at(50).toISOString(),
+          nozzles: [
+            { nozzleId: nozzleA, closingMeter: '1090.50', soldMilli: '90000' },
+            { nozzleId: nozzleB, soldMilli: '20500' },
+          ],
+          declarations: [
+            { expectedSalesKobo: '10497500', varianceKobo: '0', declaredByName: world.owner.name },
+          ],
+          earlier: [
+            {
+              version: 1,
+              reopened: { reason: 'Meter A misread' },
+              nozzles: [{ closingMeter: '1100.50', soldMilli: '100000' }, {}],
+              declarations: [{ varianceKobo: '-950000', decision: { comment: 'Till short' } }],
+            },
+          ],
+        },
+      ],
+    });
+    // The next shift starts from the corrected meter (BR-SHF-03).
+    expect(await meterA()).toBe('1090.50');
+    expect(
+      await rows(
+        `SELECT action, reason, before->>'varianceKobo' AS was, after->>'varianceKobo' AS now, user_id AS by
+         FROM audit_log WHERE tenant_id = $1 AND action IN ('shift.reopen', 'shift.correct') ORDER BY action DESC`,
+      ),
+    ).toEqual([
+      {
+        action: 'shift.reopen',
+        reason: 'Meter A misread',
+        was: null,
+        now: null,
+        by: world.owner.userId,
+      },
+      { action: 'shift.correct', reason: null, was: '-950000', now: '0', by: world.owner.userId },
+    ]);
+    // It can be reopened again, and then there are three versions.
+    expect((await reopen(owner, shiftId, 'Again')).status).toBe(204);
+    expect((await correct(owner, shiftId, correction('10497500'))).status).toBe(204);
+    const [shift] = (await read<ShiftDay>(await report(owner, shiftId))).shifts;
+    expect([shift!.version, shift!.earlier.map(({ version }) => version)]).toEqual([3, [1, 2]]);
+    expect(closingId).toBeTruthy();
+  });
+
+  it('SHF-17 ROLE-02 a manager neither reopens nor corrects, and only a closed shift is reopened', async () => {
+    const shiftId = await open();
+    expect(await code(await reopen(owner, shiftId))).toEqual({
+      status: 409,
+      code: 'SHIFT_NOT_CLOSED',
+    });
+    await put('shift_closings', 50, closing(shiftId, '10497500'));
+    expect((await reopen(owner, shiftId)).status).toBe(409);
+    const { id } = (await declarations())[0] as { id: string };
+    await decide(managerWeb, id, 'approve');
+    expect((await reopen(managerWeb, shiftId)).status).toBe(403);
+    expect(await code(await correct(owner, shiftId, correction('0')))).toEqual({
+      status: 409,
+      code: 'SHIFT_NOT_REOPENED',
+    });
+    expect((await reopen(owner, shiftId)).status).toBe(204);
+    expect((await reopen(owner, shiftId)).status).toBe(409);
+    expect((await correct(managerWeb, shiftId, correction('0'))).status).toBe(403);
+    expect((await reopen(owner, world.stationId)).status).toBe(404);
+  });
+
+  it('SHF-17 a reopened shift takes no sales or counts from a device', async () => {
+    const { shiftId } = await closedWrong();
+    await reopen(owner, shiftId);
+    expect(await put('fuel_sales', 51, sale(shiftId, 'cash'))).toMatchObject({
+      code: 'SHIFT_CLOSED',
+    });
+    const recount = { shift_id: shiftId, declared_cash_kobo: '1', expected_cash_kobo: '1' };
+    expect(await byManager('shift_declarations', 52, recount)).toMatchObject({
+      code: 'NO_RECOUNT_NEEDED',
+    });
+  });
+
+  it('SHF-17 BR-SHF-08 the difference of a correction is approved again, and an old count decides nothing', async () => {
+    const shiftId = await open();
+    // Closed by itself: this count never needed a decision.
+    const first = await put('shift_closings', 50, closing(shiftId, '11447500'));
+    expect(await status(shiftId)).toBe('closed');
+    await reopen(owner, shiftId);
+    // ₦5,000 above what the corrected meters say.
+    expect((await correct(owner, shiftId, correction('10997500'))).status).toBe(204);
+    expect(await status(shiftId)).toBe('pending_approval');
+    expect((await decide(managerWeb, first.id, 'approve')).status).toBe(409);
+    const [item] = await waiting(managerWeb);
+    expect(item).toMatchObject({ declarations: [{ varianceKobo: '500000' }] });
+    expect(
+      (await decide(managerWeb, item!.declarations.at(-1)!.id, 'reject', 'Count again')).status,
+    ).toBe(204);
+    expect(
+      await byManager('shift_declarations', 55, {
+        shift_id: shiftId,
+        declared_cash_kobo: '10497500',
+        expected_cash_kobo: '10497500',
+      }),
+    ).toMatchObject({ status: 'applied' });
+    expect(await status(shiftId)).toBe('closed');
+  });
+
+  it('SHF-17 BR-SHF-06 corrected card and transfer totals count, also at the recount', async () => {
+    const shiftId = await open();
+    await put('fuel_sales', 1, sale(shiftId, 'card'));
+    await put('shift_closings', 50, closing(shiftId, '10497500'));
+    await reopen(owner, shiftId);
+    // The meters were right; a ₦9,500 transfer was recorded as cash.
+    const right = [
+      { nozzleId: nozzleA, openingMeter: '1000.50', closingMeter: '1100.50' },
+      { nozzleId: nozzleB, openingMeter: '2000', closingMeter: '2020.50' },
+    ];
+    const totals = { nozzles: right, cardKobo: '950000', transferKobo: '950000' };
+    expect((await correct(owner, shiftId, correction('9000000', totals))).status).toBe(204);
+    const [item] = await waiting(owner);
+    expect(item).toMatchObject({
+      declarations: [{ expectedCashKobo: '9547500', varianceKobo: '-547500' }],
+    });
+    await decide(owner, item!.declarations.at(-1)!.id, 'reject', 'Count again');
+    await byManager('shift_declarations', 55, {
+      shift_id: shiftId,
+      declared_cash_kobo: '9547500',
+      expected_cash_kobo: '9547500',
+    });
+    expect(await status(shiftId)).toBe('closed');
+    const last = (await read<ShiftDay>(await report(owner, shiftId))).shifts[0]!;
+    expect(last.declarations.at(-1)).toMatchObject({
+      cardKobo: '950000',
+      transferKobo: '950000',
+      varianceKobo: '0',
+    });
+    expect(
+      await rows('SELECT id FROM fuel_sales WHERE tenant_id = $1 AND method = $2', [
+        world.tenantId,
+        'transfer',
+      ]),
+    ).toEqual([]);
+  });
+
+  it('SHF-17 BR-SHF-05 a correction keeps the prices the shift was sold at', async () => {
+    const { shiftId } = await closedWrong();
+    await price(99000, at(55));
+    await reopen(owner, shiftId);
+    await correct(owner, shiftId, correction('10497500'));
+    expect((await read<ShiftDay>(await report(owner, shiftId))).shifts[0]).toMatchObject({
+      nozzles: [{ prices: [{ priceKobo: '95000' }] }, { prices: [{ priceKobo: '95000' }] }],
+    });
+  });
+
+  it('SHF-17 BR-SHF-03 an opening meter can be corrected; a later shift keeps its own', async () => {
+    const { shiftId } = await closedWrong();
+    const later = await put('shifts', 52, {
+      attendant_id: world.attendant.userId,
+      mode: 'totals',
+      nozzles: JSON.stringify([
+        { nozzle_id: nozzleA, opening_meter: '1100.50', previous_meter: '1100.50' },
+      ]),
+    });
+    expect(later).toMatchObject({ status: 'applied' });
+    await reopen(owner, shiftId);
+    const nozzles = [
+      { nozzleId: nozzleA, openingMeter: '1010.50', closingMeter: '1090.50' },
+      { nozzleId: nozzleB, openingMeter: '2000', closingMeter: '2030' },
+    ];
+    expect((await correct(owner, shiftId, correction('0', { nozzles }))).status).toBe(204);
+    expect(await meterA()).toBe('1100.50');
+    expect(await rows('SELECT meter_reading FROM nozzles WHERE id = $1', [nozzleB])).toEqual([
+      { meter_reading: '2030.00' },
+    ]);
+    const { shifts } = await read<ShiftDay>(await report(owner, shiftId));
+    const corrected = shifts.find((shift) => shift.shiftId === shiftId)!;
+    expect(corrected).toMatchObject({
+      nozzles: [{ openingMeter: '1010.50', soldMilli: '80000' }, {}],
+      earlier: [{ nozzles: [{ openingMeter: '1000.50', soldMilli: '100000' }, {}] }],
+    });
+  });
+
+  it('SHF-17 SHF-09 refuses a correction with a lower closing meter, or without every nozzle once', async () => {
+    const { shiftId } = await closedWrong();
+    await reopen(owner, shiftId);
+    const a = { nozzleId: nozzleA, openingMeter: '1000.50', closingMeter: '1090.50' };
+    const b = { nozzleId: nozzleB, openingMeter: '2000', closingMeter: '2020.50' };
+    const refusal = async (nozzles: object[]) =>
+      code(await correct(owner, shiftId, correction('0', { nozzles })));
+    expect(await refusal([a, { ...b, closingMeter: '1999' }])).toEqual({
+      status: 400,
+      code: 'METER_WENT_DOWN',
+    });
+    expect((await refusal([a])).code).toBe('CLOSING_METER_MISSING');
+    expect((await refusal([a, b, b])).status).toBe(400);
+    expect((await refusal([])).status).toBe(400);
+    expect(await status(shiftId)).toBe('reopened');
+  });
+
+  it('NFR-14 BR-SHF-12 a reopening cannot be changed', async () => {
+    const { shiftId } = await closedWrong();
+    await reopen(owner, shiftId);
+    for (const change of [
+      `UPDATE shift_reopenings SET reason = 'x' WHERE tenant_id = $1`,
+      'DELETE FROM shift_reopenings WHERE tenant_id = $1',
+    ])
+      await expect(rows(change)).rejects.toThrow();
   });
 });

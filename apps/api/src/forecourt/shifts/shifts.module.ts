@@ -5,12 +5,13 @@ import { ShiftApprovalService } from './shift-approval.service.js';
 import { ShiftClosingService } from './shift-closing.service.js';
 import { ShiftOpeningService } from './shift-opening.service.js';
 import { ShiftReadingsService } from './shift-readings.service.js';
+import { ShiftReopeningService } from './shift-reopening.service.js';
 import { ShiftReportsService } from './shift-reports.service.js';
 import { ShiftReportsController, ShiftsController } from './shifts.controller.js';
 import { TerminalTotalsService } from './terminal-totals.service.js';
 
 // SHF-01 to SHF-17: shifts and fuel sales. Devices make these records; they arrive through
-// /sync/upload. Variances are also decided in the back office.
+// /sync/upload. Variances are also decided in the back office, and closed shifts are corrected there.
 @Module({
   imports: [SyncModule],
   controllers: [ShiftsController, ShiftReportsController],
@@ -22,6 +23,7 @@ import { TerminalTotalsService } from './terminal-totals.service.js';
     ShiftApprovalService,
     TerminalTotalsService,
     ShiftReportsService,
+    ShiftReopeningService,
   ],
 })
 export class ShiftsModule {}

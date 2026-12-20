@@ -2,7 +2,7 @@ import { formatNaira } from '@dip-ledger/domain';
 import { t } from './i18n';
 import { cardText } from './screens/CardTerminals';
 import { varianceText } from './screens/CashFigures';
-import { countText, nozzleLines, timesText } from './screens/ShiftReportScreen';
+import { countText, nozzleLines, stateTexts, timesText } from './screens/ShiftReportScreen';
 import { isUncharged, type CardReport, type ReportState } from './sync/reports';
 
 // SHF-15: a shift report as a page to share. Made on the device, so it works without a connection.
@@ -47,7 +47,7 @@ export function reportHtml(
         .filter(Boolean)
         .join(' · '),
     ),
-    report.status === 'closed' ? '' : line(t('report.waiting')),
+    ...stateTexts(report).map(line),
     ...report.nozzles.map((nozzle) =>
       section(`${nozzle.label} · ${nozzle.productName}`, nozzleLines(nozzle)),
     ),

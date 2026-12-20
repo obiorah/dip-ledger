@@ -6,6 +6,12 @@ import { CardTerminals, cardText } from './CardTerminals';
 import { varianceText } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
 
+const STATE_TEXT = {
+  closed: 'reports.closed',
+  pending_approval: 'reports.waiting',
+  reopened: 'reports.reopened',
+} as const;
+
 /** SHF-13, SHF-15: a trading day's closed shifts, and the card terminals that served all of them. */
 export function ShiftReportsScreen({
   days,
@@ -56,7 +62,7 @@ export function ShiftReportsScreen({
               {names}
             </Text>
             <Text style={styles.note}>
-              {t(report.status === 'closed' ? 'reports.closed' : 'reports.waiting', {
+              {t(STATE_TEXT[report.status], {
                 time: formatLagos(report.closedAt.toISOString()),
               })}{' '}
               {varianceText(report.counts.at(-1)!.varianceKobo)}

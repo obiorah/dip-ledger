@@ -20,7 +20,7 @@ import { nozzles, products, tanks } from './setup.js';
 import { memberships, stations } from './staff.js';
 import { tenants } from './tenants.js';
 
-// Forecourt shifts and fuel sales (SHF-01 to SHF-12). Devices create these rows offline, so ids,
+// Forecourt shifts and fuel sales (SHF-01 to SHF-17). Devices create these rows offline, so ids,
 // `opened_at`, `sold_at` and `voided_at` come from the device (its server-corrected time, DEV-04) and
 // `received_at` from the server. Sales and voids are append-only (hard rule 4).
 
@@ -40,6 +40,7 @@ export const shifts = pgTable(
     attendantId: uuid('attendant_id').notNull(),
     /** BR-SHF-11: the station's mode when the shift was opened; changing the station later leaves it. */
     mode: text('mode').notNull(),
+    /** open, pending_approval, closed, or reopened until an owner has corrected it (SHF-17). */
     status: text('status').notNull().default('open'),
     openedAt: at('opened_at').notNull(),
     /** BR-NUM-04: the trading day in which the shift opened. */
@@ -335,6 +336,8 @@ export const shiftClosingSegments = pgTable(
     /** 0 from the opening; one more for each price change. */
     segment: integer('segment').notNull(),
     startsAt: at('starts_at').notNull(),
+    /** The nozzle's opening meter in this closing; a correction may change it (SHF-17). Null before 0022. */
+    openingMeter: numeric('opening_meter', { precision: 14, scale: 2 }),
     priceKobo: bigint('price_kobo', { mode: 'bigint' }).notNull(),
     endMeter: numeric('end_meter', { precision: 14, scale: 2 }).notNull(),
     /** SHF-08: pumped for a test and poured back. */
@@ -456,6 +459,37 @@ export const shiftDecisions = pgTable(
         shiftDeclarations.stationId,
         shiftDeclarations.shiftId,
         shiftDeclarations.id,
+      ],
+    }),
+  ],
+);
+
+/**
+ * SHF-17, BR-SHF-12: an owner opened a closed shift again to correct it. closing_id is the version that
+ * was wrong; its correction is the next one. Append-only.
+ */
+export const shiftReopenings = pgTable(
+  'shift_reopenings',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    shiftId: uuid('shift_id').notNull(),
+    closingId: uuid('closing_id').notNull(),
+    reason: text('reason').notNull(),
+    reopenedBy: uuid('reopened_by').notNull(),
+    reopenedAt: at('reopened_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('shift_reopenings_closing_key').on(table.tenantId, table.closingId),
+    foreignKey({
+      name: 'shift_reopenings_closing_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId, table.closingId],
+      foreignColumns: [
+        shiftClosings.tenantId,
+        shiftClosings.stationId,
+        shiftClosings.shiftId,
+        shiftClosings.id,
       ],
     }),
   ],

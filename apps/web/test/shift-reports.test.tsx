@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { CardCheckItem, ShiftDay, ShiftReport } from '@dip-ledger/contracts';
-import { cardText, DayReport, terminalKobo } from '../components/shift-reports';
+import { cardText, correctionInput, DayReport, terminalKobo } from '../components/shift-reports';
 
 const none: CardCheckItem = {
   terminals: [],
@@ -16,9 +16,13 @@ const report = (more: Partial<ShiftReport> = {}): ShiftReport => ({
   status: 'closed',
   openedAt: '2026-12-19T05:00:00Z',
   closedAt: '2026-12-19T13:00:00Z',
+  version: 1,
+  earlier: [],
+  reopened: null,
   latePriceReading: false,
   nozzles: [
     {
+      nozzleId: 'n',
       label: 'Pump 1 A',
       productName: 'PMS',
       unit: 'litre',
@@ -58,8 +62,16 @@ const report = (more: Partial<ShiftReport> = {}): ShiftReport => ({
 const html = (more: Partial<ShiftDay> = {}) =>
   renderToStaticMarkup(
     <DayReport
-      day={{ openShifts: 0, card: none, mayEnter: true, shifts: [report()], ...more }}
+      day={{
+        openShifts: 0,
+        card: none,
+        mayEnter: true,
+        mayReopen: false,
+        shifts: [report()],
+        ...more,
+      }}
       onEnter={async () => true}
+      corrections={{ onReopen: async () => true, onCorrect: async () => true }}
     />,
   );
 
@@ -110,6 +122,67 @@ describe('shift reports', () => {
     expect(html({ mayEnter: false })).not.toContain('<form');
     expect(terminalKobo('4,150.50')).toBe('415050');
     expect(() => terminalKobo('a lot')).toThrow('in naira');
+  });
+
+  it('SHF-17 offers reopening a closed shift, and correcting a reopened one, to an owner only', () => {
+    const reopened = {
+      reason: 'Meter misread',
+      at: '2026-12-20T08:00:00Z',
+      byName: 'Adaeze Nwosu',
+    };
+    const being = report({ status: 'reopened', reopened });
+    expect(html()).not.toContain('Reopen to correct');
+    expect(html({ shifts: [being] })).not.toContain('Save the correction');
+    expect(html({ mayReopen: true })).toContain('Reopen to correct');
+    const page = html({ mayReopen: true, shifts: [being] });
+    expect(page).not.toContain('Reopen to correct');
+    expect(page).toContain('Save the correction');
+    expect(page).toContain('value="1120.00"');
+    expect(page).toContain('value="85,650.00"');
+    expect(page).toContain('Meter misread');
+    expect(page).not.toContain('uncharged');
+    const waiting = html({ mayReopen: true, shifts: [report({ status: 'pending_approval' })] });
+    expect(waiting).not.toContain('Reopen to correct');
+  });
+
+  it('SHF-17 shows the version that counts first, and the earlier ones with who reopened them and why', () => {
+    const { version, latePriceReading, nozzles, declarations } = report();
+    const page = html({
+      shifts: [
+        report({
+          version: 2,
+          earlier: [
+            {
+              version,
+              latePriceReading,
+              nozzles,
+              declarations,
+              reopened: {
+                reason: 'Meter misread',
+                at: '2026-12-20T08:00:00Z',
+                byName: 'Adaeze Nwosu',
+              },
+            },
+          ],
+        }),
+      ],
+    });
+    expect(page).toContain('this is version 2');
+    expect(page.indexOf('Earlier versions')).toBeGreaterThan(page.indexOf('Counts and approvals'));
+    expect(page).toContain('Version 1');
+    expect(page).toContain('Reopened by Adaeze Nwosu');
+    expect(page.match(/uncharged/g)).toHaveLength(1);
+  });
+
+  it('SHF-17 takes a correction in naira', () => {
+    const typed = { nozzles: [], card: '4,750', transfer: '0', cash: '90,650.50' };
+    expect(correctionInput(typed)).toEqual({
+      nozzles: [],
+      cardKobo: '475000',
+      transferKobo: '0',
+      declaredCashKobo: '9065050',
+    });
+    expect(() => correctionInput({ ...typed, cash: 'a lot' })).toThrow('the cash in naira');
   });
 
   it('SHF-15 says when shifts of the day are still open', () => {
