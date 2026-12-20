@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import {
   fuelSaleUpload,
   fuelSaleVoidUpload,
@@ -486,6 +486,8 @@ describe('SHF-06 voiding a sale on the device', () => {
     await press(/^Void ₦4,750\.00$/);
     await choose('Other');
     await approve();
+    // Offline the PIN is checked on the device, a slice at a time.
+    await waitFor(() => expect(local.saved).toHaveLength(2));
     expect(local.saved[1]!.values).toMatchObject({ approved_by: TUNDE });
   });
 
