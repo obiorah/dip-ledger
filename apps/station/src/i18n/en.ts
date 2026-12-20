@@ -74,7 +74,7 @@ export const en = {
   'report.count': 'Count {number}, {time}: ₦{amount} declared. {variance}',
   'report.approved': 'Approved by {by}: {comment}',
   'report.sentBack': 'Sent back by {by}: {comment}',
-  'report.here': 'a manager on this device',
+  'report.here': 'a manager',
   'report.automatic': 'Within the limit, no approval needed.',
   'report.undecided': 'Waiting for approval.',
   'report.share': 'Share as PDF',

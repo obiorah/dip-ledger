@@ -877,7 +877,8 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
   const report = async (client: ApiClient, shiftId: string) =>
     client.get(`/shifts/reports?stationId=${world.stationId}&tradingDay=${await dayOf(shiftId)}`);
   const terminal = (shiftId: string | null, tradingDay: string, kobo: string, label = 'POS 1') => ({
-    shift_id: shiftId,
+    // As PowerSync sends it: an empty column is left out.
+    ...(shiftId ? { shift_id: shiftId } : {}),
     trading_day: tradingDay,
     label,
     total_kobo: kobo,

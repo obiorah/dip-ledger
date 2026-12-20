@@ -590,7 +590,9 @@ export function StationApp({
               setPhase({ ...phase, kind: 'price-readings', shiftId: shift.id, from: 'shifts' })
             }
             onVariance={(shift) => setPhase({ ...phase, kind: 'variance', shiftId: shift.id })}
-            onReports={() => setPhase({ ...phase, kind: 'reports' })}
+            onReports={() =>
+              setPhase({ kind: 'reports', device: phase.device, session: phase.session })
+            }
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );

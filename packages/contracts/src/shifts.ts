@@ -214,7 +214,11 @@ const terminal = {
 };
 
 /** SHF-13: a row of `terminal_totals` from a device. */
-export const terminalTotalUpload = z.object(terminal);
+export const terminalTotalUpload = z.object({
+  ...terminal,
+  // PowerSync leaves empty columns out of an upload.
+  shift_id: id.nullish().transform((shift) => shift ?? null),
+});
 
 /** SHF-13: the same from the back office. */
 export const terminalTotalInput = z.object({

@@ -22,6 +22,13 @@ describe('trading day (BR-NUM-04)', () => {
     expect(tradingDayOf(to, DEFAULT_TRADING_DAY_START)).toBe('2027-01-01');
   });
 
+  it('BR-NUM-04 reads the start as Postgres and PowerSync write it', () => {
+    const at = new Date('2026-12-20T04:59:00.000Z');
+    expect(tradingDayOf(at, '06:00:00')).toBe('2026-12-19');
+    expect(tradingDayOf(at, '06:00:00.000000')).toBe('2026-12-19');
+    expect(() => tradingDayOf(at, '06:00:00.000001')).toThrow(RangeError);
+  });
+
   it('BR-NUM-04 refuses a setting or a date that is not one', () => {
     expect(() => tradingDayOf(new Date(), '25:00')).toThrow(RangeError);
     expect(() => tradingDayOf(new Date(), '6am')).toThrow(RangeError);

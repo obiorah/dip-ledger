@@ -7,7 +7,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_TRADING_DAY_START = '06:00';
 
 function startOffsetMs(dayStart: string): number {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::00)?$/.exec(dayStart);
+  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::00(?:\.0+)?)?$/.exec(dayStart);
   if (!match) throw new RangeError(`Not a time of day: ${dayStart}`);
   return (Number(match[1]) * 60 + Number(match[2])) * 60 * 1000;
 }
