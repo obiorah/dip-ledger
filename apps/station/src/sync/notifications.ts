@@ -25,25 +25,28 @@ export interface InboxItem extends NotificationText {
   userId: string;
   type: NotificationType;
   entityId: string;
+  /** DEV-09: about a record the server holds, which is decided in the back office. */
+  held: boolean;
   createdAt: string;
   read: boolean;
 }
 
 /** A type this build doesn't know yet, from a newer server, is left out until the app is updated. */
 export function inboxItems(rows: readonly NotificationRow[]): InboxItem[] {
-  return rows.flatMap((row) =>
-    isNotificationType(row.type)
-      ? [
-          {
-            id: row.id,
-            userId: row.user_id,
-            type: row.type,
-            entityId: row.entity_id,
-            createdAt: row.created_at,
-            read: row.is_read === 1,
-            ...notificationText(row.type, JSON.parse(row.params) as NotificationParams),
-          },
-        ]
-      : [],
-  );
+  return rows.flatMap((row) => {
+    if (!isNotificationType(row.type)) return [];
+    const params = JSON.parse(row.params) as NotificationParams;
+    return [
+      {
+        id: row.id,
+        userId: row.user_id,
+        type: row.type,
+        entityId: row.entity_id,
+        held: params.held === true,
+        createdAt: row.created_at,
+        read: row.is_read === 1,
+        ...notificationText(row.type, params),
+      },
+    ];
+  });
 }

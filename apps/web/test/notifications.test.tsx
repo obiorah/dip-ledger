@@ -56,6 +56,10 @@ describe('notifications', () => {
     expect(pageFor(owner, item())).toBe('/shifts');
     expect(pageFor(owner, item({ type: 'meter_anomaly' }))).toBe('/shift-reports');
     expect(pageFor(attendant, item({ type: 'approval_decided' }))).toBeNull();
+    // DEV-09: a held record is decided elsewhere.
+    const held = item({ entityType: 'sync_upload' });
+    expect(pageFor(me({ 'sync.attention.decide': 'all' }), held)).toBe('/attention');
+    expect(pageFor(owner, held)).toBeNull();
     const elsewhere = me({ 'shift.variance.approve.tier1': ['other'] });
     expect(pageFor(elsewhere, item())).toBeNull();
   });
@@ -65,7 +69,7 @@ describe('notifications', () => {
       type: 'approval_requested',
       name: 'A cash variance waits for my approval',
       channels: [
-        { channel: 'in_app', enabled: true, locked: false },
+        { channel: 'in_app', enabled: true, locked: true },
         { channel: 'email', enabled: true, locked: true },
       ],
     },
@@ -73,17 +77,17 @@ describe('notifications', () => {
       type: 'approval_decided',
       name: 'A variance on my shift was decided',
       channels: [
-        { channel: 'in_app', enabled: true, locked: false },
+        { channel: 'in_app', enabled: true, locked: true },
         { channel: 'email', enabled: false, locked: false },
       ],
     },
   ];
 
-  it('NOT-02 an approval’s email can’t be turned off here', () => {
+  it('NOT-02 the inbox and an approval’s email can’t be turned off here', () => {
     const page = renderToStaticMarkup(
       <PreferenceTable preferences={preferences} onChoose={nothing} />,
     );
-    expect(page.match(/disabled/g)).toHaveLength(1);
+    expect(page.match(/disabled/g)).toHaveLength(3);
     expect(page).toContain('Always on');
   });
 

@@ -188,6 +188,14 @@ describe('NOT-01 the inbox on the device', () => {
     expect(screen.getByText(/Shifts/)).toBeTruthy();
   });
 
+  it('NOT-02 DEV-09 a held record is listed, and decided in the back office', async () => {
+    const params = JSON.stringify({ station: 'Ikeja', person: 'Musa Bello', held: true });
+    await signedIn(MANAGER, [row(61, { params })]);
+    await press('Notifications (1 new)');
+    expect(screen.getByText('Held record to approve')).toBeTruthy();
+    expect(screen.queryByText('Decide this variance')).toBeNull();
+  });
+
   it('NOT-01 leaves out a type this build does not know', () => {
     expect(inboxItems([row(61, { type: 'from_the_future' }), row(62)])).toHaveLength(1);
   });

@@ -102,7 +102,7 @@ export class ShiftOpeningService implements OnModuleInit {
           .update(nozzles)
           .set({ meterReading: nozzle.openingMeter })
           .where(eq(nozzles.id, nozzle.nozzleId));
-        await this.alerts.openedAtOtherMeter(tx, shift!, context.userId, {
+        await this.alerts.openedAtOtherMeter(tx, shift!, {
           ...nozzle,
           label: chosen.get(nozzle.nozzleId)!.label,
         });

@@ -18,35 +18,31 @@ export const NOTIFICATION_TYPES = [
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
-/** Who hears about a station's shifts: whoever approves variances there. */
+/** Who may be told about a station's shifts: its managers and the owners. */
 export const SHIFT_ALERTS_TO: Permission = 'shift.variance.approve.tier1';
 
 interface TypeRule {
   name: string;
-  /** Channels that are on until the person turns them off. */
+  /** Channels that are on until the person turns them off. The inbox always is. */
   defaults: readonly NotificationChannel[];
-  /** NOT-02: approvals and security notices can't be turned off for email. */
+  /** NOT-02: email about an approval the person must give can't be turned off. */
   emailLocked: boolean;
   /** Raised for whoever approves at a station; the others are about the person's own work. */
   forApprovers: boolean;
 }
 
-/**
- * TODO(PRD-GAP): NOT-02 says each type has a default channel set and doesn't list them, and SHF-14 doesn't
- * say who gets an alert. For now alerts go to whoever approves variances at the station, approvals and
- * large variances also by push and email, and the other alerts stay in the app until someone turns more on.
- */
+/** NOT-02, SHF-14: the channels per type (CTO decision, 20 Dec 2026). */
 export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = {
   approval_requested: {
-    name: 'A cash variance waits for my approval',
+    name: 'Something waits for my approval',
     defaults: ['in_app', 'push', 'email'],
     emailLocked: true,
     forApprovers: true,
   },
   approval_decided: {
-    name: 'A variance on my shift was decided',
-    defaults: ['in_app', 'push', 'email'],
-    emailLocked: true,
+    name: 'A variance I asked about was decided',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
     forApprovers: false,
   },
   variance_above_tier2: {
@@ -57,25 +53,25 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
   },
   meter_anomaly: {
     name: 'A meter reading does not follow the last one',
-    defaults: ['in_app'],
+    defaults: ['in_app', 'push'],
     emailLocked: false,
     forApprovers: true,
   },
   out_of_service_sale: {
     name: 'A sale on a pump that is out of service',
-    defaults: ['in_app'],
+    defaults: ['in_app', 'push'],
     emailLocked: false,
     forApprovers: true,
   },
   long_shift: {
     name: 'A shift open longer than 16 hours',
-    defaults: ['in_app'],
+    defaults: ['in_app', 'push'],
     emailLocked: false,
     forApprovers: true,
   },
   repeated_shortages: {
     name: 'An attendant short on 3 of their last 7 shifts',
-    defaults: ['in_app'],
+    defaults: ['in_app', 'push'],
     emailLocked: false,
     forApprovers: true,
   },
@@ -91,7 +87,7 @@ export interface ChannelChoice {
   enabled: boolean;
 }
 
-/** NOT-02: the person's own choices over the type's defaults. A locked email stays on. */
+/** NOT-02: the person's own choices over the type's defaults. A locked channel stays on. */
 export function channelsFor(
   type: NotificationType,
   choices: readonly ChannelChoice[],
@@ -103,8 +99,9 @@ export function channelsFor(
   });
 }
 
+/** NOT-02: the inbox is always on, and so is the email about an approval to give. */
 export function channelLocked(type: NotificationType, channel: NotificationChannel): boolean {
-  return channel === 'email' && NOTIFICATION_RULES[type].emailLocked;
+  return channel === 'in_app' || (channel === 'email' && NOTIFICATION_RULES[type].emailLocked);
 }
 
 /** What a notification is about. Amounts are kobo as text; everything is optional and only adds detail. */
@@ -119,8 +116,8 @@ export interface NotificationParams {
   nozzle?: string;
   meter?: string;
   previousMeter?: string;
-  /** Why a closing was refused, as the person entering it was told. */
-  refusal?: string;
+  /** DEV-09: the approval is for a record a device sent, which the server holds. `person` made it. */
+  held?: boolean;
 }
 
 export interface NotificationText {
@@ -144,6 +141,12 @@ export function notificationText(
       : `${whose} is ${variance < 0n ? 'short' : 'over'} by ₦${formatNaira(variance < 0n ? -variance : variance)}.`;
   switch (type) {
     case 'approval_requested':
+      if (params.held)
+        return {
+          title: 'Held record to approve',
+          body: `A record from a device${at} waits for your decision.`,
+          detail: params.person ? `${params.person} made it.` : '',
+        };
       return {
         title: 'Cash variance to approve',
         body: `A closed shift${at} waits for your decision.`,
@@ -173,20 +176,14 @@ export function notificationText(
           .join(' '),
       };
     case 'meter_anomaly':
-      return params.refusal
-        ? {
-            title: 'Closing meter below opening',
-            body: `A shift${at} could not close: a closing meter is below its opening meter.`,
-            detail: params.refusal,
-          }
-        : {
-            title: 'Opening meter does not match',
-            body: `A shift${at} opened with a meter that differs from the last closing.`,
-            detail:
-              params.nozzle && params.meter && params.previousMeter
-                ? `${params.nozzle} opened at ${params.meter}; its last reading was ${params.previousMeter}.`
-                : '',
-          };
+      return {
+        title: 'Opening meter does not match',
+        body: `A shift${at} opened with a meter that differs from the last closing.`,
+        detail:
+          params.nozzle && params.meter && params.previousMeter
+            ? `${params.nozzle} opened at ${params.meter}; its last reading was ${params.previousMeter}.`
+            : '',
+      };
     case 'out_of_service_sale':
       return {
         title: 'Sale on an out-of-service pump',

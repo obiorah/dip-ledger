@@ -183,7 +183,7 @@ const choose = (client: ApiClient, type: string, channel: string, enabled: boole
   client.request('PUT', '/notifications/preferences', { type, channel, enabled });
 
 describe('SHF-14 what a shift raises', () => {
-  it('SHF-14 a closing meter below the opening one is blocked and reported to the approvers', async () => {
+  it('SHF-14 a closing meter below the opening one is blocked and tells nobody', async () => {
     const shiftId = await open();
     const closing = {
       shift_id: shiftId,
@@ -195,19 +195,10 @@ describe('SHF-14 what a shift raises', () => {
       status: 'rejected',
       code: 'METER_WENT_DOWN',
     });
-    expect(await told()).toEqual(['meter_anomaly manager', 'meter_anomaly owner']);
-    // The same mistake again is the same event.
-    await put('shift_closings', 41, closing);
-    expect(await told('meter_anomaly')).toHaveLength(2);
-    expect((await inbox(owner)).items[0]).toMatchObject({
-      title: 'Closing meter below opening',
-      entityType: 'shift',
-      entityId: shiftId,
-      stationId: world.stationId,
-    });
+    expect(await told()).toEqual([]);
   });
 
-  it('SHF-14 an opening meter that differs from the last closing is reported', async () => {
+  it('SHF-14 an opening meter that differs from the last closing is reported to the manager', async () => {
     const opened = await put('shifts', 0, {
       ...opening(world.attendant, '1005', '1000'),
       nozzles: JSON.stringify([
@@ -220,8 +211,8 @@ describe('SHF-14 what a shift raises', () => {
       ]),
     });
     expect(opened).toMatchObject({ status: 'applied' });
-    expect(await told()).toEqual(['meter_anomaly manager', 'meter_anomaly owner']);
-    expect((await inbox(owner)).items[0]!.detail).toBe(
+    expect(await told()).toEqual(['meter_anomaly manager']);
+    expect((await inbox(managerWeb)).items[0]!.detail).toBe(
       'Pump 1 A opened at 1005; its last reading was 1000.00.',
     );
   });
@@ -242,7 +233,7 @@ describe('SHF-14 what a shift raises', () => {
       method: 'cash',
     });
     expect(sale.status).not.toBe('refused');
-    expect(await told()).toEqual(['out_of_service_sale manager', 'out_of_service_sale owner']);
+    expect(await told()).toEqual(['out_of_service_sale manager']);
   });
 
   it('SHF-14 a shift open longer than 16 hours is reported once, by the worker that comes back for it', async () => {
@@ -262,7 +253,7 @@ describe('SHF-14 what a shift raises', () => {
     expect(await told()).toEqual([]);
     await delivery.check(world.tenantId, new Date(hours(16).getTime() + 1000));
     await delivery.check(world.tenantId, hours(17));
-    expect(await told()).toEqual(['long_shift manager', 'long_shift owner']);
+    expect(await told()).toEqual(['long_shift manager']);
   });
 
   it('SHF-14 a device asking for its sync token has the worker look at the open shifts', async () => {
@@ -274,9 +265,13 @@ describe('SHF-14 what a shift raises', () => {
     );
   });
 
-  it('SHF-14 SHF-11 a variance above tier 2 asks the owner to decide and tells the manager', async () => {
+  it('SHF-14 SHF-11 a variance above tier 2 asks the owner to decide and tells both', async () => {
     await close(await open(), 15_000);
-    expect(await told()).toEqual(['approval_requested owner', 'variance_above_tier2 manager']);
+    expect(await told()).toEqual([
+      'approval_requested owner',
+      'variance_above_tier2 manager',
+      'variance_above_tier2 owner',
+    ]);
     const { items, unread } = await inbox(managerWeb);
     expect(unread).toBe(1);
     expect(items[0]).toMatchObject({
@@ -309,22 +304,52 @@ describe('SHF-14 what a shift raises', () => {
       meter += 100;
       await close(shiftId, short, { minute: index * 2 + 1, meter: String(meter) });
     };
-    await work(0, 100);
+    await work(0, 1_100);
     await work(1, 0);
-    await work(2, 100);
-    await work(3, -50);
+    await work(2, 1_100);
+    await work(3, -1_100);
     expect(await told('repeated_shortages')).toEqual([]);
-    await work(4, 100);
+    await work(4, 1_100);
     expect(await told('repeated_shortages')).toEqual(['manager', 'owner']);
     // Four good shifts later the last 7, the third to the ninth, hold two shortages.
     for (const index of [5, 6, 7, 8]) await work(index, 0);
     expect(await told('repeated_shortages')).toHaveLength(2);
-    await work(9, 100);
+    await work(9, 1_100);
     // The fourth to the tenth hold the fifth and the tenth only, so nobody is told again.
     expect(await told('repeated_shortages')).toEqual(['manager', 'owner']);
   });
 
-  it('SHF-12 the attendant hears what was decided on their shift', async () => {
+  it('SHF-14 a shortage tier 1 closes by itself does not count, by the tenant’s own setting', async () => {
+    const three = async (from: number, short: number) => {
+      for (const index of [0, 1, 2]) {
+        const meter = 1000 + (from + index) * 100;
+        const shiftId = await open((from + index) * 2, String(meter));
+        await close(shiftId, short, {
+          minute: (from + index) * 2 + 1,
+          meter: String(meter + 100),
+        });
+      }
+    };
+    await three(0, 1_000);
+    expect(await told()).toEqual([]);
+    const lowered = await rows(
+      'UPDATE tenants SET variance_tier1_kobo = 50000 WHERE id = $1 RETURNING id',
+    );
+    expect(lowered).toHaveLength(1);
+    await three(3, 600);
+    expect(await told('repeated_shortages')).toEqual(['manager', 'owner']);
+  });
+
+  it('SHF-14 the owner hears of a station that has no manager', async () => {
+    await rows('UPDATE memberships SET deactivated_at = now() WHERE id = $1 RETURNING id', [
+      world.manager.membershipId,
+    ]);
+    await open();
+    await delivery.check(world.tenantId, new Date(at(0).getTime() + 17 * 60 * MINUTE));
+    expect(await told()).toEqual(['long_shift owner']);
+  });
+
+  it('SHF-12 NOT-02 the person who asked hears what was decided', async () => {
     const declarationId = await close(await open(), 5_000);
     const decided = await managerWeb.post(`/shifts/approvals/${declarationId}/decision`, {
       decision: 'reject',
@@ -357,15 +382,19 @@ describe('NOT-01 the inbox', () => {
   it('NOT-01 shows a person their own notifications until they read them', async () => {
     await close(await open(), 15_000);
     const before = await inbox(owner);
-    expect(before).toMatchObject({ unread: 1, items: [{ type: 'approval_requested' }] });
-    const id = before.items[0]!.id;
+    expect(before.unread).toBe(2);
+    const { id } = before.items.find(({ type }) => type === 'approval_requested')!;
+    const other = before.items.find((item) => item.id !== id)!.id;
     expect((await owner.post('/notifications/read', { ids: [id] })).status).toBe(204);
     const after = await inbox(owner);
-    expect(after.unread).toBe(0);
-    expect(after.items[0]!.readAt).not.toBeNull();
+    expect(after.unread).toBe(1);
+    const readAt = (inboxNow: NotificationInbox) =>
+      inboxNow.items.find((item) => item.id === id)!.readAt;
+    expect(readAt(after)).not.toBeNull();
     // Reading twice keeps the first time.
     expect((await owner.post('/notifications/read', { ids: [id, id] })).status).toBe(204);
-    expect((await inbox(owner)).items[0]!.readAt).toBe(after.items[0]!.readAt);
+    expect(readAt(await inbox(owner))).toBe(readAt(after));
+    expect((await inbox(owner)).items.find((item) => item.id === other)!.readAt).toBeNull();
     expect((await inbox(managerWeb)).unread).toBe(1);
   });
 
@@ -470,15 +499,16 @@ describe('NOT-01 email', () => {
   it('NOT-01 NOT-05 sends an approval request by email, with the amount and a link', async () => {
     await close(await open(), 15_000);
     await delivery.deliver(world.tenantId);
-    const toOwner = mail.sent.filter(({ to }) => to === world.owner.email);
+    const toOwner = mail.sent.filter(
+      ({ to, subject }) => to === world.owner.email && subject === 'Cash variance to approve',
+    );
     expect(toOwner).toHaveLength(1);
-    expect(toOwner[0]!.subject).toBe('Cash variance to approve');
     expect(toOwner[0]!.text).toContain('₦15,000.00');
     expect(toOwner[0]!.text).toContain(`${process.env.APP_URL}/notifications`);
-    expect((await deliveries()).map(({ status }) => status)).toEqual(Array(4).fill('sent'));
+    expect((await deliveries()).map(({ status }) => status)).toEqual(Array(6).fill('sent'));
     // Running the job again sends nothing twice.
     await delivery.deliver(world.tenantId);
-    expect(mail.sent.filter(({ to }) => to === world.owner.email)).toHaveLength(1);
+    expect(mail.sent).toHaveLength(3);
   });
 
   it('NOT-01 tries an email again, and gives up after five tries; the inbox keeps it', async () => {
@@ -503,7 +533,13 @@ describe('NOT-01 email', () => {
   it('NOT-01 two workers at once send an email once', async () => {
     await close(await open(), 15_000);
     await Promise.all([delivery.deliver(world.tenantId), delivery.deliver(world.tenantId)]);
-    expect(mail.sent.filter(({ to }) => to === world.owner.email)).toHaveLength(1);
+    expect(mail.sent.map(({ to, subject }) => `${to} ${subject}`).sort()).toEqual(
+      [
+        `${world.owner.email} Cash variance to approve`,
+        `${world.owner.email} Large cash variance`,
+        `${world.manager.email} Large cash variance`,
+      ].sort(),
+    );
   });
 
   it('NOT-01 PLT-10 sends nothing more to someone who has left', async () => {
@@ -512,15 +548,11 @@ describe('NOT-01 email', () => {
       world.manager.membershipId,
     ]);
     await delivery.deliver(world.tenantId);
-    expect(mail.sent.map(({ to }) => to)).toEqual([world.owner.email]);
+    expect(mail.sent.map(({ to }) => to)).toEqual([world.owner.email, world.owner.email]);
     // Nor is anyone who has left told of anything new.
-    await put('shift_closings', 51, {
-      shift_id: await open(52, '1100'),
-      nozzles: JSON.stringify([{ nozzle_id: nozzleA, closing_meter: '1' }]),
-      declared_cash_kobo: '0',
-      expected_cash_kobo: '0',
-    });
-    expect(await told('meter_anomaly')).not.toContain('manager');
+    await open(52, '1100');
+    await delivery.check(world.tenantId, new Date(at(52).getTime() + 17 * 60 * MINUTE));
+    expect(await told('long_shift')).toEqual(['owner']);
   });
 
   it('NOT-01 delivers only the tenant’s own', async () => {
@@ -584,7 +616,7 @@ describe('NOT-07 push messages', () => {
   it('NOT-02 push can be turned off for a type, approvals too', async () => {
     await turnOn(owner, browser('owner'));
     expect((await choose(owner, 'approval_requested', 'push', false)).status).toBe(204);
-    await close(await open(), 15_000);
+    await close(await open(), 5_000);
     expect(await pushed()).toEqual([]);
   });
 
@@ -723,44 +755,46 @@ describe('NOT-02 preferences', () => {
     )!.channels;
 
   it('NOT-02 each type starts with its defaults, and a choice is the person’s own', async () => {
-    expect(await choicesOf(owner, 'long_shift')).toEqual([
-      { channel: 'in_app', enabled: true, locked: false },
-      { channel: 'push', enabled: false, locked: false },
-      { channel: 'email', enabled: false, locked: false },
-    ]);
-    expect((await choose(owner, 'long_shift', 'email', true)).status).toBe(204);
-    expect((await choose(owner, 'long_shift', 'in_app', false)).status).toBe(204);
-    expect(await choicesOf(owner, 'long_shift')).toEqual([
-      { channel: 'in_app', enabled: false, locked: false },
-      { channel: 'push', enabled: false, locked: false },
-      { channel: 'email', enabled: true, locked: false },
-    ]);
-    expect((await choicesOf(managerWeb, 'long_shift'))[0]!.enabled).toBe(true);
+    const channels = (push: boolean, email: boolean) => [
+      { channel: 'in_app', enabled: true, locked: true },
+      { channel: 'push', enabled: push, locked: false },
+      { channel: 'email', enabled: email, locked: false },
+    ];
+    expect(await choicesOf(managerWeb, 'long_shift')).toEqual(channels(true, false));
+    expect((await choose(managerWeb, 'long_shift', 'email', true)).status).toBe(204);
+    expect((await choose(managerWeb, 'long_shift', 'push', false)).status).toBe(204);
+    expect(await choicesOf(managerWeb, 'long_shift')).toEqual(channels(false, true));
+    expect(await choicesOf(owner, 'long_shift')).toEqual(channels(true, false));
 
     await open();
     await delivery.check(world.tenantId, new Date(at(0).getTime() + 17 * 60 * MINUTE));
     expect(mail.sent.map(({ to, subject }) => [to, subject])).toEqual([
-      [world.owner.email, 'Shift open over 16 hours'],
+      [world.manager.email, 'Shift open over 16 hours'],
     ]);
-    expect(await inbox(owner)).toEqual({ unread: 0, items: [] });
     expect((await inbox(managerWeb)).unread).toBe(1);
   });
 
-  it('NOT-02 a type turned off everywhere reaches its other people only', async () => {
-    await choose(managerWeb, 'variance_above_tier2', 'in_app', false);
-    await choose(managerWeb, 'variance_above_tier2', 'email', false);
+  it('NOT-02 the inbox is always on, also for a person who once turned it off', async () => {
+    const refused = await choose(managerWeb, 'variance_above_tier2', 'in_app', false);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: 'CHANNEL_LOCKED' });
+    await rows(
+      `INSERT INTO notification_preferences (tenant_id, user_id, type, channel, enabled)
+       VALUES ($1, $2, 'variance_above_tier2', 'in_app', false) RETURNING type`,
+      [world.tenantId, world.manager.userId],
+    );
     await close(await open(), 15_000);
-    expect(await told()).toEqual(['approval_requested owner']);
+    expect((await inbox(managerWeb)).unread).toBe(1);
   });
 
   it('NOT-02 emails about approvals can’t be turned off', async () => {
     const refused = await choose(owner, 'approval_requested', 'email', false);
     expect(refused.status).toBe(400);
     expect(await refused.json()).toMatchObject({ code: 'CHANNEL_LOCKED' });
-    expect((await choose(owner, 'approval_requested', 'in_app', false)).status).toBe(204);
+    expect((await choose(owner, 'approval_requested', 'push', false)).status).toBe(204);
     expect(await choicesOf(owner, 'approval_requested')).toEqual([
-      { channel: 'in_app', enabled: false, locked: false },
-      { channel: 'push', enabled: true, locked: false },
+      { channel: 'in_app', enabled: true, locked: true },
+      { channel: 'push', enabled: false, locked: false },
       { channel: 'email', enabled: true, locked: true },
     ]);
   });

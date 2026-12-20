@@ -9,6 +9,7 @@ import { formatLagos } from './NeedsAttentionScreen';
 export type InboxTarget = 'variance' | 'shifts';
 
 export function targetOf(item: InboxItem, mayDecide: boolean): InboxTarget | null {
+  if (item.held) return null;
   if (item.type === 'approval_decided') return 'shifts';
   const asksDecision = item.type === 'approval_requested' || item.type === 'variance_above_tier2';
   return asksDecision && mayDecide ? 'variance' : null;

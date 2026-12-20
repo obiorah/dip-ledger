@@ -31,6 +31,7 @@ import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { namesOf } from '../forecourt/shifts/shift-records.js';
 import { hasUsedDevice, rolesAt } from '../staff/staff-access.js';
 import { appUpdateRequired, minimumAppVersionNow } from './app-version.js';
 import {
@@ -116,13 +117,15 @@ export class SyncUploadService {
     };
 
     const results: SyncUploadResult[] = [];
+    const told = new Set<string>();
     for (const entry of input.entries) {
       // One transaction per change: a committed change stays committed if a later one fails, and
       // the device's retry sees it as a duplicate.
       const outcome = await this.db.withTenant(scope, async (tx) => {
-        if (!(await this.claim(tx, uploader, entry, false)))
-          return { status: 'duplicate' } as const;
+        const uploadId = await this.claim(tx, uploader, entry, false);
+        if (!uploadId) return { status: 'duplicate' } as const;
         const result = await this.apply(tx, uploader, entry, features);
+        if (result.status === 'held') await this.askToDecide(tx, uploader, entry, uploadId, told);
         if (result.status !== 'applied' || result.code)
           await this.settle(tx, uploader, entry, result);
         return result;
@@ -150,6 +153,7 @@ export class SyncUploadService {
   ): Promise<SyncUploadResponse> {
     const context = { tenantId: device.tenantId, deviceId: device.deviceId, userId: null };
     const results: SyncUploadResult[] = [];
+    const told = new Set<string>();
     for (const entry of input.entries) {
       const outcome = await this.db.withTenant(
         { tenantId: device.tenantId, userId: null },
@@ -170,13 +174,15 @@ export class SyncUploadService {
                 code: DEVICE_REVOKED,
                 reason: 'Made after this device was removed',
               };
-          if (!(await this.claim(tx, context, entry, true, result)))
-            return { status: 'duplicate' } as const;
+          const uploadId = await this.claim(tx, context, entry, true, result);
+          if (!uploadId) return { status: 'duplicate' } as const;
+          if (madeBefore) await this.askToDecide(tx, device, entry, uploadId, told);
           return result;
         },
       );
       results.push({ opId: entry.opId, ...outcome });
     }
+    this.notifications.announce(device.tenantId);
     return { results, deviceRevoked: true };
   }
 
@@ -293,7 +299,6 @@ export class SyncUploadService {
       return flag ?? { status: 'applied' };
     } catch (error) {
       if (error instanceof SyncRejection) {
-        await handler.refused?.(tx, entry, context, error);
         return { status: 'rejected', code: error.code, reason: error.reason };
       }
       throw error;
@@ -344,7 +349,35 @@ export class SyncUploadService {
   }
 
   /**
-   * DEV-05: journals the change, or returns false when this device already uploaded this opId, or
+   * DEV-09, NOT-02: asks those who may decide on a held change, never the person who made it unless
+   * nobody else may. One upload asks once per creator, however many of their records it holds.
+   */
+  private async askToDecide(
+    tx: TenantTx,
+    { tenantId, stationId }: Pick<Origin, 'tenantId' | 'stationId'>,
+    { createdBy }: SyncUploadEntry,
+    uploadId: string,
+    told: Set<string>,
+  ): Promise<void> {
+    if (told.has(createdBy)) return;
+    told.add(createdBy);
+    const holders = await this.notifications.holders(tx, 'sync.attention.decide', stationId);
+    const others = holders.filter((userId) => userId !== createdBy);
+    const person = (await namesOf(tx, [createdBy]))(createdBy);
+    await this.notifications.raise(tx, {
+      tenantId,
+      stationId,
+      type: 'approval_requested',
+      entityType: 'sync_upload',
+      entityId: uploadId,
+      dedupeKey: `held:${uploadId}`,
+      params: { held: true, ...(person ? { person } : {}) },
+      to: others.length > 0 ? others : holders,
+    });
+  }
+
+  /**
+   * DEV-05: journals the change and returns its journal id, or null when this device already uploaded this opId, or
    * when this record was already created (a PUT of its id applied or held: sync_uploads_record_put_key).
    * The unique keys make a concurrent re-upload wait for the first and then see it.
    */
@@ -354,7 +387,7 @@ export class SyncUploadService {
     entry: SyncUploadEntry,
     fromRevokedDevice: boolean,
     outcome: Outcome = { status: 'applied' },
-  ): Promise<boolean> {
+  ): Promise<string | null> {
     const inserted = await tx
       .insert(syncUploads)
       .values({
@@ -375,7 +408,7 @@ export class SyncUploadService {
       })
       .onConflictDoNothing()
       .returning({ id: syncUploads.id });
-    return inserted.length > 0;
+    return inserted[0]?.id ?? null;
   }
 
   /** Records a refusal, a hold or a flag on the change's journal row, in the same transaction. */

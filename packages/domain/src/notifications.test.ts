@@ -7,39 +7,38 @@ import {
 } from './notifications.js';
 
 describe('notifications', () => {
-  it('NOT-02 a type keeps its default channels until the person chooses', () => {
-    expect(channelsFor('meter_anomaly', [])).toEqual(['in_app']);
+  it('NOT-02 a type keeps its default channels until the person chooses, and the inbox is always on', () => {
+    expect(channelsFor('meter_anomaly', [])).toEqual(['in_app', 'push']);
     expect(
       channelsFor('meter_anomaly', [
         { type: 'meter_anomaly', channel: 'in_app', enabled: false },
+        { type: 'meter_anomaly', channel: 'push', enabled: false },
         { type: 'meter_anomaly', channel: 'email', enabled: true },
         { type: 'long_shift', channel: 'email', enabled: false },
       ]),
-    ).toEqual(['email']);
+    ).toEqual(['in_app', 'email']);
   });
 
-  it('NOT-02 approvals can not be turned off for email', () => {
+  it('NOT-02 email can not be turned off for an approval to give; everything else but the inbox can', () => {
     const off = (type: string) => [
       { type, channel: 'email', enabled: false },
       { type, channel: 'in_app', enabled: false },
       { type, channel: 'push', enabled: false },
     ];
-    expect(channelsFor('approval_requested', off('approval_requested'))).toEqual(['email']);
-    expect(channelsFor('approval_decided', off('approval_decided'))).toEqual(['email']);
-    expect(channelsFor('variance_above_tier2', off('variance_above_tier2'))).toEqual([]);
+    for (const type of NOTIFICATION_TYPES)
+      expect(channelsFor(type, off(type)), type).toEqual(
+        type === 'approval_requested' ? ['in_app', 'email'] : ['in_app'],
+      );
   });
 
-  it('NOT-01 NOT-02 approvals and large variances are pushed too, until the person turns that off', () => {
-    expect(NOTIFICATION_TYPES.filter((type) => channelsFor(type, []).includes('push'))).toEqual([
+  it('NOT-02 SHF-14 push starts on for every type, email for approvals and large variances', () => {
+    expect(NOTIFICATION_TYPES.filter((type) => !channelsFor(type, []).includes('push'))).toEqual(
+      [],
+    );
+    expect(NOTIFICATION_TYPES.filter((type) => channelsFor(type, []).includes('email'))).toEqual([
       'approval_requested',
-      'approval_decided',
       'variance_above_tier2',
     ]);
-    expect(
-      channelsFor('approval_requested', [
-        { type: 'approval_requested', channel: 'push', enabled: false },
-      ]),
-    ).toEqual(['in_app', 'email']);
   });
 
   it('NOT-05 the title and body hold no amounts and no names; the detail does', () => {
@@ -70,11 +69,16 @@ describe('notifications', () => {
     );
   });
 
-  it('SHF-14 a closing refused for its meter says why', () => {
-    const text = notificationText('meter_anomaly', {
-      refusal: 'The closing meter of Pump 1 A is below its opening meter.',
+  it('NOT-02 DEV-09 a held record says it is one', () => {
+    const text = notificationText('approval_requested', {
+      station: 'Ikeja',
+      person: 'Musa Ibrahim',
+      held: true,
     });
-    expect(text.title).toBe('Closing meter below opening');
-    expect(text.detail).toContain('Pump 1 A');
+    expect(text).toEqual({
+      title: 'Held record to approve',
+      body: 'A record from a device at Ikeja waits for your decision.',
+      detail: 'Musa Ibrahim made it.',
+    });
   });
 });
