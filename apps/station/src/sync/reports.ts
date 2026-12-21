@@ -38,6 +38,8 @@ export interface ReportNozzle {
 export interface ReportState {
   shiftId: string;
   attendantName: string | null;
+  /** SHF-15: the worker's role at this station when the shift opened, such as `station_manager`. */
+  attendantRole: string | null;
   status: 'pending_approval' | 'closed' | 'reopened';
   /** SHF-17: above 1 when an owner has corrected it. */
   version: number;
@@ -125,6 +127,7 @@ export function reportStates(
         {
           shiftId: shift.id,
           attendantName: shift.attendantName,
+          attendantRole: shift.attendantRole,
           status: shift.status,
           tradingDay: shift.tradingDay ?? tradingDayOf(shift.openedAt, station.tradingDayStart),
           openedAt: shift.openedAt,

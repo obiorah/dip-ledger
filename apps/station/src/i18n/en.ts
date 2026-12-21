@@ -70,6 +70,14 @@ export const en = {
   'report.title': 'Shift report',
   'report.times': '{from} to {to}',
   'report.tradingDay': 'trading day {day}',
+  'report.worker': '{name}, {role}',
+
+  'role.owner': 'Owner',
+  'role.station_manager': 'Station manager',
+  'role.pump_attendant': 'Pump attendant',
+  'role.mart_cashier': 'Mart cashier',
+  'role.storekeeper': 'Storekeeper',
+  'role.accountant': 'Accountant',
   'report.waiting': 'The cash difference is waiting for approval.',
   'report.reopened':
     'This shift was reopened and is being corrected in the back office. These figures will change.',

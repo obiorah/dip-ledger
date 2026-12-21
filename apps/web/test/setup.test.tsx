@@ -347,15 +347,28 @@ describe('prices', () => {
     endsAt: null,
   });
 
-  it('SET-10 lists scheduled prices, with Cancel for someone who sets prices', () => {
+  it('SET-10 lists scheduled prices, with Cancel for someone who sets prices, and a manager for their own station', () => {
     const prices = [...current.prices, later('f-1', null), later('f-2', 's-1')];
     const html = renderToStaticMarkup(
       <ScheduledPrices current={{ ...current, prices }} onCancel={nothing} />,
     );
     expect(html.match(/₦990.00 from 21 Dec 2026, 06:00/g)).toHaveLength(2);
     expect(html.match(/Cancel</g)).toHaveLength(2);
-    const reader = renderToStaticMarkup(
+    // ADR 0007, item 11: the manager of Ikeja (s-1) cancels Ikeja's scheduled price, not the company's.
+    const manager = renderToStaticMarkup(
       <ScheduledPrices current={{ ...current, maySet: false, prices }} onCancel={nothing} />,
+    );
+    expect(manager.match(/Cancel</g)).toHaveLength(1);
+    const reader = renderToStaticMarkup(
+      <ScheduledPrices
+        current={{
+          ...current,
+          maySet: false,
+          stations: current.stations.map((one) => ({ ...one, mayReturnToCompanyPrice: false })),
+          prices,
+        }}
+        onCancel={nothing}
+      />,
     );
     expect(reader).toContain('₦990.00');
     expect(reader).not.toContain('Cancel<');

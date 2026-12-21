@@ -5,6 +5,7 @@ import { Button, Choices, colors, Screen, styles } from '../ui';
 import { CardTerminals, cardText } from './CardTerminals';
 import { varianceText } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
+import { workerText } from './ShiftReportScreen';
 
 const STATE_TEXT = {
   closed: 'reports.closed',
@@ -58,7 +59,7 @@ export function ShiftReportsScreen({
         return (
           <View key={report.shiftId} style={{ gap: 6 }}>
             <Text style={styles.label}>
-              {report.attendantName ? `${report.attendantName} · ` : ''}
+              {workerText(report) ? `${workerText(report)} · ` : ''}
               {names}
             </Text>
             <Text style={styles.note}>

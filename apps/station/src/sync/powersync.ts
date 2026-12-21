@@ -227,6 +227,9 @@ const shifts = new Table(
     tenant_id: column.text,
     station_id: column.text,
     attendant_id: column.text,
+    /** SHF-15: set by the server; empty until the shift has synced. */
+    attendant_name: column.text,
+    attendant_role: column.text,
     mode: column.text,
     status: column.text,
     opened_at: column.text,
@@ -750,7 +753,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         ORDER BY p.name, n.name`,
     );
     const shiftRows = await db.getAll<ShiftRow>(
-      'SELECT id, attendant_id, mode, status, opened_at, trading_day, nozzles FROM shifts',
+      'SELECT id, attendant_id, attendant_name, attendant_role, mode, status, opened_at, trading_day, nozzles FROM shifts',
     );
     const shiftLinks = await db.getAll<ShiftNozzleLink>(
       'SELECT shift_id, nozzle_id, opening_meter FROM shift_nozzles',

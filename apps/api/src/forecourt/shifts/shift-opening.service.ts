@@ -15,7 +15,13 @@ import {
   terminalTotals,
   type TenantTx,
 } from '@dip-ledger/db';
-import { effectiveGrant, meterReadingToMl, priceInForce } from '@dip-ledger/domain';
+import {
+  effectiveGrant,
+  meterReadingToMl,
+  priceInForce,
+  ROLE_KEYS,
+  type RoleAssignment,
+} from '@dip-ledger/domain';
 import { shiftOpening } from '@dip-ledger/contracts';
 import { AuditService } from '../../audit/audit.service.js';
 import { ShiftAlertsService } from '../../notifications/shift-alerts.service.js';
@@ -26,7 +32,7 @@ import {
   SyncRejection,
   type SyncContext,
 } from '../../sync/sync-handlers.js';
-import { newRecord, pricesAt, tradingDayAt } from './shift-records.js';
+import { namesOf, newRecord, pricesAt, tradingDayAt } from './shift-records.js';
 
 type Opening = (typeof shiftOpening)['_output'];
 
@@ -49,7 +55,7 @@ export class ShiftOpeningService implements OnModuleInit {
   }
 
   private async open(tx: TenantTx, id: string, input: Opening, context: SyncContext) {
-    await this.checkAttendant(tx, input.attendant_id, context);
+    const roles = await this.checkAttendant(tx, input.attendant_id, context);
     const chosen = await this.freeNozzles(
       tx,
       input.nozzles.map((nozzle) => nozzle.nozzle_id),
@@ -80,6 +86,7 @@ export class ShiftOpeningService implements OnModuleInit {
       };
     });
     const tradingDay = await tradingDayAt(tx, context.deviceAt);
+    const nameOf = await namesOf(tx, [input.attendant_id]);
     const [shift] = await tx
       .insert(shifts)
       .values({
@@ -87,6 +94,8 @@ export class ShiftOpeningService implements OnModuleInit {
         tenantId: context.tenantId,
         stationId: context.stationId,
         attendantId: input.attendant_id,
+        attendantName: nameOf(input.attendant_id),
+        attendantRole: roleHere(roles, context.stationId),
         mode: input.mode,
         openedAt: context.deviceAt,
         tradingDay,
@@ -161,9 +170,13 @@ export class ShiftOpeningService implements OnModuleInit {
   }
 
   /** SHF-01, ROLE-02: attendants open their own shifts; a manager opens one for anyone who sells here. */
-  private async checkAttendant(tx: TenantTx, attendantId: string, context: SyncContext) {
+  private async checkAttendant(
+    tx: TenantTx,
+    attendantId: string,
+    context: SyncContext,
+  ): Promise<readonly RoleAssignment[]> {
     const grant = effectiveGrant(context.assignments, 'shift.open', context.stationId);
-    if (attendantId === context.userId) return;
+    if (attendantId === context.userId) return context.assignments;
     if (grant?.scope === 'own')
       throw new SyncRejection('PERMISSION_DENIED', 'You can only open a shift for yourself.');
     const roles = await rolesAt(tx, attendantId, context.deviceAt);
@@ -172,6 +185,7 @@ export class ShiftOpeningService implements OnModuleInit {
         'NOT_AN_ATTENDANT',
         'This person does not sell fuel at this station.',
       );
+    return roles.then;
   }
 
   /** BR-SHF-01, SET-06: the nozzles, locked; refused when one is gone, out of service or in a shift. */
@@ -242,3 +256,16 @@ export class ShiftOpeningService implements OnModuleInit {
 }
 
 const sameMeter = (a: string, b: string) => meterReadingToMl(a) === meterReadingToMl(b);
+
+/**
+ * SHF-15 (ADR 0007 item 12): the role the shift's report shows beside the worker's name: the first of
+ * owner, station manager, pump attendant, ... that they held at this station when the shift opened.
+ */
+function roleHere(roles: readonly RoleAssignment[], stationId: string): string | null {
+  const here = new Set(
+    roles
+      .filter((role) => role.stationId === null || role.stationId === stationId)
+      .map((r) => r.role),
+  );
+  return ROLE_KEYS.find((key) => here.has(key)) ?? null;
+}
