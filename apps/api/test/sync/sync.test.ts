@@ -870,6 +870,35 @@ describe('deciding held uploads (DEV-09, DEV-02, DEV-03)', () => {
     ]);
   });
 
+  const asked = (world: World) =>
+    withClient(adminUrl, async (admin) => {
+      const { rows } = await admin.query<{ user_id: string; entity_id: string }>(
+        `SELECT user_id, entity_id FROM notifications
+         WHERE tenant_id = $1 AND type = 'approval_requested' AND entity_type = 'sync_upload'`,
+        [world.tenantId],
+      );
+      return rows;
+    });
+
+  it('NOT-02 DEV-09 a held record asks the station’s managers and the owner to decide', async () => {
+    const { world, change, device, id } = await heldChange('held-asks');
+    const both = [world.manager.userId, world.owner.userId].sort();
+    expect((await asked(world)).map((row) => row.user_id).sort()).toEqual(both);
+    expect((await asked(world)).map((row) => row.entity_id)).toEqual([id, id]);
+    // Sent again it is the same record.
+    await upload(device, [change]);
+    expect(await asked(world)).toHaveLength(2);
+  });
+
+  it('NOT-02 ROLE-03 a removed device’s records ask once per upload, and not the person who made them', async () => {
+    const world = await createWorld(adminUrl, { label: 'held-asks-revoked' });
+    await deviceClient(baseUrl, world, world.manager);
+    const own = () => entry(world, { createdAt: hourAgo(), createdBy: world.manager.userId });
+    await revoke(world);
+    await credentialClient(world).post('/sync/upload', { entries: [own(), own(), own()] });
+    expect((await asked(world)).map((row) => row.user_id)).toEqual([world.owner.userId]);
+  });
+
   it('DEV-09 never applies a held record the manager refuses, and gives the device the reason', async () => {
     const { world, change, device, web, id } = await heldChange('held-refuse');
     expect((await web.post(`/sync/attention/${id}/refuse`, {})).status).toBe(400);

@@ -150,6 +150,21 @@ export class NotificationsService {
 
   /** The active staff who hold a permission at a station. */
   async holders(tx: TenantTx, permission: Permission, stationId: string): Promise<string[]> {
+    return [...(await this.staff(tx))]
+      .filter(([, assignments]) => effectiveGrant(assignments, permission, stationId))
+      .map(([userId]) => userId);
+  }
+
+  /** The active managers of a station. */
+  async managers(tx: TenantTx, stationId: string): Promise<string[]> {
+    return [...(await this.staff(tx))]
+      .filter(([, assignments]) =>
+        assignments.some((each) => each.role === 'station_manager' && each.stationId === stationId),
+      )
+      .map(([userId]) => userId);
+  }
+
+  private async staff(tx: TenantTx): Promise<Map<string, RoleAssignment[]>> {
     const rows = await tx
       .select({
         userId: memberships.userId,
@@ -162,9 +177,7 @@ export class NotificationsService {
     const byPerson = new Map<string, RoleAssignment[]>();
     for (const { userId, ...assignment } of rows)
       byPerson.set(userId, [...(byPerson.get(userId) ?? []), assignment as RoleAssignment]);
-    return [...byPerson]
-      .filter(([, assignments]) => effectiveGrant(assignments, permission, stationId))
-      .map(([userId]) => userId);
+    return byPerson;
   }
 
   /** After a commit that may have raised something: has the worker send it. */
@@ -301,7 +314,7 @@ export class NotificationsService {
     if (!input.enabled && channelLocked(type, channel))
       throw new BadRequestException({
         code: 'CHANNEL_LOCKED',
-        message: 'Emails about approvals can’t be turned off',
+        message: 'The inbox and emails about approvals can’t be turned off',
       });
     const set = { enabled: input.enabled, updatedAt: new Date() };
     await this.db.withTenant(tenantContext(auth), (tx) =>
