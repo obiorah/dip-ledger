@@ -34,7 +34,7 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 /**
  * BR-SHF-03, SHF-06, NFR-22 (ADR 0007, item 3): every fixed reason list ends with "other", and "other"
- * needs a typed reason. TODO(PRD-GAP): Obiorah to confirm the wording of both lists with the pilot stations.
+ * needs a typed reason. ADR 0008 item 2 settles the lists; the wording is confirmed with the pilot stations.
  */
 export const OTHER_NEEDS_NOTE = 'Type the reason when you choose Other';
 const otherHasNote = (entry: { reason?: string | null; note: string | null }) =>
@@ -153,8 +153,8 @@ export const pumpTestUpload = z.union([
       dispensed_milli: positive,
       returned_milli: amount,
       // SHF-08 (ADR 0007 item 7): the witness is a member of staff of the station, not the recorder, named
-      // by staff number; the server finds their name. TODO(PRD-GAP): Obiorah to say whether a regulator's
-      // inspection, witnessed by someone who is not staff, needs support.
+      // by staff number; the server finds their name. A regulator cannot witness: their visit is a
+      // station inspection event (ADR 0008 item 4, P1.4).
       witness_staff_number: z.string().trim().min(1, 'Say who saw the test').max(20),
     })
     .refine((test) => test.returned_milli <= test.dispensed_milli, {
