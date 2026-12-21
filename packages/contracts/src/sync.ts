@@ -148,6 +148,9 @@ export const syncUploadResponse = z.object({
 });
 export type SyncUploadResponse = z.infer<typeof syncUploadResponse>;
 
+/** SHF-03 (ADR 0007 item 4): the code of a sale applied at the price in force, not the device's. */
+export const PRICE_CORRECTED = 'PRICE_CORRECTED';
+
 /**
  * DEV-09 (CTO decision, 18 Dec 2026): an uploaded change the server held or refused, listed under
  * "Needs attention" on the web back office for the station's managers. Fed by the upload journal.
@@ -160,7 +163,11 @@ export const syncAttentionItem = z.object({
   stationName: z.string(),
   table: z.string(),
   recordId: z.string(),
-  status: z.enum(['held', 'rejected']),
+  /**
+   * Held or refused, or applied with a note managers should see: SHF-03 "price corrected" (ADR 0007
+   * item 4), a sale made at another price than the one in force at its time.
+   */
+  status: z.enum(['held', 'rejected', 'applied']),
   code: z.string().nullable(),
   reason: z.string().nullable(),
   /** Who made it on the device, and their name when they are a member. */

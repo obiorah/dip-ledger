@@ -13,11 +13,12 @@ import {
 import {
   ATTENDANT_VOID_MS,
   effectiveGrant,
+  formatNaira,
   lineAmountKobo,
   priceInForce,
   quantityForAmount,
 } from '@dip-ledger/domain';
-import { fuelSaleUpload, fuelSaleVoidUpload } from '@dip-ledger/contracts';
+import { fuelSaleUpload, fuelSaleVoidUpload, PRICE_CORRECTED } from '@dip-ledger/contracts';
 import { AuditService } from '../../audit/audit.service.js';
 import { ShiftAlertsService } from '../../notifications/shift-alerts.service.js';
 import { hasUsedDevice, rolesAt } from '../../staff/staff-access.js';
@@ -26,6 +27,7 @@ import {
   SyncHandlerRegistry,
   SyncRejection,
   type SyncContext,
+  type SyncFlag,
 } from '../../sync/sync-handlers.js';
 import { newRecord, pricesAt, tradingDayAt } from './shift-records.js';
 
@@ -56,7 +58,12 @@ export class FuelSalesService implements OnModuleInit {
     });
   }
 
-  private async record(tx: TenantTx, id: string, input: Sale, context: SyncContext) {
+  private async record(
+    tx: TenantTx,
+    id: string,
+    input: Sale,
+    context: SyncContext,
+  ): Promise<SyncFlag | undefined> {
     const [at] = await tx
       .select({
         attendantId: shifts.attendantId,
@@ -92,9 +99,10 @@ export class FuelSalesService implements OnModuleInit {
         'INVALID_RECORD',
         'The litres and the amount do not match the price.',
       );
-    // The sale is kept as the customer was charged. A device that was offline through a price change
-    // charged the old price, and the difference stays visible beside it.
-    // TODO(PRD-GAP): SHF-03 doesn't say what happens to a sale made at an out-of-date price.
+    // SHF-03 (ADR 0007 item 4): a sale at an out-of-date price is never refused or dropped. It keeps the
+    // device's price and amount, as the customer was charged, with the price in force at its time beside
+    // them; the sale is valued at that price, and marked "price corrected" for the managers. Expected sales
+    // value still comes from the meters (BR-SHF-05).
     const inForce = await this.priceAt(tx, at.productId, context);
     const outOfService = at.outOfServiceAt !== null && at.outOfServiceAt <= context.deviceAt;
     await tx.insert(fuelSales).values({
@@ -125,6 +133,7 @@ export class FuelSalesService implements OnModuleInit {
         shiftId: input.shift_id,
         nozzleId: input.nozzle_id,
       });
+    return priceCorrected(input, inForce);
   }
 
   private async void(tx: TenantTx, id: string, input: Void, context: SyncContext) {
@@ -227,4 +236,16 @@ function assertOwnShift(attendantId: string, context: SyncContext) {
 function isManager(assignments: SyncContext['assignments'], stationId: string): boolean {
   const scope = effectiveGrant(assignments, 'fuel.sale.record', stationId)?.scope;
   return scope === 'station' || scope === 'company';
+}
+
+/** SHF-03 (ADR 0007 item 4): the note on a sale made at another price than the one in force at its time. */
+function priceCorrected(sale: Sale, inForce: bigint | null): SyncFlag | undefined {
+  if (inForce === null || inForce === sale.unit_price_kobo) return undefined;
+  const value = lineAmountKobo(sale.quantity_milli, inForce);
+  return {
+    code: PRICE_CORRECTED,
+    reason:
+      `Price corrected: sold at ₦${formatNaira(sale.unit_price_kobo)}, but ₦${formatNaira(inForce)} was in ` +
+      `force then. The sale is valued at ₦${formatNaira(value)}; the customer paid ₦${formatNaira(sale.amount_kobo)}.`,
+  };
 }

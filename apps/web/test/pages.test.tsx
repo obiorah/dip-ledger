@@ -269,6 +269,27 @@ describe('needs attention (DEV-09)', () => {
     expect(looking).not.toContain('<button');
   });
 
+  it('SHF-03 shows a price-corrected sale to the manager, with both prices and no decision to make (ADR 0007)', () => {
+    const html = renderToStaticMarkup(
+      <AttentionTable
+        items={[
+          {
+            ...base,
+            table: 'fuel_sales',
+            status: 'applied',
+            code: 'PRICE_CORRECTED',
+            reason: 'Price corrected: sold at ₦950.00, but ₦960.00 was in force then.',
+          },
+        ]}
+        mayDecide={() => true}
+        onDecide={nothing}
+      />,
+    );
+    expect(html).toContain('Price corrected</td>');
+    expect(html).toContain('sold at ₦950.00, but ₦960.00 was in force then');
+    expect(html).not.toContain('<button');
+  });
+
   it('DEV-09 needs a reason to refuse, not to approve', () => {
     const html = (decision: 'approve' | 'refuse') =>
       renderToStaticMarkup(
