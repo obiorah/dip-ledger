@@ -7,36 +7,50 @@ import {
   Text,
   TextInput,
   View,
+  type StyleProp,
   type TextInputProps,
+  type ViewStyle,
 } from 'react-native';
-import { body, heading } from './type';
+import { color, radius, touchTarget } from '@dip-ledger/ui';
+import { body, figures, heading } from './type';
 
 // Small building blocks for the station screens: large touch targets for use at the pump.
+// NFR-16: every colour comes from the brand tokens (packages/ui, docs/brand/tokens.json). Text is ink
+// or slate on white, at 7:1 or more for sunlight; amber is a fill, never text on white.
 
 export const colors = {
-  ink: '#14213D',
-  muted: '#5C677D',
-  line: '#D5DBE5',
-  surface: '#F5F7FA',
-  primary: '#0B6E4F',
-  danger: '#B42318',
-  white: '#FFFFFF',
-};
+  ink: color.ink,
+  slate: color.slate,
+  line: color.line,
+  white: color.surface,
+  amber: color.amber,
+  /** Amber's colour when it has to be text on white or paper. */
+  amberText: color['amber-text'],
+  amberTint: color['amber-tint'],
+  over: color['status-over'],
+  short: color['status-short'],
+  balanced: color['status-balanced'],
+  balancedTint: color['balanced-tint'],
+} as const;
 
 export function Screen({
   title,
   subtitle,
   scroll = false,
+  header,
   children,
 }: {
   title: string;
   subtitle?: string;
   /** Scroll the whole screen, for forms taller than a small phone (the PIN pad screens). */
   scroll?: boolean;
+  /** Shown above the title, such as the logo on the sign-in screen. */
+  header?: ReactNode;
   children: ReactNode;
 }) {
   const content = (
     <>
+      {header}
       <Text accessibilityRole="header" style={styles.title}>
         {title}
       </Text>
@@ -56,11 +70,64 @@ export function Screen({
   );
 }
 
-export function Field({ label, ...input }: { label: string } & TextInputProps) {
+/** A white card with a `line` border: one item in a list, or a group of figures. */
+export function Card({
+  children,
+  style,
+  label,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  /** Read as one item by a screen reader, with this label. */
+  label?: string;
+}) {
+  return (
+    <View accessible={label !== undefined} accessibilityLabel={label} style={[styles.card, style]}>
+      {children}
+    </View>
+  );
+}
+
+/**
+ * NFR-16: a label with its ₦ amount, litres or meter reading, the figure right-aligned in IBM Plex
+ * Mono so the column lines up.
+ */
+export function FigureRow({
+  label,
+  value,
+  strong = false,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+}) {
+  return (
+    <View accessible style={styles.figureRow}>
+      <Text style={[styles.note, styles.figureLabel]}>{label}</Text>
+      <Text style={strong ? styles.figureStrong : styles.figure}>{value}</Text>
+    </View>
+  );
+}
+
+export function Field({
+  label,
+  numeric,
+  ...input
+}: {
+  label: string;
+  /** A ₦ amount, litres or a meter reading, typed in IBM Plex Mono: any decimal-pad field by default. */
+  numeric?: boolean;
+} & TextInputProps) {
+  const figure = numeric ?? input.keyboardType === 'decimal-pad';
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput accessibilityLabel={label} style={styles.input} {...input} />
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor={colors.slate}
+        style={[styles.input, figure && styles.inputFigures]}
+        {...input}
+      />
     </View>
   );
 }
@@ -76,9 +143,19 @@ export const PRIVATE_FIELD_PROPS = {
   textContentType: 'none',
 } as const satisfies TextInputProps;
 
-export function PrivateField(props: { label: string } & TextInputProps) {
+export function PrivateField(props: { label: string; numeric?: boolean } & TextInputProps) {
   return <Field {...props} {...PRIVATE_FIELD_PROPS} />;
 }
+
+/**
+ * NFR-16 buttons:
+ * - primary: amber with ink text, 56 dp; at most one on a screen.
+ * - secondary: white with a 2 dp ink outline.
+ * - destructive: `status-over` with white text, always with a word, never an icon alone.
+ * - text: a plain ink link-like button, 48 dp, for small actions such as "Lock now".
+ * Disabled is `line` with `slate` text (5.1:1), and says so to a screen reader.
+ */
+export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'text';
 
 export function Button({
   title,
@@ -86,32 +163,35 @@ export function Button({
   busy = false,
   disabled = false,
   variant = 'primary',
+  hint,
 }: {
   title: string;
   onPress: () => void;
   busy?: boolean;
   disabled?: boolean;
-  variant?: 'primary' | 'secondary';
+  variant?: ButtonVariant;
+  hint?: string;
 }) {
   const off = disabled || busy;
+  const look = BUTTON[variant];
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityHint={hint}
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         styles.button,
-        variant === 'secondary' ? styles.secondary : styles.primary,
-        off && styles.off,
+        look.box,
+        off && variant !== 'text' && styles.off,
+        pressed && !off && styles.pressed,
       ]}
     >
       {busy ? (
-        <ActivityIndicator color={variant === 'secondary' ? colors.primary : colors.white} />
+        <ActivityIndicator color={look.spinner} />
       ) : (
-        <Text style={variant === 'secondary' ? styles.secondaryText : styles.primaryText}>
-          {title}
-        </Text>
+        <Text style={[look.text, off && styles.offText]}>{title}</Text>
       )}
     </Pressable>
   );
@@ -138,22 +218,23 @@ export function Choices<T extends string>({
       <View style={styles.choices}>
         {options.map((option) => {
           const on = chosen(option.value);
+          const off = option.disabled ?? false;
           return (
             <Pressable
               key={option.value}
               accessibilityRole={many ? 'checkbox' : 'radio'}
               accessibilityLabel={option.title}
               accessibilityHint={option.hint ?? undefined}
-              accessibilityState={{ checked: on, disabled: option.disabled ?? false }}
+              accessibilityState={{ checked: on, disabled: off }}
               disabled={option.disabled}
               onPress={() => onChange(option.value)}
-              style={[styles.choice, on && styles.choiceOn, option.disabled && styles.off]}
+              style={[styles.choice, on && styles.choiceOn, off && styles.off]}
             >
-              <Text style={[styles.choiceText, on && { color: colors.white }]}>{option.title}</Text>
+              <Text style={[styles.choiceText, on && styles.choiceTextOn, off && styles.offText]}>
+                {on ? `✓ ${option.title}` : option.title}
+              </Text>
               {option.hint ? (
-                <Text style={[styles.choiceHint, on && { color: colors.white }]}>
-                  {option.hint}
-                </Text>
+                <Text style={[styles.choiceHint, on && styles.choiceTextOn]}>{option.hint}</Text>
               ) : null}
             </Pressable>
           );
@@ -173,18 +254,27 @@ export function ErrorText({ children }: { children: string | null }) {
 }
 
 export const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.surface, padding: 24, paddingTop: 56 },
-  scroll: { flex: 1, backgroundColor: colors.surface },
+  screen: { flex: 1, backgroundColor: colors.white, padding: 24, paddingTop: 56 },
+  scroll: { flex: 1, backgroundColor: colors.white },
   scrollContent: { padding: 24, paddingTop: 56 },
   title: { ...heading(), fontSize: 26, color: colors.ink },
-  subtitle: { ...body(), fontSize: 16, color: colors.muted, marginTop: 6 },
+  subtitle: { ...body(), fontSize: 16, color: colors.slate, marginTop: 6 },
   body: { marginTop: 24, gap: 16 },
+  card: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.lg,
+    padding: 16,
+    gap: 8,
+  },
   field: { gap: 6 },
   label: { ...body(600), fontSize: 15, color: colors.ink },
   input: {
+    minHeight: touchTarget.stationMinDp,
     borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 10,
+    borderColor: colors.slate,
+    borderRadius: radius.md,
     backgroundColor: colors.white,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -192,29 +282,85 @@ export const styles = StyleSheet.create({
     fontSize: 20,
     color: colors.ink,
   },
-  button: { minHeight: 56, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  primary: { backgroundColor: colors.primary },
-  secondary: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.primary },
-  off: { opacity: 0.5 },
-  primaryText: { ...body(600), color: colors.white, fontSize: 18 },
-  secondaryText: { ...body(600), color: colors.primary, fontSize: 18 },
+  inputFigures: { ...figures(500) },
+  figureRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    gap: 12,
+    flexWrap: 'wrap',
+  },
+  figureLabel: { flexShrink: 1 },
+  figure: {
+    ...figures(500),
+    fontSize: 16,
+    color: colors.ink,
+    textAlign: 'right',
+    marginLeft: 'auto',
+  },
+  figureStrong: {
+    ...figures(600),
+    fontSize: 18,
+    color: colors.ink,
+    textAlign: 'right',
+    marginLeft: 'auto',
+  },
+  button: {
+    minHeight: touchTarget.stationMinDp,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  primary: { backgroundColor: colors.amber, minHeight: touchTarget.stationPrimaryDp },
+  secondary: { backgroundColor: colors.white, borderWidth: 2, borderColor: colors.ink },
+  destructive: { backgroundColor: colors.over, minHeight: touchTarget.stationPrimaryDp },
+  textButton: { backgroundColor: 'transparent', alignSelf: 'flex-start', paddingHorizontal: 4 },
+  off: { backgroundColor: colors.line, borderColor: colors.line },
+  offText: { color: colors.slate },
+  pressed: { opacity: 0.85 },
+  primaryText: { ...body(600), color: colors.ink, fontSize: 18, textAlign: 'center' },
+  secondaryText: { ...body(600), color: colors.ink, fontSize: 17, textAlign: 'center' },
+  destructiveText: { ...body(600), color: colors.white, fontSize: 18, textAlign: 'center' },
+  textButtonText: {
+    ...body(600),
+    color: colors.ink,
+    fontSize: 16,
+    textDecorationLine: 'underline',
+  },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   choice: {
-    minHeight: 56,
+    minHeight: touchTarget.stationPrimaryDp,
     minWidth: 96,
     flexGrow: 1,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.primary,
+    borderRadius: radius.md,
+    borderWidth: 2,
+    borderColor: colors.line,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  choiceOn: { backgroundColor: colors.primary },
-  choiceText: { ...body(600), color: colors.primary, fontSize: 17, textAlign: 'center' },
-  choiceHint: { ...body(), color: colors.muted, fontSize: 13, textAlign: 'center' },
-  error: { ...body(500), color: colors.danger, fontSize: 15 },
-  note: { ...body(), color: colors.muted, fontSize: 15 },
+  choiceOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+  choiceText: { ...body(600), color: colors.ink, fontSize: 17, textAlign: 'center' },
+  choiceTextOn: { color: colors.white },
+  choiceHint: { ...body(), color: colors.slate, fontSize: 13, textAlign: 'center' },
+  error: { ...body(500), color: colors.over, fontSize: 15 },
+  note: { ...body(), color: colors.slate, fontSize: 15 },
+  notice: {
+    backgroundColor: colors.amberTint,
+    borderRadius: radius.lg,
+    borderLeftWidth: 4,
+    borderLeftColor: colors.amber,
+    padding: 12,
+    gap: 8,
+  },
 });
+
+const BUTTON = {
+  primary: { box: styles.primary, text: styles.primaryText, spinner: colors.ink },
+  secondary: { box: styles.secondary, text: styles.secondaryText, spinner: colors.ink },
+  destructive: { box: styles.destructive, text: styles.destructiveText, spinner: colors.white },
+  text: { box: styles.textButton, text: styles.textButtonText, spinner: colors.ink },
+} as const;

@@ -184,6 +184,7 @@ export function PumpTestsScreen({
                 />
                 <Button
                   title={t('tests.confirmTakeBack')}
+                  variant="destructive"
                   busy={busy}
                   disabled={!reason.trim()}
                   onPress={() => void takeBack(test)}

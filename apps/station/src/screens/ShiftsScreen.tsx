@@ -70,6 +70,7 @@ export function ShiftsScreen({
                 {wholeStation ? (
                   <Button
                     title={t('shifts.variance', { name: names.join(', ') })}
+                    variant="secondary"
                     onPress={() => onVariance(shift)}
                   />
                 ) : null}

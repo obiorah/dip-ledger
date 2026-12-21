@@ -1,5 +1,5 @@
 // L10N-01, NFR-17: the app's English strings. A language is a file like this one with the same keys;
-// `{name}` is filled in by `t`. Screens written before P1.3 still hold their own text.
+// `{name}` is filled in by `t`. Every screen takes its text from here.
 
 export const en = {
   'common.back': 'Back',
@@ -30,6 +30,8 @@ export const en = {
   'home.pumpTests': 'Pump tests',
   'home.notifications': 'Notifications',
   'home.notificationsNew': 'Notifications ({count} new)',
+  'home.switchUser': 'Switch user',
+  'home.needsAttention': 'Needs attention ({count})',
 
   'inbox.title': 'Notifications',
   'inbox.none': 'Nothing yet.',
@@ -261,4 +263,103 @@ export const en = {
 
   'approve.notManager': 'This person cannot approve a void at this station.',
   'approve.mustChangePin': 'This person must choose a new PIN first. Ask them to sign in.',
+
+  'error.network': 'Could not reach the server. Check the network and try again.',
+  'error.wrongPin': 'Wrong staff number or PIN.',
+  'error.pinLocked': 'Too many wrong PINs on this device. Ask a manager to unlock you.',
+  'error.notAtStation': 'You have no role at this station.',
+  'error.codeInvalid': 'This code is wrong, used or expired. Ask a manager for a new one.',
+  'error.removed': 'A manager removed this device.',
+  'error.notRegistered': 'This device is not registered. Ask a manager.',
+  'error.unknown': 'Something went wrong. Try again.',
+
+  'signIn.title': 'Sign in',
+  'signIn.staffNumber': 'Staff number',
+  'signIn.submit': 'Sign in',
+  'signIn.join': 'New here? Use your invite code',
+
+  'pin.pin': 'PIN',
+  'pin.choose': 'Choose a PIN (4 to 6 digits)',
+  'pin.again': 'PIN again',
+  'pin.mismatch': "The PINs don't match.",
+  'pin.chooseNew': 'Choose a new PIN',
+  'pin.wasReset': '{name}, your PIN was reset by a manager.',
+  'pin.temporary': 'Temporary PIN',
+  'pin.new': 'New PIN (4 to 6 digits)',
+  'pin.newAgain': 'New PIN again',
+  'pin.newMismatch': "The new PINs don't match.",
+  'pin.save': 'Save PIN',
+
+  'lock.title': 'Locked',
+  'lock.who': '{name} ({number})',
+  'lock.unlock': 'Unlock',
+
+  'join.title': 'Join with an invite code',
+  'join.code': 'Invite code',
+  'join.join': 'Join',
+  'join.back': 'Back to sign in',
+
+  'register.title': 'Register this device',
+  'register.how':
+    'A manager opens Devices in the Dip Ledger back office and makes a code for this station.',
+  'register.orType': 'Or type the 8-character code:',
+  'register.code': 'Device code',
+  'register.register': 'Register',
+
+  'scan.title': 'Scan QR code',
+  'scan.starting': 'Starting the camera…',
+  'scan.needsCamera': 'Dip Ledger needs the camera to read the code.',
+  'scan.allow': 'Allow camera',
+  'scan.typeInstead': 'Type the code instead',
+  'scan.point': "Point the camera at the code on the manager's screen.",
+
+  'removed.title': 'This device was removed',
+  'removed.what':
+    'A manager removed this device from {tenant}. Its registration and the business data on it have been cleared.',
+  'removed.again': 'To use it again, ask a manager for a new device code and register it.',
+  'removed.registerAgain': 'Register this device again',
+
+  'pumps.title': 'Pumps',
+  'pumps.none': 'No pumps are set up at this station yet.',
+  'pumps.out': 'Out of service: {reason}',
+  'pumps.noReason': 'no reason given',
+  'pumps.working': 'Working',
+  'pumps.backInService': 'Put {pump} back in service',
+  'pumps.reason': 'Reason',
+  'pumps.reasonExample': 'e.g. Leaking hose',
+  'pumps.confirmOut': 'Take out of service',
+  'pumps.takeOut': 'Take {pump} out of service',
+
+  'attention.title': 'Needs attention',
+  'attention.none': 'Nothing was refused or held.',
+  'attention.countOne': '1 change not applied. Nothing is lost: a manager sees it too.',
+  'attention.countMany': '{count} changes not applied. Nothing is lost: a manager sees them too.',
+  'attention.waiting': 'Waiting',
+  'attention.waitingForManager': 'Waiting for a manager',
+  'attention.refused': 'Refused',
+  'attention.code': 'Code: {code}',
+
+  'prices.label': 'Fuel prices',
+  'prices.now': 'Fuel prices now',
+  'prices.perUnit': '₦{price} / {unit}',
+  'prices.none': 'No price yet',
+  'prices.changes': '{name} changes to ₦{price} at {at}',
+  'prices.ends': 'The price of {name} ends at {at}',
+
+  'sync.label': 'Sync status',
+  'sync.syncing': 'Syncing…',
+  'sync.online': 'Online',
+  'sync.offline': 'Offline: work is saved on this device',
+  'sync.update':
+    'Update Dip Ledger: this is version {version}, and uploads need {needed} or later. Ask a manager for the new app and install it over this one. Your work stays saved on this device and uploads after the update.',
+  'sync.last': 'Last synced {at}',
+  'sync.never': 'Not synced yet',
+  'sync.uploaded': 'Everything is uploaded.',
+  'sync.waitingOne': '1 change waiting to upload.',
+  'sync.waitingMany': '{count} changes waiting to upload.',
+  'sync.failed':
+    'Could not sync. Your work is saved on this device and uploads by itself when there is a connection.',
+  'sync.now': 'Sync now',
+
+  'app.starting': 'Starting…',
 } as const;

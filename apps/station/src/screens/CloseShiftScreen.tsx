@@ -385,7 +385,12 @@ export function CloseShiftScreen({
       {badAmount ? <ErrorText>{t('close.badAmount')}</ErrorText> : null}
       <ErrorText>{error}</ErrorText>
       {needsReading ? <Button title={t('close.enterReadings')} onPress={onReadings} /> : null}
-      <Button title={t('close.review')} disabled={!ready} onPress={check} />
+      <Button
+        title={t('close.review')}
+        variant={needsReading ? 'secondary' : 'primary'}
+        disabled={!ready}
+        onPress={check}
+      />
       <Button title={t('common.back')} variant="secondary" onPress={onBack} />
     </Screen>
   );

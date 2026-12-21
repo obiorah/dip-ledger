@@ -196,6 +196,9 @@ importers:
       '@dip-ledger/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@dip-ledger/ui':
+        specifier: workspace:^
+        version: link:../../packages/ui
       '@expo-google-fonts/ibm-plex-mono':
         specifier: ^0.4.2
         version: 0.4.2

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
+import { t } from '../i18n';
 import type { PumpState } from '../sync/local-sync';
 import { Button, ErrorText, Field, Screen, colors, styles } from '../ui';
 
@@ -43,8 +44,8 @@ export function PumpsScreen({
   return (
     <Screen
       scroll
-      title="Pumps"
-      subtitle={pumps.length === 0 ? 'No pumps are set up at this station yet.' : undefined}
+      title={t('pumps.title')}
+      subtitle={pumps.length === 0 ? t('pumps.none') : undefined}
     >
       <ErrorText>{error}</ErrorText>
       {pumps.map((pump) => (
@@ -53,12 +54,14 @@ export function PumpsScreen({
             {pump.name}
             {pump.nozzles.length > 0 ? ` · ${pump.nozzles.join(', ')}` : ''}
           </Text>
-          <Text style={[styles.note, pump.outOfService && { color: colors.danger }]}>
-            {pump.outOfService ? `Out of service: ${pump.reason ?? 'no reason given'}` : 'Working'}
+          <Text style={[styles.note, pump.outOfService && { color: colors.over }]}>
+            {pump.outOfService
+              ? t('pumps.out', { reason: pump.reason ?? t('pumps.noReason') })
+              : t('pumps.working')}
           </Text>
           {!mayChange ? null : pump.outOfService ? (
             <Button
-              title={`Put ${pump.name} back in service`}
+              title={t('pumps.backInService', { pump: pump.name })}
               variant="secondary"
               busy={busy}
               onPress={() => void change(pump, false)}
@@ -66,23 +69,28 @@ export function PumpsScreen({
           ) : asking === pump.id ? (
             <>
               <Field
-                label="Reason"
-                placeholder="e.g. Leaking hose"
+                label={t('pumps.reason')}
+                placeholder={t('pumps.reasonExample')}
                 maxLength={300}
                 value={reason}
                 onChangeText={setReason}
               />
               <Button
-                title="Take out of service"
+                title={t('pumps.confirmOut')}
+                variant="destructive"
                 busy={busy}
                 disabled={!reason.trim()}
                 onPress={() => void change(pump, true)}
               />
-              <Button title="Cancel" variant="secondary" onPress={() => setAsking(null)} />
+              <Button
+                title={t('common.cancel')}
+                variant="secondary"
+                onPress={() => setAsking(null)}
+              />
             </>
           ) : (
             <Button
-              title={`Take ${pump.name} out of service`}
+              title={t('pumps.takeOut', { pump: pump.name })}
               variant="secondary"
               onPress={() => {
                 setAsking(pump.id);
@@ -93,7 +101,7 @@ export function PumpsScreen({
           )}
         </View>
       ))}
-      <Button title="Back" variant="secondary" onPress={onBack} />
+      <Button title={t('common.back')} variant="secondary" onPress={onBack} />
     </Screen>
   );
 }

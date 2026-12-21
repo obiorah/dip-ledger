@@ -2,7 +2,7 @@ import { Text, View } from 'react-native';
 import { formatNaira } from '@dip-ledger/domain';
 import { t, type StringKey } from '../i18n';
 import type { CountState } from '../sync/shifts';
-import { colors, styles } from '../ui';
+import { colors, FigureRow, styles } from '../ui';
 
 /** BR-SHF-07 in words: below zero is a shortage. */
 export function varianceText(varianceKobo: bigint): string {
@@ -27,13 +27,11 @@ export function CashFigures({
   >;
 }) {
   const line = (label: StringKey, kobo: bigint) => (
-    <View
-      accessible
-      style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}
-    >
-      <Text style={styles.note}>{t(label)}</Text>
-      <Text style={styles.label}>₦{formatNaira(kobo)}</Text>
-    </View>
+    <FigureRow
+      label={t(label)}
+      value={`₦${formatNaira(kobo)}`}
+      strong={label === 'cash.expected'}
+    />
   );
   return (
     <View style={{ gap: 8 }}>
@@ -46,7 +44,14 @@ export function CashFigures({
         style={[
           styles.label,
           { fontSize: 20 },
-          count.varianceKobo !== 0n && { color: colors.danger },
+          {
+            color:
+              count.varianceKobo === 0n
+                ? colors.balanced
+                : count.varianceKobo < 0n
+                  ? colors.short
+                  : colors.over,
+          },
         ]}
       >
         {varianceText(count.varianceKobo)}

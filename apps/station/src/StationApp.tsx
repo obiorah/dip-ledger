@@ -553,7 +553,7 @@ export function StationApp({
     switch (phase.kind) {
       case 'loading':
         return (
-          <Screen title="Dip Ledger" subtitle="Starting…">
+          <Screen title="Dip Ledger" subtitle={t('app.starting')}>
             {null}
           </Screen>
         );

@@ -121,7 +121,7 @@ export function SalesScreen({
               <Text style={styles.note}>{t('sales.reference', { reference: sale.reference })}</Text>
             ) : null}
             {sale.voided ? (
-              <Text style={[styles.note, { color: colors.danger }]}>
+              <Text style={[styles.note, { color: colors.over }]}>
                 {t('sales.voided', { reason: t(`voidReason.${sale.voided}`) })}
               </Text>
             ) : voiding === sale.id ? (
@@ -158,6 +158,7 @@ export function SalesScreen({
                 <ErrorText>{error}</ErrorText>
                 <Button
                   title={t('sales.confirmVoid')}
+                  variant="destructive"
                   busy={busy}
                   disabled={
                     !reason ||

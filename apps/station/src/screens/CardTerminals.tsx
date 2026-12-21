@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { formatNaira, parseNaira } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { CardReport } from '../sync/reports';
-import { Button, colors, ErrorText, Field, styles } from '../ui';
+import { Button, colors, ErrorText, Field, FigureRow, styles } from '../ui';
 
 /** BR-SHF-09 in words: above zero, the terminals took more than the sales say. */
 export function cardText({ differenceKobo }: Pick<CardReport, 'differenceKobo'>): string {
@@ -63,7 +63,7 @@ export function CardTerminals({
         />
       ))}
       <Line label={t('card.sales')} value={`₦${formatNaira(card.cardSalesKobo)}`} />
-      <Text style={[styles.label, card.alert && { color: colors.danger }]}>{cardText(card)}</Text>
+      <Text style={[styles.label, card.alert && { color: colors.over }]}>{cardText(card)}</Text>
       {basisText(card) ? <Text style={styles.note}>{basisText(card)}</Text> : null}
       {card.alert ? <Text style={styles.note}>{t('card.alert')}</Text> : null}
       <Field label={t('card.terminal')} maxLength={40} value={label} onChangeText={setLabel} />
@@ -86,15 +86,7 @@ export function CardTerminals({
   );
 }
 
-/** A figure with its name, read out as one. */
+/** A figure with its name, read out as one, the figure right-aligned in IBM Plex Mono. */
 export function Line({ label, value }: { label: string; value: string }) {
-  return (
-    <View
-      accessible
-      style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}
-    >
-      <Text style={styles.note}>{label}</Text>
-      <Text style={styles.label}>{value}</Text>
-    </View>
-  );
+  return <FigureRow label={label} value={value} />;
 }

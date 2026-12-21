@@ -21,11 +21,7 @@ export function ReadingsDue({
   return due.map(({ shift, changes }) => {
     const names = [...new Set(changes.map(({ nozzle }) => nozzle.label))].join(', ');
     return (
-      <View
-        key={shift.id}
-        accessibilityRole="alert"
-        style={{ backgroundColor: '#FFF4E0', borderRadius: 10, padding: 12, gap: 8 }}
-      >
+      <View key={shift.id} accessibilityRole="alert" style={styles.notice}>
         <Text style={styles.label}>{t('readings.due')}</Text>
         <Text style={styles.note}>{t('readings.dueFor', { names })}</Text>
         <Button title={t('readings.enter', { names })} onPress={() => onEnter(shift)} />

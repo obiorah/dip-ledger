@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { t } from '../i18n';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { isValidPin } from '@dip-ledger/domain';
 import { PinEntry } from '../pin-pad';
@@ -42,16 +43,25 @@ export function LockScreen({
   };
 
   return (
-    <Screen scroll title="Locked" subtitle={`${session.name} (${session.staffNumber})`}>
-      <PinEntry slots={[{ label: 'PIN', value: pin, onChange: setPin }]} />
+    <Screen
+      scroll
+      title={t('lock.title')}
+      subtitle={t('lock.who', { name: session.name, number: session.staffNumber })}
+    >
+      <PinEntry slots={[{ label: t('pin.pin'), value: pin, onChange: setPin }]} />
       <ErrorText>{error}</ErrorText>
       <Button
-        title="Unlock"
+        title={t('lock.unlock')}
         busy={busy}
         disabled={!isValidPin(pin)}
         onPress={() => void unlock()}
       />
-      <Button title="Switch user" variant="secondary" onPress={onSwitchUser} disabled={busy} />
+      <Button
+        title={t('home.switchUser')}
+        variant="secondary"
+        onPress={onSwitchUser}
+        disabled={busy}
+      />
     </Screen>
   );
 }
