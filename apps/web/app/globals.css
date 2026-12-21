@@ -294,6 +294,12 @@ th.num {
   text-align: right;
 }
 
+/* A heading over a figures column lines up with its figures but keeps the body face. */
+th.num {
+  font-family: inherit;
+  white-space: normal;
+}
+
 /* A status colour always comes with its words: short, over, no difference. */
 .status {
   font-weight: 600;

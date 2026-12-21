@@ -52,9 +52,9 @@ export function TankTable({
         <tr>
           <th>Tank</th>
           <th>Product</th>
-          <th>Capacity</th>
+          <th className="num">Capacity</th>
           <th>Low-level alert</th>
-          <th>Dead stock</th>
+          <th className="num">Dead stock</th>
           <th>Dip chart</th>
           <th>Status</th>
           {onSelect ? <th /> : null}
@@ -108,8 +108,8 @@ export function PumpTable({
           <th>Status</th>
           <th>Nozzle</th>
           <th>Draws from</th>
-          <th>Starting meter</th>
-          <th>Meter now</th>
+          <th className="num">Starting meter</th>
+          <th className="num">Meter now</th>
           {actions ? <th /> : null}
         </tr>
       </thead>

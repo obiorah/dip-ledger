@@ -212,11 +212,11 @@ function PriceCorrected({ sales }: { sales: PriceCorrectedSale[] }) {
           <tr>
             <th>Nozzle</th>
             <th>Sold at</th>
-            <th>Quantity</th>
-            <th>Charged price</th>
-            <th>Price in force</th>
-            <th>Charged</th>
-            <th>Value at price in force</th>
+            <th className="num">Quantity</th>
+            <th className="num">Charged price</th>
+            <th className="num">Price in force</th>
+            <th className="num">Charged</th>
+            <th className="num">Value at price in force</th>
           </tr>
         </thead>
         <tbody>
@@ -245,12 +245,12 @@ function Figures({ version, uncharged }: { version: ShiftVersion; uncharged: boo
         <thead>
           <tr>
             <th>Nozzle</th>
-            <th>Opening</th>
-            <th>Closing</th>
-            <th>Pump tests</th>
-            <th>Sold</th>
-            <th>Price</th>
-            <th>Value</th>
+            <th className="num">Opening</th>
+            <th className="num">Closing</th>
+            <th className="num">Pump tests</th>
+            <th className="num">Sold</th>
+            <th className="num">Price</th>
+            <th className="num">Value</th>
           </tr>
         </thead>
         <tbody>

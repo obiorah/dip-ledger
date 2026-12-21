@@ -244,8 +244,8 @@ export function PriceHistoryTable({ changes }: { changes: PriceHistory['changes'
           <th>From</th>
           <th>Product</th>
           <th>Where</th>
-          <th>Old price</th>
-          <th>New price</th>
+          <th className="num">Old price</th>
+          <th className="num">New price</th>
           <th>Set by</th>
           <th>Ends</th>
         </tr>

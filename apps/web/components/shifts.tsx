@@ -53,11 +53,11 @@ export function ApprovalList({
           <thead>
             <tr>
               <th>Counted</th>
-              <th>Sales by the meters</th>
-              <th>Card</th>
-              <th>Transfer</th>
-              <th>Expected cash</th>
-              <th>Declared cash</th>
+              <th className="num">Sales by the meters</th>
+              <th className="num">Card</th>
+              <th className="num">Transfer</th>
+              <th className="num">Expected cash</th>
+              <th className="num">Declared cash</th>
               <th>Difference</th>
               <th>Decision</th>
             </tr>
