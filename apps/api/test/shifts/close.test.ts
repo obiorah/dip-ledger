@@ -980,7 +980,13 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
     const day = await read<ShiftDay>(await report(owner, shiftId));
     expect(day).toMatchObject({
       openShifts: 0,
-      card: { terminals: [], cardSalesKobo: '950000', differenceKobo: null, alert: false },
+      card: {
+        terminals: [],
+        cardSalesKobo: '950000',
+        differenceKobo: null,
+        alert: false,
+        basis: null,
+      },
       shifts: [
         {
           shiftId,
@@ -1021,7 +1027,7 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
     ]);
   });
 
-  it('SHF-13 BR-SHF-09 checks terminals against a shift or the day, and the last entry counts', async () => {
+  it('SHF-13 BR-SHF-09 checks terminals against a shift or the day, never adding them, and the last entry counts (ADR 0007)', async () => {
     const shiftId = await open();
     const tradingDay = await dayOf(shiftId);
     await put('fuel_sales', 1, sale(shiftId, 'card'));
@@ -1035,7 +1041,9 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
         cardSalesKobo: '950000',
         differenceKobo: '-50000',
         alert: false,
+        basis: 'day',
       },
+      shifts: [{ card: { differenceKobo: null, basis: 'day' } }],
     });
     const enter = (totalKobo: string, forShift: string | null) =>
       managerWeb.post('/shifts/terminal-totals', {
@@ -1051,8 +1059,12 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
     });
     expect((await enter('950000', shiftId)).status).toBe(204);
     expect(await read<ShiftDay>(await report(owner, shiftId))).toMatchObject({
-      card: { cardSalesKobo: '0', differenceKobo: '890000' },
-      shifts: [{ card: { cardSalesKobo: '950000', differenceKobo: '0', alert: false } }],
+      // The day's POS 1 total is the figure of record and covers this shift's sales; the shift's own
+      // POS 1 total gives its own difference, on its report only.
+      card: { cardSalesKobo: '950000', differenceKobo: '-60000', basis: 'day' },
+      shifts: [
+        { card: { cardSalesKobo: '950000', differenceKobo: '0', alert: false, basis: 'shift' } },
+      ],
     });
     expect(
       await rows(

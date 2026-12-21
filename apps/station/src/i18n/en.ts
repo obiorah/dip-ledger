@@ -106,6 +106,9 @@ export const en = {
   'card.total': 'End-of-day total (₦)',
   'card.amount': 'Type the total in naira, with at most 2 decimal places.',
   'card.save': 'Save terminal total',
+  'card.fromShift': 'From this shift’s own terminal totals.',
+  'card.fromDay': 'From the day’s terminal totals.',
+  'card.inDay': 'Checked in the day’s terminal totals, with the other shifts.',
   'card.correct': 'To correct a total, enter the same terminal again.',
 
   'open.title': 'Open a shift',

@@ -8,6 +8,7 @@ const none: CardCheckItem = {
   cardSalesKobo: '475000',
   differenceKobo: null,
   alert: false,
+  basis: null,
 };
 const report = (more: Partial<ShiftReport> = {}): ShiftReport => ({
   shiftId: 's',
@@ -115,6 +116,18 @@ describe('shift reports', () => {
     expect(page).toContain('POS 1');
     expect(page).toContain('class="error"');
     expect(html()).not.toContain('class="error"');
+  });
+
+  it('BR-SHF-09 says which terminal totals each card difference used (ADR 0007)', () => {
+    expect(cardText({ ...none, basis: 'day' })).toBe('Checked in the day’s terminal totals');
+    const day = {
+      ...none,
+      terminals: [{ label: 'POS 1', totalKobo: '475000' }],
+      differenceKobo: '0',
+      basis: 'day' as const,
+    };
+    expect(html({ card: day })).toContain('From the day’s terminal totals');
+    expect(html()).not.toContain('terminal totals</div>');
   });
 
   it('SHF-13 offers the form only to who may enter totals, and takes naira', () => {

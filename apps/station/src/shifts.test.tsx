@@ -46,6 +46,7 @@ import {
   type SegmentRow,
   type TerminalState,
 } from './sync/reports';
+import { basisText } from './screens/CardTerminals';
 import { enterPin } from './testing/pin';
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -1361,6 +1362,24 @@ describe('SHF-13 card terminals on the device', () => {
     expect(screen.getByText('The terminals took ₦500.01 less than the card sales.')).toBeTruthy();
     expect(screen.getByText(t('card.alert'))).toBeTruthy();
     expect(screen.getByText(/Short by ₦500\.00\./)).toBeTruthy();
+  });
+
+  it('BR-SHF-09 the day total counts a shift that also entered that terminal, and each report says which totals it used (ADR 0007)', () => {
+    const entries = [
+      terminal('POS 1', 2_100_000n),
+      terminal('pos 1', 2_000_000n, { shiftId: uuid(21) }),
+    ];
+    expect(dayCard('2026-12-19', [report()], entries)).toMatchObject({
+      cardSalesKobo: 2_000_000n,
+      differenceKobo: 100_000n,
+      basis: 'day',
+    });
+    const own = shiftCard(report(), entries);
+    expect(own).toMatchObject({ differenceKobo: 0n, basis: 'shift' });
+    expect(basisText(own)).toBe('From this shift’s own terminal totals.');
+    const covered = shiftCard(report(), [entries[0]!]);
+    expect(covered).toMatchObject({ differenceKobo: null, basis: 'day' });
+    expect(basisText(covered)).toBe('Checked in the day’s terminal totals, with the other shifts.');
   });
 
   it('BR-SHF-09 ₦500 exactly raises no alert, and a corrected total replaces the first', () => {

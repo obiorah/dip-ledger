@@ -1,6 +1,6 @@
 import { formatNaira } from '@dip-ledger/domain';
 import { t } from './i18n';
-import { cardText } from './screens/CardTerminals';
+import { basisText, cardText } from './screens/CardTerminals';
 import { varianceText } from './screens/CashFigures';
 import { countText, nozzleLines, stateTexts, timesText } from './screens/ShiftReportScreen';
 import { isUncharged, type CardReport, type ReportState } from './sync/reports';
@@ -67,7 +67,7 @@ export function reportHtml(
     section(t('card.title'), [
       ...card.terminals.map(({ label, totalKobo }) => [label, money(totalKobo)] as const),
       [t('card.sales'), money(card.cardSalesKobo)],
-      [t('report.cardDifference'), cardText(card)],
+      [t('report.cardDifference'), [cardText(card), basisText(card)].filter(Boolean).join(' ')],
     ]),
     `<h2>${esc(t('report.counts'))}</h2>`,
     ...report.counts.map((_, index) => line(countText(report, index))),

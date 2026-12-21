@@ -308,33 +308,77 @@ export function standingTerminalTotals<T extends TerminalTotal>(entries: readonl
   return [...last.values()];
 }
 
+/**
+ * BR-SHF-09 (ADR 0007 item 9): which terminal totals a card difference comes from, so every report can say
+ * so: a shift's own, or the day's.
+ */
+export type CardBasis = 'shift' | 'day';
+
 /** BR-SHF-09: what the terminals say against the sales; no difference until a terminal's total is entered. */
 export interface CardCheck {
   cardSalesKobo: bigint;
   differenceKobo: bigint | null;
   alert: boolean;
+  /**
+   * The totals used; null while none is entered. On a shift's report, 'day' with no difference means the
+   * shift's card sales are checked in the day's totals.
+   */
+  basis: CardBasis | null;
 }
 
-export function cardCheck(terminals: readonly TerminalTotal[], cardSalesKobo: bigint): CardCheck {
-  if (terminals.length === 0) return { cardSalesKobo, differenceKobo: null, alert: false };
+export function cardCheck(
+  terminals: readonly TerminalTotal[],
+  cardSalesKobo: bigint,
+  basis: CardBasis = 'shift',
+): CardCheck {
+  if (terminals.length === 0)
+    return { cardSalesKobo, differenceKobo: null, alert: false, basis: null };
   const totals = terminals.map(({ totalKobo }) => totalKobo);
-  return { cardSalesKobo, ...cardDifference(totals, cardSalesKobo) };
+  return { cardSalesKobo, ...cardDifference(totals, cardSalesKobo), basis };
+}
+
+const terminalKey = (label: string) => label.trim().toLowerCase();
+
+/**
+ * BR-SHF-09 (ADR 0007 item 9): whether a shift's card sales went through the day's terminals: it has no
+ * totals of its own, or one of its own terminals also has a day total.
+ * TODO(PRD-GAP): a card sale doesn't record its terminal, so a shift that used a day terminal and another
+ * one of its own is counted whole in the day's check. Should a card sale name its terminal?
+ */
+export function onDayTerminals(
+  dayTerminals: readonly TerminalTotal[],
+  shiftTerminals: readonly TerminalTotal[],
+): boolean {
+  if (shiftTerminals.length === 0) return true;
+  const day = new Set(dayTerminals.map(({ label }) => terminalKey(label)));
+  return shiftTerminals.some(({ label }) => day.has(terminalKey(label)));
 }
 
 /**
- * BR-SHF-09 at day close: the terminals that served the whole station against the card sales of that day's
- * closed shifts.
- * TODO(PRD-GAP): BR-SHF-09 says "at shift or day close" but not how the two combine. A shift with terminal
- * totals of its own is checked by itself and left out of the day's, so no sale is counted twice.
+ * BR-SHF-09 for one shift's report (ADR 0007 item 9): its own terminal totals give its own difference,
+ * shown on its report only. Without them, the day's totals check its card sales, and the report says so.
+ */
+export function shiftCardCheck(
+  own: readonly TerminalTotal[],
+  dayTerminals: readonly TerminalTotal[],
+  cardSalesKobo: bigint,
+): CardCheck {
+  if (own.length === 0 && dayTerminals.length > 0)
+    return { cardSalesKobo, differenceKobo: null, alert: false, basis: 'day' };
+  return cardCheck(own, cardSalesKobo, 'shift');
+}
+
+/**
+ * BR-SHF-09 at day close (ADR 0007 item 9): shift and day totals are never added together. A terminal's
+ * day total is the figure of record for that terminal and day: the day's difference is the sum of the day
+ * totals less the card sales of the day's closed shifts on those terminals (onDayTerminals).
  */
 export function dayCardCheck(
   terminals: readonly TerminalTotal[],
   shifts: readonly { cardKobo: bigint; terminals: readonly TerminalTotal[] }[],
 ): CardCheck {
-  return cardCheck(
-    terminals,
-    sum(shifts.filter((shift) => shift.terminals.length === 0).map(({ cardKobo }) => cardKobo)),
-  );
+  const onDay = shifts.filter((shift) => onDayTerminals(terminals, shift.terminals));
+  return cardCheck(terminals, sum(onDay.map(({ cardKobo }) => cardKobo)), 'day');
 }
 
 /** SHF-10: the notes counted one by one; coins are entered as an amount. */

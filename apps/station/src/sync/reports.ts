@@ -1,6 +1,6 @@
 import {
-  cardCheck,
   dayCardCheck,
+  shiftCardCheck,
   standingTerminalTotals,
   tradingDayOf,
   type CardCheck,
@@ -232,12 +232,18 @@ export interface CardReport extends CardCheck {
   terminals: TerminalState[];
 }
 
-/** BR-SHF-09 for one shift: the terminals that served only this shift. */
+/**
+ * BR-SHF-09 for one shift (ADR 0007 item 9): the terminals that served only this shift give its own
+ * difference; without them, the day's totals check its card sales, and the report says so.
+ */
 export function shiftCard(report: ReportState, entries: readonly TerminalState[]): CardReport {
   const terminals = standingTerminalTotals(
     entries.filter((entry) => entry.shiftId === report.shiftId),
   );
-  return { terminals, ...cardCheck(terminals, report.counts.at(-1)!.cardKobo) };
+  const day = standingTerminalTotals(
+    entries.filter((entry) => entry.shiftId === null && entry.tradingDay === report.tradingDay),
+  );
+  return { terminals, ...shiftCardCheck(terminals, day, report.counts.at(-1)!.cardKobo) };
 }
 
 /** BR-SHF-09 at day close: the terminals that served the whole station. */

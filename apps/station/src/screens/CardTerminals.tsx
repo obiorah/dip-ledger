@@ -14,6 +14,15 @@ export function cardText({ differenceKobo }: Pick<CardReport, 'differenceKobo'>)
     : t('card.under', { amount: formatNaira(-differenceKobo) });
 }
 
+/** BR-SHF-09 (ADR 0007 item 9): which terminal totals the card difference comes from. */
+export function basisText({
+  basis,
+  differenceKobo,
+}: Pick<CardReport, 'basis' | 'differenceKobo'>): string | null {
+  if (basis === 'day') return t(differenceKobo === null ? 'card.inDay' : 'card.fromDay');
+  return basis === 'shift' ? t('card.fromShift') : null;
+}
+
 /** SHF-13: the card terminals' end-of-day totals against the card sales, apart from the cash. */
 export function CardTerminals({
   card,
@@ -55,6 +64,7 @@ export function CardTerminals({
       ))}
       <Line label={t('card.sales')} value={`₦${formatNaira(card.cardSalesKobo)}`} />
       <Text style={[styles.label, card.alert && { color: colors.danger }]}>{cardText(card)}</Text>
+      {basisText(card) ? <Text style={styles.note}>{basisText(card)}</Text> : null}
       {card.alert ? <Text style={styles.note}>{t('card.alert')}</Text> : null}
       <Field label={t('card.terminal')} maxLength={40} value={label} onChangeText={setLabel} />
       <Field
