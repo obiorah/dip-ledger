@@ -921,7 +921,9 @@ export function StationApp({
                   nozzle_id: test.nozzleId,
                   dispensed_milli: test.dispensedMilli.toString(),
                   returned_milli: test.returnedMilli.toString(),
-                  witness: test.witness,
+                  // The server puts the witness's name here once it has checked them (SHF-08).
+                  witness: t('tests.staffNo', { number: test.witnessStaffNumber }),
+                  witness_staff_number: test.witnessStaffNumber,
                   reverses_id: null,
                   reason: null,
                   tested_at: at.toISOString(),

@@ -303,6 +303,8 @@ const pump_tests = new Table(
     dispensed_milli: column.text,
     returned_milli: column.text,
     witness: column.text,
+    /** SHF-08: uploaded with a test, never synced down; the server sets `witness` from it. */
+    witness_staff_number: column.text,
     reverses_id: column.text,
     /** Uploaded with an entry that takes a test back; never synced down. */
     reason: column.text,
@@ -512,7 +514,7 @@ const WRITABLE: Record<string, readonly string[]> = {
     'nozzle_id',
     'dispensed_milli',
     'returned_milli',
-    'witness',
+    'witness_staff_number',
     'reverses_id',
     'reason',
     'tested_at',

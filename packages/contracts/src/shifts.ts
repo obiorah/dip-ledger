@@ -152,9 +152,10 @@ export const pumpTestUpload = z.union([
       nozzle_id: id,
       dispensed_milli: positive,
       returned_milli: amount,
-      // TODO(PRD-GAP): SHF-08 asks for a witness. A member of staff, or anyone, such as an inspector? For now
-      // any name.
-      witness: z.string().trim().min(1, 'Say who saw the test').max(120),
+      // SHF-08 (ADR 0007 item 7): the witness is a member of staff of the station, not the recorder, named
+      // by staff number; the server finds their name. TODO(PRD-GAP): Obiorah to say whether a regulator's
+      // inspection, witnessed by someone who is not staff, needs support.
+      witness_staff_number: z.string().trim().min(1, 'Say who saw the test').max(20),
     })
     .refine((test) => test.returned_milli <= test.dispensed_milli, {
       error: 'More went back to the tank than was dispensed',
