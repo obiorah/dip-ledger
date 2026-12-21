@@ -182,9 +182,11 @@ describe('shift maths (BR-SHF)', () => {
   });
 
   it('SHF-14 finds 3 shortages in the last 7 shifts', () => {
-    expect(hasRepeatedShortages([-1n, 0n, -5n, 100n, 0n, 0n, -2n])).toBe(true);
-    expect(hasRepeatedShortages([-1n, 0n, -5n, 100n, 0n, 0n, 2n, -2n])).toBe(false);
-    expect(hasRepeatedShortages([-1n, -5n])).toBe(false);
+    expect(hasRepeatedShortages([-101n, 0n, -500n, 900n, 0n, 0n, -200n], 100n)).toBe(true);
+    expect(hasRepeatedShortages([-101n, 0n, -500n, 900n, 0n, 0n, 200n, -200n], 100n)).toBe(false);
+    expect(hasRepeatedShortages([-101n, -500n], 100n)).toBe(false);
+    // Exactly tier 1 still closes by itself.
+    expect(hasRepeatedShortages([-101n, -100n, -500n, -99n], 100n)).toBe(false);
   });
 
   it('SHF-03 works out litres from the amount paid, rounded once', () => {

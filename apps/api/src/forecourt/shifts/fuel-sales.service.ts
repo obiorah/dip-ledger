@@ -124,7 +124,6 @@ export class FuelSalesService implements OnModuleInit {
         stationId: context.stationId,
         shiftId: input.shift_id,
         nozzleId: input.nozzle_id,
-        by: context.userId,
       });
   }
 
