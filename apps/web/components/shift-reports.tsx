@@ -114,7 +114,8 @@ export function DayReport({
           onEnter={
             day.mayEnter ? (label, total) => onEnter(shift.shiftId, label, total) : undefined
           }
-          corrections={day.mayReopen ? corrections : undefined}
+          corrections={day.mayReopen || day.mayCorrect ? corrections : undefined}
+          mayReopen={day.mayReopen}
         />
       ))}
     </>
@@ -131,10 +132,13 @@ function Report({
   shift,
   onEnter,
   corrections,
+  mayReopen,
 }: {
   shift: ShiftReport;
   onEnter?: (label: string, total: string) => Promise<boolean>;
   corrections?: Corrections;
+  /** SHF-17: only the owner opens a shift again; a manager of the station may then correct it. */
+  mayReopen: boolean;
 }) {
   const name = shift.attendantName ?? 'this shift';
   return (
@@ -156,7 +160,7 @@ function Report({
       {onEnter ? <TerminalForm name={name} onEnter={onEnter} /> : null}
       <h3>Counts and approvals</h3>
       <Counts version={shift} waiting={shift.status === 'pending_approval'} />
-      {corrections && shift.status === 'closed' ? (
+      {corrections && mayReopen && shift.status === 'closed' ? (
         <ReopenForm
           name={name}
           onReopen={(reason) => corrections.onReopen(shift.shiftId, reason)}
