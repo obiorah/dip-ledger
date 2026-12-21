@@ -839,7 +839,7 @@ describe('SHF-08 pump tests', () => {
     nozzle_id: nozzleA,
     dispensed_milli: '20000',
     returned_milli: returned,
-    witness: 'Grace Effiong',
+    witness_staff_number: world.attendant.staffNumber,
     ...more,
   });
 
@@ -849,7 +849,7 @@ describe('SHF-08 pump tests', () => {
     expect(tested).toMatchObject({ status: 'applied' });
     expect(
       await rows(
-        `SELECT nozzle_id, dispensed_milli, returned_milli, witness, tested_at, created_by
+        `SELECT nozzle_id, dispensed_milli, returned_milli, witness, witness_id, tested_at, created_by
          FROM pump_tests WHERE tenant_id = $1`,
       ),
     ).toEqual([
@@ -857,7 +857,8 @@ describe('SHF-08 pump tests', () => {
         nozzle_id: nozzleA,
         dispensed_milli: '20000',
         returned_milli: '20000',
-        witness: 'Grace Effiong',
+        witness: world.attendant.name,
+        witness_id: world.attendant.userId,
         tested_at: at(20),
         created_by: world.manager.userId,
       },
@@ -904,9 +905,38 @@ describe('SHF-08 pump tests', () => {
     const refusal = async (data: object, minute = 20) =>
       (await byManager('pump_tests', minute, data)).code;
     expect(await refusal(test(shiftId, '20001'))).toBe('INVALID_RECORD');
-    expect(await refusal(test(shiftId, '20000', { witness: ' ' }))).toBe('INVALID_RECORD');
+    expect(await refusal(test(shiftId, '20000', { witness_staff_number: ' ' }))).toBe(
+      'INVALID_RECORD',
+    );
     await put('shift_closings', 50, closing(shiftId, '11447500'));
     expect(await refusal(test(shiftId), 51)).toBe('SHIFT_CLOSED');
+  });
+
+  it('SHF-08 the witness is someone else on the staff of that station (ADR 0007)', async () => {
+    const shiftId = await open();
+    const refused = async (staffNumber: string) =>
+      byManager('pump_tests', 20, test(shiftId, '20000', { witness_staff_number: staffNumber }));
+    // An attendant can't record a test, so can't witness their own.
+    expect(await put('pump_tests', 20, test(shiftId))).toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(await refused(world.manager.staffNumber)).toMatchObject({
+      status: 'rejected',
+      code: 'WITNESS_IS_RECORDER',
+    });
+    expect(await refused('9999')).toMatchObject({ code: 'WITNESS_NOT_STAFF' });
+    // The owner is staff of every station.
+    expect(await refused(world.owner.staffNumber)).toMatchObject({ status: 'applied' });
+    // Staff of another station only is not.
+    await rows('UPDATE role_assignments SET station_id = $1 WHERE id = $2', [
+      world.otherStationId,
+      world.attendant.assignmentIds[0],
+    ]);
+    expect(await refused(world.attendant.staffNumber)).toMatchObject({
+      code: 'WITNESS_NOT_STAFF',
+      reason: expect.stringContaining(`Staff number ${world.attendant.staffNumber}`),
+    });
+    expect(await rows('SELECT witness, witness_id FROM pump_tests WHERE tenant_id = $1')).toEqual([
+      { witness: world.owner.name, witness_id: world.owner.userId },
+    ]);
   });
 
   it('BR-SHF-02 does not close when more was returned to the tank than the meter moved', async () => {
@@ -956,7 +986,7 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
       nozzle_id: nozzleA,
       dispensed_milli: '20000',
       returned_milli: '20000',
-      witness: 'Grace Effiong',
+      witness_staff_number: world.attendant.staffNumber,
     });
     await price(96000, at(10));
     for (const [nozzle_id, meter] of [

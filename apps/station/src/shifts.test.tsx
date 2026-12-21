@@ -989,14 +989,14 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
 describe('SHF-08 pump tests on the device', () => {
   const TESTER = { shifts: [shift()] };
 
-  it('SHF-08 records a test with its witness in a form the server takes', async () => {
+  it('SHF-08 records a test with its witness, by staff number, in a form the server takes (ADR 0007)', async () => {
     const { local } = await signedIn(MANAGER, TESTER);
     await press('Pump tests');
     expect(screen.queryByRole('radio', { name: 'Pump 2 A' })).toBeNull();
     await choose('Pump 1 B');
     await type('Litres pumped', '20');
     await type('Litres returned to the tank', '20.5');
-    await type('Witness', ' Musa Bello ');
+    await type('Witness’s staff number', ' 0003 ');
     expect(screen.getByText('More cannot go back than was pumped.')).toBeTruthy();
     expect(isDisabled('button', 'Save pump test')).toBe(true);
     await type('Litres returned to the tank', '19.5');
@@ -1008,10 +1008,11 @@ describe('SHF-08 pump tests on the device', () => {
       nozzle_id: B.id,
       dispensed_milli: 20_000n,
       returned_milli: 19_500n,
-      witness: 'Musa Bello',
+      witness_staff_number: '0003',
     });
+    expect(local.saved[0]!.values).toMatchObject({ witness: 'Staff no. 0003' });
     expect(screen.getByText('Saved: Pump 1 B, 20 litres pumped.')).toBeTruthy();
-    expect(screen.getByLabelText('Witness').props.value).toBe('');
+    expect(screen.getByLabelText('Witness’s staff number').props.value).toBe('');
   });
 
   it('SHF-08 takes a wrong test back with a reason and keeps it listed', async () => {

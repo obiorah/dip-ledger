@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { formatQuantity, parseQuantity } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { NozzleState, PumpTestState, ShiftState } from '../sync/shifts';
-import { Button, Choices, ErrorText, Field, Screen, styles } from '../ui';
+import { Button, Choices, ErrorText, Field, PrivateField, Screen, styles } from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
 import { unitName } from './SellScreen';
 
@@ -12,7 +12,8 @@ export interface NewPumpTest {
   nozzleId: string;
   dispensedMilli: bigint;
   returnedMilli: bigint;
-  witness: string;
+  /** SHF-08 (ADR 0007 item 7): someone else of the station's staff, by staff number. */
+  witnessStaffNumber: string;
 }
 
 /** SHF-08: fuel pumped to test a nozzle and poured back, with who saw it. What went back is not sold. */
@@ -77,7 +78,7 @@ export function PumpTestsScreen({
         nozzleId: nozzle.id,
         dispensedMilli: pumped,
         returnedMilli: back,
-        witness: witness.trim(),
+        witnessStaffNumber: witness.trim(),
       });
       setSaved(
         t('tests.saved', {
@@ -140,12 +141,15 @@ export function PumpTestsScreen({
           ) : tooMuch ? (
             <ErrorText>{t('tests.tooMuch')}</ErrorText>
           ) : null}
-          <Field
+          <PrivateField
             label={t('tests.witness')}
-            maxLength={120}
+            accessibilityHint={t('tests.witnessHint')}
+            keyboardType="number-pad"
+            maxLength={20}
             value={witness}
             onChangeText={setWitness}
           />
+          <Text style={styles.note}>{t('tests.witnessHint')}</Text>
           <Button
             title={t('tests.save')}
             busy={busy && taking === null}
