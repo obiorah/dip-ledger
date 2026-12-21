@@ -64,7 +64,7 @@ streams:
   shifts:
     auto_subscribe: true
     queries:
-      - SELECT id, tenant_id, station_id, attendant_id, mode, status, opened_at, trading_day FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND off_device_at IS NULL
+      - SELECT id, tenant_id, station_id, attendant_id, attendant_name, attendant_role, mode, status, opened_at, trading_day FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND off_device_at IS NULL
       - SELECT id, tenant_id, station_id, shift_id, nozzle_id, product_id, opening_meter FROM shift_nozzles WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND off_device_at IS NULL)
       - SELECT id, tenant_id, station_id, shift_id, nozzle_id, product_id, entered_as, quantity_milli, unit_price_kobo, amount_kobo, method, reference, sold_at FROM fuel_sales WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
       - SELECT id, tenant_id, station_id, shift_id, sale_id, reason, voided_at FROM fuel_sale_voids WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND shift_id IN (SELECT id FROM shifts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status != 'closed')
