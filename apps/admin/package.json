@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@dip-ledger/domain": "workspace:*",
+    "@dip-ledger/ui": "workspace:^",
     "next": "^16.5.1",
     "react": "catalog:",
     "react-dom": "catalog:"
