@@ -1239,7 +1239,7 @@ describe('SHF-17 reopening and correcting a closed shift', () => {
     expect(closingId).toBeTruthy();
   });
 
-  it('SHF-17 ROLE-02 a manager neither reopens nor corrects, and only a closed shift is reopened', async () => {
+  it('SHF-17 ROLE-02 a manager does not reopen, and only a closed shift is reopened', async () => {
     const shiftId = await open();
     expect(await code(await reopen(owner, shiftId))).toEqual({
       status: 409,
@@ -1256,8 +1256,56 @@ describe('SHF-17 reopening and correcting a closed shift', () => {
     });
     expect((await reopen(owner, shiftId)).status).toBe(204);
     expect((await reopen(owner, shiftId)).status).toBe(409);
-    expect((await correct(managerWeb, shiftId, correction('0'))).status).toBe(403);
     expect((await reopen(owner, world.stationId)).status).toBe(404);
+  });
+
+  it('BR-SHF-12 a manager of the station enters the correction but cannot approve its variance, and a later shift that no longer matches raises the meter alert (ADR 0007)', async () => {
+    const { shiftId } = await closedWrong();
+    const later = await put('shifts', 52, {
+      attendant_id: world.attendant.userId,
+      mode: 'totals',
+      nozzles: JSON.stringify([
+        { nozzle_id: nozzleA, opening_meter: '1100.50', previous_meter: '1100.50' },
+      ]),
+    });
+    expect(later).toMatchObject({ status: 'applied' });
+    const anomalies = () =>
+      rows(
+        `SELECT entity_id, params FROM notifications WHERE tenant_id = $1 AND type = 'meter_anomaly'`,
+      );
+    expect(await anomalies()).toEqual([]);
+    // Only the owner reopens; the station's manager may then correct, as the report says.
+    expect((await reopen(managerWeb, shiftId)).status).toBe(403);
+    expect((await correct(managerWeb, shiftId, correction('0'))).status).toBe(409);
+    await reopen(owner, shiftId);
+    expect(await read<ShiftDay>(await report(managerWeb, shiftId))).toMatchObject({
+      mayReopen: false,
+      mayCorrect: true,
+    });
+    // ₦5,000 above what the corrected meters say.
+    expect((await correct(managerWeb, shiftId, correction('10997500'))).status).toBe(204);
+    expect(await status(shiftId)).toBe('pending_approval');
+    expect(
+      await rows(
+        `SELECT action, user_id FROM audit_log WHERE tenant_id = $1 AND action = 'shift.correct'`,
+      ),
+    ).toEqual([{ action: 'shift.correct', user_id: world.manager.userId }]);
+    // ROLE-03: the count is the corrector's, so someone else decides it.
+    const [item] = await waiting(owner);
+    const counted = item!.declarations.at(-1)!;
+    expect(counted).toMatchObject({ varianceKobo: '500000' });
+    expect(await code(await decide(managerWeb, counted.id, 'approve'))).toMatchObject({
+      code: 'OWN_VARIANCE',
+    });
+    expect((await decide(owner, counted.id, 'approve', 'Checked')).status).toBe(204);
+    // The later shift keeps the meter it opened at, and says it no longer follows on.
+    expect(await meterA()).toBe('1100.50');
+    expect(await anomalies()).toEqual([
+      {
+        entity_id: later.id,
+        params: expect.objectContaining({ meter: '1100.50', previousMeter: '1090.50' }),
+      },
+    ]);
   });
 
   it('SHF-17 a reopened shift takes no sales or counts from a device', async () => {

@@ -68,6 +68,7 @@ const html = (more: Partial<ShiftDay> = {}) =>
         card: none,
         mayEnter: true,
         mayReopen: false,
+        mayCorrect: false,
         shifts: [report()],
         ...more,
       }}
@@ -156,6 +157,18 @@ describe('shift reports', () => {
     expect(page).not.toContain('uncharged');
     const waiting = html({ mayReopen: true, shifts: [report({ status: 'pending_approval' })] });
     expect(waiting).not.toContain('Reopen to correct');
+  });
+
+  it('BR-SHF-12 a manager sees the correction form of a reopened shift but no reopen button (ADR 0007)', () => {
+    const reopened = {
+      reason: 'Meter misread',
+      at: '2026-12-20T08:00:00Z',
+      byName: 'Adaeze Nwosu',
+    };
+    expect(html({ mayCorrect: true })).not.toContain('Reopen to correct');
+    const page = html({ mayCorrect: true, shifts: [report({ status: 'reopened', reopened })] });
+    expect(page).not.toContain('Reopen to correct');
+    expect(page).toContain('Save the correction');
   });
 
   it('SHF-17 shows the version that counts first, and the earlier ones with who reopened them and why', () => {

@@ -30,7 +30,7 @@ import type { CardCheckItem, ShiftDay, ShiftReport, ShiftVersion } from '@dip-le
 import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { tenantContext } from '../../staff/staff-access.js';
-import { closesForOthers, declarationItem, namesOf } from './shift-records.js';
+import { closesForOthers, declarationItem, mayCorrect, namesOf } from './shift-records.js';
 
 /** SHF-13, SHF-15, SHF-17: the shifts of one trading day that closed, with their versions and card terminals. */
 @Injectable()
@@ -180,6 +180,7 @@ export class ShiftReportsService {
         card: cardItem(day, dayCardCheck(day, cards)),
         mayEnter: closesForOthers({ assignments: auth.assignments, stationId }),
         mayReopen: effectiveGrant(auth.assignments, 'shift.reopen', stationId) !== null,
+        mayCorrect: mayCorrect(auth.assignments, stationId),
         shifts: reports,
       };
     });
