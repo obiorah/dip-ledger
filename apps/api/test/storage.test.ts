@@ -1,5 +1,6 @@
 // The storage module against a real S3 API (local MinIO, or the MinIO container in CI).
 import { randomUUID } from 'node:crypto';
+import { DeleteBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { StorageService, storageConfigFromEnv } from '../src/storage/storage.service.js';
 
@@ -45,5 +46,25 @@ describe('storage', () => {
     expect(() => storage.objectKey('not-a-uuid', 'a.txt')).toThrow();
     expect(() => storage.objectKey(tenantA, '../other/a.txt')).toThrow();
     expect(() => storage.objectKey(tenantA, '/abs.txt')).toThrow();
+  });
+
+  it('starts when another process creates the bucket at the same time', async () => {
+    const config = { ...storageConfigFromEnv(), autoCreateBucket: true };
+    const bucket = `dip-ledger-race-${randomUUID().slice(0, 8)}`;
+    const services = [1, 2, 3].map(() => new StorageService({ ...config, bucket }));
+    try {
+      // All three find no bucket and try to create it; the ones that lose must still start.
+      await Promise.all(services.map((service) => service.onModuleInit()));
+    } finally {
+      services.forEach((service) => service.onModuleDestroy());
+      const client = new S3Client({
+        endpoint: config.endpoint,
+        region: config.region,
+        forcePathStyle: config.forcePathStyle,
+        credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+      });
+      await client.send(new DeleteBucketCommand({ Bucket: bucket })).catch(() => undefined);
+      client.destroy();
+    }
   });
 });
