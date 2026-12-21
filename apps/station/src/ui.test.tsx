@@ -4,12 +4,15 @@ import { color, contrastRatio, touchTarget } from '@dip-ledger/ui';
 import { FACES } from './type';
 import { Button, colors, Field, FigureRow, type ButtonVariant } from './ui';
 
+/** A style as one object: `flatten` may give undefined for an empty style. */
+const flat = <T,>(style: unknown) => (StyleSheet.flatten(style as never) ?? {}) as T;
+
 async function button(variant: ButtonVariant, disabled = false) {
   await render(
     <Button title="Go" variant={variant} disabled={disabled} onPress={() => undefined} />,
   );
-  const box = StyleSheet.flatten(screen.getByRole('button').props.style as ViewStyle);
-  const text = StyleSheet.flatten(screen.getByText('Go').props.style as TextStyle);
+  const box = flat<ViewStyle>(screen.getByRole('button').props.style);
+  const text = flat<TextStyle>(screen.getByText('Go').props.style);
   return { box, text };
 }
 
@@ -78,10 +81,10 @@ describe('NFR-16 station theme', () => {
       </>,
     );
     const font = (label: string) =>
-      StyleSheet.flatten(screen.getByLabelText(label).props.style as TextStyle).fontFamily;
+      flat<TextStyle>(screen.getByLabelText(label).props.style).fontFamily;
     expect(font('Closing meter')).toBe(FACES.figures500);
     expect(font('Note')).toBe(FACES.body400);
-    const figure = StyleSheet.flatten(screen.getByText('₦85,650.00').props.style as TextStyle);
+    const figure = flat<TextStyle>(screen.getByText('₦85,650.00').props.style);
     expect(figure.fontFamily).toBe(FACES.figures500);
     expect(figure.textAlign).toBe('right');
   });

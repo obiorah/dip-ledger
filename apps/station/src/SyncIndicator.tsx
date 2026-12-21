@@ -1,26 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { APP_VERSION } from './app-version';
 import { formatLagos } from './screens/NeedsAttentionScreen';
 import { t } from './i18n';
 import { clockWarning } from './sync/clock';
 import type { SyncSnapshot } from './sync/local-sync';
 import type { SyncResult } from './sync/sync-now';
-import { Button, ErrorText, styles } from './ui';
+import { Button, ErrorText, colors, styles } from './ui';
 
 /**
  * DEV-06 / NFR-01: whether the device is online, how many changes wait to upload and when it last
  * synced, with "Sync now". Syncing is automatic; the button only saves waiting for the next retry.
- * Work is saved on the device either way.
+ * Work is saved on the device either way. NFR-16: the state has an icon as well as its words; work the
+ * server refused is on the home's "Do now".
  */
 export function SyncIndicator({
   sync,
   onSyncNow,
-  onNeedsAttention,
 }: {
   sync: SyncSnapshot;
   onSyncNow: () => Promise<SyncResult>;
-  onNeedsAttention: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   /** The last sync time when "Sync now" failed: a later sync, also an automatic one, clears it. */
@@ -48,12 +48,13 @@ export function SyncIndicator({
   };
 
   const clock = clockWarning(sync.clockOffsetMs);
-  const state =
-    busy || sync.syncing
-      ? t('sync.syncing')
-      : sync.connected
-        ? t('sync.online')
-        : t('sync.offline');
+  const syncing = busy || sync.syncing;
+  const state = syncing ? t('sync.syncing') : sync.connected ? t('sync.online') : t('sync.offline');
+  const icon = syncing
+    ? 'cloud-sync-outline'
+    : sync.connected
+      ? 'cloud-check-outline'
+      : 'cloud-off-outline';
   return (
     <View accessibilityLabel={t('sync.label')} style={{ gap: 4 }}>
       <ErrorText>{clock}</ErrorText>
@@ -62,9 +63,16 @@ export function SyncIndicator({
           ? t('sync.update', { version: APP_VERSION, needed: sync.updateRequired })
           : null}
       </ErrorText>
-      <Text accessibilityLiveRegion="polite" style={styles.label}>
-        {state}
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <MaterialCommunityIcons
+          name={icon}
+          size={24}
+          color={sync.connected || syncing ? colors.balanced : colors.slate}
+        />
+        <Text accessibilityLiveRegion="polite" style={styles.label}>
+          {state}
+        </Text>
+      </View>
       <Text style={styles.note}>
         {sync.lastSyncedAt
           ? t('sync.last', { at: formatLagos(sync.lastSyncedAt) })
@@ -80,19 +88,7 @@ export function SyncIndicator({
           ? t('sync.failed')
           : null}
       </ErrorText>
-      <Button
-        title={t('sync.now')}
-        variant="secondary"
-        busy={busy}
-        onPress={() => void syncNow()}
-      />
-      {sync.attention.length > 0 ? (
-        <Button
-          title={t('home.needsAttention', { count: sync.attention.length })}
-          variant="secondary"
-          onPress={onNeedsAttention}
-        />
-      ) : null}
+      <Button title={t('sync.now')} variant="text" busy={busy} onPress={() => void syncNow()} />
     </View>
   );
 }

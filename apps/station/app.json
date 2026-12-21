@@ -27,6 +27,15 @@
       ],
       "expo-secure-store",
       [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0F1E3D",
+          "image": "./assets/brand/dipledger-lockup-reversed.png",
+          "imageWidth": 240,
+          "resizeMode": "contain"
+        }
+      ],
+      [
         "expo-font",
         {
           "fonts": [

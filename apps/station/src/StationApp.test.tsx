@@ -136,7 +136,7 @@ describe('PLT-05 staff sign-in on the device', () => {
     await screen.findByText('Ikeja · Ade Petroleum');
     await signInAs('0003', '1357');
     expect(api.signIn).toHaveBeenCalledWith(DEVICE.credential, '0003', '1357');
-    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
   });
 
   it('PLT-05 shows the reason for a refused sign-in', async () => {
@@ -169,7 +169,7 @@ describe('PLT-05 staff sign-in on the device', () => {
     await enterPin('New PIN again', '2468');
     await fireEvent.press(screen.getByRole('button', { name: 'Save PIN' }));
     expect(api.changePin).toHaveBeenCalledWith('token-1', '1357', '2468');
-    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
   });
 });
 
@@ -191,7 +191,7 @@ describe('PLT-04 joining with an invite code', () => {
     );
     await join('abcd 2345', '2468');
     expect(api.redeemInvite).toHaveBeenCalledWith(DEVICE.credential, 'abcd 2345', '2468');
-    expect(screen.getByText('Hello, Chidi Okafor')).toBeTruthy();
+    expect(screen.getByText('Hello, Chidi')).toBeTruthy();
     expect(screen.getByText('Your staff number is 0007.')).toBeTruthy();
   });
 
@@ -241,7 +241,7 @@ describe('PLT-07 idle lock and switching user', () => {
     await act(async () => {
       jest.advanceTimersByTime(4 * 60_000 + 59_000);
     });
-    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
     await act(async () => {
       jest.advanceTimersByTime(1_000);
     });
@@ -251,7 +251,7 @@ describe('PLT-07 idle lock and switching user', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Unlock' }));
     expect(api.signIn).toHaveBeenLastCalledWith(DEVICE.credential, '0003', '1357');
     expect(api.signOut).toHaveBeenCalledWith('token-1');
-    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
   });
 
   it('PLT-07 switch user ends the session and returns to sign-in', async () => {
@@ -321,7 +321,7 @@ describe('DEV-03 the on-device database', () => {
     );
     await screen.findByLabelText('Staff number');
     await signInAs('0003', '1357');
-    await screen.findByText('Hello, Bisi Ade');
+    await screen.findByText('Hello, Bisi');
     expect(local.connectedAs).toBe(SESSION.userId);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Lock now' }));

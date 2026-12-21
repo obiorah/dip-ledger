@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BrandLockup } from '../brand';
 import { t } from '../i18n';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { isValidPin } from '@dip-ledger/domain';
@@ -45,6 +46,7 @@ export function LockScreen({
   return (
     <Screen
       scroll
+      header={<BrandLockup />}
       title={t('lock.title')}
       subtitle={t('lock.who', { name: session.name, number: session.staffNumber })}
     >

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BrandLockup } from '../brand';
 import { t } from '../i18n';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { isValidPin } from '@dip-ledger/domain';
@@ -45,6 +46,7 @@ export function SignInScreen({
   return (
     <Screen
       scroll
+      header={<BrandLockup />}
       title={t('signIn.title')}
       subtitle={`${device.stationName} · ${device.tenantName}`}
     >
