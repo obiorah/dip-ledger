@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AccessibilityInfo, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { PIN_MAX_LENGTH } from '@dip-ledger/domain';
+import { figures } from './type';
 import { colors, styles as ui } from './ui';
 
 /** One PIN the pad fills in, such as "PIN" or "New PIN again". */
@@ -126,6 +127,6 @@ const pad = StyleSheet.create({
     borderColor: colors.line,
   },
   pressed: { backgroundColor: colors.line },
-  keyText: { fontSize: 24, fontWeight: '600', color: colors.ink },
+  keyText: { ...figures(600), fontSize: 24, color: colors.ink },
   deleteText: { fontSize: 22, color: colors.muted },
 });

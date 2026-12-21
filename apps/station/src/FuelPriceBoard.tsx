@@ -3,6 +3,7 @@ import { formatNaira, nextPriceChange, priceInForce } from '@dip-ledger/domain';
 import { formatLagos } from './screens/NeedsAttentionScreen';
 import { usePriceClock } from './price-clock';
 import type { FuelPrices } from './sync/local-sync';
+import { body, figures } from './type';
 import { colors, styles } from './ui';
 
 /**
@@ -49,8 +50,8 @@ export function FuelPriceBoard({
       <Text style={styles.label}>Fuel prices now</Text>
       {priced.map((row) => (
         <View key={row.productId} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ color: colors.ink, fontSize: 16 }}>{row.name}</Text>
-          <Text style={{ color: colors.ink, fontSize: 16, fontWeight: '700' }}>
+          <Text style={{ ...body(), color: colors.ink, fontSize: 16 }}>{row.name}</Text>
+          <Text style={{ ...figures(600), color: colors.ink, fontSize: 16, textAlign: 'right' }}>
             {row.price ? `₦${formatNaira(row.price.priceKobo)} / ${row.unit}` : 'No price yet'}
           </Text>
         </View>

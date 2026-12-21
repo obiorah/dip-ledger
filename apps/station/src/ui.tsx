@@ -9,6 +9,7 @@ import {
   View,
   type TextInputProps,
 } from 'react-native';
+import { body, heading } from './type';
 
 // Small building blocks for the station screens: large touch targets for use at the pump.
 
@@ -175,11 +176,11 @@ export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface, padding: 24, paddingTop: 56 },
   scroll: { flex: 1, backgroundColor: colors.surface },
   scrollContent: { padding: 24, paddingTop: 56 },
-  title: { fontSize: 26, fontWeight: '700', color: colors.ink },
-  subtitle: { fontSize: 16, color: colors.muted, marginTop: 6 },
+  title: { ...heading(), fontSize: 26, color: colors.ink },
+  subtitle: { ...body(), fontSize: 16, color: colors.muted, marginTop: 6 },
   body: { marginTop: 24, gap: 16 },
   field: { gap: 6 },
-  label: { fontSize: 15, fontWeight: '600', color: colors.ink },
+  label: { ...body(600), fontSize: 15, color: colors.ink },
   input: {
     borderWidth: 1,
     borderColor: colors.line,
@@ -187,6 +188,7 @@ export const styles = StyleSheet.create({
     backgroundColor: colors.white,
     paddingHorizontal: 14,
     paddingVertical: 12,
+    ...body(),
     fontSize: 20,
     color: colors.ink,
   },
@@ -194,8 +196,8 @@ export const styles = StyleSheet.create({
   primary: { backgroundColor: colors.primary },
   secondary: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.primary },
   off: { opacity: 0.5 },
-  primaryText: { color: colors.white, fontSize: 18, fontWeight: '700' },
-  secondaryText: { color: colors.primary, fontSize: 18, fontWeight: '700' },
+  primaryText: { ...body(600), color: colors.white, fontSize: 18 },
+  secondaryText: { ...body(600), color: colors.primary, fontSize: 18 },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   choice: {
     minHeight: 56,
@@ -211,8 +213,8 @@ export const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   choiceOn: { backgroundColor: colors.primary },
-  choiceText: { color: colors.primary, fontSize: 17, fontWeight: '700', textAlign: 'center' },
-  choiceHint: { color: colors.muted, fontSize: 13, textAlign: 'center' },
-  error: { color: colors.danger, fontSize: 15 },
-  note: { color: colors.muted, fontSize: 15 },
+  choiceText: { ...body(600), color: colors.primary, fontSize: 17, textAlign: 'center' },
+  choiceHint: { ...body(), color: colors.muted, fontSize: 13, textAlign: 'center' },
+  error: { ...body(500), color: colors.danger, fontSize: 15 },
+  note: { ...body(), color: colors.muted, fontSize: 15 },
 });
