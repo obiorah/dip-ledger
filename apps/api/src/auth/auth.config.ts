@@ -37,14 +37,24 @@ export interface AuthSettings {
   cookieDomain: string | undefined;
 }
 
+/** The start of the BETTER_AUTH_SECRET placeholder in .env.example, which is public. */
+export const EXAMPLE_AUTH_SECRET_PREFIX = 'local-only-change-me-';
+
 export function authSettingsFromEnv(env: NodeJS.ProcessEnv = process.env): AuthSettings {
   const required = (name: string) => {
     const value = env[name];
     if (!value) throw new Error(`${name} is not set. Add it to .env (see .env.example).`);
     return value;
   };
+  const secret = required('BETTER_AUTH_SECRET');
+  // NFR-05: production must not sign sessions with the public example secret.
+  if (env.NODE_ENV === 'production' && secret.startsWith(EXAMPLE_AUTH_SECRET_PREFIX)) {
+    throw new Error(
+      'BETTER_AUTH_SECRET is the public value from .env.example. Set a new random secret before starting in production.',
+    );
+  }
   return {
-    secret: required('BETTER_AUTH_SECRET'),
+    secret,
     apiUrl: required('API_URL'),
     trustedOrigins: [required('APP_URL'), env.ADMIN_URL].filter((url): url is string => !!url),
     cookieDomain: env.AUTH_COOKIE_DOMAIN || undefined,
