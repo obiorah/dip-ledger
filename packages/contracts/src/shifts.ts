@@ -152,9 +152,10 @@ export const pumpTestUpload = z.union([
       nozzle_id: id,
       dispensed_milli: positive,
       returned_milli: amount,
-      // TODO(PRD-GAP): SHF-08 asks for a witness. A member of staff, or anyone, such as an inspector? For now
-      // any name.
-      witness: z.string().trim().min(1, 'Say who saw the test').max(120),
+      // SHF-08 (ADR 0007 item 7): the witness is a member of staff of the station, not the recorder, named
+      // by staff number; the server finds their name. TODO(PRD-GAP): Obiorah to say whether a regulator's
+      // inspection, witnessed by someone who is not staff, needs support.
+      witness_staff_number: z.string().trim().min(1, 'Say who saw the test').max(20),
     })
     .refine((test) => test.returned_milli <= test.dispensed_milli, {
       error: 'More went back to the tank than was dispensed',
@@ -337,8 +338,27 @@ export interface ShiftReport extends ShiftVersion {
   openedAt: string;
   closedAt: string;
   card: CardCheckItem;
+  /** SHF-03 (ADR 0007 item 4): sales the device made at another price than the one in force then. */
+  priceCorrected: PriceCorrectedSale[];
   /** SHF-17: the versions this one replaced, oldest first. */
   earlier: ShiftVersion[];
+}
+
+/**
+ * SHF-03 (ADR 0007 item 4): a sale kept as charged on the device, valued at the price in force at its
+ * time. Kobo and thousandths. Expected sales value still comes from the meters (BR-SHF-05).
+ */
+export interface PriceCorrectedSale {
+  saleId: string;
+  label: string;
+  soldAt: string;
+  quantityMilli: string;
+  /** What the device charged per unit, and in all. */
+  chargedPriceKobo: string;
+  chargedKobo: string;
+  /** The price in force at the sale's time, and the sale's value at it. */
+  priceInForceKobo: string;
+  valueKobo: string;
 }
 
 /** Quantities are thousandths of the unit, meters as read: "1040.50". */

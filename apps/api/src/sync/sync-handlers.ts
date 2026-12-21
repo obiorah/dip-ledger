@@ -52,7 +52,17 @@ export interface SyncHandler {
    * and flagged FEATURE_NOT_IN_PLAN; a later one is refused (BR-SUB-09, CTO decision 18 Dec 2026).
    */
   entitlement?: FeatureKey;
-  apply(tx: TenantTx, entry: SyncUploadEntry, context: SyncContext): Promise<void>;
+  /** Returns a flag when the change is applied but a manager should know of it, such as SHF-03's. */
+  apply(tx: TenantTx, entry: SyncUploadEntry, context: SyncContext): Promise<void | SyncFlag>;
+}
+
+/**
+ * A change applied with a note for the station's managers: it is kept on its journal row and listed in the
+ * back office's "Needs attention" (SHF-03, ADR 0007 item 4).
+ */
+export interface SyncFlag {
+  code: string;
+  reason: string;
 }
 
 /** A validation or business-rule refusal: the device keeps the record in "needs attention" (DEV-09). */

@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
-import type { ShiftApproval, ShiftDay } from '@dip-ledger/contracts';
+import type { ShiftApproval, ShiftDay, SyncAttentionItem } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { uuidv7 } from '@dip-ledger/domain';
 import {
@@ -839,7 +839,7 @@ describe('SHF-08 pump tests', () => {
     nozzle_id: nozzleA,
     dispensed_milli: '20000',
     returned_milli: returned,
-    witness: 'Grace Effiong',
+    witness_staff_number: world.attendant.staffNumber,
     ...more,
   });
 
@@ -849,7 +849,7 @@ describe('SHF-08 pump tests', () => {
     expect(tested).toMatchObject({ status: 'applied' });
     expect(
       await rows(
-        `SELECT nozzle_id, dispensed_milli, returned_milli, witness, tested_at, created_by
+        `SELECT nozzle_id, dispensed_milli, returned_milli, witness, witness_id, tested_at, created_by
          FROM pump_tests WHERE tenant_id = $1`,
       ),
     ).toEqual([
@@ -857,7 +857,8 @@ describe('SHF-08 pump tests', () => {
         nozzle_id: nozzleA,
         dispensed_milli: '20000',
         returned_milli: '20000',
-        witness: 'Grace Effiong',
+        witness: world.attendant.name,
+        witness_id: world.attendant.userId,
         tested_at: at(20),
         created_by: world.manager.userId,
       },
@@ -904,9 +905,38 @@ describe('SHF-08 pump tests', () => {
     const refusal = async (data: object, minute = 20) =>
       (await byManager('pump_tests', minute, data)).code;
     expect(await refusal(test(shiftId, '20001'))).toBe('INVALID_RECORD');
-    expect(await refusal(test(shiftId, '20000', { witness: ' ' }))).toBe('INVALID_RECORD');
+    expect(await refusal(test(shiftId, '20000', { witness_staff_number: ' ' }))).toBe(
+      'INVALID_RECORD',
+    );
     await put('shift_closings', 50, closing(shiftId, '11447500'));
     expect(await refusal(test(shiftId), 51)).toBe('SHIFT_CLOSED');
+  });
+
+  it('SHF-08 the witness is someone else on the staff of that station (ADR 0007)', async () => {
+    const shiftId = await open();
+    const refused = async (staffNumber: string) =>
+      byManager('pump_tests', 20, test(shiftId, '20000', { witness_staff_number: staffNumber }));
+    // An attendant can't record a test, so can't witness their own.
+    expect(await put('pump_tests', 20, test(shiftId))).toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(await refused(world.manager.staffNumber)).toMatchObject({
+      status: 'rejected',
+      code: 'WITNESS_IS_RECORDER',
+    });
+    expect(await refused('9999')).toMatchObject({ code: 'WITNESS_NOT_STAFF' });
+    // The owner is staff of every station.
+    expect(await refused(world.owner.staffNumber)).toMatchObject({ status: 'applied' });
+    // Staff of another station only is not.
+    await rows('UPDATE role_assignments SET station_id = $1 WHERE id = $2', [
+      world.otherStationId,
+      world.attendant.assignmentIds[0],
+    ]);
+    expect(await refused(world.attendant.staffNumber)).toMatchObject({
+      code: 'WITNESS_NOT_STAFF',
+      reason: expect.stringContaining(`Staff number ${world.attendant.staffNumber}`),
+    });
+    expect(await rows('SELECT witness, witness_id FROM pump_tests WHERE tenant_id = $1')).toEqual([
+      { witness: world.owner.name, witness_id: world.owner.userId },
+    ]);
   });
 
   it('BR-SHF-02 does not close when more was returned to the tank than the meter moved', async () => {
@@ -956,7 +986,7 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
       nozzle_id: nozzleA,
       dispensed_milli: '20000',
       returned_milli: '20000',
-      witness: 'Grace Effiong',
+      witness_staff_number: world.attendant.staffNumber,
     });
     await price(96000, at(10));
     for (const [nozzle_id, meter] of [
@@ -1025,6 +1055,72 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
     expect(await rows('SELECT decided_by_name FROM shift_decisions WHERE tenant_id = $1')).toEqual([
       { decided_by_name: world.manager.name },
     ]);
+  });
+
+  it('SHF-03 a sale at an out-of-date price is kept, valued at the price in force, and shown as price corrected (ADR 0007)', async () => {
+    const shiftId = await open();
+    await price(96000, at(10));
+    for (const [nozzle_id, meter] of [
+      [nozzleA, '1040.50'],
+      [nozzleB, '2010'],
+    ])
+      await put('shift_price_readings', 12, {
+        shift_id: shiftId,
+        nozzle_id,
+        effective_at: at(10).toISOString(),
+        meter,
+      });
+    // The device had not heard of the change: it charged ₦950 a litre at minute 20.
+    const late = await put('fuel_sales', 20, sale(shiftId, 'cash'));
+    expect(late).toMatchObject({ status: 'applied', code: 'PRICE_CORRECTED' });
+    // At the price in force, nothing to note.
+    expect(
+      await put('fuel_sales', 21, {
+        ...sale(shiftId, 'cash'),
+        unit_price_kobo: '96000',
+        amount_kobo: '960000',
+      }),
+    ).toEqual(expect.not.objectContaining({ code: expect.anything() }));
+    expect(
+      await rows(
+        `SELECT status, code FROM sync_uploads WHERE tenant_id = $1 AND table_name = 'fuel_sales'
+         ORDER BY client_created_at`,
+      ),
+    ).toEqual([
+      { status: 'applied', code: 'PRICE_CORRECTED' },
+      { status: 'applied', code: null },
+    ]);
+    // The manager sees it in Needs attention, with both prices; there is nothing to decide.
+    const attention = await read<SyncAttentionItem[]>(await managerWeb.get('/sync/attention'));
+    expect(attention).toMatchObject([
+      {
+        table: 'fuel_sales',
+        recordId: late.id,
+        status: 'applied',
+        code: 'PRICE_CORRECTED',
+        reason: expect.stringContaining('sold at ₦950.00, but ₦960.00 was in force'),
+      },
+    ]);
+    expect(
+      (await managerWeb.post(`/sync/attention/${attention[0]!.id}/approve`, {})).status,
+    ).not.toBe(204);
+    // The shift report lists it once the shift closes. The expected value still comes from the meters.
+    await put('shift_closings', 50, closing(shiftId, '11518000'));
+    const day = await read<ShiftDay>(await report(owner, shiftId));
+    expect(day.shifts[0]!.priceCorrected).toEqual([
+      {
+        saleId: late.id,
+        label: 'Pump 1 A',
+        soldAt: at(20).toISOString(),
+        quantityMilli: '10000',
+        chargedPriceKobo: '95000',
+        chargedKobo: '950000',
+        priceInForceKobo: '96000',
+        valueKobo: '960000',
+      },
+    ]);
+    // A: 40 l at ₦950 and 60 at ₦960; B: 10 at ₦950 and 10.5 at ₦960.
+    expect(day.shifts[0]!.declarations[0]!.expectedSalesKobo).toBe('11518000');
   });
 
   it('SHF-13 BR-SHF-09 checks terminals against a shift or the day, never adding them, and the last entry counts (ADR 0007)', async () => {
