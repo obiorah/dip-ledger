@@ -1,0 +1,18 @@
+@import '@dip-ledger/ui/tokens.css';
+
+/* NFR-16: the admin console reads the same brand tokens as the back office (packages/ui). */
+:root {
+  font-family: var(--dl-font-body);
+  color: var(--dl-ink);
+  background: var(--dl-paper);
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--dl-font-display);
+}

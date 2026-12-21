@@ -14,6 +14,9 @@
   "dependencies": {
     "@dip-ledger/contracts": "workspace:*",
     "@dip-ledger/domain": "workspace:*",
+    "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
+    "@expo-google-fonts/inter": "^0.4.3",
+    "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
     "@noble/hashes": "^2.5.0",
     "@op-engineering/op-sqlite": "18.2.5",
     "@powersync/common": "^2.5.1",
@@ -25,6 +28,7 @@
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-dev-client": "~58.0.23",
+    "expo-font": "~58.0.12",
     "expo-notifications": "~58.1.12",
     "expo-print": "~58.0.9",
     "expo-secure-store": "~58.0.4",
