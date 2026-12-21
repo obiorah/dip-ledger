@@ -176,6 +176,13 @@
       "when": 1797756533789,
       "tag": "0024_push_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797855452785,
+      "tag": "0025_shift_worker",
+      "breakpoints": true
     }
   ]
 }

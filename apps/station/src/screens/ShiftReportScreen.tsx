@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { formatNaira, formatQuantity } from '@dip-ledger/domain';
+import { formatNaira, formatQuantity, ROLE_KEYS, type RoleKey } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { isUncharged, type CardReport, type ReportNozzle, type ReportState } from '../sync/reports';
 import { Button, ErrorText, Screen, styles } from '../ui';
@@ -39,7 +39,7 @@ export function ShiftReportScreen({
     <Screen
       scroll
       title={t('report.title')}
-      subtitle={[report.attendantName, timesText(report)].filter(Boolean).join(' · ')}
+      subtitle={[workerText(report), timesText(report)].filter(Boolean).join(' · ')}
     >
       {stateTexts(report).map((text) => (
         <Text key={text} style={styles.note}>
@@ -82,6 +82,26 @@ export function stateTexts(report: ReportState): string[] {
       ? []
       : [t(report.status === 'reopened' ? 'report.reopened' : 'report.waiting')]),
   ];
+}
+
+const ROLE_TEXT = {
+  owner: 'role.owner',
+  station_manager: 'role.station_manager',
+  pump_attendant: 'role.pump_attendant',
+  mart_cashier: 'role.mart_cashier',
+  storekeeper: 'role.storekeeper',
+  accountant: 'role.accountant',
+} as const satisfies Record<RoleKey, string>;
+
+/** SHF-15 (ADR 0007 item 12): who worked the shift, with their role, such as "Tunde Bakare, Station manager". */
+export function workerText(
+  report: Pick<ReportState, 'attendantName' | 'attendantRole'>,
+): string | null {
+  const role = (ROLE_KEYS as readonly string[]).includes(report.attendantRole ?? '')
+    ? t(ROLE_TEXT[report.attendantRole as RoleKey])
+    : null;
+  if (!report.attendantName) return role;
+  return role ? t('report.worker', { name: report.attendantName, role }) : report.attendantName;
 }
 
 export function timesText(report: ReportState): string {

@@ -54,6 +54,7 @@ const WAITING: ShiftState = {
   id: SHIFT,
   attendantId: MUSA,
   attendantName: 'Musa Bello',
+  attendantRole: 'pump_attendant',
   mode: 'per_transaction',
   openedAt: new Date(NOW - 3_600_000),
   status: 'pending_approval',

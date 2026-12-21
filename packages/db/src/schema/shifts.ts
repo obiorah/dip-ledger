@@ -38,6 +38,12 @@ export const shifts = pgTable(
     tenantId: tenantId(),
     stationId: uuid('station_id').notNull(),
     attendantId: uuid('attendant_id').notNull(),
+    /**
+     * SHF-15: the name and role of whoever worked the shift, as they were when it opened. Set by the
+     * server, so the device's report can name a manager or someone no longer on the staff list.
+     */
+    attendantName: text('attendant_name'),
+    attendantRole: text('attendant_role'),
     /** BR-SHF-11: the station's mode when the shift was opened; changing the station later leaves it. */
     mode: text('mode').notNull(),
     /** open, pending_approval, closed, or reopened until an owner has corrected it (SHF-17). */
