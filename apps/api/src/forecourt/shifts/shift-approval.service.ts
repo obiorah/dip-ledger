@@ -267,7 +267,8 @@ export class ShiftApprovalService implements OnModuleInit {
   /**
    * BR-SHF-08, ROLE-03: why this person can't decide, or null. Nobody decides a variance on their own shift
    * or their own count, owners included. Only when nobody else could does it come back to an owner, and the
-   * decision is then labelled as BR-APR-04 says.
+   * decision is then labelled as BR-APR-04 says. A co-owner holds tier 2, so only a sole owner decides their own
+   * (ADR 0008 item 1).
    */
   private async mayNot(
     tx: TenantTx,

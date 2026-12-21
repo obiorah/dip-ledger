@@ -212,7 +212,7 @@ These rules are shared by several modules and live in one shared package (`packa
 1. **BR-APR-01** A rule matches on request type, station, category and amount band. When several match, the most specific wins (station + category > station > category > tenant default).
 2. **BR-APR-02** A chain is an ordered list of steps; each step is one named user, any one member of a role, or all members of a role. Requests at or below the rule's auto-approve amount are approved instantly and logged.
 3. **BR-APR-03** Any rejection ends the request. Approvers may ask for changes, which returns it to the requester with the chain restarting from step 1.
-4. **BR-APR-04** A person cannot approve a request they raised or that pays them. That step passes to the next eligible approver; if none remains, it goes to the owner. An owner's own request is auto-approved, labelled "owner self-approved" and listed in the weekly owner report.
+4. **BR-APR-04** A person cannot approve a request they raised or that pays them. That step passes to the next eligible approver; if none remains, it goes to the owner. Where the tenant has more than one owner, an owner's own request goes to another owner; only a sole owner's own request is auto-approved, labelled "owner self-approved", kept in a list of owner self-approvals that can be counted, and listed in the weekly owner report.
 5. **BR-APR-05** Reminder after the step's response time (default 12 hours); escalation to the next step, or the owner, after twice that time.
 6. **BR-APR-06** Delegation: an approver can delegate to a named user for a date range; delegated approvals record both names.
 7. **BR-APR-07** The amount approved is locked. A change of more than ₦0 to amount, payee or station restarts the chain.
