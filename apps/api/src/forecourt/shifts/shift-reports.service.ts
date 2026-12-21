@@ -24,8 +24,8 @@ import {
   type TenantDatabase,
 } from '@dip-ledger/db';
 import {
-  cardCheck,
   dayCardCheck,
+  shiftCardCheck,
   effectiveGrant,
   lineAmountKobo,
   standingTerminalTotals,
@@ -204,6 +204,7 @@ export class ShiftReportsService {
             : null,
         };
       };
+      const day = terminalsOf(null);
       const cards: { cardKobo: bigint; terminals: TerminalTotal[] }[] = [];
       const reports = closed.map((shift): ShiftReport => {
         const versions = closings.filter((each) => each.shiftId === shift.id);
@@ -223,11 +224,10 @@ export class ShiftReportsService {
           closedAt: closing.closedAt.toISOString(),
           ...versionOf(closing),
           earlier: versions.slice(0, -1).map(versionOf),
-          card: cardItem(card.terminals, cardCheck(card.terminals, card.cardKobo)),
+          card: cardItem(card.terminals, shiftCardCheck(card.terminals, day, card.cardKobo)),
           priceCorrected: correctedIn(shift.id),
         };
       });
-      const day = terminalsOf(null);
       return {
         openShifts: rows.length - closed.length,
         card: cardItem(day, dayCardCheck(day, cards)),
@@ -244,4 +244,5 @@ const cardItem = (terminals: readonly TerminalTotal[], check: CardCheck): CardCh
   cardSalesKobo: check.cardSalesKobo.toString(),
   differenceKobo: check.differenceKobo?.toString() ?? null,
   alert: check.alert,
+  basis: check.basis,
 });

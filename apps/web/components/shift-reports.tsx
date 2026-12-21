@@ -27,12 +27,22 @@ function typedKobo(text: string, what: string): string {
 
 /** BR-SHF-09 in words: above zero, the terminal took more than the sales say. */
 export function cardText(card: CardCheckItem): string {
-  if (card.differenceKobo === null) return 'No terminal total entered';
+  if (card.differenceKobo === null)
+    return card.basis === 'day'
+      ? 'Checked in the day’s terminal totals'
+      : 'No terminal total entered';
   const difference = BigInt(card.differenceKobo);
   if (difference === 0n) return 'No difference';
   return difference > 0n
     ? `Terminals ₦${formatNaira(difference)} above the card sales`
     : `Terminals ₦${formatNaira(-difference)} below the card sales`;
+}
+
+/** BR-SHF-09 (ADR 0007 item 9): every card difference says which terminal totals it used. */
+export function basisText(basis: 'shift' | 'day'): string {
+  return basis === 'shift'
+    ? 'From this shift’s own terminal totals'
+    : 'From the day’s terminal totals';
 }
 
 type OnEnter = (shiftId: string | null, label: string, total: string) => Promise<boolean>;
@@ -451,6 +461,7 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
           <th>Card difference</th>
           <td className={card.alert ? 'error' : undefined}>
             <strong>{cardText(card)}</strong>
+            {card.basis && card.differenceKobo !== null ? <div>{basisText(card.basis)}</div> : null}
             {card.alert ? <div>Check the terminal’s slips against the sales.</div> : null}
           </td>
         </tr>

@@ -308,6 +308,11 @@ export interface CardCheckItem {
   cardSalesKobo: string;
   differenceKobo: string | null;
   alert: boolean;
+  /**
+   * BR-SHF-09 (ADR 0007 item 9): the totals used, the shift's own or the day's; null while none is entered.
+   * On a shift with no difference, 'day' means the day's totals check its card sales.
+   */
+  basis: 'shift' | 'day' | null;
 }
 
 /** SHF-15, SHF-17: one version of a shift's closing. */
