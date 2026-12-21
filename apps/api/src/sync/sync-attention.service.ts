@@ -12,6 +12,7 @@ import {
   eq,
   inArray,
   memberships,
+  or,
   stations,
   syncUploads,
   users,
@@ -21,6 +22,7 @@ import {
 } from '@dip-ledger/db';
 import { effectiveGrant, stationsWithPermission } from '@dip-ledger/domain';
 import {
+  PRICE_CORRECTED,
   REFUSED_BY_MANAGER,
   type SyncAttentionItem,
   type SyncDecisions,
@@ -83,7 +85,11 @@ export class SyncAttentionService {
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(
           and(
-            inArray(syncUploads.status, ['held', 'rejected']),
+            or(
+              inArray(syncUploads.status, ['held', 'rejected']),
+              // SHF-03 (ADR 0007 item 4): applied, but the manager sees the sale was price corrected.
+              and(eq(syncUploads.status, 'applied'), eq(syncUploads.code, PRICE_CORRECTED)),
+            ),
             where === 'all' ? undefined : inArray(devices.stationId, where),
           ),
         )

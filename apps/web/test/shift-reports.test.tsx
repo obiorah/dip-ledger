@@ -8,6 +8,7 @@ const none: CardCheckItem = {
   cardSalesKobo: '475000',
   differenceKobo: null,
   alert: false,
+  basis: null,
 };
 const report = (more: Partial<ShiftReport> = {}): ShiftReport => ({
   shiftId: 's',
@@ -57,6 +58,7 @@ const report = (more: Partial<ShiftReport> = {}): ShiftReport => ({
     },
   ],
   card: none,
+  priceCorrected: [],
   ...more,
 });
 const html = (more: Partial<ShiftDay> = {}) =>
@@ -76,6 +78,33 @@ const html = (more: Partial<ShiftDay> = {}) =>
   );
 
 describe('shift reports', () => {
+  it('SHF-03 lists each price-corrected sale with both prices and its value at the price in force (ADR 0007)', () => {
+    const page = html({
+      shifts: [
+        report({
+          priceCorrected: [
+            {
+              saleId: 'p',
+              label: 'Pump 1 A',
+              soldAt: '2026-12-19T07:20:00Z',
+              quantityMilli: '10000',
+              chargedPriceKobo: '95000',
+              chargedKobo: '950000',
+              priceInForceKobo: '96000',
+              valueKobo: '960000',
+            },
+          ],
+        }),
+      ],
+    });
+    expect(page).toContain('Price corrected (1)');
+    expect(page).toContain('₦950.00');
+    expect(page).toContain('₦960.00');
+    expect(page).toContain('₦9,500.00');
+    expect(page).toContain('₦9,600.00');
+    expect(html()).not.toContain('Price corrected');
+  });
+
   it('SHF-15 shows meters, pump tests, litres, prices, payments, cash, variance and approvals', () => {
     const page = html();
     for (const text of [
@@ -115,6 +144,18 @@ describe('shift reports', () => {
     expect(page).toContain('POS 1');
     expect(page).toContain('class="error"');
     expect(html()).not.toContain('class="error"');
+  });
+
+  it('BR-SHF-09 says which terminal totals each card difference used (ADR 0007)', () => {
+    expect(cardText({ ...none, basis: 'day' })).toBe('Checked in the day’s terminal totals');
+    const day = {
+      ...none,
+      terminals: [{ label: 'POS 1', totalKobo: '475000' }],
+      differenceKobo: '0',
+      basis: 'day' as const,
+    };
+    expect(html({ card: day })).toContain('From the day’s terminal totals');
+    expect(html()).not.toContain('terminal totals</div>');
   });
 
   it('SHF-13 offers the form only to who may enter totals, and takes naira', () => {

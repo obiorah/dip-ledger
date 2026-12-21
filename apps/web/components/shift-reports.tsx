@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import type {
   CardCheckItem,
+  PriceCorrectedSale,
   ShiftCorrectionInput,
   ShiftDay,
   ShiftReport,
@@ -26,12 +27,22 @@ function typedKobo(text: string, what: string): string {
 
 /** BR-SHF-09 in words: above zero, the terminal took more than the sales say. */
 export function cardText(card: CardCheckItem): string {
-  if (card.differenceKobo === null) return 'No terminal total entered';
+  if (card.differenceKobo === null)
+    return card.basis === 'day'
+      ? 'Checked in the day’s terminal totals'
+      : 'No terminal total entered';
   const difference = BigInt(card.differenceKobo);
   if (difference === 0n) return 'No difference';
   return difference > 0n
     ? `Terminals ₦${formatNaira(difference)} above the card sales`
     : `Terminals ₦${formatNaira(-difference)} below the card sales`;
+}
+
+/** BR-SHF-09 (ADR 0007 item 9): every card difference says which terminal totals it used. */
+export function basisText(basis: 'shift' | 'day'): string {
+  return basis === 'shift'
+    ? 'From this shift’s own terminal totals'
+    : 'From the day’s terminal totals';
 }
 
 type OnEnter = (shiftId: string | null, label: string, total: string) => Promise<boolean>;
@@ -139,6 +150,7 @@ function Report({
         </p>
       ) : null}
       <Figures version={shift} uncharged={shift.status === 'closed'} />
+      {shift.priceCorrected.length > 0 ? <PriceCorrected sales={shift.priceCorrected} /> : null}
       <h3>Card terminals</h3>
       <CardCheck card={shift.card} salesLabel="Card sales of this shift" />
       {onEnter ? <TerminalForm name={name} onEnter={onEnter} /> : null}
@@ -183,6 +195,48 @@ function ReopenedText({ version: { reopened } }: { version: ShiftVersion }) {
 }
 
 /** The meters and the money of one version of a closing. */
+/**
+ * SHF-03 (ADR 0007 item 4): sales the device made at an out-of-date price, kept as charged and valued
+ * at the price in force then. The expected value above still comes from the meters (BR-SHF-05).
+ */
+function PriceCorrected({ sales }: { sales: PriceCorrectedSale[] }) {
+  return (
+    <>
+      <h3>Price corrected ({sales.length})</h3>
+      <p className="muted">
+        Sold at another price than the one in force then. Each is kept as charged and valued at the
+        price in force.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Nozzle</th>
+            <th>Sold at</th>
+            <th>Quantity</th>
+            <th>Charged price</th>
+            <th>Price in force</th>
+            <th>Charged</th>
+            <th>Value at price in force</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sales.map((sale) => (
+            <tr key={sale.saleId}>
+              <td>{sale.label}</td>
+              <td>{formatLagos(sale.soldAt)}</td>
+              <td>{formatQuantity(BigInt(sale.quantityMilli))}</td>
+              <td>{naira(sale.chargedPriceKobo)}</td>
+              <td>{naira(sale.priceInForceKobo)}</td>
+              <td>{naira(sale.chargedKobo)}</td>
+              <td>{naira(sale.valueKobo)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
 function Figures({ version, uncharged }: { version: ShiftVersion; uncharged: boolean }) {
   const last = version.declarations.at(-1);
   return (
@@ -407,6 +461,7 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
           <th>Card difference</th>
           <td className={card.alert ? 'error' : undefined}>
             <strong>{cardText(card)}</strong>
+            {card.basis && card.differenceKobo !== null ? <div>{basisText(card.basis)}</div> : null}
             {card.alert ? <div>Check the terminal’s slips against the sales.</div> : null}
           </td>
         </tr>
