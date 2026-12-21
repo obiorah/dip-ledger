@@ -1,9 +1,10 @@
-/* Dip Ledger brand tokens. Keep in step with tokens.json. */
+/* Dip Ledger brand tokens as CSS variables, for web and admin. Kept equal to docs/brand/tokens.json by tokens.test.ts. */
 :root {
   --dl-ink: #0f1e3d;
   --dl-ink-raised: #22386e;
   --dl-amber: #f5a300;
   --dl-amber-text: #8a5200;
+  --dl-amber-tint: #fff4e0;
   --dl-paper: #f6f4ee;
   --dl-surface: #ffffff;
   --dl-slate: #4a5468;
@@ -12,10 +13,13 @@
   --dl-status-over: #b42318;
   --dl-status-short: #9a5b00;
   --dl-status-balanced: #1e7b3a;
+  --dl-balanced-tint: #eef7f3;
 
-  --dl-font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
-  --dl-font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --dl-font-figures: 'IBM Plex Mono', ui-monospace, monospace;
+  /* Each app sets --font-display, --font-body and --font-figures to its loaded fonts (next/font). */
+  --dl-font-display: var(--font-display, 'Plus Jakarta Sans'), 'Inter', system-ui, sans-serif;
+  --dl-font-body:
+    var(--font-body, 'Inter'), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --dl-font-figures: var(--font-figures, 'IBM Plex Mono'), ui-monospace, monospace;
 
   --dl-radius-sm: 6px;
   --dl-radius-md: 10px;
