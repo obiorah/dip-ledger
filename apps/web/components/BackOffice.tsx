@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
@@ -137,7 +138,17 @@ export function BackOffice({ children }: { children: ReactNode }) {
   return (
     <OfficeContext.Provider value={office}>
       <header className="topbar">
-        <strong>Dip Ledger</strong>
+        <Link href="/" aria-label="Dip Ledger home">
+          <Image
+            className="logo"
+            src="/brand/dipledger-logo.svg"
+            alt="Dip Ledger"
+            width={95}
+            height={28}
+            priority
+            unoptimized
+          />
+        </Link>
         {me.businesses.length > 1 ? (
           <select
             aria-label="Business"
