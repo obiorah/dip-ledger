@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
-import type { ShiftApproval, ShiftDay } from '@dip-ledger/contracts';
+import type { ShiftApproval, ShiftDay, SyncAttentionItem } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { uuidv7 } from '@dip-ledger/domain';
 import {
@@ -1025,6 +1025,72 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
     expect(await rows('SELECT decided_by_name FROM shift_decisions WHERE tenant_id = $1')).toEqual([
       { decided_by_name: world.manager.name },
     ]);
+  });
+
+  it('SHF-03 a sale at an out-of-date price is kept, valued at the price in force, and shown as price corrected (ADR 0007)', async () => {
+    const shiftId = await open();
+    await price(96000, at(10));
+    for (const [nozzle_id, meter] of [
+      [nozzleA, '1040.50'],
+      [nozzleB, '2010'],
+    ])
+      await put('shift_price_readings', 12, {
+        shift_id: shiftId,
+        nozzle_id,
+        effective_at: at(10).toISOString(),
+        meter,
+      });
+    // The device had not heard of the change: it charged ₦950 a litre at minute 20.
+    const late = await put('fuel_sales', 20, sale(shiftId, 'cash'));
+    expect(late).toMatchObject({ status: 'applied', code: 'PRICE_CORRECTED' });
+    // At the price in force, nothing to note.
+    expect(
+      await put('fuel_sales', 21, {
+        ...sale(shiftId, 'cash'),
+        unit_price_kobo: '96000',
+        amount_kobo: '960000',
+      }),
+    ).toEqual(expect.not.objectContaining({ code: expect.anything() }));
+    expect(
+      await rows(
+        `SELECT status, code FROM sync_uploads WHERE tenant_id = $1 AND table_name = 'fuel_sales'
+         ORDER BY client_created_at`,
+      ),
+    ).toEqual([
+      { status: 'applied', code: 'PRICE_CORRECTED' },
+      { status: 'applied', code: null },
+    ]);
+    // The manager sees it in Needs attention, with both prices; there is nothing to decide.
+    const attention = await read<SyncAttentionItem[]>(await managerWeb.get('/sync/attention'));
+    expect(attention).toMatchObject([
+      {
+        table: 'fuel_sales',
+        recordId: late.id,
+        status: 'applied',
+        code: 'PRICE_CORRECTED',
+        reason: expect.stringContaining('sold at ₦950.00, but ₦960.00 was in force'),
+      },
+    ]);
+    expect(
+      (await managerWeb.post(`/sync/attention/${attention[0]!.id}/approve`, {})).status,
+    ).not.toBe(204);
+    // The shift report lists it once the shift closes. The expected value still comes from the meters.
+    await put('shift_closings', 50, closing(shiftId, '11518000'));
+    const day = await read<ShiftDay>(await report(owner, shiftId));
+    expect(day.shifts[0]!.priceCorrected).toEqual([
+      {
+        saleId: late.id,
+        label: 'Pump 1 A',
+        soldAt: at(20).toISOString(),
+        quantityMilli: '10000',
+        chargedPriceKobo: '95000',
+        chargedKobo: '950000',
+        priceInForceKobo: '96000',
+        valueKobo: '960000',
+      },
+    ]);
+    // A: 40 l at ₦950 and 60 at ₦960; B: 10 at ₦950 and 10.5 at ₦960.
+    expect(day.shifts[0]!.declarations[0]!.expectedSalesKobo).toBe('11518000');
   });
 
   it('SHF-13 BR-SHF-09 checks terminals against a shift or the day, never adding them, and the last entry counts (ADR 0007)', async () => {

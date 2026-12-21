@@ -126,7 +126,7 @@ export interface Device {
   batteryPercent: number | null;
 }
 
-/** DEV-09: an upload the server held or refused, for the station's managers. */
+/** DEV-09: an upload the server held or refused, or flagged, for the station's managers. */
 export interface AttentionItem {
   id: string;
   deviceId: string;
@@ -135,7 +135,8 @@ export interface AttentionItem {
   stationName: string;
   table: string;
   recordId: string;
-  status: 'held' | 'rejected';
+  /** Applied ones are listed only to show a note: SHF-03 "price corrected" (ADR 0007 item 4). */
+  status: 'held' | 'rejected' | 'applied';
   code: string | null;
   reason: string | null;
   createdBy: string | null;

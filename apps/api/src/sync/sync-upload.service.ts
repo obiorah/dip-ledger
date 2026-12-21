@@ -295,8 +295,8 @@ export class SyncUploadService {
     };
     try {
       // A savepoint: a refused change leaves nothing behind but its journal row.
-      await tx.transaction((savepoint) => handler.apply(savepoint, entry, context));
-      return flag ?? { status: 'applied' };
+      const noted = await tx.transaction((savepoint) => handler.apply(savepoint, entry, context));
+      return flag ?? (noted ? { status: 'applied', ...noted } : { status: 'applied' });
     } catch (error) {
       if (error instanceof SyncRejection) {
         return { status: 'rejected', code: error.code, reason: error.reason };

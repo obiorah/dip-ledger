@@ -3,7 +3,12 @@ import {
   and,
   asc,
   eq,
+  fuelSales,
+  fuelSaleVoids,
   inArray,
+  isNotNull,
+  isNull,
+  ne,
   nozzles,
   products,
   pumps,
@@ -22,11 +27,18 @@ import {
   dayCardCheck,
   shiftCardCheck,
   effectiveGrant,
+  lineAmountKobo,
   standingTerminalTotals,
   type CardCheck,
   type TerminalTotal,
 } from '@dip-ledger/domain';
-import type { CardCheckItem, ShiftDay, ShiftReport, ShiftVersion } from '@dip-ledger/contracts';
+import type {
+  CardCheckItem,
+  PriceCorrectedSale,
+  ShiftDay,
+  ShiftReport,
+  ShiftVersion,
+} from '@dip-ledger/contracts';
 import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { tenantContext } from '../../staff/staff-access.js';
@@ -101,6 +113,46 @@ export class ShiftReportsService {
         .select()
         .from(shiftReopenings)
         .where(inArray(shiftReopenings.shiftId, ids));
+      // SHF-03 (ADR 0007 item 4): sales made at another price than the one in force then. Voided ones
+      // are no sale, so are not listed.
+      const corrected = await tx
+        .select({
+          shiftId: fuelSales.shiftId,
+          saleId: fuelSales.id,
+          name: nozzles.name,
+          pump: pumps.name,
+          soldAt: fuelSales.soldAt,
+          quantityMilli: fuelSales.quantityMilli,
+          unitPriceKobo: fuelSales.unitPriceKobo,
+          amountKobo: fuelSales.amountKobo,
+          priceInForceKobo: fuelSales.priceInForceKobo,
+        })
+        .from(fuelSales)
+        .innerJoin(nozzles, eq(nozzles.id, fuelSales.nozzleId))
+        .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
+        .leftJoin(fuelSaleVoids, eq(fuelSaleVoids.saleId, fuelSales.id))
+        .where(
+          and(
+            inArray(fuelSales.shiftId, ids),
+            isNotNull(fuelSales.priceInForceKobo),
+            ne(fuelSales.unitPriceKobo, fuelSales.priceInForceKobo),
+            isNull(fuelSaleVoids.id),
+          ),
+        )
+        .orderBy(asc(fuelSales.soldAt), asc(fuelSales.id));
+      const correctedIn = (shiftId: string): PriceCorrectedSale[] =>
+        corrected
+          .filter((sale) => sale.shiftId === shiftId)
+          .map((sale) => ({
+            saleId: sale.saleId,
+            label: `${sale.pump} ${sale.name}`,
+            soldAt: sale.soldAt.toISOString(),
+            quantityMilli: sale.quantityMilli.toString(),
+            chargedPriceKobo: sale.unitPriceKobo.toString(),
+            chargedKobo: sale.amountKobo.toString(),
+            priceInForceKobo: sale.priceInForceKobo!.toString(),
+            valueKobo: lineAmountKobo(sale.quantityMilli, sale.priceInForceKobo!).toString(),
+          }));
       const name = await namesOf(tx, [
         ...reopenings.map((reopening) => reopening.reopenedBy),
         ...closed.map((shift) => shift.attendantId),
@@ -173,6 +225,7 @@ export class ShiftReportsService {
           ...versionOf(closing),
           earlier: versions.slice(0, -1).map(versionOf),
           card: cardItem(card.terminals, shiftCardCheck(card.terminals, day, card.cardKobo)),
+          priceCorrected: correctedIn(shift.id),
         };
       });
       return {
