@@ -1,18 +1,15 @@
+@import '@dip-ledger/ui/tokens.css';
+
+/* NFR-16: every colour and face comes from the brand tokens (packages/ui), never a value of its own. */
 :root {
-  /* Brand tokens: docs/brand/tokens.css */
-  --ink: #0f1e3d;
-  --muted: #4a5468;
-  --line: #dcd9cf;
-  --bg: #f6f4ee;
-  --accent: #0f1e3d;
-  --highlight: #f5a300;
-  --danger: #b42318;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  --ink: var(--dl-ink);
+  --muted: var(--dl-slate);
+  --line: var(--dl-line);
+  --bg: var(--dl-paper);
+  --accent: var(--dl-ink);
+  --highlight: var(--dl-amber);
+  --danger: var(--dl-status-over);
+  font-family: var(--dl-font-body);
   color: var(--ink);
   background: var(--bg);
 }
@@ -30,6 +27,12 @@ main {
 main.narrow {
   max-width: 26rem;
   margin-top: 3rem;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--dl-font-display);
 }
 
 h1 {
@@ -51,7 +54,7 @@ h3 {
   align-items: center;
   gap: 1rem;
   padding: 0.75rem 1.5rem;
-  background: #fff;
+  background: var(--dl-surface);
   border-bottom: 1px solid var(--line);
 }
 
@@ -101,7 +104,7 @@ h3 {
   border: 1px solid var(--line);
   border-left-width: 4px;
   border-radius: 6px;
-  background: #fff;
+  background: var(--dl-surface);
   margin-bottom: 0.5rem;
 }
 
@@ -123,7 +126,7 @@ button {
   border: 1px solid var(--accent);
   border-radius: 6px;
   background: var(--accent);
-  color: #fff;
+  color: var(--dl-surface);
   cursor: pointer;
 }
 
@@ -178,7 +181,7 @@ textarea {
   padding: 0.4rem 0.5rem;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #fff;
+  background: var(--dl-surface);
 }
 
 .stack {
@@ -209,7 +212,7 @@ textarea {
 table {
   width: 100%;
   border-collapse: collapse;
-  background: #fff;
+  background: var(--dl-surface);
   font-size: 0.92rem;
 }
 
@@ -222,11 +225,11 @@ td {
 }
 
 tr.selected {
-  background: #eef7f3;
+  background: var(--dl-balanced-tint);
 }
 
 .panel {
-  background: #fff;
+  background: var(--dl-surface);
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 1rem 1.25rem;
@@ -242,13 +245,13 @@ tr.selected {
 }
 
 .code {
-  font-family: ui-monospace, monospace;
+  font-family: var(--dl-font-figures);
   font-size: 1.6rem;
   letter-spacing: 0.2em;
 }
 
 .mono {
-  font-family: ui-monospace, monospace;
+  font-family: var(--dl-font-figures);
   font-size: 0.8rem;
   word-break: break-all;
 }
@@ -283,7 +286,7 @@ fieldset {
 /* SHF-15: a shift report on paper or as a PDF: one shift to a page, without what only works on screen. */
 @media print {
   body {
-    background: #fff;
+    background: var(--dl-surface);
   }
 
   .topbar,
