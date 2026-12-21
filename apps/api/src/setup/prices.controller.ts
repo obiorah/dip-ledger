@@ -40,7 +40,8 @@ export class PricesController {
 
   @Post(':id/cancel')
   @HttpCode(204)
-  @RequirePermission('price.set')
+  // Everyone with price.set holds price.station.end too; the service checks the price's own scope.
+  @RequirePermission('price.station.end')
   cancel(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
     return this.prices.cancel(auth, id);
   }

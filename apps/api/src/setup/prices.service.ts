@@ -1,4 +1,10 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   and,
   asc,
@@ -217,14 +223,21 @@ export class PricesService {
 
   /**
    * SET-10 (CTO decision, 19 Dec 2026): a scheduled price can be cancelled before it starts. Correcting
-   * one is cancelling it and setting another.
-   * TODO(PRD-GAP): may a station manager cancel one scheduled price of their station on its own? Until
-   * that is answered only someone who sets prices may; a manager's "Return to company price" cancels all.
+   * one is cancelling it and setting another. Someone who sets prices cancels any; a station manager
+   * cancels one scheduled price of their own station under price.station.end, never a company price
+   * (ADR 0007, item 11). Both are audited the same way.
    */
   cancel(auth: TenantAuth, id: string) {
     return this.change(auth, async (tx) => {
       const [price] = await tx.select().from(prices).where(eq(prices.id, id)).for('update');
       if (!price) throw new NotFoundException('No such price');
+      if (!mayCancel(auth, price.stationId))
+        throw new ForbiddenException({
+          code: 'PERMISSION_DENIED',
+          message: price.stationId
+            ? 'You can cancel the scheduled prices of your own stations only'
+            : 'Only someone who sets prices can cancel a company price',
+        });
       await this.pricedProduct(tx, price.productId, price.unitId);
       if (price.cancelledAt) refuse('PRICE_CANCELLED', 'This price is already cancelled.');
       const now = new Date();
@@ -499,4 +512,12 @@ function lagosTime(at: Date): string {
     dateStyle: 'short',
     timeStyle: 'short',
   });
+}
+
+/** SET-10 (ADR 0007, item 11): who may cancel a scheduled price of this scope. */
+function mayCancel(auth: TenantAuth, stationId: string | null): boolean {
+  if (effectiveGrant(auth.assignments, 'price.set', stationId) !== null) return true;
+  return (
+    stationId !== null && effectiveGrant(auth.assignments, 'price.station.end', stationId) !== null
+  );
 }

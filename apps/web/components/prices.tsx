@@ -180,6 +180,12 @@ export function ScheduledPrices({
 }) {
   const scheduled = scheduledPrices(current);
   if (scheduled.length === 0) return null;
+  // SET-10 (ADR 0007, item 11): a station manager cancels their own station's scheduled prices too.
+  const mayCancel = (stationId: string | null) =>
+    current.maySet ||
+    (stationId !== null &&
+      current.stations.some((one) => one.id === stationId && one.mayReturnToCompanyPrice));
+  const anyCancel = scheduled.some((price) => mayCancel(price.stationId));
   return (
     <>
       <h2>Scheduled prices</h2>
@@ -189,7 +195,7 @@ export function ScheduledPrices({
             <th>Product</th>
             <th>Where</th>
             <th>Price</th>
-            {current.maySet ? <th /> : null}
+            {anyCancel ? <th /> : null}
           </tr>
         </thead>
         <tbody>
@@ -207,7 +213,7 @@ export function ScheduledPrices({
                 <td>{name}</td>
                 <td>{where}</td>
                 <td>{period(price)}</td>
-                {current.maySet ? (
+                {mayCancel(price.stationId) ? (
                   <td>
                     <button
                       type="button"
@@ -217,6 +223,8 @@ export function ScheduledPrices({
                       Cancel
                     </button>
                   </td>
+                ) : anyCancel ? (
+                  <td />
                 ) : null}
               </tr>
             );
