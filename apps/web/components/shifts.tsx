@@ -5,6 +5,12 @@ import { formatNaira, formatQuantity, parseNaira } from '@dip-ledger/domain';
 import { naira } from '../lib/setup';
 import { formatLagos } from '../lib/time';
 
+/** NFR-16: the status colour that goes with the words of `varianceText`. */
+export function varianceTone(varianceKobo: string): 'short' | 'over' | 'balanced' {
+  const variance = BigInt(varianceKobo);
+  return variance === 0n ? 'balanced' : variance < 0n ? 'short' : 'over';
+}
+
 /** BR-SHF-07 in words: below zero is a shortage. */
 export function varianceText(varianceKobo: string): string {
   const variance = BigInt(varianceKobo);
@@ -47,11 +53,11 @@ export function ApprovalList({
           <thead>
             <tr>
               <th>Counted</th>
-              <th>Sales by the meters</th>
-              <th>Card</th>
-              <th>Transfer</th>
-              <th>Expected cash</th>
-              <th>Declared cash</th>
+              <th className="num">Sales by the meters</th>
+              <th className="num">Card</th>
+              <th className="num">Transfer</th>
+              <th className="num">Expected cash</th>
+              <th className="num">Declared cash</th>
               <th>Difference</th>
               <th>Decision</th>
             </tr>
@@ -63,13 +69,15 @@ export function ApprovalList({
                   {formatLagos(count.declaredAt)}
                   <div className="muted">by {count.declaredByName ?? 'Unknown'}</div>
                 </td>
-                <td>{naira(count.expectedSalesKobo)}</td>
-                <td>{naira(count.cardKobo)}</td>
-                <td>{naira(count.transferKobo)}</td>
-                <td>{naira(count.expectedCashKobo)}</td>
-                <td>{naira(count.declaredCashKobo)}</td>
+                <td className="num">{naira(count.expectedSalesKobo)}</td>
+                <td className="num">{naira(count.cardKobo)}</td>
+                <td className="num">{naira(count.transferKobo)}</td>
+                <td className="num">{naira(count.expectedCashKobo)}</td>
+                <td className="num">{naira(count.declaredCashKobo)}</td>
                 <td>
-                  <strong>{varianceText(count.varianceKobo)}</strong>
+                  <strong className={`status ${varianceTone(count.varianceKobo)}`}>
+                    {varianceText(count.varianceKobo)}
+                  </strong>
                 </td>
                 <td>
                   {count.decision ? (

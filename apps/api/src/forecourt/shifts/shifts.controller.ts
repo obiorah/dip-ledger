@@ -80,7 +80,8 @@ export class ShiftReportsController {
 
   @Post(':shiftId/corrections')
   @HttpCode(204)
-  @RequirePermission('shift.reopen')
+  // BR-SHF-12 (ADR 0007 item 10): the owner or the station's manager; the service checks the scope.
+  @RequirePermission('shift.close')
   @RequireEntitlement('forecourt.shifts')
   correct(
     @TenantCaller() auth: TenantAuth,

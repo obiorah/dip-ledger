@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { api } from '../../components/api-client';
@@ -59,6 +60,16 @@ export default function SignInPage() {
 
   return (
     <main className="narrow">
+      {/* NFR-16: the "by Brunze" lockup, 240 px wide (never under 200). */}
+      <Image
+        className="lockup"
+        src="/brand/dipledger-lockup.svg"
+        alt="Dip Ledger by Brunze"
+        width={240}
+        height={71}
+        priority
+        unoptimized
+      />
       <h1>Sign in to Dip Ledger</h1>
       <div className="tabs" role="tablist">
         <button

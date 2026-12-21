@@ -94,4 +94,8 @@ station staff; no jargon, no exclamation marks.
 - Station app (`apps/station`): `icon.png` and the Android adaptive icon (ink background, white gauge with
   amber level; monochrome layer for themed icons).
 - Web and admin (`apps/web`, `apps/admin`): `app/icon.svg` favicon and `app/apple-icon.png`.
-- `apps/web/app/globals.css` uses the brand colours. Fonts and the shared tokens package are a follow-up task.
+- Colours, faces and radii come from `packages/ui` (`@dip-ledger/ui`), built from `tokens.json`: the station
+  app imports them in `apps/station/src/ui.tsx`; web and admin import `@dip-ledger/ui/tokens.css` in `globals.css`.
+- The faces ship with the apps: `next/font` self-hosts them on the web; the station app embeds the TTFs.
+- The lockup is on the sign-in screens (and the station lock screen); headers and the web nav use the plain logo
+  or mark; the station splash is ink with the reversed lockup.

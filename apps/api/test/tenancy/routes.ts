@@ -168,7 +168,10 @@ async function pendingShiftOfB({ adminUrl, b }: TwoTenants): Promise<string> {
   return declarationId;
 }
 
-/** SHF-17: A's owner finds no shift of B's to reopen or correct, and A's manager may do neither. */
+/**
+ * SHF-17: A's owner finds no shift of B's to reopen or correct. A's manager may not reopen; since
+ * BR-SHF-12 (ADR 0007, item 10) a manager with shift.close may correct, so finds no shift of B's either.
+ */
 async function notTheirShift(env: TwoTenants, action: 'reopen' | 'corrections', body: object) {
   const declarationId = await pendingShiftOfB(env);
   const what = `POST /shifts/:shiftId/${action}`;
@@ -189,7 +192,7 @@ async function notTheirShift(env: TwoTenants, action: 'reopen' | 'corrections', 
     const failures: string[] = [];
     for (const [caller, expected] of [
       [env.ownerA, 404],
-      [env.managerA, 403],
+      [env.managerA, action === 'reopen' ? 403 : 404],
     ] as const) {
       const response = await caller.post(`/shifts/${shiftId}/${action}`, body);
       if (response.status !== expected)
