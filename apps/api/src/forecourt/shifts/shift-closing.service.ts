@@ -254,8 +254,8 @@ export class ShiftClosingService implements OnModuleInit {
       .limit(1);
     if (shift.status !== 'pending_approval' || last?.decision !== 'reject')
       throw new SyncRejection('NO_RECOUNT_NEEDED', 'This shift was not sent back for a recount.');
-    // TODO(PRD-GAP): SHF-12 says "recount". May the manager also correct a closing meter then? For now only
-    // the money is counted again, and a wrong meter needs the owner's reopening (SHF-17).
+    // SHF-12 (ADR 0007, item 6): a recount counts the money again; a wrong meter is fixed by reopening (SHF-17).
+    // TODO(PRD-GAP): Obiorah may later let the manager correct a closing meter during a recount.
     const entered = await this.nonCash(tx, shift, input);
     const declared = await this.declare(tx, context, {
       id,

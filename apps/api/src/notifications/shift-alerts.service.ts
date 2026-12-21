@@ -182,8 +182,8 @@ export class ShiftAlertsService {
   }
 
   /**
-   * SHF-14: the station's managers. TODO(PRD-GAP): nobody is named for a station without a manager; the
-   * owners are told then, so an alert never reaches no one.
+   * SHF-14: the station's managers, or the owners when the station has none (ADR 0007, item 2), so an
+   * alert never reaches no one.
    */
   private async managers(tx: TenantTx, stationId: string): Promise<string[]> {
     const managers = await this.notifications.managers(tx, stationId);
