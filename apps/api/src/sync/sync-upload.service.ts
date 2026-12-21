@@ -371,7 +371,7 @@ export class SyncUploadService {
       entityType: 'sync_upload',
       entityId: uploadId,
       dedupeKey: `held:${uploadId}`,
-      params: { held: true, ...(person ? { person } : {}) },
+      params: { record: 'held', ...(person ? { person } : {}) },
       to: others.length > 0 ? others : holders,
     });
   }

@@ -189,7 +189,7 @@ describe('NOT-01 the inbox on the device', () => {
   });
 
   it('NOT-02 DEV-09 a held record is listed, and decided in the back office', async () => {
-    const params = JSON.stringify({ station: 'Ikeja', person: 'Musa Bello', held: true });
+    const params = JSON.stringify({ station: 'Ikeja', person: 'Musa Bello', record: 'held' });
     await signedIn(MANAGER, [row(61, { params })]);
     await press('Notifications (1 new)');
     expect(screen.getByText('Held record to approve')).toBeTruthy();

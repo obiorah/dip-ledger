@@ -320,23 +320,20 @@ describe('SHF-14 what a shift raises', () => {
   });
 
   it('SHF-14 a shortage tier 1 closes by itself does not count, by the tenant’s own setting', async () => {
-    const three = async (from: number, short: number) => {
-      for (const index of [0, 1, 2]) {
-        const meter = 1000 + (from + index) * 100;
-        const shiftId = await open((from + index) * 2, String(meter));
-        await close(shiftId, short, {
-          minute: (from + index) * 2 + 1,
-          meter: String(meter + 100),
-        });
-      }
+    const work = async (index: number, short: number) => {
+      const meter = 1000 + index * 100;
+      const shiftId = await open(index * 2, String(meter));
+      await close(shiftId, short, { minute: index * 2 + 1, meter: String(meter + 100) });
     };
-    await three(0, 1_000);
+    // Exactly ₦1,000 short, three times: tier 1 closes each by itself.
+    for (const index of [0, 1, 2]) await work(index, 1_000);
     expect(await told()).toEqual([]);
     const lowered = await rows(
       'UPDATE tenants SET variance_tier1_kobo = 50000 WHERE id = $1 RETURNING id',
     );
     expect(lowered).toHaveLength(1);
-    await three(3, 600);
+    // With tier 1 at ₦500 the same three count, so a fourth shortage is reported.
+    await work(3, 600);
     expect(await told('repeated_shortages')).toEqual(['manager', 'owner']);
   });
 
@@ -467,7 +464,7 @@ describe('NOT-01 live messages', () => {
     try {
       // One on connecting, for what happened before.
       await expect.poll(() => heard, { timeout: 10_000 }).toEqual({ owner: 1, attendant: 1 });
-      await close(await open(), 15_000);
+      await close(await open(), 5_000);
       await delivery.deliver(world.tenantId);
       await expect.poll(() => heard.owner, { timeout: 10_000 }).toBe(2);
       await owner.post('/notifications/read', { ids: [(await inbox(owner)).items[0]!.id] });
@@ -704,7 +701,7 @@ describe('NOT-07 push messages', () => {
     vi.spyOn(push, 'send').mockImplementation(({ token }) =>
       Promise.resolve(token.endsWith('old') ? { kind: 'gone' } : { kind: 'sent', ticketId: null }),
     );
-    await close(await open(), 15_000);
+    await close(await open(), 5_000);
     await delivery.deliver(world.tenantId);
     expect(await pushed()).toEqual(['sent']);
     expect(await addresses()).toEqual([`office ${world.owner.name}`]);
@@ -713,7 +710,7 @@ describe('NOT-07 push messages', () => {
   it('NOT-01 tries a push message again while its service is down, and not when no address is left', async () => {
     await turnOn(owner, browser('office'));
     const send = vi.spyOn(push, 'send').mockRejectedValue(new Error('Expo: 503'));
-    await close(await open(), 15_000);
+    await close(await open(), 5_000);
     await expect(delivery.deliver(world.tenantId)).rejects.toThrow('1 not delivered yet');
     expect(await pushed()).toEqual(['pending']);
     send.mockResolvedValue({ kind: 'gone' });

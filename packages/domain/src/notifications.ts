@@ -117,7 +117,7 @@ export interface NotificationParams {
   meter?: string;
   previousMeter?: string;
   /** DEV-09: the approval is for a record a device sent, which the server holds. `person` made it. */
-  held?: boolean;
+  record?: 'held';
 }
 
 export interface NotificationText {
@@ -141,7 +141,7 @@ export function notificationText(
       : `${whose} is ${variance < 0n ? 'short' : 'over'} by ₦${formatNaira(variance < 0n ? -variance : variance)}.`;
   switch (type) {
     case 'approval_requested':
-      if (params.held)
+      if (params.record === 'held')
         return {
           title: 'Held record to approve',
           body: `A record from a device${at} waits for your decision.`,

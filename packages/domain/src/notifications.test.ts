@@ -73,7 +73,7 @@ describe('notifications', () => {
     const text = notificationText('approval_requested', {
       station: 'Ikeja',
       person: 'Musa Ibrahim',
-      held: true,
+      record: 'held',
     });
     expect(text).toEqual({
       title: 'Held record to approve',

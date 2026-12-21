@@ -42,7 +42,7 @@ export function inboxItems(rows: readonly NotificationRow[]): InboxItem[] {
         userId: row.user_id,
         type: row.type,
         entityId: row.entity_id,
-        held: params.held === true,
+        held: params.record === 'held',
         createdAt: row.created_at,
         read: row.is_read === 1,
         ...notificationText(row.type, params),
