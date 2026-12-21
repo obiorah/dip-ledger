@@ -268,7 +268,13 @@ export const pumpTests = pgTable(
     nozzleId: uuid('nozzle_id').notNull(),
     dispensedMilli: bigint('dispensed_milli', { mode: 'bigint' }).notNull(),
     returnedMilli: bigint('returned_milli', { mode: 'bigint' }).notNull(),
+    /** Who saw the test, by name as the server found them. */
     witness: text('witness').notNull(),
+    /**
+     * SHF-08 (ADR 0007 item 7): the member of staff of the station who saw the test, never its recorder.
+     * Null on tests recorded before the rule, which named anyone.
+     */
+    witnessId: uuid('witness_id'),
     reversesId: uuid('reverses_id'),
     /** Why a test was taken back. */
     reason: text('reason'),

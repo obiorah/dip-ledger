@@ -2,16 +2,20 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   and,
   eq,
+  isNull,
+  memberships,
   nozzles,
   pumps,
   pumpTests,
   shiftNozzles,
   shiftPriceReadings,
+  users,
   type TenantTx,
 } from '@dip-ledger/db';
 import { priceSegments } from '@dip-ledger/domain';
 import { priceReadingUpload, pumpTestUpload } from '@dip-ledger/contracts';
 import { AuditService } from '../../audit/audit.service.js';
+import { rolesAt } from '../../staff/staff-access.js';
 import {
   auditActorFor,
   SyncHandlerRegistry,
@@ -41,8 +45,8 @@ export class ShiftReadingsService implements OnModuleInit {
       apply: (tx, entry, context) =>
         this.read(tx, entry.id, newRecord(entry, priceReadingUpload), context),
     });
-    // TODO(PRD-GAP): SHF-08. Section 5 gives pump tests to managers and storekeepers, not attendants. May a
-    // pump also be tested while nobody has a shift on it? For now a test belongs to an open shift.
+    // SHF-08 (ADR 0007 item 7): managers and storekeepers record pump tests, attendants don't (section 5),
+    // and a test belongs to an open shift on the nozzle.
     this.handlers.register('pump_tests', {
       permission: 'pump.test.record',
       entitlement: 'forecourt.shifts',
@@ -102,6 +106,34 @@ export class ShiftReadingsService implements OnModuleInit {
     });
   }
 
+  /**
+   * SHF-08 (ADR 0007 item 7): the witness is an active member of staff of this station, or of the whole
+   * company, at the time of the test, and not the person recording it.
+   */
+  private async witness(
+    tx: TenantTx,
+    staffNumber: string,
+    context: SyncContext,
+  ): Promise<{ userId: string; name: string }> {
+    const [member] = await tx
+      .select({ userId: memberships.userId, name: users.name })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(memberships.staffNumber, staffNumber), isNull(memberships.deactivatedAt)));
+    const roles = member ? await rolesAt(tx, member.userId, context.deviceAt) : null;
+    const here = roles?.then.some(
+      (role) => role.stationId === null || role.stationId === context.stationId,
+    );
+    if (!member || !here)
+      throw new SyncRejection(
+        'WITNESS_NOT_STAFF',
+        `Staff number ${staffNumber} is not staff of this station. The witness must be.`,
+      );
+    if (member.userId === context.userId)
+      throw new SyncRejection('WITNESS_IS_RECORDER', 'Someone else must witness the test.');
+    return member;
+  }
+
   private async test(tx: TenantTx, id: string, input: PumpTest, context: SyncContext) {
     const shared = {
       id,
@@ -113,13 +145,15 @@ export class ShiftReadingsService implements OnModuleInit {
     };
     if (input.reverses_id == null) {
       const { shift } = await this.openNozzle(tx, input.shift_id, input.nozzle_id, context);
+      const witness = await this.witness(tx, input.witness_staff_number, context);
       await tx.insert(pumpTests).values({
         ...shared,
         shiftId: shift.id,
         nozzleId: input.nozzle_id,
         dispensedMilli: input.dispensed_milli,
         returnedMilli: input.returned_milli,
-        witness: input.witness,
+        witness: witness.name,
+        witnessId: witness.userId,
       });
       await this.audit.record(tx, auditActorFor(context), {
         action: 'pump_test.record',
@@ -131,7 +165,8 @@ export class ShiftReadingsService implements OnModuleInit {
           nozzleId: input.nozzle_id,
           dispensedMilli: input.dispensed_milli.toString(),
           returnedMilli: input.returned_milli.toString(),
-          witness: input.witness,
+          witness: witness.name,
+          witnessId: witness.userId,
         },
         deviceAt: context.deviceAt,
       });
