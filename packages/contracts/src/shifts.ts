@@ -386,5 +386,10 @@ export interface ShiftDay {
   mayEnter: boolean;
   /** SHF-17: the caller may open a closed shift again and correct it. */
   mayReopen: boolean;
+  /**
+   * BR-SHF-12 (ADR 0007 item 10): the caller may enter the correction of a reopened shift: the owner, or a
+   * manager of the station with the shift-close permission.
+   */
+  mayCorrect: boolean;
   shifts: ShiftReport[];
 }

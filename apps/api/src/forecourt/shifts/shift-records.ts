@@ -33,6 +33,17 @@ export function closesForOthers(context: Pick<SyncContext, 'assignments' | 'stat
   return scope === 'station' || scope === 'company';
 }
 
+/**
+ * BR-SHF-12 (ADR 0007 item 10): who may enter the correction of a reopened shift: whoever may reopen it (the
+ * owner), or a manager of its station with the shift-close permission. Never an attendant.
+ */
+export function mayCorrect(assignments: SyncContext['assignments'], stationId: string): boolean {
+  return (
+    effectiveGrant(assignments, 'shift.reopen', stationId) !== null ||
+    closesForOthers({ assignments, stationId })
+  );
+}
+
 /** The shift, locked until the transaction ends: closing and deciding happen one at a time. */
 export async function lockedShift(tx: TenantTx, shiftId: string, stationId: string) {
   const [shift] = await tx
