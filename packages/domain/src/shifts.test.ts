@@ -7,6 +7,7 @@ import {
   cardDifference,
   countedCashKobo,
   dayCardCheck,
+  shiftCardCheck,
   hasRepeatedShortages,
   nozzleResult,
   priceSegments,
@@ -155,25 +156,57 @@ describe('shift maths (BR-SHF)', () => {
       cardSalesKobo: 100_00n,
       differenceKobo: null,
       alert: false,
+      basis: null,
     });
   });
 
-  it('BR-SHF-09 at day close leaves out shifts that have terminal totals of their own', () => {
-    const terminal = (totalKobo: bigint) => ({
-      label: 'POS 1',
-      totalKobo,
-      enteredAt: at('2026-12-28T17:00:00Z'),
-    });
+  const terminal = (totalKobo: bigint, label = 'POS 1') => ({
+    label,
+    totalKobo,
+    enteredAt: at('2026-12-28T17:00:00Z'),
+  });
+
+  it('BR-SHF-09 the day total is the figure of record; shift and day totals are never added (ADR 0007)', () => {
+    // Shift 3 also entered POS 1 for itself: its sales still count in the day's POS 1 total, once.
     expect(
       dayCardCheck(
-        [terminal(29_000_00n)],
+        [terminal(79_000_00n)],
         [
           { cardKobo: 10_000_00n, terminals: [] },
           { cardKobo: 20_000_00n, terminals: [] },
-          { cardKobo: 50_000_00n, terminals: [terminal(50_000_00n)] },
+          { cardKobo: 50_000_00n, terminals: [terminal(50_000_00n, ' pos 1 ')] },
         ],
       ),
-    ).toEqual({ cardSalesKobo: 30_000_00n, differenceKobo: -1_000_00n, alert: true });
+    ).toEqual({ cardSalesKobo: 80_000_00n, differenceKobo: -1_000_00n, alert: true, basis: 'day' });
+  });
+
+  it('BR-SHF-09 a shift that used only terminals of its own is left out of the day', () => {
+    expect(
+      dayCardCheck(
+        [terminal(30_000_00n)],
+        [
+          { cardKobo: 30_000_00n, terminals: [] },
+          { cardKobo: 50_000_00n, terminals: [terminal(50_000_00n, 'POS 2')] },
+        ],
+      ),
+    ).toMatchObject({ cardSalesKobo: 30_000_00n, differenceKobo: 0n, basis: 'day' });
+  });
+
+  it('BR-SHF-09 a shift report says which totals it used (ADR 0007)', () => {
+    const day = [terminal(80_000_00n)];
+    expect(shiftCardCheck([terminal(49_000_00n)], day, 50_000_00n)).toEqual({
+      cardSalesKobo: 50_000_00n,
+      differenceKobo: -1_000_00n,
+      alert: true,
+      basis: 'shift',
+    });
+    expect(shiftCardCheck([], day, 50_000_00n)).toEqual({
+      cardSalesKobo: 50_000_00n,
+      differenceKobo: null,
+      alert: false,
+      basis: 'day',
+    });
+    expect(shiftCardCheck([], [], 50_000_00n)).toMatchObject({ differenceKobo: null, basis: null });
   });
 
   it('SHF-10 adds up a count of notes and coins', () => {
