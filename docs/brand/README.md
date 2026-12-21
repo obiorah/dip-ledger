@@ -97,5 +97,7 @@ station staff; no jargon, no exclamation marks.
 - Colours, faces and radii come from `packages/ui` (`@dip-ledger/ui`), built from `tokens.json`: the station
   app imports them in `apps/station/src/ui.tsx`; web and admin import `@dip-ledger/ui/tokens.css` in `globals.css`.
 - The faces ship with the apps: `next/font` self-hosts them on the web; the station app embeds the TTFs.
+- Outputs (reports, emails, push, exports, print) and the brand check that keeps hardcoded colours and fonts
+  out: see [outputs.md](outputs.md).
 - The lockup is on the sign-in screens (and the station lock screen); headers and the web nav use the plain logo
   or mark; the station splash is ink with the reversed lockup.
