@@ -129,6 +129,7 @@ Phase 1 builds the foundations first, then the forecourt, then the mart, then re
 - **Stories:** WET-S1 to WET-S4; NOT-S1.
 - **Acceptance criteria:** WET-01 to WET-13; BR-WET-01 to 07; NOT-03 alerts for shifts and tanks; NOT-06.
 - **Depends on:** P1.3 shift sales feed meter sales; a real calibration chart and waybill (Q7).
+- **Carried from P1.3 (ADR 0007, items 10 and deferred):** the tank stock and cash ledgers built here must reverse and post again when an owner or manager reopens a shift and corrects it (BR-SHF-12, SHF-17). Photo upload from the station app lands here too: SHF-13's terminal summary photo and SHF-01's optional meter photo.
 - **Risks:** first run on real station devices may expose phone or network issues; calibration charts may arrive in odd formats.
 - **Demo:** a day of dips plus a delivery reconcile against meter sales on a pilot station's real device.
 - **Obiorah actions:** confirm Q1 (first pilot station and trainee) and Q2 (devices); arrange a pilot manager for testing from this week.

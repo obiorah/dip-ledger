@@ -61,7 +61,12 @@ export function OpenShiftScreen({
   const ready =
     attendant !== null &&
     chosen.length > 0 &&
-    chosen.every(({ entry }) => readable(entry) && (!changed(entry) || entry.reason !== null));
+    chosen.every(
+      ({ entry }) =>
+        readable(entry) &&
+        (!changed(entry) ||
+          (entry.reason !== null && (entry.reason !== 'other' || entry.note.trim() !== ''))),
+    );
 
   const edit = (id: string, part: Partial<Entry>) =>
     setEntries((current) =>
@@ -155,7 +160,7 @@ export function OpenShiftScreen({
                 onChange={(reason) => edit(nozzle.id, { reason })}
               />
               <Field
-                label={t('common.note')}
+                label={t(entry.reason === 'other' ? 'common.otherReason' : 'common.note')}
                 maxLength={300}
                 value={entry.note}
                 onChangeText={(note) => edit(nozzle.id, { note })}
