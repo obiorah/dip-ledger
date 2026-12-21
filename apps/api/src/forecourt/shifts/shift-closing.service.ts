@@ -84,12 +84,6 @@ export class ShiftClosingService implements OnModuleInit {
       entitlement: 'forecourt.shifts',
       apply: (tx, entry, context) =>
         this.close(tx, entry.id, newRecord(entry, shiftClosingUpload), context),
-      // SHF-09, SHF-14: the closing is blocked and the manager hears of it.
-      refused: async (tx, entry, context, { code, reason }) => {
-        if (code !== 'METER_WENT_DOWN') return;
-        const { shift_id } = newRecord(entry, shiftClosingUpload);
-        await this.alerts.closingBelowOpening(tx, shift_id, context.userId, reason);
-      },
     });
     this.handlers.register('shift_declarations', {
       permission: 'shift.close',
@@ -343,6 +337,7 @@ export class ShiftClosingService implements OnModuleInit {
       declarationId: count.id,
       band,
       varianceKobo,
+      tier1Kobo: limits!.tier1Kobo,
       by: by.userId,
     });
     return {

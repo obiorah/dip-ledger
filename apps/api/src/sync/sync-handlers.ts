@@ -53,13 +53,6 @@ export interface SyncHandler {
    */
   entitlement?: FeatureKey;
   apply(tx: TenantTx, entry: SyncUploadEntry, context: SyncContext): Promise<void>;
-  /** After `apply` refused and nothing of it was kept: what must be kept all the same. */
-  refused?(
-    tx: TenantTx,
-    entry: SyncUploadEntry,
-    context: SyncContext,
-    refusal: SyncRejection,
-  ): Promise<void>;
 }
 
 /** A validation or business-rule refusal: the device keeps the record in "needs attention" (DEV-09). */

@@ -39,8 +39,7 @@ const ATTENTION_LIMIT = 200;
 /**
  * DEV-09 (CTO decision, 18 Dec 2026): the station manager's notice of uploads the server held or
  * refused, read from the upload journal (sync_uploads) and scoped to the caller's stations.
- * TODO(DEV-09): push notifications to station managers come later (Expo push / Web Push); this list
- * on the web back office is the notice meanwhile.
+ * Held ones also raise an approval request (NOT-02), from SyncUploadService.
  */
 @Injectable()
 export class SyncAttentionService {

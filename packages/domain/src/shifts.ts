@@ -353,10 +353,12 @@ export function countedCashKobo(
 /** SHF-14: open longer than this raises an alert. */
 export const LONG_SHIFT_MS = 16 * 3_600_000;
 
-/** SHF-14: the same attendant with shortages on 3 of their last 7 shifts. Newest first. */
-export function hasRepeatedShortages(variancesKobo: readonly bigint[]): boolean {
-  // TODO(PRD-GAP): SHF-14 does not say how small a shortage counts. Every one does, even below tier 1.
-  return variancesKobo.slice(0, 7).filter((variance) => variance < 0n).length >= 3;
+/**
+ * SHF-14: the same attendant with shortages on 3 of their last 7 shifts, newest first. A shortage the
+ * tenant's tier 1 closes by itself (BR-SHF-08) does not count (CTO decision, 20 Dec 2026).
+ */
+export function hasRepeatedShortages(variancesKobo: readonly bigint[], tier1Kobo: bigint): boolean {
+  return variancesKobo.slice(0, 7).filter((variance) => variance < -tier1Kobo).length >= 3;
 }
 
 /** SHF-06: the attendant may void their own sale this long after entering it, while the shift is open. */

@@ -7,7 +7,9 @@ import { can } from '../lib/session';
 import { formatLagos } from '../lib/time';
 
 /** The page a notification is about, for someone who may open it. */
-export function pageFor(me: Me, { type, stationId }: NotificationItem): string | null {
+export function pageFor(me: Me, { type, stationId, entityType }: NotificationItem): string | null {
+  if (entityType === 'sync_upload')
+    return can(me, 'sync.attention.decide', stationId) ? '/attention' : null;
   if (type === 'approval_requested' || type === 'variance_above_tier2')
     return can(me, 'shift.variance.approve.tier1', stationId) ? '/shifts' : null;
   return can(me, 'reports.station.view', stationId) ? '/shift-reports' : null;
