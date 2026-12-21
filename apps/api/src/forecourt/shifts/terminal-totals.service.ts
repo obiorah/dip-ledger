@@ -30,8 +30,7 @@ type Input = (typeof terminalTotalInput)['_output'];
 /**
  * SHF-13: a card terminal's end-of-day total, from the app or the back office. Wrong entries are followed by
  * another one for the same label; the last counts.
- * TODO(PRD-GAP): SHF-13's optional photo of the terminal's summary needs photo upload from the station app,
- * which no sprint has built yet.
+ * SHF-13's optional photo of the terminal's summary comes with photo upload in P1.4 (ADR 0007, deferred).
  */
 @Injectable()
 export class TerminalTotalsService implements OnModuleInit {
