@@ -133,7 +133,14 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
         throw error;
       }
     }
-    await this.client.send(new CreateBucketCommand({ Bucket: this.config.bucket }));
+    try {
+      await this.client.send(new CreateBucketCommand({ Bucket: this.config.bucket }));
+    } catch (error) {
+      // Another process starting at the same time (a second API, or a parallel test file) may
+      // have created it between our check and our create: that's the state we wanted.
+      if (error instanceof S3ServiceException && error.name === 'BucketAlreadyOwnedByYou') return;
+      throw error;
+    }
     this.logger.log(`Created bucket ${this.config.bucket}`);
   }
 }
