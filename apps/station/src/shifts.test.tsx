@@ -445,6 +445,18 @@ describe('SHF-06 voiding a sale on the device', () => {
     expect(signIn).toHaveBeenCalledTimes(1);
   });
 
+  it('SHF-06 Other needs a typed reason before the sale is voided (ADR 0007)', async () => {
+    const { local } = await open(ATTENDANT, 60_000);
+    await choose('Other');
+    expect(isDisabled('button', 'Void sale')).toBe(true);
+    await fireEvent.changeText(screen.getByLabelText('Reason (needed for Other)'), 'Test sale');
+    await press('Void sale');
+    expect(fuelSaleVoidUpload.parse(local.saved[0]!.values)).toMatchObject({
+      reason: 'other',
+      note: 'Test sale',
+    });
+  });
+
   it('SHF-06 after two minutes a manager’s PIN is needed, and the attendant stays signed in', async () => {
     const { local, signOut } = await open(ATTENDANT, 121_000);
     await choose('Wrong nozzle');
@@ -469,7 +481,7 @@ describe('SHF-06 voiding a sale on the device', () => {
 
   it('SHF-06 DEV-07 approves offline once the manager has signed in on this device', async () => {
     const { local, network } = await open(ATTENDANT, 121_000);
-    await choose('Other');
+    await choose('Wrong amount');
     const approve = async () => {
       await fireEvent.changeText(screen.getByLabelText("Manager's staff number"), '0002');
       await enterPin("Manager's PIN", '2468');
@@ -485,7 +497,7 @@ describe('SHF-06 voiding a sale on the device', () => {
     expect(local.saved).toHaveLength(1);
     network.up = false;
     await press(/^Void ₦4,750\.00$/);
-    await choose('Other');
+    await choose('Wrong amount');
     await approve();
     // Offline the PIN is checked on the device, a slice at a time.
     await waitFor(() => expect(local.saved).toHaveLength(2));
@@ -1179,6 +1191,27 @@ describe('closing rows on the device', () => {
         decisions: [rejected, approved],
       }),
     ).toEqual([]);
+  });
+
+  it('BR-SHF-03 SHF-06 Other needs a typed reason before the shift opens (ADR 0007)', async () => {
+    const { local } = await signedIn(ATTENDANT);
+    await press('Shifts');
+    await press('Open a shift');
+    await tick('Pump 1 A');
+    await fireEvent.changeText(screen.getByLabelText('Opening meter of Pump 1 A'), '1012.5');
+    await choose('Other');
+    expect(isDisabled('button', 'Open shift')).toBe(true);
+    await fireEvent.changeText(screen.getByLabelText('Reason (needed for Other)'), '  ');
+    expect(isDisabled('button', 'Open shift')).toBe(true);
+    await fireEvent.changeText(
+      screen.getByLabelText('Reason (needed for Other)'),
+      'Meter replaced',
+    );
+    await press('Open shift');
+    expect(shiftOpening.parse(local.saved[0]!.values).nozzles[0]).toMatchObject({
+      reason: 'other',
+      note: 'Meter replaced',
+    });
   });
 
   it('BR-SHF-03 the next shift opens from the closing meter typed here', () => {

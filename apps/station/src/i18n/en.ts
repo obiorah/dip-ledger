@@ -5,6 +5,7 @@ export const en = {
   'common.back': 'Back',
   'common.cancel': 'Cancel',
   'common.note': 'Note (optional)',
+  'common.otherReason': 'Reason (needed for Other)',
   'common.notSaved': 'Nothing was saved on this device. Try again.',
 
   'unit.litres': 'litres',

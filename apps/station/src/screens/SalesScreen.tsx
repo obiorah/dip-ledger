@@ -136,7 +136,7 @@ export function SalesScreen({
                   onChange={setReason}
                 />
                 <Field
-                  label={t('common.note')}
+                  label={t(reason === 'other' ? 'common.otherReason' : 'common.note')}
                   maxLength={300}
                   value={note}
                   onChangeText={setNote}
@@ -159,7 +159,11 @@ export function SalesScreen({
                 <Button
                   title={t('sales.confirmVoid')}
                   busy={busy}
-                  disabled={!reason || (needsManager && (!staffNumber.trim() || !isValidPin(pin)))}
+                  disabled={
+                    !reason ||
+                    (reason === 'other' && !note.trim()) ||
+                    (needsManager && (!staffNumber.trim() || !isValidPin(pin)))
+                  }
                   onPress={() => void confirm(sale)}
                 />
                 <Button

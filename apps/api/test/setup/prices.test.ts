@@ -253,6 +253,32 @@ it('SET-10 a scheduled price is cancelled before it starts, with who and when; a
   expect(race.map((response) => response.status).sort()).toEqual([204, 409]);
 });
 
+it('SET-10 a station manager cancels one scheduled price of their own station, never a company price (ADR 0007)', async () => {
+  await ok(set('95000', null));
+  const at = inHours(5);
+  const [company] = await schedule('99000', null, at);
+  const [own] = await schedule('98000', [world.stationId], at);
+  const [other] = await schedule('97000', [world.otherStationId], at);
+  await schedule('98500', [world.stationId], inHours(8));
+
+  const refused = await cancel(manager, company!);
+  expect([refused.status, (await read(refused)).code]).toEqual([403, 'PERMISSION_DENIED']);
+  expect([403, 404]).toContain((await cancel(manager, other!)).status);
+  expect((await cancel(manager, own!)).status).toBe(204);
+
+  // Only the one chosen: the station's later price and the others stay.
+  expect(await charged(world.stationId, at)).toBe('99000');
+  expect(await charged(world.stationId, inHours(9))).toBe('98500');
+  expect(await charged(world.otherStationId, at)).toBe('97000');
+  expect(await audited('price.cancel')).toMatchObject([
+    {
+      user_id: world.manager.userId,
+      station_id: world.stationId,
+      before: { priceId: own, priceKobo: '98000' },
+    },
+  ]);
+});
+
 it('SET-10 a price that has started can’t be cancelled, by the API or the database role', async () => {
   const response = await ok(set('95000', null));
   const id = (await read<{ ids: string[] }>(response)).ids[0]!;

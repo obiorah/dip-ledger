@@ -224,8 +224,8 @@ export class ShiftOpeningService implements OnModuleInit {
         'OUT_OF_SERVICE',
         `${broken.map(label).join(', ')} is out of service.`,
       );
-    // TODO(PRD-GAP): may a shift open on a product with no price? Its sales would have no value and the
-    // shift could never close (BR-SHF-04), so it is refused.
+    // SHF-01 (ADR 0007, item 5): no shift opens on a product with no price. Its sales would have no value
+    // and the shift could never close (BR-SHF-04).
     const prices = await pricesAt(
       tx,
       rows.map((row) => row.productId),
@@ -237,7 +237,7 @@ export class ShiftOpeningService implements OnModuleInit {
     if (unpriced.length > 0)
       throw new SyncRejection(
         'NO_PRICE',
-        `${unpriced.map(label).join(', ')} has no price yet. Set one first.`,
+        `${unpriced.map(label).join(', ')} has no price yet. Ask a manager to set the price.`,
       );
     const held = await tx
       .select({ nozzleId: shiftNozzles.nozzleId })
