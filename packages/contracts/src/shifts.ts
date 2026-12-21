@@ -33,9 +33,14 @@ export const PAYMENT_METHODS = ['cash', 'card', 'transfer'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 /**
- * BR-SHF-03, NFR-22: why an opening meter differs from the last closing one.
- * TODO(PRD-GAP): the PRD asks for fixed reason lists and doesn't give them, here or for voids.
+ * BR-SHF-03, SHF-06, NFR-22 (ADR 0007, item 3): every fixed reason list ends with "other", and "other"
+ * needs a typed reason. TODO(PRD-GAP): Obiorah to confirm the wording of both lists with the pilot stations.
  */
+export const OTHER_NEEDS_NOTE = 'Type the reason when you choose Other';
+const otherHasNote = (entry: { reason?: string | null; note: string | null }) =>
+  entry.reason !== 'other' || entry.note !== null;
+
+/** BR-SHF-03: why an opening meter differs from the last closing one. */
 export const METER_MISMATCH_REASONS = [
   'last_reading_wrong',
   'sold_between_shifts',
@@ -55,14 +60,16 @@ export const VOID_REASONS = [
 export type VoidReason = (typeof VOID_REASONS)[number];
 
 /** SHF-01: one nozzle of an opening shift. */
-export const shiftOpeningNozzle = z.object({
-  nozzle_id: id,
-  /** The last reading the device knew, shown before the person typed theirs. */
-  previous_meter: meter,
-  opening_meter: meter,
-  reason: z.enum(METER_MISMATCH_REASONS).nullish(),
-  note,
-});
+export const shiftOpeningNozzle = z
+  .object({
+    nozzle_id: id,
+    /** The last reading the device knew, shown before the person typed theirs. */
+    previous_meter: meter,
+    opening_meter: meter,
+    reason: z.enum(METER_MISMATCH_REASONS).nullish(),
+    note,
+  })
+  .refine(otherHasNote, { path: ['note'], error: OTHER_NEEDS_NOTE });
 export type ShiftOpeningNozzle = z.input<typeof shiftOpeningNozzle>;
 
 /** A column that holds JSON text: the lists of a record arrive with it, as one change. */
@@ -113,13 +120,15 @@ export const fuelSaleUpload = z.object({
 });
 
 /** SHF-06: a row of `fuel_sale_voids` from a device. */
-export const fuelSaleVoidUpload = z.object({
-  sale_id: id,
-  reason: z.enum(VOID_REASONS),
-  note,
-  /** The manager whose PIN was entered on the device. */
-  approved_by: id.nullish(),
-});
+export const fuelSaleVoidUpload = z
+  .object({
+    sale_id: id,
+    reason: z.enum(VOID_REASONS),
+    note,
+    /** The manager whose PIN was entered on the device. */
+    approved_by: id.nullish(),
+  })
+  .refine(otherHasNote, { path: ['note'], error: OTHER_NEEDS_NOTE });
 
 /** BR-SHF-05: a row of `shift_price_readings` from a device. Read when the upload entry was made. */
 export const priceReadingUpload = z.object({

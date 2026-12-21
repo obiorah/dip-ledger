@@ -80,6 +80,7 @@ const rows = <T extends object>(text: string, values: unknown[] = [world.tenantI
 interface Result {
   status: string;
   code?: string;
+  reason?: string;
 }
 /** Uploads one record as if `person` made it on the device at that minute. Gives its id and outcome. */
 async function put(
@@ -224,6 +225,37 @@ describe('opening a shift', () => {
     expect(await rows('SELECT meter_reading FROM nozzles WHERE id = $1', [nozzleA])).toEqual([
       { meter_reading: '1010.25' },
     ]);
+  });
+
+  it('BR-SHF-03 SHF-06 "other" needs a typed reason, at opening and on a void (ADR 0007)', async () => {
+    const other = (more: object) => opening([nozzle(nozzleA, '1010.25', '1000.50', more)]);
+    expect(await put('shifts', 0, other({ reason: 'other' }))).toMatchObject({
+      status: 'rejected',
+      code: 'INVALID_RECORD',
+    });
+    expect(await put('shifts', 0, other({ reason: 'other', note: '  ' }))).toMatchObject({
+      status: 'rejected',
+      code: 'INVALID_RECORD',
+    });
+    const shift = await put('shifts', 0, other({ reason: 'other', note: 'Meter replaced' }));
+    expect(shift).toMatchObject({ status: 'applied' });
+    const sale = await put('fuel_sales', 1, tenLitres(shift.id));
+    expect(await put('fuel_sale_voids', 2, { sale_id: sale.id, reason: 'other' })).toMatchObject({
+      status: 'rejected',
+      code: 'INVALID_RECORD',
+    });
+    expect(
+      await put('fuel_sale_voids', 2, { sale_id: sale.id, reason: 'other', note: 'Test sale' }),
+    ).toMatchObject({ status: 'applied' });
+  });
+
+  it('SHF-01 refuses a shift on a product with no price, and says to ask a manager', async () => {
+    // Two days before the test's hour, before PMS had any price.
+    expect(await put('shifts', -2 * 24 * 60, opening([nozzle(nozzleA, '1000.50')]))).toMatchObject({
+      status: 'rejected',
+      code: 'NO_PRICE',
+      reason: 'Pump 1 A has no price yet. Ask a manager to set the price.',
+    });
   });
 
   it('BR-SHF-03 a device that showed an old reading still opens, and the mismatch stays visible', async () => {
