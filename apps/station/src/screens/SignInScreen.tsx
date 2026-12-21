@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { BrandLockup } from '../brand';
+import { t } from '../i18n';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { isValidPin } from '@dip-ledger/domain';
 import { PinEntry } from '../pin-pad';
@@ -42,28 +44,28 @@ export function SignInScreen({
   };
 
   return (
-    <Screen scroll title="Sign in" subtitle={`${device.stationName} · ${device.tenantName}`}>
+    <Screen
+      scroll
+      header={<BrandLockup />}
+      title={t('signIn.title')}
+      subtitle={`${device.stationName} · ${device.tenantName}`}
+    >
       <PrivateField
-        label="Staff number"
+        label={t('signIn.staffNumber')}
         value={staffNumber}
         onChangeText={setStaffNumber}
         keyboardType="number-pad"
         maxLength={20}
       />
-      <PinEntry slots={[{ label: 'PIN', value: pin, onChange: setPin }]} />
+      <PinEntry slots={[{ label: t('pin.pin'), value: pin, onChange: setPin }]} />
       <ErrorText>{error}</ErrorText>
       <Button
-        title="Sign in"
+        title={t('signIn.submit')}
         busy={busy}
         disabled={staffNumber.trim() === '' || !isValidPin(pin)}
         onPress={() => void submit()}
       />
-      <Button
-        title="New here? Use your invite code"
-        variant="secondary"
-        disabled={busy}
-        onPress={onJoin}
-      />
+      <Button title={t('signIn.join')} variant="secondary" disabled={busy} onPress={onJoin} />
     </Screen>
   );
 }

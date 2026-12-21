@@ -1,3 +1,4 @@
+import { firstName } from './screens/HomeScreen';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import {
   fuelSaleUpload,
@@ -222,7 +223,7 @@ async function signedIn(as: StaffSession, data: Partial<SyncSnapshot> = {}) {
   await fireEvent.changeText(await screen.findByLabelText('Staff number'), as.staffNumber);
   await enterPin('PIN', PINS[as.staffNumber]!.pin);
   await press('Sign in');
-  await screen.findByText(`Hello, ${as.name}`);
+  await screen.findByText(`Hello, ${firstName(as.name)}`);
   return { clock, local, network, sharePdf, signIn, signOut };
 }
 
@@ -318,7 +319,7 @@ describe('SHF-01 opening a shift on the device', () => {
 describe('SHF-03 recording a sale on the device', () => {
   it('SHF-03 a cash sale by naira takes four touches besides typing the amount', async () => {
     const { local } = await signedIn(ATTENDANT, { shifts: [shift()] });
-    await press('Record a sale');
+    await press('Sell');
     await choose('Pump 1 A'); // 1
     expect(screen.getByText('PMS (petrol) · ₦950.00 / litre')).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '5000'); // 2
@@ -344,7 +345,7 @@ describe('SHF-03 recording a sale on the device', () => {
 
   it('SHF-03 SHF-04 by litres, with a reference that is never needed', async () => {
     const { local } = await signedIn(ATTENDANT, { shifts: [shift({ nozzleIds: [A.id] })] });
-    await press('Record a sale');
+    await press('Sell');
     await press('Enter litres instead');
     await fireEvent.changeText(screen.getByLabelText('Litres'), '10.5');
     expect(screen.getByText('= ₦9,975.00')).toBeTruthy();
@@ -368,7 +369,7 @@ describe('SHF-03 recording a sale on the device', () => {
         shift({ id: uuid(22), attendantId: GRACE, attendantName: 'Grace', nozzleIds: [C.id] }),
       ],
     });
-    await press('Record a sale');
+    await press('Sell');
     expect(screen.getByRole('radio', { name: 'Pump 1 B' })).toBeTruthy();
     expect(screen.queryByRole('radio', { name: 'Pump 2 A' })).toBeNull();
     await press('Back');
@@ -378,11 +379,11 @@ describe('SHF-03 recording a sale on the device', () => {
 
   it('SHF-02 SHF-07 no selling without an own shift, or in one that records totals', async () => {
     const { local } = await signedIn(ATTENDANT);
-    expect(screen.queryByRole('button', { name: 'Record a sale' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sell' })).toBeNull();
     await act(async () => local.set({ shifts: [shift({ mode: 'totals' })] }));
-    expect(screen.queryByRole('button', { name: 'Record a sale' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sell' })).toBeNull();
     await act(async () => local.set({ shifts: [shift()] }));
-    expect(screen.getByRole('button', { name: 'Record a sale' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sell' })).toBeTruthy();
   });
 
   it('SET-06 warns about an out-of-service pump and still records the sale', async () => {
@@ -390,7 +391,7 @@ describe('SHF-03 recording a sale on the device', () => {
       shifts: [shift()],
       nozzles: [{ ...A, outOfService: true }, B],
     });
-    await press('Record a sale');
+    await press('Sell');
     await choose('Pump 1 A');
     expect(screen.getByText('Pump 1 is marked out of service. The sale will say so.')).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '950');
@@ -406,7 +407,7 @@ describe('SHF-03 recording a sale on the device', () => {
       shifts: [shift({ nozzleIds: [A.id] })],
       fuel: [{ ...pms!, prices: [...pms!.prices, later] }],
     });
-    await press('Record a sale');
+    await press('Sell');
     await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '5000');
     await choose('Cash');
     clock.now = NOW + 60_000;
@@ -843,7 +844,7 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
       shifts: [one()],
       fuel: repriced(-60_000),
     });
-    await press('Record a sale');
+    await press('Sell');
     expect(screen.queryByText('The price has changed')).toBeNull();
     jest.useFakeTimers();
     try {
@@ -886,7 +887,7 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
       effective_at: new Date(NOW - 60_000),
       meter: '1040.50',
     });
-    expect(screen.getByText('Hello, Musa Bello')).toBeTruthy();
+    expect(screen.getByText('Hello, Musa')).toBeTruthy();
     await act(async () =>
       local.set({ shifts: [one({ readings: [readingAt(60_000, 0, '1040.50')] })] }),
     );
@@ -1131,7 +1132,7 @@ describe('SHF-12 deciding a variance on the device', () => {
     await signedIn(ATTENDANT, {
       shifts: [shift({ status: 'pending_approval', counts: [count(-500_000n)] })],
     });
-    expect(screen.queryByRole('button', { name: 'Record a sale' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sell' })).toBeNull();
     await press('Shifts');
     expect(screen.getByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^(Cash of|Close shift)/ })).toBeNull();

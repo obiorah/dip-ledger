@@ -69,7 +69,7 @@ export function ShiftReportsScreen({
               {varianceText(report.counts.at(-1)!.varianceKobo)}
             </Text>
             {card.alert ? (
-              <Text style={[styles.note, { color: colors.danger }]}>{cardText(card)}</Text>
+              <Text style={[styles.note, { color: colors.over }]}>{cardText(card)}</Text>
             ) : null}
             <Button
               title={t('reports.view', { name: names })}

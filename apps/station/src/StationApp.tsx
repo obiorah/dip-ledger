@@ -26,6 +26,7 @@ import { PumpTestsScreen } from './screens/PumpTestsScreen';
 import { SalesScreen } from './screens/SalesScreen';
 import { SellScreen } from './screens/SellScreen';
 import { ShiftReportScreen } from './screens/ShiftReportScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
 import { ShiftReportsScreen } from './screens/ShiftReportsScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
 import { VarianceScreen } from './screens/VarianceScreen';
@@ -81,6 +82,8 @@ export interface StationServices {
   /** NOT-01: push messages. Without it the inbox still works. */
   push?: PushMessages;
   now?: () => number;
+  /** NFR-16: the first screen is ready (the device record is read), so the splash can go. */
+  onReady?: () => void;
 }
 
 type Phase =
@@ -109,7 +112,14 @@ type Phase =
     }
   | { kind: 'pump-tests'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
-  | { kind: 'reports'; device: RegisteredDevice; session: StaffSession; day?: string }
+  | {
+      kind: 'reports';
+      device: RegisteredDevice;
+      session: StaffSession;
+      day?: string;
+      /** Where Back leads: the home's tile, or Shifts. */
+      from?: 'home';
+    }
   | {
       kind: 'report';
       device: RegisteredDevice;
@@ -118,6 +128,8 @@ type Phase =
       shiftId: string;
     }
   | { kind: 'notifications'; device: RegisteredDevice; session: StaffSession }
+  /** NFR-16: the home's settings button. */
+  | { kind: 'settings'; device: RegisteredDevice; session: StaffSession }
   /** PLT-07: an attendant closed their shift; it uploads, then they are signed out. */
   | { kind: 'ending'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
@@ -137,6 +149,7 @@ const OPEN_KINDS = [
   'reports',
   'report',
   'notifications',
+  'settings',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
 const FORMS: readonly string[] = [
@@ -174,6 +187,7 @@ export function StationApp({
   sharePdf,
   push,
   now = Date.now,
+  onReady,
 }: StationServices) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [sync, setSync] = useState<SyncSnapshot | null>(null);
@@ -364,6 +378,11 @@ export function StationApp({
 
   useEffect(() => (local ? local.watch(setSync) : undefined), [local]);
 
+  const ready = phase.kind !== 'loading';
+  useEffect(() => {
+    if (ready) onReady?.();
+  }, [ready, onReady]);
+
   useEffect(() => {
     let live = true;
     void store.load().then((device) => {
@@ -453,14 +472,16 @@ export function StationApp({
   ) => {
     const { device, session } = current;
     if (!may(session, 'shift.close')) return null;
+    const due = shiftsOf(session)
+      .filter((shift) => shift.status === 'open' && isDue(shift))
+      .map((shift) => ({
+        shift,
+        changes: changesOf(shift).filter((change) => !change.reading),
+      }));
+    if (due.length === 0) return null;
     return (
       <ReadingsDue
-        due={shiftsOf(session)
-          .filter((shift) => shift.status === 'open' && isDue(shift))
-          .map((shift) => ({
-            shift,
-            changes: changesOf(shift).filter((change) => !change.reading),
-          }))}
+        due={due}
         onEnter={(shift) =>
           setPhase({ kind: 'price-readings', device, session, shiftId: shift.id, from })
         }
@@ -553,7 +574,7 @@ export function StationApp({
     switch (phase.kind) {
       case 'loading':
         return (
-          <Screen title="Dip Ledger" subtitle="Starting…">
+          <Screen title={t('brand.name')} subtitle={t('app.starting')}>
             {null}
           </Screen>
         );
@@ -617,10 +638,29 @@ export function StationApp({
             onShifts={() => setPhase({ ...phase, kind: 'shifts' })}
             onSell={() => setPhase({ ...phase, kind: 'sell' })}
             onPumpTests={() => setPhase({ ...phase, kind: 'pump-tests' })}
+            mayReports={may(phase.session, MANAGES_SHIFTS)}
+            onReports={() =>
+              setPhase({
+                kind: 'reports',
+                device: phase.device,
+                session: phase.session,
+                from: 'home',
+              })
+            }
+            onSettings={() => setPhase({ ...phase, kind: 'settings' })}
             unread={inboxOf(phase.session).filter((item) => !item.read).length}
             onNotifications={() => setPhase({ ...phase, kind: 'notifications' })}
             notice={readingsNotice(phase, 'home')}
             now={now}
+          />
+        );
+      case 'settings':
+        return (
+          <SettingsScreen
+            device={phase.device}
+            session={phase.session}
+            stationName={sync?.stationName ?? undefined}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
       case 'notifications': {
@@ -928,7 +968,13 @@ export function StationApp({
             }
             onEnter={(label, totalKobo) => saveTerminal(phase.session, day, null, label, totalKobo)}
             onReport={({ shiftId }) => setPhase({ ...phase, kind: 'report', day, shiftId })}
-            onBack={() => setPhase({ ...phase, kind: 'shifts' })}
+            onBack={() =>
+              setPhase({
+                kind: phase.from === 'home' ? 'home' : 'shifts',
+                device: phase.device,
+                session: phase.session,
+              })
+            }
           />
         );
       }

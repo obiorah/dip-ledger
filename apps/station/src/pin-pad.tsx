@@ -116,7 +116,7 @@ const pad = StyleSheet.create({
     paddingHorizontal: 14,
     justifyContent: 'center',
   },
-  selected: { borderColor: colors.primary, borderWidth: 2 },
+  selected: { borderColor: colors.ink, borderWidth: 2 },
   dots: { fontSize: 22, letterSpacing: 6, color: colors.ink },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
   key: { width: '31.5%', minHeight: 54, alignItems: 'center', justifyContent: 'center' },
@@ -128,5 +128,5 @@ const pad = StyleSheet.create({
   },
   pressed: { backgroundColor: colors.line },
   keyText: { ...figures(600), fontSize: 24, color: colors.ink },
-  deleteText: { fontSize: 22, color: colors.muted },
+  deleteText: { fontSize: 22, color: colors.slate },
 });

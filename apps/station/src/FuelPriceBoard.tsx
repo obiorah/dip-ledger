@@ -3,7 +3,8 @@ import { formatNaira, nextPriceChange, priceInForce } from '@dip-ledger/domain';
 import { formatLagos } from './screens/NeedsAttentionScreen';
 import { usePriceClock } from './price-clock';
 import type { FuelPrices } from './sync/local-sync';
-import { body, figures } from './type';
+import { t } from './i18n';
+import { body } from './type';
 import { colors, styles } from './ui';
 
 /**
@@ -31,29 +32,36 @@ export function FuelPriceBoard({
   const priced = rows.filter((row) => row.price || row.change);
   if (priced.length === 0) return null;
   return (
-    <View accessibilityLabel="Fuel prices" style={{ gap: 8 }}>
+    <View accessibilityLabel={t('prices.label')} style={{ gap: 8 }}>
       {priced.map((row) =>
         row.change ? (
-          <View
-            key={`${row.productId}-change`}
-            accessibilityRole="alert"
-            style={{ backgroundColor: '#FFF4E0', borderRadius: 10, padding: 12 }}
-          >
+          <View key={`${row.productId}-change`} accessibilityRole="alert" style={styles.notice}>
             <Text style={styles.label}>
               {row.change.price
-                ? `${row.name} changes to ₦${formatNaira(row.change.price.priceKobo)} at ${formatLagos(row.change.at.toISOString())}`
-                : `The price of ${row.name} ends at ${formatLagos(row.change.at.toISOString())}`}
+                ? t('prices.changes', {
+                    name: row.name,
+                    price: formatNaira(row.change.price.priceKobo),
+                    at: formatLagos(row.change.at.toISOString()),
+                  })
+                : t('prices.ends', {
+                    name: row.name,
+                    at: formatLagos(row.change.at.toISOString()),
+                  })}
             </Text>
           </View>
         ) : null,
       )}
-      <Text style={styles.label}>Fuel prices now</Text>
+      <Text style={styles.label}>{t('prices.now')}</Text>
       {priced.map((row) => (
-        <View key={row.productId} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View key={row.productId} accessible style={styles.figureRow}>
           <Text style={{ ...body(), color: colors.ink, fontSize: 16 }}>{row.name}</Text>
-          <Text style={{ ...figures(600), color: colors.ink, fontSize: 16, textAlign: 'right' }}>
-            {row.price ? `₦${formatNaira(row.price.priceKobo)} / ${row.unit}` : 'No price yet'}
-          </Text>
+          {row.price ? (
+            <Text style={styles.figureStrong}>
+              {t('prices.perUnit', { price: formatNaira(row.price.priceKobo), unit: row.unit })}
+            </Text>
+          ) : (
+            <Text style={styles.note}>{t('prices.none')}</Text>
+          )}
         </View>
       ))}
     </View>

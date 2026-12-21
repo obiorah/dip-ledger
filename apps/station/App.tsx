@@ -6,8 +6,9 @@ import {
   PlusJakartaSans_800ExtraBold,
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { useFonts } from 'expo-font';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   createStationApi,
   createSyncRefusals,
@@ -40,6 +41,11 @@ const FONTS = {
   IBMPlexMono_600SemiBold,
 };
 
+// NFR-16: the splash (ink, with the reversed lockup; app.json) stays up until the faces are loaded and
+// the app has read this device's record, so the first screen appears whole.
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+const hideSplash = () => void SplashScreen.hideAsync().catch(() => undefined);
+
 export default function App() {
   const [fontsLoaded, fontError] = useFonts(FONTS);
   const apiUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -53,7 +59,11 @@ export default function App() {
     () => (api ? createPowerSyncLocal(watchSyncRefusals(api, refusals.report)) : undefined),
     [api, refusals],
   );
-  if (!fontsLoaded && !fontError) return null;
+  const fontsReady = fontsLoaded || Boolean(fontError);
+  useEffect(() => {
+    if (fontsReady && !api) hideSplash();
+  }, [fontsReady, api]);
+  if (!fontsReady) return null;
   if (!api) {
     return (
       <Screen
@@ -75,6 +85,7 @@ export default function App() {
         syncRefusals={refusals}
         sharePdf={sharePdf}
         push={phonePush}
+        onReady={hideSplash}
       />
       <StatusBar style="dark" />
     </>

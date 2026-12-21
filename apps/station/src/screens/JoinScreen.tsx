@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Text } from 'react-native';
+import { t } from '../i18n';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { isInviteCode, isValidPin } from '@dip-ledger/domain';
 import { PinEntry } from '../pin-pad';
@@ -46,11 +47,11 @@ export function JoinScreen({
   return (
     <Screen
       scroll
-      title="Join with an invite code"
+      title={t('join.title')}
       subtitle={`${device.stationName} · ${device.tenantName}`}
     >
       <Field
-        label="Invite code"
+        label={t('join.code')}
         value={code}
         onChangeText={setCode}
         autoCapitalize="characters"
@@ -59,14 +60,14 @@ export function JoinScreen({
       />
       <PinEntry
         slots={[
-          { label: 'Choose a PIN (4 to 6 digits)', value: pin, onChange: setPin },
-          { label: 'PIN again', value: confirm, onChange: setConfirm },
+          { label: t('pin.choose'), value: pin, onChange: setPin },
+          { label: t('pin.again'), value: confirm, onChange: setConfirm },
         ]}
       />
-      {mismatch ? <Text style={styles.error}>The PINs don't match.</Text> : null}
+      {mismatch ? <Text style={styles.error}>{t('pin.mismatch')}</Text> : null}
       <ErrorText>{error}</ErrorText>
-      <Button title="Join" busy={busy} disabled={!ready} onPress={() => void submit()} />
-      <Button title="Back to sign in" variant="secondary" onPress={onCancel} disabled={busy} />
+      <Button title={t('join.join')} busy={busy} disabled={!ready} onPress={() => void submit()} />
+      <Button title={t('join.back')} variant="secondary" onPress={onCancel} disabled={busy} />
     </Screen>
   );
 }

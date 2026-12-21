@@ -1,6 +1,7 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StyleSheet, Text, View } from 'react-native';
-import { Button, Screen, styles as ui } from '../ui';
+import { t } from '../i18n';
+import { Button, colors, Screen, styles as ui } from '../ui';
 import type { QrScanner } from './RegisterScreen';
 
 /** DEV-01: reads the registration QR code with the back camera. */
@@ -9,16 +10,16 @@ export const CameraScanner: QrScanner = ({ onScanned, onCancel }) => {
 
   if (!permission)
     return (
-      <Screen title="Scan QR code" subtitle="Starting the camera…">
+      <Screen title={t('scan.title')} subtitle={t('scan.starting')}>
         {null}
       </Screen>
     );
 
   if (!permission.granted) {
     return (
-      <Screen title="Scan QR code" subtitle="Dip Ledger needs the camera to read the code.">
-        <Button title="Allow camera" onPress={() => void requestPermission()} />
-        <Button title="Type the code instead" variant="secondary" onPress={onCancel} />
+      <Screen title={t('scan.title')} subtitle={t('scan.needsCamera')}>
+        <Button title={t('scan.allow')} onPress={() => void requestPermission()} />
+        <Button title={t('scan.typeInstead')} variant="secondary" onPress={onCancel} />
       </Screen>
     );
   }
@@ -32,10 +33,8 @@ export const CameraScanner: QrScanner = ({ onScanned, onCancel }) => {
         onBarcodeScanned={({ data }) => onScanned(data)}
       />
       <View style={styles.footer}>
-        <Text style={[ui.note, styles.hint]}>
-          Point the camera at the code on the manager's screen.
-        </Text>
-        <Button title="Cancel" variant="secondary" onPress={onCancel} />
+        <Text style={[ui.note, styles.hint]}>{t('scan.point')}</Text>
+        <Button title={t('common.cancel')} variant="secondary" onPress={onCancel} />
       </View>
     </View>
   );
@@ -43,6 +42,6 @@ export const CameraScanner: QrScanner = ({ onScanned, onCancel }) => {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  footer: { padding: 24, gap: 12, backgroundColor: '#FFFFFF' },
+  footer: { padding: 24, gap: 12, backgroundColor: colors.white },
   hint: { textAlign: 'center' },
 });

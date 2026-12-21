@@ -91,22 +91,22 @@ describe('DEV-07 working a shift without a connection', () => {
     await wait(5 * 60_000);
     expect(screen.getByText('Locked')).toBeTruthy();
     await unlock();
-    expect(await screen.findByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(await screen.findByText('Hello, Bisi')).toBeTruthy();
 
     await press('Switch user');
     await signIn();
-    expect(await screen.findByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(await screen.findByText('Hello, Bisi')).toBeTruthy();
     expect(local.connectedAs).toBeNull();
     await act(async () => void (await local.save('notes', {}, 'user-1')));
     expect(local.saved).toHaveLength(1);
 
     // Still offline after a try: still signed in, still trying.
     await wait(RESUME_AFTER_MS);
-    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
     server.reachable = true;
     await wait(RESUME_AFTER_MS);
     expect(local.connectedAs).toBe('user-1');
-    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
     // An offline sign-in has no server session to end.
     expect(api.signOut).not.toHaveBeenCalledWith('');
   });
@@ -117,7 +117,7 @@ describe('DEV-07 working a shift without a connection', () => {
     server.reachable = false;
     await press('Lock now');
     await unlock();
-    await screen.findByText('Hello, Bisi Ade');
+    await screen.findByText('Hello, Bisi');
     local.nextSync = jest.fn(async () => 'synced' as const);
 
     await press('Sync now');
@@ -143,7 +143,7 @@ describe('DEV-07 working a shift without a connection', () => {
     server.reachable = false;
     await press('Lock now');
     await unlock();
-    await screen.findByText('Hello, Bisi Ade');
+    await screen.findByText('Hello, Bisi');
     server.reachable = true;
     server.refusal = 'NOT_AT_STATION';
     await press('Sync now');
@@ -175,7 +175,7 @@ describe('DEV-07 working a shift without a connection', () => {
     expect(local.wiped).toBe(0);
     server.reachable = true;
     await unlock();
-    expect(await screen.findByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(await screen.findByText('Hello, Bisi')).toBeTruthy();
   });
 
   it('DEV-07 the sign-in is confirmed while the screen is locked, and it stays locked', async () => {
@@ -184,7 +184,7 @@ describe('DEV-07 working a shift without a connection', () => {
     server.reachable = false;
     await press('Lock now');
     await unlock();
-    await screen.findByText('Hello, Bisi Ade');
+    await screen.findByText('Hello, Bisi');
     await press('Lock now');
     server.reachable = true;
     await wait(RESUME_AFTER_MS);
@@ -198,7 +198,7 @@ describe('DEV-07 working a shift without a connection', () => {
     server.reachable = false;
     await press('Lock now');
     await unlock();
-    await screen.findByText('Hello, Bisi Ade');
+    await screen.findByText('Hello, Bisi');
     server.reachable = true;
     server.refusal = 'WRONG_PIN';
     await wait(RESUME_AFTER_MS);
@@ -217,11 +217,11 @@ describe('DEV-07 working a shift without a connection', () => {
   it('PLT-10 a session ended on the server signs the person out at the next sync, offline PIN included', async () => {
     const { server, refusals } = await setUp();
     await signIn();
-    await screen.findByText('Hello, Bisi Ade');
+    await screen.findByText('Hello, Bisi');
     const ended = new ApiError(401, null, 'Not signed in');
     // A late answer to an earlier session's call changes nothing.
     await act(async () => refusals.report({ error: ended, token: 'token-0' }));
-    expect(screen.getByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
 
     await act(async () => refusals.report({ error: ended, token: 'token-1' }));
     expect(screen.getByText('Your session was ended. Sign in again.')).toBeTruthy();
@@ -233,7 +233,7 @@ describe('DEV-07 working a shift without a connection', () => {
   it('DEV-07 a session that ran out only locks, and the PIN still works offline', async () => {
     const { server, refusals } = await setUp();
     await signIn();
-    await screen.findByText('Hello, Bisi Ade');
+    await screen.findByText('Hello, Bisi');
     server.reachable = false;
     jest.setSystemTime(NOW + 12 * 3_600_000);
     await act(async () =>
@@ -241,13 +241,13 @@ describe('DEV-07 working a shift without a connection', () => {
     );
     expect(screen.getByText('Locked')).toBeTruthy();
     await unlock();
-    expect(await screen.findByText('Hello, Bisi Ade')).toBeTruthy();
+    expect(await screen.findByText('Hello, Bisi')).toBeTruthy();
   });
 
   it('DEV-02 a device found removed during sync is wiped at once, kept PINs included', async () => {
     const { refusals, local, vault, store } = await setUp();
     await signIn();
-    await screen.findByText('Hello, Bisi Ade');
+    await screen.findByText('Hello, Bisi');
     const revoked = { error: new ApiError(401, 'DEVICE_REVOKED', 'removed'), token: 'token-1' };
     await act(async () => {
       refusals.report(revoked);

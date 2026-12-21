@@ -3,6 +3,7 @@ import { Text } from 'react-native';
 import { registrationCodeFrom, type RegisteredDevice } from '@dip-ledger/contracts';
 import { isInviteCode } from '@dip-ledger/domain';
 import { messageFor, type StationApi } from '../api';
+import { t } from '../i18n';
 import { Button, ErrorText, Field, Screen, styles } from '../ui';
 
 /** Shows the camera and reports the text of the first QR code it reads. */
@@ -62,14 +63,11 @@ export function RegisterScreen({
   }
 
   return (
-    <Screen
-      title="Register this device"
-      subtitle="A manager opens Devices in the Dip Ledger back office and makes a code for this station."
-    >
-      <Button title="Scan QR code" onPress={() => setScanning(true)} disabled={busy} />
-      <Text style={styles.note}>Or type the 8-character code:</Text>
+    <Screen title={t('register.title')} subtitle={t('register.how')}>
+      <Button title={t('scan.title')} onPress={() => setScanning(true)} disabled={busy} />
+      <Text style={styles.note}>{t('register.orType')}</Text>
       <Field
-        label="Device code"
+        label={t('register.code')}
         value={code}
         onChangeText={setCode}
         autoCapitalize="characters"
@@ -79,7 +77,7 @@ export function RegisterScreen({
       />
       <ErrorText>{error}</ErrorText>
       <Button
-        title="Register"
+        title={t('register.register')}
         busy={busy}
         disabled={!isInviteCode(code)}
         onPress={() => void redeem(code)}

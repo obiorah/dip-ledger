@@ -1,4 +1,5 @@
 import { Text, View } from 'react-native';
+import { t } from '../i18n';
 import { isHeld, type AttentionItem } from '../sync/outbox';
 import { Button, Screen, styles } from '../ui';
 
@@ -16,28 +17,32 @@ export function NeedsAttentionScreen({
   return (
     <Screen
       scroll
-      title="Needs attention"
+      title={t('attention.title')}
       subtitle={
         items.length === 0
-          ? 'Nothing was refused or held.'
-          : `${items.length} change${items.length === 1 ? '' : 's'} not applied. Nothing is lost: a manager sees them too.`
+          ? t('attention.none')
+          : t(items.length === 1 ? 'attention.countOne' : 'attention.countMany', {
+              count: items.length,
+            })
       }
     >
       {items.map((item) => (
         <View
           key={item.opId}
-          accessibilityLabel={`${isHeld(item) ? 'Waiting' : 'Refused'} ${item.table}`}
+          accessibilityLabel={`${t(isHeld(item) ? 'attention.waiting' : 'attention.refused')} ${item.table}`}
           style={{ gap: 4 }}
         >
           <Text style={styles.label}>
             {recordKind(item.table)} · {formatLagos(item.createdAt)}
           </Text>
-          <Text style={styles.note}>{isHeld(item) ? 'Waiting for a manager' : 'Refused'}</Text>
+          <Text style={styles.note}>
+            {t(isHeld(item) ? 'attention.waitingForManager' : 'attention.refused')}
+          </Text>
           <Text style={styles.note}>{item.reason}</Text>
-          <Text style={styles.note}>Code: {item.code}</Text>
+          <Text style={styles.note}>{t('attention.code', { code: item.code })}</Text>
         </View>
       ))}
-      <Button title="Back" variant="secondary" onPress={onBack} />
+      <Button title={t('common.back')} variant="secondary" onPress={onBack} />
     </Screen>
   );
 }

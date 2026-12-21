@@ -1,3 +1,4 @@
+import { firstName } from './screens/HomeScreen';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { notificationReadUpload, type RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession, StationApi } from './api';
@@ -130,14 +131,14 @@ async function signedIn(
   await fireEvent.changeText(screen.getByLabelText('Staff number'), '0002');
   await enterPin('PIN', '2468');
   await press('Sign in');
-  if (!before) await screen.findByText(`Hello, ${as.name}`);
+  if (!before) await screen.findByText(`Hello, ${firstName(as.name)}`);
   return local;
 }
 
 describe('NOT-01 the inbox on the device', () => {
   it('NOT-01 SHF-12 a manager goes from a notification to the variance it is about', async () => {
     const local = await signedIn(MANAGER, [row(61)]);
-    await press('Notifications (1 new)');
+    await press('Alerts (1 new)');
     expect(screen.getByText('Cash variance to approve')).toBeTruthy();
     expect(screen.getByText('Musa Bello’s shift is short by ₦5,000.00.')).toBeTruthy();
     await press('Decide this variance');
@@ -150,7 +151,7 @@ describe('NOT-01 the inbox on the device', () => {
 
   it('SHF-14 a manager may see, not decide, a variance that is for the owner', async () => {
     await signedIn(MANAGER, [row(61, { type: 'variance_above_tier2' })]);
-    await press('Notifications (1 new)');
+    await press('Alerts (1 new)');
     expect(screen.getByText('Large cash variance')).toBeTruthy();
     expect(screen.queryByText('Decide this variance')).toBeNull();
     expect(screen.getByText('See this variance')).toBeTruthy();
@@ -159,7 +160,7 @@ describe('NOT-01 the inbox on the device', () => {
   it('NOT-01 marks only the new ones as read, and says so when the rows come back', async () => {
     const rows = [row(61), row(62, { type: 'long_shift' }), row(63, { is_read: 1 })];
     const local = await signedIn(MANAGER, rows);
-    await press('Notifications (2 new)');
+    await press('Alerts (2 new)');
     await press('Mark all as read');
     expect(local.saved.map(({ values }) => values.notification_id)).toEqual([uuid(61), uuid(62)]);
     await act(() =>
@@ -167,12 +168,12 @@ describe('NOT-01 the inbox on the device', () => {
     );
     expect(screen.queryByText('Mark all as read')).toBeNull();
     await press('Back');
-    expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Alerts' })).toBeTruthy();
   });
 
   it('NOT-01 never shows the notifications of whoever was signed in before', async () => {
     await signedIn(ATTENDANT, [row(61)]);
-    await press('Notifications');
+    await press('Alerts');
     expect(screen.getByText('Nothing yet.')).toBeTruthy();
     expect(screen.queryByText('Cash variance to approve')).toBeNull();
   });
@@ -182,7 +183,7 @@ describe('NOT-01 the inbox on the device', () => {
     await signedIn(ATTENDANT, [
       row(61, { ...decided, params: JSON.stringify({ station: 'Ikeja', decision: 'reject' }) }),
     ]);
-    await press('Notifications (1 new)');
+    await press('Alerts (1 new)');
     expect(screen.getByText('Cash sent back for a recount')).toBeTruthy();
     expect(screen.queryByText('Decide this variance')).toBeNull();
     await press('See my shifts');
@@ -192,7 +193,7 @@ describe('NOT-01 the inbox on the device', () => {
   it('NOT-02 DEV-09 a held record is listed, and decided in the back office', async () => {
     const params = JSON.stringify({ station: 'Ikeja', person: 'Musa Bello', record: 'held' });
     await signedIn(MANAGER, [row(61, { params })]);
-    await press('Notifications (1 new)');
+    await press('Alerts (1 new)');
     expect(screen.getByText('Held record to approve')).toBeTruthy();
     expect(screen.queryByText('Decide this variance')).toBeNull();
   });
@@ -216,7 +217,7 @@ describe('NOT-01 push messages on the phone', () => {
   it('NOT-01 when the server can’t be told, work goes on', async () => {
     pushOn.mockRejectedValue(new Error('no answer'));
     await signedIn(MANAGER, [], phonePush());
-    expect(screen.getByText('Hello, Tunde Ajayi')).toBeTruthy();
+    expect(screen.getByText('Hello, Tunde')).toBeTruthy();
   });
 
   it('NOT-01 SHF-12 tapping one opens the variance it is about, and reads it', async () => {
@@ -247,7 +248,7 @@ describe('NOT-01 push messages on the phone', () => {
   it('NOT-01 never takes a half-filled form away', async () => {
     const push = phonePush();
     await signedIn(MANAGER, [row(61)], push);
-    await press('Notifications (1 new)');
+    await press('Alerts (1 new)');
     await press('Decide this variance');
     await push.tap(uuid(62));
     expect(screen.getByText('Short by ₦5,000.00.')).toBeTruthy();

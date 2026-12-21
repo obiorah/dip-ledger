@@ -10,6 +10,7 @@ import {
   type SyncUploadResponse,
 } from '@dip-ledger/contracts';
 import { APP_VERSION } from './app-version';
+import { t } from './i18n';
 
 // The station app's calls to the API (DEV-01, PLT-05, PLT-06). Every URL comes from configuration.
 
@@ -47,7 +48,7 @@ export class ApiError extends Error {
 /** No answer at all: offline, the server is down, or no full answer within the time limit. */
 export class NetworkError extends Error {
   constructor() {
-    super('Could not reach the server. Check the network and try again.');
+    super(t('error.network'));
     this.name = 'NetworkError';
   }
 }
@@ -324,22 +325,22 @@ export function messageFor(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
       case 'WRONG_PIN':
-        return 'Wrong staff number or PIN.';
+        return t('error.wrongPin');
       case 'PIN_LOCKED':
-        return 'Too many wrong PINs on this device. Ask a manager to unlock you.';
+        return t('error.pinLocked');
       case 'NOT_AT_STATION':
-        return 'You have no role at this station.';
+        return t('error.notAtStation');
       case 'REGISTRATION_CODE_INVALID':
-        return 'This code is wrong, used or expired. Ask a manager for a new one.';
+        return t('error.codeInvalid');
       case DEVICE_REVOKED:
-        return 'A manager removed this device.';
+        return t('error.removed');
       case 'PLAN_LIMIT_REACHED':
         return error.message;
       default:
         if (serverUnreachable(error)) return new NetworkError().message;
-        if (error.status === 401) return 'This device is not registered. Ask a manager.';
+        if (error.status === 401) return t('error.notRegistered');
         return error.message;
     }
   }
-  return 'Something went wrong. Try again.';
+  return t('error.unknown');
 }

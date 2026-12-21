@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Text } from 'react-native';
+import { t } from '../i18n';
 import { isValidPin } from '@dip-ledger/domain';
 import { PinEntry } from '../pin-pad';
 import { ApiError, messageFor, type StaffSession, type StationApi } from '../api';
@@ -48,22 +49,18 @@ export function ChangePinScreen({
   };
 
   return (
-    <Screen
-      scroll
-      title="Choose a new PIN"
-      subtitle={`${session.name}, your PIN was reset by a manager.`}
-    >
+    <Screen scroll title={t('pin.chooseNew')} subtitle={t('pin.wasReset', { name: session.name })}>
       <PinEntry
         slots={[
-          { label: 'Temporary PIN', value: currentPin, onChange: setCurrentPin },
-          { label: 'New PIN (4 to 6 digits)', value: newPin, onChange: setNewPin },
-          { label: 'New PIN again', value: confirm, onChange: setConfirm },
+          { label: t('pin.temporary'), value: currentPin, onChange: setCurrentPin },
+          { label: t('pin.new'), value: newPin, onChange: setNewPin },
+          { label: t('pin.newAgain'), value: confirm, onChange: setConfirm },
         ]}
       />
-      {mismatch ? <Text style={styles.error}>The new PINs don't match.</Text> : null}
+      {mismatch ? <Text style={styles.error}>{t('pin.newMismatch')}</Text> : null}
       <ErrorText>{error}</ErrorText>
-      <Button title="Save PIN" busy={busy} disabled={!ready} onPress={() => void submit()} />
-      <Button title="Cancel" variant="secondary" onPress={onCancel} disabled={busy} />
+      <Button title={t('pin.save')} busy={busy} disabled={!ready} onPress={() => void submit()} />
+      <Button title={t('common.cancel')} variant="secondary" onPress={onCancel} disabled={busy} />
     </Screen>
   );
 }
