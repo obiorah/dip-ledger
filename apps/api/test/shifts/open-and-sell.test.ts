@@ -184,6 +184,30 @@ describe('opening a shift', () => {
     ).toMatchObject({ status: 'rejected', code: 'NOT_AN_ATTENDANT' });
   });
 
+  it('SHF-15 the shift keeps the name and role of whoever works it, set by the server (ADR 0007)', async () => {
+    const attendantShift = await openA();
+    const manager = await deviceClient(baseUrl, world, world.manager);
+    const own = await put(
+      'shifts',
+      1,
+      opening([nozzle(nozzleB, '2000')], world.manager),
+      world.manager,
+      manager,
+    );
+    expect(own).toMatchObject({ status: 'applied' });
+    const named = await rows(
+      'SELECT id, attendant_name, attendant_role FROM shifts WHERE tenant_id = $1 ORDER BY opened_at',
+    );
+    expect(named).toEqual([
+      {
+        id: attendantShift,
+        attendant_name: world.attendant.name,
+        attendant_role: 'pump_attendant',
+      },
+      { id: own.id, attendant_name: world.manager.name, attendant_role: 'station_manager' },
+    ]);
+  });
+
   it('BR-SHF-01 a nozzle is in one open shift at a time, and a refused shift leaves nothing behind', async () => {
     await openA();
     const manager = await deviceClient(baseUrl, world, world.manager);

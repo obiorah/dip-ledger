@@ -111,6 +111,7 @@ const shift = (more: Partial<ShiftState> = {}): ShiftState => ({
   id: uuid(21),
   attendantId: MUSA,
   attendantName: 'Musa Bello',
+  attendantRole: 'pump_attendant',
   mode: 'per_transaction',
   openedAt: new Date(NOW - 3_600_000),
   status: 'open',
@@ -546,6 +547,34 @@ describe('shift rows on the device', () => {
     expect(after!.nozzleIds).toEqual(['a', 'b']);
     expect(after).toMatchObject({ attendantName: 'Musa Bello' });
     expect(after!.openedAt.toISOString()).toBe('2026-12-19T08:00:00.500Z');
+  });
+
+  it('SHF-15 names whoever worked the shift and their role, also a manager not on the attendant list', () => {
+    const [manager] = shiftStates(
+      [
+        {
+          ...row,
+          attendant_id: 'tunde',
+          attendant_name: 'Tunde Bakare',
+          attendant_role: 'station_manager',
+        },
+      ],
+      [],
+      [],
+      [],
+      people,
+    );
+    const [notSynced] = shiftStates([row], [], [], [], people);
+    const [stranger] = shiftStates([{ ...row, attendant_id: 'gone' }], [], [], [], people);
+    expect(manager).toMatchObject({
+      attendantName: 'Tunde Bakare',
+      attendantRole: 'station_manager',
+    });
+    expect(notSynced).toMatchObject({
+      attendantName: 'Musa Bello',
+      attendantRole: 'pump_attendant',
+    });
+    expect(stranger).toMatchObject({ attendantName: null, attendantRole: null });
   });
 
   it('SHF-06 BR-NUM-01 counts whole kobo, newest sale first, without voided ones', () => {
@@ -1233,6 +1262,7 @@ describe('closing rows on the device', () => {
 const report = (more: Partial<ReportState> = {}): ReportState => ({
   shiftId: uuid(21),
   attendantName: 'Musa Bello',
+  attendantRole: 'pump_attendant',
   status: 'closed',
   version: 1,
   tradingDay: '2026-12-19',
@@ -1382,6 +1412,16 @@ describe('SHF-15 the shift report on the device', () => {
     expect(html).toContain('&lt;script&gt;x&lt;/script&gt;');
     expect(html).toContain('Approved by Ade &amp; Sons: &lt;b&gt;ok&lt;/b&gt;');
     expect(html).not.toMatch(/<script|<b>/);
+  });
+
+  it('SHF-15 shows the name and role of whoever worked the shift, on screen and in the PDF', async () => {
+    const { sharePdf } = await open({
+      attendantName: 'Tunde Bakare',
+      attendantRole: 'station_manager',
+    });
+    expect(screen.getByText(/^Tunde Bakare, Station manager · /)).toBeTruthy();
+    await press('Share as PDF');
+    expect(sharePdf.mock.calls[0]![0]).toContain('Tunde Bakare, Station manager · ');
   });
 
   it('SHF-15 says so when the PDF cannot be made', async () => {

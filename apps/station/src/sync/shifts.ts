@@ -95,6 +95,8 @@ export interface ShiftState {
   status: 'open' | 'pending_approval';
   attendantId: string;
   attendantName: string | null;
+  /** SHF-15: the worker's role at this station when the shift opened, such as `station_manager`. */
+  attendantRole: string | null;
   mode: RecordingMode;
   openedAt: Date;
   nozzleIds: string[];
@@ -139,6 +141,9 @@ export interface ShiftNozzleRow {
 export interface ShiftRow {
   id: string;
   attendant_id: string;
+  /** SHF-15: set by the server when it accepts the shift. */
+  attendant_name?: string | null;
+  attendant_role?: string | null;
   mode: string;
   status: string;
   opened_at: string;
@@ -326,7 +331,11 @@ export function knownShifts(
                 : 'open',
         tradingDay: row.trading_day ?? null,
         attendantId: row.attendant_id,
-        attendantName: nameOf.get(row.attendant_id) ?? null,
+        // SHF-15 (ADR 0007 item 12): the server's record of who worked the shift; before it has synced,
+        // the station's attendant list, which holds only pump attendants.
+        attendantName: row.attendant_name ?? nameOf.get(row.attendant_id) ?? null,
+        attendantRole:
+          row.attendant_role ?? (nameOf.has(row.attendant_id) ? 'pump_attendant' : null),
         mode: row.mode as RecordingMode,
         openedAt,
         nozzleIds: Object.keys(openingMeters),
