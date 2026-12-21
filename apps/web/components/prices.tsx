@@ -258,8 +258,10 @@ export function PriceHistoryTable({ changes }: { changes: PriceHistory['changes'
               {change.product} <span className="muted">per {change.unit}</span>
             </td>
             <td>{change.station ?? 'Company'}</td>
-            <td>{change.oldPriceKobo === null ? 'None' : naira(change.oldPriceKobo)}</td>
-            <td>{naira(change.priceKobo)}</td>
+            <td className="num">
+              {change.oldPriceKobo === null ? 'None' : naira(change.oldPriceKobo)}
+            </td>
+            <td className="num">{naira(change.priceKobo)}</td>
             <td>
               {change.setBy ?? 'Unknown'} <div className="muted">{formatLagos(change.setAt)}</div>
             </td>

@@ -1,6 +1,10 @@
 @import '@dip-ledger/ui/tokens.css';
 
-/* NFR-16: every colour and face comes from the brand tokens (packages/ui), never a value of its own. */
+/*
+ * NFR-16: every colour and face comes from the brand tokens (packages/ui), never a value of its own.
+ * Paper page, white cards, ink primary buttons; amber only as a highlight (badges, the chosen tab).
+ * Money, litres and meter readings are IBM Plex Mono with tabular figures (`.num`).
+ */
 :root {
   --ink: var(--dl-ink);
   --muted: var(--dl-slate);
@@ -51,16 +55,24 @@ h3 {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
   padding: 0.75rem 1.5rem;
   background: var(--dl-surface);
   border-bottom: 1px solid var(--line);
 }
 
+.topbar .logo {
+  display: block;
+  height: 28px;
+  width: auto;
+}
+
 .topbar nav {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
 }
 
 .topbar nav a {
@@ -122,22 +134,35 @@ h3 {
 
 button {
   font: inherit;
+  font-weight: 600;
+  min-height: 2.5rem;
   padding: 0.45rem 0.9rem;
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: var(--dl-radius-md);
   background: var(--accent);
   color: var(--dl-surface);
   cursor: pointer;
 }
 
+/* Disabled: line and slate, still readable (not faded below 4.5:1). */
 button:disabled {
-  opacity: 0.5;
+  background: var(--line);
+  border-color: var(--line);
+  color: var(--muted);
   cursor: default;
+}
+
+button.secondary {
+  background: var(--dl-surface);
+  color: var(--ink);
+  border: 2px solid var(--ink);
 }
 
 button.link,
 .tabs button,
 .topbar button {
+  min-height: 0;
+  font-weight: inherit;
   background: none;
   color: var(--accent);
   border-color: transparent;
@@ -151,6 +176,13 @@ td button.link {
 button.danger {
   background: var(--danger);
   border-color: var(--danger);
+}
+
+button.danger:disabled,
+button.secondary:disabled {
+  background: var(--line);
+  border-color: var(--line);
+  color: var(--muted);
 }
 
 dialog {
@@ -231,7 +263,7 @@ tr.selected {
 .panel {
   background: var(--dl-surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--dl-radius-lg);
   padding: 1rem 1.25rem;
   margin: 1rem 0;
 }
@@ -248,6 +280,44 @@ tr.selected {
   font-family: var(--dl-font-figures);
   font-size: 1.6rem;
   letter-spacing: 0.2em;
+}
+
+/* NFR-16: a ₦ amount, litres or a meter reading; right-aligned in a table so the column lines up. */
+.num {
+  font-family: var(--dl-font-figures);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+td.num,
+th.num {
+  text-align: right;
+}
+
+/* A status colour always comes with its words: short, over, no difference. */
+.status {
+  font-weight: 600;
+}
+
+.status.short {
+  color: var(--dl-status-short);
+}
+
+.status.over {
+  color: var(--dl-status-over);
+}
+
+.status.balanced {
+  color: var(--dl-status-balanced);
+}
+
+/* PLT-03: the "by Brunze" lockup, at least 200 px wide, with clear space of half its tile. */
+.lockup {
+  display: block;
+  width: min(240px, 100%);
+  min-width: 200px;
+  height: auto;
+  margin: 1rem 0 1.75rem;
 }
 
 .mono {
@@ -281,6 +351,26 @@ fieldset {
 .muted {
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+/* NFR-16: a 360 px phone: less padding, and wide tables scroll sideways instead of the page. */
+@media (max-width: 40rem) {
+  main {
+    padding: 1rem;
+  }
+
+  main.narrow {
+    margin-top: 1rem;
+  }
+
+  .topbar {
+    padding: 0.5rem 1rem;
+  }
+
+  table {
+    display: block;
+    overflow-x: auto;
+  }
 }
 
 /* SHF-15: a shift report on paper or as a PDF: one shift to a page, without what only works on screen. */

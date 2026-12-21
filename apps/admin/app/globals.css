@@ -16,3 +16,35 @@ h2,
 h3 {
   font-family: var(--dl-font-display);
 }
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--dl-surface);
+  border-bottom: 1px solid var(--dl-line);
+}
+
+.topbar .logo {
+  display: block;
+  height: 28px;
+  width: auto;
+}
+
+main {
+  padding: 1.5rem;
+  max-width: 72rem;
+  margin: 0 auto;
+}
+
+.muted {
+  color: var(--dl-slate);
+}
+
+/* NFR-16: a ₦ amount, litres or a meter reading. */
+.num {
+  font-family: var(--dl-font-figures);
+  font-variant-numeric: tabular-nums;
+}

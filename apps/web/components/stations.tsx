@@ -65,9 +65,9 @@ export function TankTable({
           <tr key={tank.id} className={tank.id === selectedId ? 'selected' : undefined}>
             <td>{tank.name}</td>
             <td>{tank.productName}</td>
-            <td>{quantity(tank.capacityMilli, tank.unit)}</td>
+            <td className="num">{quantity(tank.capacityMilli, tank.unit)}</td>
             <td>{lowLevelText(tank)}</td>
-            <td>{quantity(tank.deadStockMilli, tank.unit)}</td>
+            <td className="num">{quantity(tank.deadStockMilli, tank.unit)}</td>
             <td>
               {tank.calibration.length > 0 ? `${tank.calibration.length} rows` : 'No chart yet'}
             </td>
@@ -140,8 +140,8 @@ export function PumpTable({
                       {tank(nozzle.tankId)?.name ?? '?'}{' '}
                       <span className="muted">{tank(nozzle.tankId)?.productName}</span>
                     </td>
-                    <td>{nozzle.startingMeter}</td>
-                    <td>{nozzle.meterReading}</td>
+                    <td className="num">{nozzle.startingMeter}</td>
+                    <td className="num">{nozzle.meterReading}</td>
                   </>
                 ) : (
                   <td colSpan={4}>No nozzles</td>

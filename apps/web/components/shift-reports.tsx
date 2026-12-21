@@ -224,11 +224,11 @@ function PriceCorrected({ sales }: { sales: PriceCorrectedSale[] }) {
             <tr key={sale.saleId}>
               <td>{sale.label}</td>
               <td>{formatLagos(sale.soldAt)}</td>
-              <td>{formatQuantity(BigInt(sale.quantityMilli))}</td>
-              <td>{naira(sale.chargedPriceKobo)}</td>
-              <td>{naira(sale.priceInForceKobo)}</td>
-              <td>{naira(sale.chargedKobo)}</td>
-              <td>{naira(sale.valueKobo)}</td>
+              <td className="num">{formatQuantity(BigInt(sale.quantityMilli))}</td>
+              <td className="num">{naira(sale.chargedPriceKobo)}</td>
+              <td className="num">{naira(sale.priceInForceKobo)}</td>
+              <td className="num">{naira(sale.chargedKobo)}</td>
+              <td className="num">{naira(sale.valueKobo)}</td>
             </tr>
           ))}
         </tbody>
@@ -263,10 +263,10 @@ function Figures({ version, uncharged }: { version: ShiftVersion; uncharged: boo
                   {nozzle.label}
                   <div className="muted">{nozzle.productName}</div>
                 </td>
-                <td>{nozzle.openingMeter}</td>
-                <td>{nozzle.closingMeter}</td>
-                <td>{amount(nozzle.testedMilli)}</td>
-                <td>{amount(nozzle.soldMilli)}</td>
+                <td className="num">{nozzle.openingMeter}</td>
+                <td className="num">{nozzle.closingMeter}</td>
+                <td className="num">{amount(nozzle.testedMilli)}</td>
+                <td className="num">{amount(nozzle.soldMilli)}</td>
                 <td>
                   {nozzle.prices.length === 1
                     ? naira(nozzle.prices[0]!.priceKobo)
@@ -277,7 +277,7 @@ function Figures({ version, uncharged }: { version: ShiftVersion; uncharged: boo
                         </div>
                       ))}
                 </td>
-                <td>{naira(nozzle.valueKobo)}</td>
+                <td className="num">{naira(nozzle.valueKobo)}</td>
               </tr>
             );
           })}
@@ -303,7 +303,7 @@ function Figures({ version, uncharged }: { version: ShiftVersion; uncharged: boo
             ).map(([label, kobo]) => (
               <tr key={label}>
                 <th>{label}</th>
-                <td>{naira(kobo)}</td>
+                <td className="num">{naira(kobo)}</td>
               </tr>
             ))}
             <tr>
@@ -450,12 +450,12 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
         {card.terminals.map((terminal) => (
           <tr key={terminal.label}>
             <th>{terminal.label}</th>
-            <td>{naira(terminal.totalKobo)}</td>
+            <td className="num">{naira(terminal.totalKobo)}</td>
           </tr>
         ))}
         <tr>
           <th>{salesLabel}</th>
-          <td>{naira(card.cardSalesKobo)}</td>
+          <td className="num">{naira(card.cardSalesKobo)}</td>
         </tr>
         <tr>
           <th>Card difference</th>
