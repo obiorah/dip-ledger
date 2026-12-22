@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { CardCheckItem, ShiftDay, ShiftReport } from '@dip-ledger/contracts';
-import { cardText, correctionInput, DayReport, terminalKobo } from '../components/shift-reports';
+import {
+  cardText,
+  correctionInput,
+  DayReport,
+  PrintHeader,
+  terminalKobo,
+} from '../components/shift-reports';
 
 const none: CardCheckItem = {
   terminals: [],
@@ -79,6 +85,37 @@ const html = (more: Partial<ShiftDay> = {}) =>
   );
 
 describe('shift reports', () => {
+  it('NFR-16 SHF-15 each printed page is headed by the tenant and station, with Dip Ledger only as "Powered by"', () => {
+    const page = renderToStaticMarkup(
+      <DayReport
+        day={{
+          openShifts: 0,
+          card: none,
+          mayEnter: false,
+          mayReopen: false,
+          mayCorrect: false,
+          shifts: [report(), report({ shiftId: 't' })],
+        }}
+        onEnter={async () => true}
+        corrections={{ onReopen: async () => true, onCorrect: async () => true }}
+        printHeader={
+          <PrintHeader
+            businessName="Adaeze Energy Ltd"
+            stationName="Ikeja Station"
+            tradingDay="2026-12-19"
+          />
+        }
+      />,
+    );
+    // Once for the day, and once at the top of each shift's own page.
+    expect(page.match(/class="print-header"/g)).toHaveLength(3);
+    expect(page).toContain('<div class="print-business">Adaeze Energy Ltd</div>');
+    expect(page).toContain('Ikeja Station · Trading day 2026-12-19');
+    expect(page).toContain('Powered by Dip Ledger');
+    expect(page).toContain('/brand/dipledger-gauge-mono.svg');
+    expect(page).not.toContain('dipledger-logo.svg');
+  });
+
   it('SHF-03 lists each price-corrected sale with both prices and its value at the price in force (ADR 0007)', () => {
     const page = html({
       shifts: [
