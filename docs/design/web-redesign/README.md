@@ -1,6 +1,6 @@
 # Web app redesign: build pack
 
-Look approved by the product owner on 22 Dec 2026. Build starts after the 31 Dec demo. This folder is
+Look approved by the product owner on 22 Dec 2026. Build starts when the fuel shifts demo (P1.3) is accepted. This folder is
 the reference for `apps/web`. Nothing in it is imported by the app.
 
 | File                | Use it for                                                                                              |
@@ -21,20 +21,27 @@ runner with sample data. People, stations and amounts in it are invented.
 
 - The dark "Sample figures" strip with Manager, Owner and Start again.
 - The dashed "Not built yet" boxes, and the menu items Tanks, Deliveries and Mart. Add each menu item in the
-  sprint that builds its page (P1.4, P1.4, P1.5). Never ship a menu item or card for a page that does not exist.
+  sprint that builds its page. Never ship a menu item or card for a page that does not exist.
 - "Works today, not drawn here" pages. They exist: see section 8.
 - Fixed limits of ₦1,000 and ₦10,000. Read the tenant's real limits.
 
-## 2. Two parts
+## 2. Steps, in order
 
-| Part | When                                       | What                                                                                                                                                                                                          |
-| ---- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A    | From Sat 2 Jan 2027, before or beside P1.4 | Fonts, tokens, shell and menu, shared components, Shifts and its panel, notifications panel, all other pages in the new style, and Home with: Needs you, the four figures, How customers paid, Today's shifts |
-| B    | P1.7, 25 to 31 Jan                         | The rest of Home, with RPT-01: Stations today, Sales by day, Which station is short this week, and the "against last Tuesday" comparison                                                                      |
+Each step starts when the task before it is done, not on a date. If the plan runs early or late, the order stays the same.
+
+| Step                        | Starts when                                              | What                                                                                                                                                        | Done when                                    |
+| --------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 1. Foundation               | The product owner accepts the fuel shifts demo (P1.3)    | Fonts, tokens, shell and menu, shared components                                                                                                            | The first three PRs of section 12 are merged |
+| 2. Web pages (part A)       | Step 1 is done                                           | Shifts and its panel, notifications panel, all other pages in the new style, and Home with: Needs you, the four figures, How customers paid, Today's shifts | Section 13's checks pass for part A          |
+| 3. New modules              | Each module's own sprint, after step 1                   | Tanks and deliveries, mart, expenses: pages built from the shared components, with their menu item and Home card                                            | That sprint's acceptance criteria            |
+| 4. Owner dashboard (part B) | Shifts, tanks, mart and expenses all record real figures | The rest of Home, with RPT-01: Stations today, Sales by day, Which station is short this week, and the "against last Tuesday" comparison                    | Section 13's checks pass for part B          |
+
+Steps 2 and 3 can run side by side. Only step 1 holds up others: no tank, delivery, mart or expense page starts before
+it is merged. If time is short, restyling the pages of section 8 is the part of step 2 that can wait. The station app has
+its own mockup and its own step, after step 2, and is not part of this pack.
 
 In part A, Home leaves out part B's cards completely. How customers paid then takes the full row, with its
-three methods side by side. P1.4 to P1.6 build their own pages from the shared components, and add
-their Home card (tank levels, mart sales, expenses) when their data exists.
+three methods side by side.
 
 ## 3. Fonts first
 
@@ -228,7 +235,7 @@ a day's totals or sales by day. Add one read-only overview (suggested `GET /over
 
 Small PRs, each green and merged before the next: (1) fonts and tokens, (2) shell and menu, (3) shared card, table, chip,
 switch, panel, message and state components, (4) overview endpoint, (5) Shifts and the panel, (6) Home part A and the
-notifications panel, (7) the remaining pages. If P1.4 work must start first, finish 1 to 3 before any tank page is built.
+notifications panel, (7) the remaining pages. Finish 1 to 3 before any tank page is built, whatever the date.
 
 ## 13. Acceptance checks
 

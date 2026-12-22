@@ -2263,9 +2263,9 @@
               title: 'Operations',
               items: [
                 item('shifts', 'Shifts', 'clock', '', w),
-                item('tanks', 'Tanks', 'tank', '8 Jan'),
-                item('deliveries', 'Deliveries', 'truck', '8 Jan'),
-                item('mart', 'Mart', 'cart', '15 Jan'),
+                item('tanks', 'Tanks', 'tank', 'Later'),
+                item('deliveries', 'Deliveries', 'truck', 'Later'),
+                item('mart', 'Mart', 'cart', 'Later'),
                 item('attention', 'Needs attention', 'sync'),
               ],
             },
@@ -2373,21 +2373,19 @@
               {
                 name: 'Tank levels',
                 text: 'Litres in each tank, and any loss or gain beyond the limit.',
-                when: 'Planned for the 8 January demo',
+                when: 'Comes with the tanks work',
               },
               {
                 name: 'Mart sales',
                 text: 'Mart sales and till difference beside the fuel figures.',
-                when: 'Planned for the 15 January demo',
+                when: 'Comes with the mart till',
               },
               {
                 name: own ? 'Expenses and margin' : 'Expenses',
                 text: own
                   ? 'Expenses today, and gross margin by product and station.'
                   : 'Station expenses paid from today’s cash.',
-                when: own
-                  ? 'Planned for the 22 and 29 January demos'
-                  : 'Planned for the 22 January demo',
+                when: own ? 'Comes with expenses and reports' : 'Comes with expenses',
               },
             ],
             sel,

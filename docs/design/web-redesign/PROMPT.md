@@ -1,6 +1,6 @@
 # Prompt: web app redesign, part A
 
-Paste everything below the line into Claude Code, on or after Sat 2 Jan 2027, once the P1.3 demo is accepted.
+Paste everything below the line into Claude Code once the fuel shifts demo (P1.3) is accepted.
 
 ---
 
@@ -27,7 +27,7 @@ the shifts and notifications modules and `packages/ui`, and adapt. The PRD wins 
 **4. Fix the fonts first.** Section 3 of the README. Show the cause and the proof.
 
 **5. Build part A only,** in the PR order of section 12. Leave part B (Stations today, Sales by day, Which station is
-short, the comparison with last week) for sprint P1.7. Leave out everything in section 1. Do not change the
+short, the comparison with last week) until shifts, tanks, mart and expenses all record real figures. Leave out everything in section 1. Do not change the
 station app, business rules or existing permissions. Add no UI or chart library.
 
 **6. Prove it matches.** For each UI PR, take screenshots of the running app at 1440, 1200, 768, 390 and 360 px, put them beside
@@ -37,10 +37,10 @@ difference, meter mismatch, late sync, and nothing to do.
 
 **7. Work by CLAUDE.md:** server-side permissions, `withTenant`, sums in `packages/domain`, no floating point for money or volume,
 tests named by requirement ID, no weakened tests, merge each PR only when green on its final commit. Add a line to
-`docs/SPRINT-PLAN.md` saying that the web redesign part A runs from 2 Jan 2027 and part B is in P1.7. Do not edit `docs/PRD.md`.
+`docs/SPRINT-PLAN.md` giving the redesign's order of steps from section 2 of the README, tied to finished tasks and not to dates. Do not edit `docs/PRD.md`.
 
-If time is short, finish PRs 1 to 3 before starting any P1.4 tank page, so that those pages are built in the new style, then
-interleave the rest with P1.4.
+Finish PRs 1 to 3 before starting any tank page, so that those pages are built in the new style, then
+interleave the rest with the tanks work. If time is short, the restyling of the undrawn pages can wait.
 
 Finish with the task report. Tick the acceptance checks of section 13 one by one, and list the questions of section 14 with
 the default you used.
