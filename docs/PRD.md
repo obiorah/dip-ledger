@@ -528,7 +528,7 @@ People hear about what needs them, through push, in-app and email, without SMS o
 4. **NOT-04** The daily owner summary is sent at a time set by the owner (default 22:00 WAT), covering each station: litres by product, fuel and mart sales value, cash variance, wet-stock variance, expenses and open alerts; it links to the dashboard.
 5. **NOT-05** Push payloads contain no amounts or customer names; they say what happened and link into the app. Email may contain amounts.
 6. **NOT-06** Notifications are created by background jobs with retries; a failed push falls back to the in-app inbox and email for approval types.
-7. **NOT-07** Device push tokens are stored per user per device and removed on logout or device revocation.
+7. **NOT-07** Device push tokens are stored per user per device and removed on logout or device revocation. A push goes only to a device where its recipient is signed in; on a shared station device that is whoever signed in last. The idle lock (PLT-07) keeps the token: only signing out, switching user or revoking the device removes it. Someone signed in on no device still gets the item in the in-app inbox (NOT-01) and, for an approval, by email.
 
 ### RPT: Reports, dashboards and compliance outputs
 
