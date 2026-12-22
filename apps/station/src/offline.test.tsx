@@ -97,7 +97,7 @@ describe('DEV-07 working a shift without a connection', () => {
     await signIn();
     expect(await screen.findByText('Hello, Bisi')).toBeTruthy();
     expect(local.connectedAs).toBeNull();
-    await act(async () => void (await local.save('notes', {}, 'user-1')));
+    await act(async () => void (await local.save('pump_service_events', {}, 'user-1')));
     expect(local.saved).toHaveLength(1);
 
     // Still offline after a try: still signed in, still trying.

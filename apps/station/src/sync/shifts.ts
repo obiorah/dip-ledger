@@ -12,6 +12,7 @@ import {
   type ShiftTotals,
   type VarianceBand,
 } from '@dip-ledger/domain';
+import { t } from '../i18n';
 import { syncedTime } from './station-setup';
 
 // SHF-01 to SHF-06: how the shift rows on the device become what the screens show: what was downloaded
@@ -218,6 +219,8 @@ export interface PumpTestRow {
   dispensed_milli: string | null;
   returned_milli: string | null;
   witness: string | null;
+  /** SHF-08: kept on the device until the server's row, with the witness's name, replaces it. */
+  witness_staff_number?: string | null;
   reverses_id: string | null;
   tested_at: string;
 }
@@ -377,7 +380,11 @@ function meterStates(
         nozzleId: row.nozzle_id!,
         dispensedMilli: BigInt(row.dispensed_milli!),
         returnedMilli: BigInt(row.returned_milli!),
-        witness: row.witness ?? '',
+        witness:
+          row.witness ??
+          (row.witness_staff_number
+            ? t('tests.staffNo', { number: row.witness_staff_number })
+            : ''),
         at: syncedTime(row.tested_at),
         takenBack: !standing.has(row.id),
       }))

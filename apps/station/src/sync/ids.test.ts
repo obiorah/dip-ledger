@@ -43,7 +43,9 @@ describe('DEV-05 ids made on the device', () => {
       const weak = jest.spyOn(Math, 'random');
       const sync = memoryLocalSync();
 
-      await expect(sync.save('notes', {}, 'user-1')).rejects.toThrow('nothing was saved');
+      await expect(sync.save('pump_service_events', {}, 'user-1')).rejects.toThrow(
+        'nothing was saved',
+      );
       expect(() => newId()).toThrow(SecureRandomUnavailableError);
       expect(sync.saved).toEqual([]);
       expect(weak).not.toHaveBeenCalled();
