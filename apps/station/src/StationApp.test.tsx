@@ -183,10 +183,12 @@ describe('NFR-16, PLT-07 the Android Back key', () => {
 
   it('NFR-16 PLT-07 Back goes back a screen and never closes the app or ends the session', async () => {
     const listeners: Listener[] = [];
-    const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, listener) => {
-      listeners.push(listener);
-      return { remove: () => listeners.splice(listeners.indexOf(listener), 1) };
-    });
+    const spy = jest
+      .spyOn(BackHandler, 'addEventListener')
+      .mockImplementation((_event, listener) => {
+        listeners.push(listener);
+        return { remove: () => listeners.splice(listeners.indexOf(listener), 1) };
+      });
     const api = fakeApi();
     await render(
       <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
