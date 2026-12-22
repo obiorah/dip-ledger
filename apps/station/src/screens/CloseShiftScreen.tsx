@@ -25,7 +25,7 @@ import {
   type NozzleState,
   type ShiftState,
 } from '../sync/shifts';
-import { Button, ErrorText, Field, Screen, styles } from '../ui';
+import { BackButton, Button, ErrorText, Field, Screen, styles } from '../ui';
 import { CashFigures } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
 import { unitName } from './SellScreen';
@@ -391,7 +391,7 @@ export function CloseShiftScreen({
         disabled={!ready}
         onPress={check}
       />
-      <Button title={t('common.back')} variant="secondary" onPress={onBack} />
+      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }

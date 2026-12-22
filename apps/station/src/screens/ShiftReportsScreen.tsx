@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { t } from '../i18n';
 import { dayCard, shiftCard, type ReportState, type TerminalState } from '../sync/reports';
-import { Button, Choices, colors, Screen, styles } from '../ui';
+import { BackButton, Button, Choices, colors, Screen, styles } from '../ui';
 import { CardTerminals, cardText } from './CardTerminals';
 import { varianceText } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
@@ -82,7 +82,7 @@ export function ShiftReportsScreen({
       <Text style={styles.note}>{t('reports.wholeStation')}</Text>
       {/* Another day starts with an empty form. */}
       <CardTerminals key={day} card={dayCard(day, reports, terminals)} onEnter={onEnter} />
-      <Button title={t('common.back')} variant="secondary" onPress={onBack} />
+      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }

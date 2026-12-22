@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { formatNaira, formatQuantity, ROLE_KEYS, type RoleKey } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { isUncharged, type CardReport, type ReportNozzle, type ReportState } from '../sync/reports';
-import { Button, ErrorText, Screen, styles } from '../ui';
+import { BackButton, Button, ErrorText, Screen, styles } from '../ui';
 import { CardTerminals, Line } from './CardTerminals';
 import { CashFigures, varianceText } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
@@ -69,7 +69,7 @@ export function ShiftReportScreen({
       {onShare ? (
         <Button title={t('report.share')} busy={busy} onPress={() => void share()} />
       ) : null}
-      <Button title={t('common.back')} variant="secondary" onPress={onBack} />
+      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }
