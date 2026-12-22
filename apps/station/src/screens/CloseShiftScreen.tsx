@@ -315,7 +315,7 @@ export function CloseShiftScreen({
                     setMeters((current) => ({ ...current, [nozzle.id]: text.trim() }))
                   }
                 />
-                <Text style={styles.note}>
+                <Text style={[styles.note, styles.noteFigures]}>
                   {t('close.opened', { meter: shift.openingMeters[nozzle.id] ?? '' })}
                 </Text>
                 {typed !== '' && !METER.test(typed) ? (

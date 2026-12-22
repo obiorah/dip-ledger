@@ -1,17 +1,9 @@
 # NFR-16 brand check baseline: hardcoded colours and fonts that existed when the check was added (22 Dec 2026).
 # One line per occurrence: path<TAB>kind<TAB>value. Only ever delete lines; never add one to get a PR green.
 # Each entry is explained in docs/brand/outputs.md. `node scripts/check-brand.mjs --prune` drops fixed ones.
-apps/admin/app/icon.svg	colour	#0f1e3d
-apps/admin/app/icon.svg	colour	#ffffff
-apps/admin/app/icon.svg	colour	#f5a300
-apps/admin/app/icon.svg	colour	#ffffff
 apps/station/app.json	colour	#0f1e3d
 apps/station/app.json	colour	#0f1e3d
 apps/station/app.json	colour	#0f1e3d
 apps/station/src/report-pdf.ts	colour	#0f1e3d
 apps/station/src/report-pdf.ts	font	sans-serif
 apps/station/src/report-pdf.ts	colour	#dcd9cf
-apps/web/app/icon.svg	colour	#0f1e3d
-apps/web/app/icon.svg	colour	#ffffff
-apps/web/app/icon.svg	colour	#f5a300
-apps/web/app/icon.svg	colour	#ffffff

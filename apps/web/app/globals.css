@@ -379,6 +379,11 @@ fieldset {
   }
 }
 
+/* NFR-16: the tenant's header on a printed report; on screen the page says it already. */
+.print-header {
+  display: none;
+}
+
 /* SHF-15: a shift report on paper or as a PDF: one shift to a page, without what only works on screen. */
 @media print {
   body {
@@ -389,6 +394,31 @@ fieldset {
   .no-print,
   form {
     display: none;
+  }
+
+  .print-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 0.5rem;
+    margin-bottom: 1rem;
+  }
+
+  .print-business {
+    font-family: var(--dl-font-display);
+    font-weight: 700;
+    font-size: 1.25rem;
+  }
+
+  .powered-by {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
   }
 
   main {

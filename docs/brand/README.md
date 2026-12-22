@@ -20,6 +20,7 @@ The wordmark is ink `#0F1E3D` (white in the reversed files): 15.0:1 on paper, 16
 | `logo/dipledger-mark-reversed.svg`                  | Mark alone on ink backgrounds                              |
 | `logo/dipledger-gauge.svg`                          | Gauge without the tile, on light backgrounds               |
 | `logo/dipledger-gauge-mono.svg`                     | One-colour gauge (`currentColor`), for receipts and stamps |
+| `logo/dipledger-badge-mono.png`                     | White gauge on transparent, 512 px: Web Push `badge`       |
 
 ### "by Brunze" endorsement lockup
 

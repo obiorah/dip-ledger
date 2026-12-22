@@ -221,10 +221,15 @@ export function StationApp({
   }, [store, vault, local]);
   const staff = useMemo(
     () =>
-      createStaffSignIn(watchForRevocation(rawApi, onRemoved), vault, async (userId) =>
-        local ? local.isDeactivated(userId) : false,
+      createStaffSignIn(
+        watchForRevocation(rawApi, onRemoved),
+        vault,
+        async (userId) => (local ? local.isDeactivated(userId) : false),
+        // DEV-07: the 72 hours are counted on the same clock as the rest of the app.
+        undefined,
+        now,
       ),
-    [rawApi, onRemoved, vault, local],
+    [rawApi, onRemoved, vault, local, now],
   );
   const api = staff.api;
 

@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { tradingDayOf } from '@dip-ledger/domain';
 import { api } from '../../../components/api-client';
-import { correctionInput, DayReport, terminalKobo } from '../../../components/shift-reports';
+import { useOffice } from '../../../components/BackOffice';
+import {
+  correctionInput,
+  DayReport,
+  PrintHeader,
+  terminalKobo,
+} from '../../../components/shift-reports';
 import { errorText, Outcome, useData } from '../../../components/useData';
 import { ApiError, type Station } from '../../../lib/api';
 
@@ -26,7 +32,7 @@ export default function ShiftReportsPage() {
   const station = stations?.find((each) => each.id === stationId);
   return (
     <>
-      <h1>Shift reports</h1>
+      <h1 className="no-print">Shift reports</h1>
       {problem ? <p className="error">{problem}</p> : null}
       {stations ? (
         <div className="filters no-print">
@@ -75,9 +81,11 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
     [station.id, tradingDay],
   );
   const { data, act, message } = useData(load);
+  const { me } = useOffice();
+  const business = me.businesses.find((each) => each.id === me.activeTenantId);
   return (
     <>
-      <p>
+      <p className="no-print">
         <strong>
           {station.name}, {tradingDay}
         </strong>
@@ -86,6 +94,13 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
       {data ? (
         <DayReport
           day={data}
+          printHeader={
+            <PrintHeader
+              businessName={business?.name ?? ''}
+              stationName={station.name}
+              tradingDay={tradingDay}
+            />
+          }
           onEnter={(shiftId, label, total) =>
             act(
               async () =>

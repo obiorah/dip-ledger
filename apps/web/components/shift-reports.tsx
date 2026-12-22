@@ -1,6 +1,7 @@
 // SHF-13, SHF-15, SHF-17: the presentational parts of the shift reports, the card terminals' totals and the
 // correction of a closed shift.
-import { useState, type FormEvent } from 'react';
+import Image from 'next/image';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import type {
   CardCheckItem,
   PriceCorrectedSale,
@@ -69,18 +70,51 @@ export function correctionInput(typed: TypedCorrection): ShiftCorrectionInput {
   };
 }
 
+/**
+ * NFR-16, SHF-15: on paper the report is the tenant's. The header is their business and station, and Dip
+ * Ledger appears only as a small "Powered by" mark. Shown in print only, at the top of every printed page.
+ */
+export function PrintHeader({
+  businessName,
+  stationName,
+  tradingDay,
+}: {
+  businessName: string;
+  stationName: string;
+  tradingDay: string;
+}) {
+  return (
+    <div className="print-header">
+      <div>
+        <div className="print-business">{businessName}</div>
+        <div>
+          {stationName} · Trading day {tradingDay}
+        </div>
+      </div>
+      <div className="powered-by">
+        <Image src="/brand/dipledger-gauge-mono.svg" alt="" width={12} height={12} unoptimized />
+        Powered by Dip Ledger
+      </div>
+    </div>
+  );
+}
+
 /** The day as a whole: what is still open, and the terminals that served every shift. */
 export function DayReport({
   day,
   onEnter,
   corrections,
+  printHeader,
 }: {
   day: ShiftDay;
   onEnter: OnEnter;
   corrections: Corrections;
+  /** NFR-16: the tenant's header, repeated on each printed page. */
+  printHeader?: ReactNode;
 }) {
   return (
     <>
+      {printHeader}
       {day.openShifts > 0 ? (
         <p>
           <strong>
@@ -116,6 +150,7 @@ export function DayReport({
           }
           corrections={day.mayReopen || day.mayCorrect ? corrections : undefined}
           mayReopen={day.mayReopen}
+          printHeader={printHeader}
         />
       ))}
     </>
@@ -133,8 +168,10 @@ function Report({
   onEnter,
   corrections,
   mayReopen,
+  printHeader,
 }: {
   shift: ShiftReport;
+  printHeader?: ReactNode;
   onEnter?: (label: string, total: string) => Promise<boolean>;
   corrections?: Corrections;
   /** SHF-17: only the owner opens a shift again; a manager of the station may then correct it. */
@@ -143,6 +180,7 @@ function Report({
   const name = shift.attendantName ?? 'this shift';
   return (
     <section className="panel report">
+      {printHeader}
       <h2>{shift.attendantName ?? 'Unknown'}</h2>
       <p className="muted">
         {formatLagos(shift.openedAt)} to {formatLagos(shift.closedAt)}. {STATUS_TEXT[shift.status]}

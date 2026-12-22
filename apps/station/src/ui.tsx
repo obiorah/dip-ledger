@@ -283,6 +283,9 @@ export const styles = StyleSheet.create({
     color: colors.ink,
   },
   inputFigures: { ...figures(500) },
+  /** NFR-16: a worked-out figure shown as a label or a note, such as "= 5.263 litres". */
+  labelFigures: { ...figures(600) },
+  noteFigures: { ...figures(500) },
   figureRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
