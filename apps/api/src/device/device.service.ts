@@ -22,7 +22,7 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { MAX_FAILED_PINS, type Permission } from '@dip-ledger/domain';
+import { DEVICE_SESSION_MS, MAX_FAILED_PINS, type Permission } from '@dip-ledger/domain';
 import { DEVICE_REVOKED, type ChangePinInput, type DeviceSignInInput } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -34,8 +34,8 @@ import { hashPin, randomToken, sameDigest, sha256, verifyPin } from '../auth/tok
 /** Header a registered device sends to sign staff in: `<tenant id>.<device id>.<secret>`. */
 export const DEVICE_CREDENTIAL_HEADER = 'x-device-credential';
 
-// PLT-05: a device session lives 12 hours on the server (CTO decision, 16 Dec 2026); the device ends it sooner when idle.
-const DEVICE_SESSION_SECONDS = 12 * 60 * 60;
+// PLT-05: a device session lives 12 hours on the server (DEVICE_SESSION_MS); the device locks sooner when idle.
+// Using it never extends it: migration 0027 keeps Better Auth's refresh from moving its end.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -265,7 +265,7 @@ export class DeviceService {
     input: { userId: string; tenantId: string; deviceId: string; userAgent?: string },
   ): Promise<{ token: string; expiresAt: string }> {
     const token = randomToken();
-    const expiresAt = new Date(Date.now() + DEVICE_SESSION_SECONDS * 1000);
+    const expiresAt = new Date(Date.now() + DEVICE_SESSION_MS);
     await tx.insert(sessions).values({
       id: randomUUID(),
       token,

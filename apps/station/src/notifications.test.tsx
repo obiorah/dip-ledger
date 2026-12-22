@@ -209,6 +209,45 @@ describe('NOT-01 push messages on the phone', () => {
     expect(pushOn.mock.calls).toEqual([[MANAGER.token, 'ExponentPushToken[phone]']]);
   });
 
+  it('NOT-07 PLT-07 the idle lock keeps the push address: it is given again only after the old session ends', async () => {
+    let ended: () => void = () => undefined;
+    const signOut = jest.fn(() => new Promise<void>((resolve) => (ended = resolve)));
+    const signIn = jest
+      .fn()
+      .mockResolvedValueOnce(MANAGER)
+      .mockResolvedValueOnce({ ...MANAGER, token: 'token-2' });
+    const vault = memoryStaffVault();
+    await vault.setContact({ reachedAt: NOW, seenAt: NOW });
+    await render(
+      <StationApp
+        api={{ signIn, signOut, pushOn } as unknown as StationApi}
+        store={memoryDeviceStore(DEVICE)}
+        vault={vault}
+        Scanner={() => null}
+        local={memoryLocalSync({ clockOffsetMs: 0 })}
+        push={phonePush()}
+        now={() => NOW}
+      />,
+    );
+    await fireEvent.changeText(await screen.findByLabelText('Staff number'), '0002');
+    await enterPin('PIN', '2468');
+    await press('Sign in');
+    await screen.findByText('Hello, Tunde');
+    await press('Lock now');
+    await enterPin('PIN', '2468');
+    await press('Unlock');
+    await screen.findByText('Hello, Tunde');
+
+    // The server drops this device's address when the old session signs out, so it must land first.
+    expect(signOut).toHaveBeenCalledWith(MANAGER.token);
+    expect(pushOn.mock.calls).toEqual([[MANAGER.token, 'ExponentPushToken[phone]']]);
+    await act(async () => ended());
+    expect(pushOn.mock.calls).toEqual([
+      [MANAGER.token, 'ExponentPushToken[phone]'],
+      ['token-2', 'ExponentPushToken[phone]'],
+    ]);
+  });
+
   it('NOT-01 without permission nothing is sent here', async () => {
     await signedIn(MANAGER, [], phonePush(null));
     expect(pushOn).not.toHaveBeenCalled();
