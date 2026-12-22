@@ -1,4 +1,7 @@
-# Brand: output surfaces inventory (NFR-16)
+# Brand: output surfaces inventory (NFR-25)
+
+Requirement: **NFR-25** in `docs/PRD.md`, agreed 22 Dec 2026. The inventory and fixes below (PRs #57, #58, #59)
+were made before NFR-25 existed and their commits cite NFR-16; those commits stay as they are.
 
 Taken on 22 Dec 2026, after the screen brand passes (#41–#43, #52, #53). Those covered screens. This page lists
 everything that **leaves** the system or is seen outside a branded screen: reports, emails, push, exports,
@@ -19,7 +22,9 @@ what was found, with what was done added.
 ## Inventory
 
 "Tokens" means the surface takes its colours and faces from `@dip-ledger/ui`. "n/a" means the medium carries
-no colour or face of ours (plain text, CSV).
+no colour or face of ours (plain text, CSV). NFR-25 exempts plain-text emails, data exports and thermal prints from
+colours and typefaces; documents a tenant issues or prints, thermal receipts included, are still headed by the
+tenant, with Dip Ledger only as "Powered by".
 
 | #   | Surface                                                                     | Where it is made                                                                                                                                                                                                             | Tokens?              | Hardcoded / missing instead                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | --- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
