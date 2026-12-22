@@ -12,9 +12,13 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const BASELINE = 'docs/brand/brand-check-baseline.txt';
+/** Tests point this at another file; everyone else uses BASELINE. */
+const baselinePath = () => process.env.BRAND_CHECK_BASELINE || BASELINE;
+/** The repository root, found from this file, so the check is the same from any folder. */
+export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 /** Where the brand lives: the tokens package and the brand docs (tokens.json, the logo files). */
 const BRAND_HOMES = [/^packages\/ui\//, /^docs\//];
@@ -120,6 +124,14 @@ export function inScope(path) {
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 function main(args) {
+  process.chdir(ROOT);
+  const baseline = baselinePath();
+  if (!existsSync(baseline)) {
+    console.error(
+      `brand check failed: ${baseline} is missing. Keep the file, even empty, so the check knows what is allowed.`,
+    );
+    return 1;
+  }
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
@@ -133,7 +145,8 @@ function main(args) {
       .map((path) => digest(readFileSync(path))),
   );
   const findings = [];
-  for (const path of files.filter(inScope)) {
+  const scoped = files.filter(inScope);
+  for (const path of scoped) {
     if (!existsSync(path)) continue;
     const bytes = readFileSync(path);
     if (brandFiles.has(digest(bytes))) continue;
@@ -145,7 +158,7 @@ function main(args) {
     for (const finding of findings) console.log(finding.entry);
     return 0;
   }
-  const baselineText = existsSync(BASELINE) ? readFileSync(BASELINE, 'utf8') : '';
+  const baselineText = readFileSync(baseline, 'utf8');
   const { fresh, stale } = compare(findings, parseBaseline(baselineText));
 
   if (args.includes('--prune')) {
@@ -157,7 +170,7 @@ function main(args) {
       drop.set(line, left - 1);
       return false;
     });
-    writeFileSync(BASELINE, kept.join('\n'));
+    writeFileSync(baseline, kept.join('\n'));
     console.log(`brand check: removed ${stale.length} baseline line(s) that no longer match.`);
     return fresh.length ? 1 : 0;
   }
@@ -168,7 +181,7 @@ function main(args) {
     );
   for (const entry of stale)
     console.error(
-      `${BASELINE}: "${entry.replaceAll('\t', ' | ')}" no longer matches anything: delete the line.`,
+      `${baseline}: "${entry.replaceAll('\t', ' | ')}" no longer matches anything: delete the line.`,
     );
   if (fresh.length || stale.length) {
     console.error(
@@ -178,7 +191,7 @@ function main(args) {
     return 1;
   }
   console.log(
-    `brand check passed (${findings.length} known finding(s) in the baseline, none new).`,
+    `brand check passed (${scoped.length} file(s) checked, ${findings.length} known finding(s) in the baseline, none new).`,
   );
   return 0;
 }
