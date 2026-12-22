@@ -38,6 +38,7 @@ export function Screen({
   subtitle,
   scroll = false,
   header,
+  footer,
   children,
 }: {
   title: string;
@@ -46,6 +47,11 @@ export function Screen({
   scroll?: boolean;
   /** Shown above the title, such as the logo on the sign-in screen. */
   header?: ReactNode;
+  /**
+   * The screen's main action, held below the scrolling part so it is always in view and clear of the
+   * navigation bar (NFR-16: a tap on the gesture bar sends the phone home instead).
+   */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const content = (
@@ -58,15 +64,29 @@ export function Screen({
       <View style={styles.body}>{children}</View>
     </>
   );
-  if (!scroll) return <View style={styles.screen}>{content}</View>;
-  return (
+  if (!scroll) {
+    return (
+      <View style={styles.screen}>
+        {content}
+        {footer ? <View style={styles.footer}>{footer}</View> : null}
+      </View>
+    );
+  }
+  const scrolled = (
     <ScrollView
       style={styles.scroll}
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={[styles.scrollContent, footer ? styles.aboveFooter : null]}
       keyboardShouldPersistTaps="handled"
     >
       {content}
     </ScrollView>
+  );
+  if (!footer) return scrolled;
+  return (
+    <View style={styles.scroll}>
+      {scrolled}
+      <View style={[styles.footer, styles.footerBar]}>{footer}</View>
+    </View>
   );
 }
 
@@ -291,10 +311,33 @@ export function ErrorText({ children }: { children: string | null }) {
   );
 }
 
+/**
+ * NFR-16: Android draws the app under its navigation bar, so the bottom of a screen keeps this much room.
+ * It is more than the 3-button bar (48) and the gesture bar's touch area, so the last button never sits
+ * where a tap sends the phone home. A fixed allowance, as the app has no inset library (native).
+ */
+export const NAV_BAR_ROOM = 64;
+
 export const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.white, padding: 24, paddingTop: 56 },
+  screen: {
+    flex: 1,
+    backgroundColor: colors.white,
+    padding: 24,
+    paddingTop: 56,
+    paddingBottom: NAV_BAR_ROOM,
+  },
   scroll: { flex: 1, backgroundColor: colors.white },
-  scrollContent: { padding: 24, paddingTop: 56 },
+  scrollContent: { padding: 24, paddingTop: 56, paddingBottom: NAV_BAR_ROOM },
+  aboveFooter: { paddingBottom: 16 },
+  footer: { gap: 16, marginTop: 'auto' },
+  footerBar: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: NAV_BAR_ROOM,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    backgroundColor: colors.white,
+  },
   title: { ...heading(), fontSize: 26, color: colors.ink },
   subtitle: { ...body(), fontSize: 16, color: colors.slate, marginTop: 6 },
   body: { marginTop: 24, gap: 16 },
