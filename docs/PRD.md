@@ -4,6 +4,7 @@
   and made here by PR; do not edit requirement text as a side effect of feature work.
   Updated 19 Dec 2026 with the product owner's 18–19 Dec decisions (one AI add-on, offline
   sign-in, Needs attention permissions, station price end and cancel, import prices, app version gate).
+  Updated 22 Dec 2026: NFR-25 (branded outputs take the brand tokens; tenant documents are headed by the tenant), wording agreed by the CTO.
 -->
 
 # Dip Ledger PRD (all phases)
@@ -1181,6 +1182,7 @@ These apply to every module in every phase; a feature is not done until it meets
 1. **NFR-16** Station-app touch targets at least 48 dp, primary actions reachable with one thumb, readable in sunlight (high-contrast theme), usable by staff with basic literacy (icons plus short labels).
 2. **NFR-17** Every station-app string is translatable from Phase 1 (L10N-01).
 3. **NFR-18** The web back office works on a phone browser at 360 px width for dashboard, approvals and reports.
+4. **NFR-25** Every screen and every branded output that leaves the system (reports, PDFs, printouts, push, error pages, HTML emails) takes its colours and typefaces from the brand tokens package. Plain-text emails, data exports and thermal prints are exempt from colours and typefaces. Documents a tenant issues or prints, including thermal receipts, are headed by the tenant's name (and logo when set), with Dip Ledger only as a small 'Powered by' mark. Dip Ledger's own documents, such as subscription invoices, carry the Dip Ledger brand. CI blocks new hardcoded colours and fonts.
 
 ### Quality and delivery
 
