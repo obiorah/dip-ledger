@@ -1,0 +1,744 @@
+{
+  "desktop 1440: manager home": [
+    {
+      "label": "side menu",
+      "size": "244x1647",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "none",
+      "radius": "0px",
+      "padding": "20px 14px",
+      "gap": "18px"
+    },
+    {
+      "label": "tenant box",
+      "size": "215x62",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#f6f4ee",
+      "border": "none",
+      "radius": "10px",
+      "padding": "10px 12px"
+    },
+    {
+      "label": "menu group heading",
+      "size": "215x22",
+      "font": "500 13px/18.2px Inter",
+      "colour": "#4a5468",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px 12px 4px"
+    },
+    {
+      "label": "menu item",
+      "size": "215x40",
+      "font": "500 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px"
+    },
+    {
+      "label": "menu item, current",
+      "size": "215x40",
+      "font": "500 15px/22.5px Inter",
+      "colour": "#ffffff",
+      "background": "#0f1e3d",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px"
+    },
+    {
+      "label": "menu icon",
+      "size": "19x19",
+      "font": "500 15px/22.5px Inter",
+      "colour": "#ffffff",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "count badge",
+      "size": "22x22",
+      "font": "600 13px/22px Inter",
+      "colour": "#0f1e3d",
+      "background": "#f5a300",
+      "border": "none",
+      "radius": "11px",
+      "padding": "0px 6px"
+    },
+    {
+      "label": "content area",
+      "size": "1196x1647",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "26px 32px 48px"
+    },
+    {
+      "label": "content column",
+      "size": "1132x1573",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "20px"
+    },
+    {
+      "label": "page title",
+      "size": "269x34",
+      "font": "800 28px/33.6px Plus Jakarta Sans",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "page subtitle",
+      "size": "269x23",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#4a5468",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "Notifications button",
+      "size": "157x40",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #8d8a7d",
+      "radius": "8px",
+      "padding": "0px 16px"
+    },
+    {
+      "label": "card",
+      "size": "1132x275",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "14px",
+      "padding": "20px 20px 8px"
+    },
+    {
+      "label": "card title",
+      "size": "91x22",
+      "font": "700 18px/21.6px Plus Jakarta Sans",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "needs-you row",
+      "size": "1090x71",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "1px solid #ebe8df",
+      "radius": "0px",
+      "padding": "13px 0px",
+      "gap": "14px"
+    },
+    {
+      "label": "needs-you icon tile",
+      "size": "36x36",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#8a5200",
+      "background": "#fff4e0",
+      "border": "none",
+      "radius": "10px",
+      "padding": "0px"
+    },
+    {
+      "label": "needs-you title",
+      "size": "940x23",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "needs-you text",
+      "size": "940x21",
+      "font": "400 14px/21px Inter",
+      "colour": "#4a5468",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "primary button",
+      "size": "86x40",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#ffffff",
+      "background": "#0f1e3d",
+      "border": "1px solid #0f1e3d",
+      "radius": "8px",
+      "padding": "0px 16px"
+    },
+    {
+      "label": "quiet button",
+      "size": "80x40",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #8d8a7d",
+      "radius": "8px",
+      "padding": "0px 16px"
+    },
+    {
+      "label": "figure cards grid",
+      "size": "1132x138",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "16px"
+    },
+    {
+      "label": "figure card",
+      "size": "271x138",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "14px",
+      "padding": "20px"
+    },
+    {
+      "label": "figure",
+      "size": "229x31",
+      "font": "600 25px/31.25px IBM Plex Mono",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "figure, short",
+      "size": "229x31",
+      "font": "600 25px/31.25px IBM Plex Mono",
+      "colour": "#9a5b00",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "figure note",
+      "size": "229x39",
+      "font": "400 13px/19.5px Inter",
+      "colour": "#4a5468",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "chart + side card grid",
+      "size": "1132x382",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "16px"
+    },
+    {
+      "label": "chart area",
+      "size": "650x230",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "chart day",
+      "size": "46x230",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "chart bar",
+      "size": "26x152",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#0f1e3d",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "chart axis label",
+      "size": "52x18",
+      "font": "400 12px/18px Inter",
+      "colour": "#4a5468",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px 8px 0px 0px"
+    },
+    {
+      "label": "switch",
+      "size": "131x40",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ebe8df",
+      "border": "none",
+      "radius": "10px",
+      "padding": "3px",
+      "gap": "2px"
+    },
+    {
+      "label": "switch button, on",
+      "size": "62x34",
+      "font": "600 14px/21px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "none",
+      "radius": "7px",
+      "padding": "0px 12px"
+    },
+    {
+      "label": "switch button, off",
+      "size": "61x34",
+      "font": "500 14px/21px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "7px",
+      "padding": "0px 12px"
+    },
+    {
+      "label": "table heading cell",
+      "size": "218x37",
+      "font": "500 13px/19.5px Inter",
+      "colour": "#4a5468",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "8px 10px 8px 0px"
+    },
+    {
+      "label": "table cell",
+      "size": "218x58",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "11px 10px 11px 0px"
+    },
+    {
+      "label": "table row name button",
+      "size": "95x35",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "6px 0px"
+    },
+    {
+      "label": "money cell",
+      "size": "164x58",
+      "font": "500 15px/22.5px IBM Plex Mono",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "11px 10px"
+    },
+    {
+      "label": "chip, waiting",
+      "size": "129x24",
+      "font": "600 13px/18.2px Inter",
+      "colour": "#8a5200",
+      "background": "#fff4e0",
+      "border": "none",
+      "radius": "7px",
+      "padding": "3px 9px",
+      "gap": "6px"
+    },
+    {
+      "label": "chip, open",
+      "size": "67x24",
+      "font": "600 13px/18.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#e6eaf4",
+      "border": "none",
+      "radius": "7px",
+      "padding": "3px 9px",
+      "gap": "6px"
+    },
+    {
+      "label": "chip, closed",
+      "size": "77x24",
+      "font": "600 13px/18.2px Inter",
+      "colour": "#1e7b3a",
+      "background": "#eef7f3",
+      "border": "none",
+      "radius": "7px",
+      "padding": "3px 9px",
+      "gap": "6px"
+    },
+    {
+      "label": "difference, short",
+      "size": "124x19",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#9a5b00",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "difference, none",
+      "size": "115x19",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#1e7b3a",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    }
+  ],
+  "desktop 1440: review panel": [
+    {
+      "label": "panel",
+      "size": "520x900",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "none",
+      "radius": "0px",
+      "padding": "22px 24px 28px",
+      "gap": "18px"
+    },
+    {
+      "label": "shade",
+      "size": "1440x900",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "color(srgb 0.0588235 0.117647 0.239216 / 0.5)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "panel title",
+      "size": "240x26",
+      "font": "700 22px/26.4px Plus Jakarta Sans",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "difference box",
+      "size": "472x122",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#f6f4ee",
+      "border": "none",
+      "radius": "12px",
+      "padding": "16px 18px"
+    },
+    {
+      "label": "difference",
+      "size": "436x31",
+      "font": "600 24px/31.2px Inter",
+      "colour": "#9a5b00",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "section heading",
+      "size": "472x18",
+      "font": "700 15px/18px Plus Jakarta Sans",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "line",
+      "size": "472x57",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "1px solid #ebe8df",
+      "radius": "0px",
+      "padding": "7px 0px",
+      "gap": "16px"
+    },
+    {
+      "label": "total line",
+      "size": "472x38",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "1px solid #0f1e3d",
+      "radius": "0px",
+      "padding": "7px 0px",
+      "gap": "16px"
+    },
+    {
+      "label": "comment field",
+      "size": "472x42",
+      "font": "400 16px/24px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #8d8a7d",
+      "radius": "8px",
+      "padding": "0px 12px"
+    },
+    {
+      "label": "button, disabled",
+      "size": "173x40",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#4a5468",
+      "background": "#dcd9cf",
+      "border": "1px solid #dcd9cf",
+      "radius": "8px",
+      "padding": "0px 16px"
+    },
+    {
+      "label": "close button",
+      "size": "44x44",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "8px",
+      "padding": "1px 6px"
+    }
+  ],
+  "desktop 1440: owner shifts": [
+    {
+      "label": "station list",
+      "size": "129x42",
+      "font": "400 16px/normal Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #8d8a7d",
+      "radius": "8px",
+      "padding": "0px 12px"
+    },
+    {
+      "label": "search",
+      "size": "220x42",
+      "font": "400 16px/24px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #8d8a7d",
+      "radius": "8px",
+      "padding": "0px 12px"
+    },
+    {
+      "label": "filter switch",
+      "size": "314x40",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ebe8df",
+      "border": "none",
+      "radius": "10px",
+      "padding": "3px",
+      "gap": "2px"
+    },
+    {
+      "label": "limit field",
+      "size": "475x42",
+      "font": "500 16px/24px IBM Plex Mono",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #8d8a7d",
+      "radius": "8px",
+      "padding": "0px 12px"
+    }
+  ],
+  "phone 390: manager home": [
+    {
+      "label": "top bar",
+      "size": "390x61",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "none",
+      "radius": "0px",
+      "padding": "8px 10px",
+      "gap": "8px"
+    },
+    {
+      "label": "menu button",
+      "size": "44x44",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "8px",
+      "padding": "1px 6px"
+    },
+    {
+      "label": "content area",
+      "size": "390x3129",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "18px 16px 40px"
+    },
+    {
+      "label": "page title",
+      "size": "269x29",
+      "font": "800 24px/28.8px Plus Jakarta Sans",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "card",
+      "size": "358x576",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "14px",
+      "padding": "16px 16px 8px"
+    },
+    {
+      "label": "needs-you row",
+      "size": "324x172",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "1px solid #ebe8df",
+      "radius": "0px",
+      "padding": "13px 0px",
+      "gap": "14px"
+    },
+    {
+      "label": "button",
+      "size": "86x44",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#ffffff",
+      "background": "#0f1e3d",
+      "border": "1px solid #0f1e3d",
+      "radius": "8px",
+      "padding": "0px 16px"
+    },
+    {
+      "label": "figure card",
+      "size": "358x107",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "14px",
+      "padding": "16px"
+    },
+    {
+      "label": "chart area",
+      "size": "280x230",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "shift row",
+      "size": "324x101",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "1px solid #ebe8df",
+      "radius": "0px",
+      "padding": "13px 0px"
+    },
+    {
+      "label": "switch button",
+      "size": "62x44",
+      "font": "600 14px/21px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "none",
+      "radius": "7px",
+      "padding": "0px 12px"
+    }
+  ],
+  "phone 390: menu": [
+    {
+      "label": "menu drawer",
+      "size": "300x900",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "none",
+      "radius": "0px",
+      "padding": "20px 14px",
+      "gap": "18px"
+    },
+    {
+      "label": "menu item",
+      "size": "271x44",
+      "font": "500 15px/22.5px Inter",
+      "colour": "#ffffff",
+      "background": "#0f1e3d",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px"
+    }
+  ],
+  "phone 390: review": [
+    {
+      "label": "panel",
+      "size": "390x900",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "none",
+      "radius": "0px",
+      "padding": "22px 24px 28px",
+      "gap": "18px"
+    }
+  ]
+}

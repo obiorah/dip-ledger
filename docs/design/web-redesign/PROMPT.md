@@ -1,0 +1,46 @@
+# Prompt: web app redesign, part A
+
+Paste everything below the line into Claude Code, on or after Sat 2 Jan 2027, once the P1.3 demo is accepted.
+
+---
+
+Redesign the web back office (`apps/web`) to match an approved mockup. This is part A of the pack described below.
+Do not start if the P1.3 demo has not been accepted or the merge freeze is still on: say so and stop.
+
+**1. Get the pack.** From an up-to-date `main`, on a new branch `feat/web-redesign-fonts-tokens`:
+
+```
+git fetch origin claude/project-thread-5rpgmh
+git checkout FETCH_HEAD -- docs/design/web-redesign
+```
+
+Commit that folder in your first PR.
+
+**2. Study it before writing code.** Read `docs/design/web-redesign/README.md` in full. Open
+`docs/design/web-redesign/mockup/index.html` in a browser, click through both roles, and look at every image in `screens/`.
+Read the `<style>` block of the mockup and `measurements.json`: take values from them, not from memory or by eye.
+Then read the PRD text of SHF-11, SHF-12, SHF-14, SHF-15, BR-SHF-07 to 09, ROLE-03, ROLE-06, RPT-01, RPT-14, NOT-07, NFR-18 and NFR-25.
+
+**3. Compare with the code.** The pack was written against `main` at `439bdad`. List what has changed since then in `apps/web`,
+the shifts and notifications modules and `packages/ui`, and adapt. The PRD wins where it differs from the pack.
+
+**4. Fix the fonts first.** Section 3 of the README. Show the cause and the proof.
+
+**5. Build part A only,** in the PR order of section 12. Leave part B (Stations today, Sales by day, Which station is
+short, the comparison with last week) for sprint P1.7. Leave out everything in section 1. Do not change the
+station app, business rules or existing permissions. Add no UI or chart library.
+
+**6. Prove it matches.** For each UI PR, take screenshots of the running app at 1440, 1200, 768, 390 and 360 px, put them beside
+the matching reference image in the PR, and compare computed styles with `measurements.json`. Fix differences or list them
+with the reason. Seed data that shows every state: waiting for you, waiting for the owner, open, closed, short, over, no
+difference, meter mismatch, late sync, and nothing to do.
+
+**7. Work by CLAUDE.md:** server-side permissions, `withTenant`, sums in `packages/domain`, no floating point for money or volume,
+tests named by requirement ID, no weakened tests, merge each PR only when green on its final commit. Add a line to
+`docs/SPRINT-PLAN.md` saying that the web redesign part A runs from 2 Jan 2027 and part B is in P1.7. Do not edit `docs/PRD.md`.
+
+If time is short, finish PRs 1 to 3 before starting any P1.4 tank page, so that those pages are built in the new style, then
+interleave the rest with P1.4.
+
+Finish with the task report. Tick the acceptance checks of section 13 one by one, and list the questions of section 14 with
+the default you used.
