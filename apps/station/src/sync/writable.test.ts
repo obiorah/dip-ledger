@@ -1,5 +1,17 @@
+import {
+  fuelSaleUpload,
+  fuelSaleVoidUpload,
+  notificationReadUpload,
+  priceReadingUpload,
+  pumpTestUpload,
+  shiftClosingUpload,
+  shiftDecisionUpload,
+  shiftOpening,
+  shiftRecountUpload,
+  terminalTotalUpload,
+} from '@dip-ledger/contracts';
 import { memoryLocalSync } from './local-sync';
-import { checkWritable, WRITABLE } from './writable';
+import { checkWritable, SHOWN_UNTIL_SYNCED, WRITABLE } from './writable';
 
 describe('DEV-03 what the device may write', () => {
   it('SHF-08 a pump test may name its witness by staff number, but not set the name the server checks', () => {
@@ -17,5 +29,49 @@ describe('DEV-03 what the device may write', () => {
     );
     await expect(local.save('settings', {}, 'user-1')).rejects.toThrow('not a local table');
     expect(local.saved).toEqual([]);
+  });
+});
+
+type Shaped = { shape: Record<string, unknown> } | { options: readonly Shaped[] };
+const keysOf = (schema: Shaped): string[] =>
+  'shape' in schema ? Object.keys(schema.shape) : schema.options.flatMap(keysOf);
+
+/** What the server takes from each table's upload (apps/api: newRecord with these contracts). */
+const SERVER_TAKES: Record<string, string[]> = {
+  pump_service_events: ['pump_id', 'out_of_service', 'reason'], // Read by hand: pump-service.service.ts.
+  shifts: keysOf(shiftOpening),
+  fuel_sales: keysOf(fuelSaleUpload),
+  fuel_sale_voids: keysOf(fuelSaleVoidUpload),
+  shift_price_readings: keysOf(priceReadingUpload),
+  pump_tests: keysOf(pumpTestUpload as unknown as Shaped),
+  shift_closings: keysOf(shiftClosingUpload),
+  shift_declarations: keysOf(shiftRecountUpload),
+  shift_decisions: keysOf(shiftDecisionUpload),
+  terminal_totals: keysOf(terminalTotalUpload),
+  notification_reads: keysOf(notificationReadUpload),
+};
+const sorted = (list: Iterable<string>) => [...new Set(list)].sort();
+
+describe('SHF-08 the station writes no field only the server may set', () => {
+  it.each(Object.keys(WRITABLE))(
+    'SHF-08 %s sends what the server takes, and only its own copy of the rest',
+    (table) => {
+      const shown = SHOWN_UNTIL_SYNCED[table] ?? [];
+      const sent = WRITABLE[table]!.filter((column) => !shown.includes(column));
+      expect(sorted(sent)).toEqual(sorted(SERVER_TAKES[table]!));
+      for (const column of shown) expect(SERVER_TAKES[table]).not.toContain(column);
+    },
+  );
+
+  it('SHF-08 every synced table is checked', () => {
+    expect(sorted(Object.keys(SERVER_TAKES))).toEqual(sorted(Object.keys(WRITABLE)));
+  });
+
+  it('SHF-08 the test store refuses a column the server sets, as the phone does', () => {
+    expect(() => checkWritable('pump_tests', { witness_name: 'Tunde Bakare' })).toThrow(
+      'pump_tests has no column witness_name',
+    );
+    expect(() => checkWritable('shift_decisions', { decided_by: 'someone' })).toThrow();
+    expect(() => checkWritable('shifts', { tenant_id: 'another' })).toThrow();
   });
 });
