@@ -116,5 +116,6 @@ running and any new finding fails it.
 
 Status: items 3–7 done in PR 2a; items 1 and 2 in PR 2b. The baseline is empty.
 
-EAS cloud builds evaluate `app.config.ts`, which now imports `@dip-ledger/ui`. That package is used from its
-built `dist/`, which is not in git, so `apps/station/package.json` builds it in `eas-build-post-install`.
+EAS cloud builds evaluate `app.config.ts` right after installing dependencies, before any build step or
+post-install hook, so it imports `@dip-ledger/ui/tokens`: the tokens source, which needs no `dist/`. Checked
+with `dist/` removed under Node 24 and Node 22.23 (the EAS image).

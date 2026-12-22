@@ -1,4 +1,4 @@
-import { color } from '@dip-ledger/ui';
+import { color } from '@dip-ledger/ui/tokens';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 // Expo runs this file in Node, but the rest of the app has no Node types, and should not get them.

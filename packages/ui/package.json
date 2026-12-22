@@ -8,7 +8,8 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./tokens.css": "./src/tokens.css"
+    "./tokens.css": "./src/tokens.css",
+    "./tokens": "./src/tokens.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
