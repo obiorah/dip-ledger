@@ -49,6 +49,14 @@ export function SignInScreen({
       header={<BrandLockup />}
       title={t('signIn.title')}
       subtitle={`${device.stationName} · ${device.tenantName}`}
+      footer={
+        <Button
+          title={t('signIn.submit')}
+          busy={busy}
+          disabled={staffNumber.trim() === '' || !isValidPin(pin)}
+          onPress={() => void submit()}
+        />
+      }
     >
       <PrivateField
         label={t('signIn.staffNumber')}
@@ -59,12 +67,6 @@ export function SignInScreen({
       />
       <PinEntry slots={[{ label: t('pin.pin'), value: pin, onChange: setPin }]} />
       <ErrorText>{error}</ErrorText>
-      <Button
-        title={t('signIn.submit')}
-        busy={busy}
-        disabled={staffNumber.trim() === '' || !isValidPin(pin)}
-        onPress={() => void submit()}
-      />
       <Button title={t('signIn.join')} variant="secondary" disabled={busy} onPress={onJoin} />
     </Screen>
   );
