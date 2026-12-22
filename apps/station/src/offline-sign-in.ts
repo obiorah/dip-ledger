@@ -1,4 +1,9 @@
-import { MAX_FAILED_PINS, offlineSignInState } from '@dip-ledger/domain';
+import {
+  DEVICE_SESSION_MS,
+  deviceSessionOver,
+  MAX_FAILED_PINS,
+  offlineSignInState,
+} from '@dip-ledger/domain';
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
@@ -30,6 +35,17 @@ const SIGN_IN_REFUSALS = ['WRONG_PIN', 'PIN_LOCKED', 'NOT_AT_STATION'];
 /** The server answered the sign-in itself, and said no. */
 export function signInRefused(error: unknown): boolean {
   return error instanceof ApiError && SIGN_IN_REFUSALS.includes(error.code ?? '');
+}
+
+/**
+ * PLT-05: the 12 hours since the PIN was typed offline are over, so the connection coming back must not
+ * start a server session with it. The app locks; what was recorded stays queued for the next sign-in.
+ */
+export class SessionOverError extends Error {
+  constructor() {
+    super('Your session has ended. Enter your PIN again.');
+    this.name = 'SessionOverError';
+  }
 }
 
 /** Signed in on the device alone: there is no server session, so nothing syncs yet. */
@@ -82,8 +98,11 @@ export function createStaffSignIn(
   iterations = PIN_ITERATIONS,
   now: () => number = Date.now,
 ): StaffSignIn {
-  /** The PIN of whoever is signed in offline, in memory only, to sign in with the server later. */
-  let held: { credential: string; staffNumber: string; pin: string } | null = null;
+  /**
+   * The PIN of whoever is signed in offline, in memory only, to sign in with the server later, and when it
+   * was typed: PLT-05 counts the 12 hours from then.
+   */
+  let held: { credential: string; staffNumber: string; pin: string; at: number } | null = null;
   /** PLT-06: signed in with a temporary PIN; kept for offline use only once it has been changed. */
   let changing: { credential: string; session: StaffSession } | null = null;
 
@@ -206,7 +225,7 @@ export function createStaffSignIn(
       await vault.put({ ...record, failures: 0, unreported: 0 });
       return {
         token: '',
-        expiresAt: '',
+        expiresAt: new Date(deviceNow + DEVICE_SESSION_MS).toISOString(),
         userId: record.userId,
         staffNumber: record.staffNumber,
         name: record.name,
@@ -228,7 +247,7 @@ export function createStaffSignIn(
         } catch (error) {
           if (!serverUnreachable(error)) throw error;
           const session = await offline(credential, staffNumber, pin);
-          held = { credential, staffNumber, pin };
+          held = { credential, staffNumber, pin, at: now() };
           return session;
         }
       },
@@ -248,10 +267,19 @@ export function createStaffSignIn(
     async resume() {
       const using = held;
       if (!using) return null;
+      if (deviceSessionOver(using.at, now())) {
+        held = null;
+        throw new SessionOverError();
+      }
       try {
         const session = await online(using.credential, using.staffNumber, using.pin);
         if (held === using) held = null;
-        return session;
+        // PLT-05: still 12 hours from the PIN typed offline, not from the connection coming back. (Counted on
+        // the device clock, as the offline sign-in was.)
+        const ends = using.at + DEVICE_SESSION_MS;
+        return Date.parse(session.expiresAt) > ends
+          ? { ...session, expiresAt: new Date(ends).toISOString() }
+          : session;
       } catch (error) {
         if (signInRefused(error) && held === using) held = null;
         throw error;

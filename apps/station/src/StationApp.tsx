@@ -14,7 +14,12 @@ import type { DeviceStore } from './device-store';
 import { t, type StringKey } from './i18n';
 import { useIdleLock } from './idle';
 import { correctedTime, tradingDayOf, type Permission } from '@dip-ledger/domain';
-import { createStaffSignIn, isOfflineSession, signInRefused } from './offline-sign-in';
+import {
+  createStaffSignIn,
+  isOfflineSession,
+  SessionOverError,
+  signInRefused,
+} from './offline-sign-in';
 import { usePriceClock } from './price-clock';
 import { varianceText } from './screens/CashFigures';
 import { ChangePinScreen } from './screens/ChangePinScreen';
@@ -268,14 +273,20 @@ export function StationApp({
     };
   }, [local, syncToken]);
 
-  // NOT-01: once signed in with the server, this device gets that person's push messages. The server stops
-  // them at sign-out and when someone else signs in.
+  // NOT-01 / NOT-07: once signed in with the server, this device gets that person's push messages. The server
+  // stops them at sign-out and when someone else signs in.
+  /**
+   * The sign-out of the session an unlock replaced. The server drops this device's push address at a
+   * sign-out, so the new session registers it only after that has landed, or the idle lock would cost it.
+   */
+  const ending = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (!push || !syncToken) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     const ask = async () => {
       try {
+        await ending.current;
         const address = await push.address();
         if (live && address) await api.pushOn(syncToken, address);
       } catch (error) {
@@ -333,6 +344,14 @@ export function StationApp({
         return true;
       } catch (error) {
         if (!live) return false;
+        if (error instanceof SessionOverError) {
+          setPhase((current) =>
+            isOpen(current) && current.session === offlineSession
+              ? { ...current, kind: 'locked' }
+              : current,
+          );
+          return false;
+        }
         if (!signInRefused(error)) return again();
         setPhase((current) =>
           'session' in current && current.session === offlineSession
@@ -414,6 +433,16 @@ export function StationApp({
 
   const active = isOpen(phase);
   const touched = useIdleLock(active, isOpen(phase) ? phase.session.idleMinutes : 5, lock, now);
+
+  // PLT-05: a session ends 12 hours after the PIN sign-in, online or not. The phone locks; nothing recorded
+  // is lost, and it uploads after the next PIN.
+  const sessionEnds = isOpen(phase) ? Date.parse(phase.session.expiresAt) : NaN;
+  useEffect(() => {
+    if (!Number.isFinite(sessionEnds)) return;
+    // setTimeout fires at once past 2^31-1 ms; a session is never that long, but a bad value must not lock.
+    const timer = setTimeout(lock, Math.min(Math.max(0, sessionEnds - now()), 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [sessionEnds, lock, now]);
 
   const signedIn = (device: RegisteredDevice, session: StaffSession) =>
     setPhase({ kind: session.mustChangePin ? 'change-pin' : 'home', device, session });
@@ -1031,7 +1060,8 @@ export function StationApp({
             device={phase.device}
             session={phase.session}
             onUnlocked={(fresh) => {
-              if (!isOfflineSession(phase.session)) void api.signOut(phase.session.token);
+              if (!isOfflineSession(phase.session))
+                ending.current = api.signOut(phase.session.token).catch(() => undefined);
               signedIn(phase.device, fresh);
             }}
             onSwitchUser={() => signOut(phase.device, phase.session)}

@@ -1677,3 +1677,46 @@ describe('SHF-15 the shift report on the device', () => {
     expect(state).toEqual(terminal('POS 1', 2_000_000n));
   });
 });
+
+describe('PLT-05 the session ending during an open shift', () => {
+  it('PLT-05 locks when the session ends mid-shift, keeps the unsent sale, and the next PIN carries on', async () => {
+    // Ends before the 60 idle minutes, so it is the session end that locks.
+    const kept = PINS['0003']!;
+    PINS['0003'] = {
+      pin: kept.pin,
+      session: { ...ATTENDANT, expiresAt: new Date(NOW + 30 * 60_000).toISOString() },
+    };
+    jest.useFakeTimers();
+    try {
+      const { clock, local, signIn, signOut } = await signedIn(ATTENDANT, { shifts: [shift()] });
+      await press('Sell');
+      await choose('Pump 1 A');
+      await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '5000');
+      await choose('Cash');
+      await press('Save sale · ₦5,000.00');
+      expect(local.saved).toHaveLength(1);
+
+      clock.now = NOW + 30 * 60_000 - 1;
+      await act(async () => jest.advanceTimersByTime(30 * 60_000 - 1));
+      expect(screen.queryByText('Locked')).toBeNull();
+      clock.now += 1;
+      await act(async () => jest.advanceTimersByTime(1));
+      expect(screen.getByText('Locked')).toBeTruthy();
+      // Nothing is lost or blocked: the sale still waits to upload, and sync still runs as Musa.
+      expect(local.saved).toHaveLength(1);
+      expect(local.connectedAs).toBe(MUSA);
+      expect(signOut).not.toHaveBeenCalled();
+
+      PINS['0003'] = kept;
+      await enterPin('PIN', kept.pin);
+      await press('Unlock');
+      await screen.findByText('Hello, Musa');
+      expect(signIn).toHaveBeenCalledTimes(2);
+      expect(local.saved).toHaveLength(1);
+      expect(local.connectedAs).toBe(MUSA);
+    } finally {
+      PINS['0003'] = kept;
+      jest.useRealTimers();
+    }
+  });
+});

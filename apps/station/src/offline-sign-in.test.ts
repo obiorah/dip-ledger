@@ -6,7 +6,7 @@ import {
   type StaffSession,
   type StationApi,
 } from './api';
-import { createStaffSignIn, recordContact } from './offline-sign-in';
+import { createStaffSignIn, recordContact, SessionOverError } from './offline-sign-in';
 import { memoryStaffVault } from './staff-vault';
 
 const HOUR = 3_600_000;
@@ -25,12 +25,16 @@ const SESSION: StaffSession = {
 function setUp() {
   const clock = { now: Date.UTC(2026, 11, 19, 8) };
   const now = () => clock.now;
-  const server = { reachable: true, pin: '1357', mustChange: false, refusal: '' };
+  const server = { reachable: true, pin: '1357', mustChange: false, refusal: '', expiresAt: '' };
   const signIn = jest.fn(async (_credential: string, _staffNumber: string, pin: string) => {
     if (!server.reachable) throw new NetworkError();
     if (server.refusal) throw new ApiError(403, server.refusal, 'refused');
     if (pin !== server.pin) throw new ApiError(401, 'WRONG_PIN', 'wrong');
-    return { ...SESSION, mustChangePin: server.mustChange };
+    return {
+      ...SESSION,
+      mustChangePin: server.mustChange,
+      expiresAt: server.expiresAt || SESSION.expiresAt,
+    };
   });
   const raw = {
     signIn,
@@ -263,6 +267,39 @@ describe('DEV-07 when the connection returns', () => {
     server.reachable = true;
     expect(await staff.resume()).toMatchObject({ token: 'token-1' });
     expect(await staff.resume()).toBeNull();
+  });
+
+  it('PLT-05 an offline session ends 12 hours after the PIN, and reconnecting later does not revive it', async () => {
+    const { clock, server, signIn, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    const typedAt = clock.now;
+    const offline = await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    expect(Date.parse(offline.expiresAt)).toBe(typedAt + 12 * HOUR);
+
+    clock.now = typedAt + 12 * HOUR;
+    server.reachable = true;
+    const calls = signIn.mock.calls.length;
+    await expect(staff.resume()).rejects.toBeInstanceOf(SessionOverError);
+    expect(signIn.mock.calls.length).toBe(calls); // No server session is made for it.
+    expect(await staff.resume()).toBeNull(); // The held PIN is gone; the next PIN sign-in starts afresh.
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('token-1');
+  });
+
+  it('PLT-05 reconnecting within the 12 hours still gets a server session', async () => {
+    const { clock, server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    server.reachable = false;
+    const typedAt = clock.now;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    clock.now += 12 * HOUR - 1;
+    server.reachable = true;
+    // The server's session would run 12 hours from now; the phone keeps the end 12 hours after the PIN.
+    server.expiresAt = new Date(clock.now + 12 * HOUR).toISOString();
+    expect(await staff.resume()).toMatchObject({
+      token: 'token-1',
+      expiresAt: new Date(typedAt + 12 * HOUR).toISOString(),
+    });
   });
 
   it('DEV-07 forgets the held PIN when the person signs out', async () => {
