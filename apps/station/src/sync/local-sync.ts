@@ -13,6 +13,7 @@ import type { InboxItem } from './notifications';
 import type { ReportState, TerminalState } from './reports';
 import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './shifts';
 import type { SyncResult } from './sync-now';
+import { checkWritable } from './writable';
 
 // DEV-03: the station app's local database and its sync, as the screens see it. The real one is
 // PowerSync on SQLite (powersync.ts); tests and previews use memoryLocalSync.
@@ -173,6 +174,7 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
       const id = newId();
       const at = new Date(correctedTime(Date.now(), snapshot.clockOffsetMs));
       const values = typeof given === 'function' ? given(at) : given;
+      checkWritable(table, values);
       fake.saved.push({ table, id, values, createdBy });
       fake.set({ pending: snapshot.pending + 1 });
       return id;

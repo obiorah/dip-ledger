@@ -1035,7 +1035,8 @@ describe('SHF-08 pump tests on the device', () => {
       returned_milli: 19_500n,
       witness_staff_number: '0003',
     });
-    expect(local.saved[0]!.values).toMatchObject({ witness: 'Staff no. 0003' });
+    // The server sets the witness's name; the device may not write it (sync/writable.ts).
+    expect(local.saved[0]!.values).not.toHaveProperty('witness');
     expect(screen.getByText('Saved: Pump 1 B, 20 litres pumped.')).toBeTruthy();
     expect(screen.getByLabelText('Witness’s staff number').props.value).toBe('');
   });
