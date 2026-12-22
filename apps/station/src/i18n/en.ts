@@ -87,9 +87,11 @@ export const en = {
   'reports.view': 'Report: {name}',
   'reports.wholeStation':
     'Enter a terminal here when all shifts of the day used it. When only one shift did, enter it in that shift’s report.',
+  /** NFR-16: the PDF's header, under the business name; and the only place Dip Ledger is named. */
+  'report.headerLine': '{station} · Trading day {day}',
+  'report.poweredBy': 'Powered by Dip Ledger',
   'report.title': 'Shift report',
   'report.times': '{from} to {to}',
-  'report.tradingDay': 'trading day {day}',
   'report.worker': '{name}, {role}',
 
   'role.owner': 'Owner',

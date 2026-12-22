@@ -1,5 +1,6 @@
 import { firstName } from './screens/HomeScreen';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { color, font } from '@dip-ledger/ui';
 import { StyleSheet, type StyleProp, type TextStyle } from 'react-native';
 import {
   fuelSaleUpload,
@@ -1484,10 +1485,43 @@ describe('SHF-15 the shift report on the device', () => {
     await press('Share as PDF');
     const [html, title] = sharePdf.mock.calls[0]!;
     expect(title).toBe('Shift report');
-    expect(html).toContain('Ade Petroleum, Ikeja');
+    expect(html).toContain('<div class="business">Ade Petroleum</div>');
     expect(html).toContain('&lt;script&gt;x&lt;/script&gt;');
     expect(html).toContain('Approved by Ade &amp; Sons: &lt;b&gt;ok&lt;/b&gt;');
     expect(html).not.toMatch(/<script|<b>/);
+  });
+
+  it('NFR-16 SHF-15 the PDF is headed by the business and station, with Dip Ledger only as "Powered by"', async () => {
+    const { sharePdf } = await open();
+    await press('Share as PDF');
+    const html = sharePdf.mock.calls[0]![0];
+    const header = html.slice(html.indexOf('<div class="print-header">'), html.indexOf('<h1>'));
+    expect(header).toContain('<div class="business">Ade Petroleum</div>');
+    expect(header).toContain('<div>Ikeja · Trading day 2026-12-19</div>');
+    expect(header).toContain('<div class="powered-by"><svg');
+    expect(header).toMatch(/<\/svg>Powered by Dip Ledger<\/div>/);
+    // The header comes first, and the business is not named again under the title.
+    expect(html.indexOf('print-header')).toBeLessThan(html.indexOf('<h1>Shift report</h1>'));
+    expect(html.split('Ade Petroleum')).toHaveLength(2);
+  });
+
+  it('NFR-16 SHF-15 the PDF takes its colours and faces from the tokens, embedded for use offline', async () => {
+    const { sharePdf } = await open();
+    await press('Share as PDF');
+    const html = sharePdf.mock.calls[0]![0];
+    const faces = [...html.matchAll(/@font-face\{font-family:"([^"]+)";font-weight:(\d+)/g)].map(
+      ([, family, weight]) => `${family} ${weight}`,
+    );
+    expect(faces).toEqual([
+      `${font.display.family} 700`,
+      `${font.body.family} 400`,
+      `${font.figures.family} 500`,
+    ]);
+    expect(html).toContain(`--dl-ink:${color.ink}`);
+    expect(html).toContain(`--dl-line:${color.line}`);
+    expect(html).toMatch(/td\{[^}]*font-family:var\(--dl-font-figures\);font-weight:500/);
+    // Nothing is fetched: the faces are in the page.
+    expect(html).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
   });
 
   it('SHF-15 shows the name and role of whoever worked the shift, on screen and in the PDF', async () => {

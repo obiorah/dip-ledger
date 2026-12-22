@@ -1,5 +1,7 @@
 import { formatNaira } from '@dip-ledger/domain';
+import { color, font } from '@dip-ledger/ui';
 import { t } from './i18n';
+import { PDF_FONTS } from './pdf-fonts';
 import { basisText, cardText } from './screens/CardTerminals';
 import { varianceText } from './screens/CashFigures';
 import {
@@ -29,15 +31,52 @@ const section = (title: string, rows: readonly (readonly [string, string])[], af
     .join('')}</table>${after}</section>`;
 const money = (kobo: bigint) => `₦${formatNaira(kobo)}`;
 
-const STYLE = `
-body{font-family:sans-serif;color:#0f1e3d;font-size:13px;margin:24px}
-h1{font-size:20px;margin:0 0 4px}
+/** A face embedded in the page, so the PDF looks the same with no connection and on any phone. */
+const fontFace = (family: string, weight: number, woff2: string) =>
+  `@font-face{font-family:"${family}";font-weight:${weight};font-style:normal;` +
+  `src:url(data:font/woff2;base64,${woff2}) format("woff2")}`;
+
+// NFR-16: the colours and faces of @dip-ledger/ui, as the --dl-* variables of tokens.css, and only the weights
+// used here: display 700 (business name, headings), body 400 (text), figures 500 (every amount and reading).
+const STYLE = [
+  fontFace(font.display.family, 700, PDF_FONTS.display700),
+  fontFace(font.body.family, 400, PDF_FONTS.body400),
+  fontFace(font.figures.family, 500, PDF_FONTS.figures500),
+  `:root{--dl-ink:${color.ink};--dl-slate:${color.slate};--dl-line:${color.line};` +
+    `--dl-font-display:"${font.display.family}",sans-serif;--dl-font-body:"${font.body.family}",sans-serif;` +
+    `--dl-font-figures:"${font.figures.family}",monospace}`,
+  `
+body{font-family:var(--dl-font-body);font-weight:400;color:var(--dl-ink);font-size:13px;margin:24px}
+h1,h2,.business{font-family:var(--dl-font-display);font-weight:700}
+h1{font-size:18px;margin:0 0 4px}
 h2{font-size:15px;margin:18px 0 4px}
 p{margin:4px 0}
+.print-header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:1px solid var(--dl-line);padding-bottom:8px;margin-bottom:16px}
+.business{font-size:20px}
+.powered-by{display:flex;align-items:center;gap:4px;color:var(--dl-slate);font-size:10px;white-space:nowrap}
+.powered-by svg{width:12px;height:12px}
 table{width:100%;border-collapse:collapse}
-th,td{border-bottom:1px solid #dcd9cf;padding:5px 0;text-align:left;font-weight:normal}
-td{text-align:right}
-section{break-inside:avoid}`;
+th,td{border-bottom:1px solid var(--dl-line);padding:5px 0;text-align:left;font-weight:400}
+td{text-align:right;font-family:var(--dl-font-figures);font-weight:500}
+section{break-inside:avoid}`,
+].join('\n');
+
+/** docs/brand/logo/dipledger-gauge-mono.svg: the one-colour gauge, drawn in the text colour. */
+const GAUGE =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><g>' +
+  '<rect x="22" y="9" width="12" height="46" rx="6" fill="none" stroke="currentColor" stroke-width="3"/>' +
+  '<rect x="25" y="30" width="6" height="22" rx="3" fill="currentColor"/>' +
+  '<path d="M36 18H42M36 26H40M36 34H42" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>' +
+  '</g></svg>';
+
+/**
+ * NFR-16: a tenant's report is headed by the tenant, as the web printout is (PrintHeader): the business, then the
+ * station and trading day, with Dip Ledger only as a small "Powered by" mark.
+ */
+const header = (businessName: string, stationName: string, tradingDay: string) =>
+  `<div class="print-header"><div><div class="business">${esc(businessName)}</div>` +
+  `<div>${esc(t('report.headerLine', { station: stationName, day: tradingDay }))}</div></div>` +
+  `<div class="powered-by">${GAUGE}${esc(t('report.poweredBy'))}</div></div>`;
 
 export function reportHtml(
   report: ReportState,
@@ -46,13 +85,9 @@ export function reportHtml(
 ): string {
   const last = report.counts.at(-1)!;
   const body = [
+    header(station.businessName, station.stationName, report.tradingDay),
     `<h1>${esc(t('report.title'))}</h1>`,
-    line(`${station.businessName}, ${station.stationName}`),
-    line(
-      [workerText(report), timesText(report), t('report.tradingDay', { day: report.tradingDay })]
-        .filter(Boolean)
-        .join(' · '),
-    ),
+    line([workerText(report), timesText(report)].filter(Boolean).join(' · ')),
     ...stateTexts(report).map(line),
     ...report.nozzles.map((nozzle) =>
       section(`${nozzle.label} · ${nozzle.productName}`, nozzleLines(nozzle)),
