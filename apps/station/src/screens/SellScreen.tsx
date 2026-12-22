@@ -191,7 +191,7 @@ export function SellScreen({
       {typed.trim() && !(value !== null && value > 0n) ? (
         <ErrorText>{t(enteredAs === 'naira' ? 'sell.badNaira' : 'sell.badLitres')}</ErrorText>
       ) : valid ? (
-        <Text style={styles.label}>
+        <Text style={[styles.label, styles.labelFigures]}>
           {enteredAs === 'naira'
             ? t('sell.equalsLitres', { litres: formatQuantity(sale.quantityMilli), unit })
             : t('sell.equalsNaira', { amount: formatNaira(sale.amountKobo) })}

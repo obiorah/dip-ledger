@@ -1,5 +1,6 @@
 import { firstName } from './screens/HomeScreen';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { StyleSheet, type StyleProp, type TextStyle } from 'react-native';
 import {
   fuelSaleUpload,
   fuelSaleVoidUpload,
@@ -17,6 +18,7 @@ import { memoryDeviceStore } from './device-store';
 import { t } from './i18n';
 import { en } from './i18n/en';
 import { StationApp } from './StationApp';
+import { FACES } from './type';
 import { memoryStaffVault } from './staff-vault';
 import { memoryLocalSync, type SyncSnapshot } from './sync/local-sync';
 import {
@@ -194,6 +196,10 @@ const press = (name: string | RegExp) => fireEvent.press(screen.getByRole('butto
 const choose = (name: string) => fireEvent.press(screen.getByRole('radio', { name }));
 const tick = (name: string) => fireEvent.press(screen.getByRole('checkbox', { name }));
 
+/** NFR-16: the face a piece of text is shown in. */
+const faceOf = (text: string) =>
+  StyleSheet.flatten(screen.getByText(text).props.style as StyleProp<TextStyle>)?.fontFamily;
+
 async function signedIn(as: StaffSession, data: Partial<SyncSnapshot> = {}) {
   const network = { up: true };
   const signIn = jest.fn(async (_credential: string, staffNumber: string, pin: string) => {
@@ -341,6 +347,17 @@ describe('SHF-03 recording a sale on the device', () => {
     // Ready for the next customer, with nothing left over from this one.
     expect(screen.getByLabelText('Amount in ₦').props.value).toBe('');
     expect(isDisabled('button', 'Save sale')).toBe(true);
+  });
+
+  it('NFR-16 the worked-out litres and naira on Sell are in IBM Plex Mono', async () => {
+    await signedIn(ATTENDANT, { shifts: [shift()] });
+    await press('Sell');
+    await choose('Pump 1 A');
+    await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '5000');
+    expect(faceOf('= 5.263 litres')).toBe(FACES.figures600);
+    await press('Enter litres instead');
+    await fireEvent.changeText(screen.getByLabelText('Litres'), '10');
+    expect(faceOf('= ₦9,500.00')).toBe(FACES.figures600);
   });
 
   it('SHF-03 SHF-04 by litres, with a reference that is never needed', async () => {
@@ -681,6 +698,11 @@ describe('SHF-09 closing a shift on the device', () => {
     await press(/^Close shift: /);
     return app;
   };
+
+  it('NFR-16 the opening meter under each closing meter is in IBM Plex Mono', async () => {
+    await closing(ATTENDANT, { shifts: [one()] });
+    expect(faceOf('Opening meter: 1000.00')).toBe(FACES.figures500);
+  });
 
   it('SHF-09 SHF-10 shows expected, declared and the difference before saving, then signs the attendant out', async () => {
     // 100 litres at ₦950; ₦4,750 of it by card, and a voided transfer that does not count.
