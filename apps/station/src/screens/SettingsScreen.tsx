@@ -2,7 +2,7 @@ import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession } from '../api';
 import { APP_VERSION } from '../app-version';
 import { t } from '../i18n';
-import { Button, Card, FigureRow, Screen } from '../ui';
+import { BackButton, Card, FigureRow, Screen } from '../ui';
 
 /**
  * NFR-16: the home's settings button. Read only: this device, its station, the app version and the
@@ -33,7 +33,7 @@ export function SettingsScreen({
           value={t('settings.minutes', { minutes: session.idleMinutes })}
         />
       </Card>
-      <Button title={t('common.back')} variant="secondary" onPress={onBack} />
+      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }

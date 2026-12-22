@@ -2,7 +2,7 @@ import { Text, View } from 'react-native';
 import { formatNaira } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { takings, type NozzleState, type ShiftState } from '../sync/shifts';
-import { Button, Screen, styles } from '../ui';
+import { BackButton, Button, Screen, styles } from '../ui';
 import { varianceText } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
 
@@ -113,7 +113,7 @@ export function ShiftsScreen({
         <Button title={t('shifts.reports')} variant="secondary" onPress={onReports} />
       ) : null}
       {mayOpen ? <Button title={t('shifts.open')} onPress={onOpen} /> : null}
-      <Button title={t('common.back')} variant="secondary" onPress={onBack} />
+      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }

@@ -14,7 +14,7 @@ import {
 import { t } from '../i18n';
 import type { FuelPrices } from '../sync/local-sync';
 import type { NozzleState, ShiftState } from '../sync/shifts';
-import { Button, Choices, ErrorText, Field, Screen, styles } from '../ui';
+import { BackButton, Button, Choices, ErrorText, Field, Screen, styles } from '../ui';
 
 export interface NewSale {
   shiftId: string;
@@ -139,7 +139,7 @@ export function SellScreen({
   if (own.length === 0)
     return (
       <Screen title={t('sell.title')} subtitle={t('sell.noShift')}>
-        <Button title={t('common.back')} variant="secondary" onPress={onBack} />
+        <BackButton title={t('common.back')} onPress={onBack} />
       </Screen>
     );
 
@@ -230,7 +230,7 @@ export function SellScreen({
           setTyped('');
         }}
       />
-      <Button title={t('common.back')} variant="secondary" onPress={onBack} disabled={busy} />
+      <BackButton title={t('common.back')} onPress={onBack} disabled={busy} />
     </Screen>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { BackHandler, View } from 'react-native';
 import { DEVICE_REVOKED, type RegisteredDevice } from '@dip-ledger/contracts';
 import {
   ApiError,
@@ -51,7 +51,7 @@ import type { InboxItem } from './sync/notifications';
 import { shiftCard } from './sync/reports';
 import { priceChanges, sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
-import { Button, Screen } from './ui';
+import { BackButton, pressBack, Screen } from './ui';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -190,6 +190,16 @@ export function StationApp({
   onReady,
 }: StationServices) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
+
+  // Android's Back key goes back a screen, as the screen's own Back button does (ui.tsx). It never
+  // closes the app: that would lose the session and anything half entered on a shared device.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      pressBack();
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
   const [sync, setSync] = useState<SyncSnapshot | null>(null);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
@@ -571,7 +581,7 @@ export function StationApp({
   /** The shift left this device (closed elsewhere, or refused by the server) while its screen showed. */
   const shiftGone = (title: string, back: () => void, why: StringKey = 'sales.gone') => (
     <Screen title={title} subtitle={t(why)}>
-      <Button title={t('common.back')} variant="secondary" onPress={back} />
+      <BackButton title={t('common.back')} onPress={back} />
     </Screen>
   );
 

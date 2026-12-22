@@ -4,7 +4,7 @@ import { t } from '../i18n';
 import { isValidPin } from '@dip-ledger/domain';
 import { PinEntry } from '../pin-pad';
 import { ApiError, messageFor, type StaffSession, type StationApi } from '../api';
-import { Button, ErrorText, Screen, styles } from '../ui';
+import { BackButton, Button, ErrorText, Screen, styles } from '../ui';
 
 /** PLT-06: after a manager resets a PIN, the staff member chooses a new one before anything else. */
 export function ChangePinScreen({
@@ -60,7 +60,7 @@ export function ChangePinScreen({
       {mismatch ? <Text style={styles.error}>{t('pin.newMismatch')}</Text> : null}
       <ErrorText>{error}</ErrorText>
       <Button title={t('pin.save')} busy={busy} disabled={!ready} onPress={() => void submit()} />
-      <Button title={t('common.cancel')} variant="secondary" onPress={onCancel} disabled={busy} />
+      <BackButton title={t('common.cancel')} onPress={onCancel} disabled={busy} />
     </Screen>
   );
 }
