@@ -1,0 +1,3069 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dip Ledger station app redesign: reference mockup</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&amp;family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;700;800&amp;display=swap"
+    />
+    <style>
+      :root {
+        --dl-ink: #0f1e3d;
+        --dl-amber: #f5a300;
+        --dl-amber-text: #8a5200;
+        --dl-amber-tint: #fff4e0;
+        --dl-paper: #f6f4ee;
+        --dl-surface: #fff;
+        --dl-slate: #4a5468;
+        --dl-line: #dcd9cf;
+        --dl-status-over: #b42318;
+        --dl-status-short: #9a5b00;
+        --dl-status-balanced: #1e7b3a;
+        --dl-balanced-tint: #eef7f3;
+        --dl-ink-tint: #e6eaf4;
+        --dl-over-tint: #fbe6e3;
+        --dl-line-soft: #ebe8df;
+        --dl-line-strong: #8d8a7d;
+        --dl-font-display: 'Plus Jakarta Sans', Inter, sans-serif;
+        --dl-font-body: Inter, system-ui, sans-serif;
+        --dl-font-figures: 'IBM Plex Mono', ui-monospace, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--dl-paper);
+      }
+      body {
+        color: var(--dl-ink);
+        font: 400 16px/1.45 var(--dl-font-body);
+        -webkit-text-size-adjust: 100%;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font: 700 24px/1.2 var(--dl-font-display);
+        letter-spacing: -0.01em;
+      }
+      h2 {
+        font: 700 18px/1.25 var(--dl-font-display);
+      }
+      h3 {
+        font: 600 15px/1.35 var(--dl-font-body);
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      :focus-visible {
+        outline: 3px solid var(--dl-amber);
+        outline-offset: 2px;
+      }
+      .strip {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 6px 10px;
+        background: var(--dl-ink);
+        color: var(--dl-surface);
+        font-size: 13px;
+      }
+      .strip button {
+        min-height: 40px;
+        padding: 0 11px;
+        border: 1px solid var(--dl-slate);
+        border-radius: 8px;
+        background: none;
+        color: inherit;
+        font-weight: 600;
+      }
+      .strip button[aria-pressed='true'] {
+        background: var(--dl-surface);
+        color: var(--dl-ink);
+        border-color: var(--dl-surface);
+      }
+      .phone {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        max-width: 430px;
+        min-height: calc(100vh - 52px);
+        margin: 0 auto;
+        background: var(--dl-surface);
+      }
+      @media (min-width: 431px) {
+        .phone {
+          border: solid var(--dl-line);
+          border-width: 0 1px;
+        }
+      }
+      .main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        padding: 16px 16px 24px;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 48px;
+      }
+      .head > div {
+        flex: 1;
+        min-width: 0;
+      }
+      .ib {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        flex: none;
+        padding: 0;
+        border: 0;
+        border-radius: 12px;
+        background: none;
+      }
+      .note {
+        color: var(--dl-slate);
+        font-size: 15px;
+      }
+      .card {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 16px;
+        border: 1px solid var(--dl-line);
+        border-radius: 14px;
+        background: var(--dl-surface);
+      }
+      .need {
+        background: var(--dl-amber-tint);
+        border-color: var(--dl-amber);
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .row > .grow {
+        flex: 1;
+        min-width: 0;
+      }
+      .top {
+        align-items: flex-start;
+      }
+      .line {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 9px 0;
+        border-top: 1px solid var(--dl-line-soft);
+      }
+      .line.sum {
+        border-top: 2px solid var(--dl-ink);
+        font-weight: 600;
+      }
+      .num {
+        font-family: var(--dl-font-figures);
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        text-align: right;
+      }
+      .big {
+        font: 600 19px/1.3 var(--dl-font-figures);
+        white-space: nowrap;
+      }
+      .huge {
+        font: 600 26px/1.25 var(--dl-font-body);
+      }
+      .short {
+        color: var(--dl-status-short);
+      }
+      .over {
+        color: var(--dl-status-over);
+      }
+      .balanced {
+        color: var(--dl-status-balanced);
+      }
+      .none {
+        color: var(--dl-slate);
+      }
+      .diff {
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .chip.open {
+        background: var(--dl-ink-tint);
+      }
+      .chip.wait {
+        background: var(--dl-amber-tint);
+        color: var(--dl-amber-text);
+      }
+      .chip.closed {
+        background: var(--dl-balanced-tint);
+        color: var(--dl-status-balanced);
+      }
+      .btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 52px;
+        padding: 8px 16px;
+        border: 2px solid var(--dl-ink);
+        border-radius: 12px;
+        background: var(--dl-surface);
+        font-weight: 600;
+        font-size: 17px;
+        text-align: center;
+      }
+      .btn.main1 {
+        min-height: 56px;
+        border-color: var(--dl-amber);
+        background: var(--dl-amber);
+        font-size: 18px;
+      }
+      .btn:disabled {
+        border-color: var(--dl-line);
+        background: var(--dl-line);
+        color: var(--dl-slate);
+        cursor: default;
+      }
+      .btn.slim {
+        width: auto;
+        min-height: 48px;
+        font-size: 16px;
+      }
+      .tap {
+        display: block;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: none;
+        text-align: left;
+      }
+      .tapcard {
+        width: 100%;
+        text-align: left;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      .fig {
+        gap: 4px;
+        padding: 14px;
+        justify-content: flex-start;
+      }
+      .split {
+        display: flex;
+        gap: 2px;
+        height: 8px;
+        border-radius: 4px;
+        overflow: hidden;
+        background: var(--dl-line-soft);
+        margin: 4px 0;
+      }
+      .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        margin-right: 5px;
+      }
+      .tile {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 92px;
+        padding: 14px;
+        border: 1px solid var(--dl-line);
+        border-radius: 14px;
+        background: var(--dl-surface);
+        font-weight: 600;
+        text-align: left;
+      }
+      .pick {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        min-height: 64px;
+        padding: 8px;
+        border: 2px solid var(--dl-line-strong);
+        border-radius: 12px;
+        background: var(--dl-surface);
+        font-weight: 600;
+        font-size: 17px;
+      }
+      .pick small {
+        font-weight: 400;
+        font-size: 14px;
+        color: var(--dl-slate);
+      }
+      .pick[aria-pressed='true'] {
+        border-color: var(--dl-ink);
+        background: var(--dl-ink);
+        color: var(--dl-surface);
+      }
+      .pick[aria-pressed='true'] small {
+        color: inherit;
+      }
+      .pick:disabled {
+        border-color: var(--dl-line);
+        background: var(--dl-line-soft);
+        color: var(--dl-slate);
+        cursor: default;
+      }
+      .seg {
+        display: flex;
+        gap: 3px;
+        padding: 4px;
+        border-radius: 12px;
+        background: var(--dl-line-soft);
+      }
+      .seg button {
+        flex: 1;
+        min-height: 48px;
+        padding: 0 6px;
+        border: 0;
+        border-radius: 9px;
+        background: none;
+        font-weight: 500;
+        font-size: 15px;
+        white-space: nowrap;
+      }
+      .seg button[aria-pressed='true'] {
+        background: var(--dl-surface);
+        font-weight: 600;
+        box-shadow: 0 1px 3px color-mix(in srgb, var(--dl-ink) 25%, transparent);
+      }
+      .field {
+        display: block;
+        width: 100%;
+        min-height: 56px;
+        margin-top: 6px;
+        padding: 0 14px;
+        border: 1.5px solid var(--dl-slate);
+        border-radius: 12px;
+        background: var(--dl-surface);
+        font-size: 20px;
+      }
+      .field.fnum {
+        font-family: var(--dl-font-figures);
+        font-weight: 500;
+      }
+      .field.money {
+        min-height: 68px;
+        font-size: 30px;
+        font-weight: 600;
+      }
+      .lab {
+        display: block;
+        font-weight: 600;
+      }
+      .err {
+        color: var(--dl-status-over);
+        font-weight: 500;
+      }
+      .ok {
+        display: flex;
+        gap: 10px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: var(--dl-balanced-tint);
+        color: var(--dl-status-balanced);
+        font-weight: 600;
+      }
+      .warn {
+        padding: 12px 14px;
+        border-left: 4px solid var(--dl-amber);
+        border-radius: 12px;
+        background: var(--dl-amber-tint);
+      }
+      .sync {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 48px;
+        padding: 8px 14px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--dl-balanced-tint);
+        text-align: left;
+        font-size: 15px;
+      }
+      .sync.off {
+        background: var(--dl-line-soft);
+      }
+      .foot {
+        position: sticky;
+        bottom: 0;
+        z-index: 3;
+        background: var(--dl-surface);
+        border-top: 1px solid var(--dl-line);
+      }
+      .act {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px 16px 16px;
+      }
+      .tabs {
+        display: flex;
+        padding: 6px 6px 8px;
+      }
+      .tabs button {
+        position: relative;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        min-height: 58px;
+        padding: 4px 0;
+        border: 0;
+        background: none;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .tabs span.ico {
+        display: grid;
+        place-items: center;
+        width: 60px;
+        height: 32px;
+        border-radius: 16px;
+      }
+      .tabs [aria-current='page'] {
+        font-weight: 600;
+      }
+      .tabs [aria-current='page'] .ico {
+        background: var(--dl-ink);
+        color: var(--dl-surface);
+      }
+      .count {
+        display: inline-block;
+        min-width: 24px;
+        height: 24px;
+        padding: 0 7px;
+        border-radius: 12px;
+        background: var(--dl-amber);
+        color: var(--dl-ink);
+        font: 600 14px/24px var(--dl-font-body);
+        text-align: center;
+      }
+      .tabs .count {
+        position: absolute;
+        top: 0;
+        left: calc(50% + 10px);
+        min-width: 20px;
+        height: 20px;
+        padding: 0 5px;
+        font-size: 12px;
+        line-height: 20px;
+      }
+      .steps {
+        display: flex;
+        gap: 6px;
+      }
+      .steps i {
+        flex: 1;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--dl-line);
+      }
+      .steps i.on {
+        background: var(--dl-ink);
+      }
+      .keys {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+      }
+      .keys button {
+        min-height: 64px;
+        border: 1px solid var(--dl-line-strong);
+        border-radius: 14px;
+        background: var(--dl-surface);
+        font: 600 26px var(--dl-font-body);
+      }
+      .pins {
+        display: flex;
+        justify-content: center;
+        gap: 16px;
+        padding: 10px;
+      }
+      .pins i {
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--dl-ink);
+        border-radius: 50%;
+      }
+      .pins i.on {
+        background: var(--dl-ink);
+      }
+      .shade {
+        position: fixed;
+        inset: 0;
+        z-index: 5;
+        width: 100%;
+        border: 0;
+        background: color-mix(in srgb, var(--dl-ink) 50%, transparent);
+      }
+      .sheet {
+        position: fixed;
+        left: 50%;
+        bottom: 0;
+        z-index: 6;
+        width: min(430px, 100%);
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 12px 10px 20px;
+        border-radius: 20px 20px 0 0;
+        background: var(--dl-surface);
+      }
+      .week {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        text-align: center;
+      }
+      .week .wd {
+        padding: 4px 0;
+        color: var(--dl-slate);
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .week button {
+        min-width: 0;
+        height: 48px;
+        padding: 0;
+        border: 0;
+        border-radius: 12px;
+        background: none;
+        font-size: 17px;
+        font-weight: 500;
+      }
+      .week button:disabled {
+        color: var(--dl-line-strong);
+        cursor: default;
+      }
+      .week button[aria-pressed='true'] {
+        background: var(--dl-ink);
+        color: var(--dl-surface);
+        font-weight: 600;
+      }
+      .week button[aria-current='date']:not([aria-pressed='true']) {
+        box-shadow: inset 0 0 0 2px var(--dl-ink);
+      }
+      .sale {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: 100%;
+        min-height: 60px;
+        padding: 8px 0;
+        border: 0;
+        border-top: 1px solid var(--dl-line-soft);
+        background: none;
+        text-align: left;
+      }
+      .gone {
+        color: var(--dl-slate);
+        text-decoration: line-through;
+      }
+      .hour {
+        display: flex;
+        justify-content: space-between;
+        padding: 10px 0 6px;
+        font-weight: 600;
+      }
+      .btn.red {
+        border-color: var(--dl-status-over);
+        background: var(--dl-status-over);
+        color: var(--dl-surface);
+      }
+      .btn.red:disabled {
+        border-color: var(--dl-line);
+        background: var(--dl-line);
+        color: var(--dl-slate);
+      }
+      .toast {
+        position: fixed;
+        left: 50%;
+        top: 60px;
+        z-index: 9;
+        width: max-content;
+        max-width: min(390px, calc(100% - 32px));
+        transform: translateX(-50%);
+        padding: 12px 16px;
+        border-radius: 12px;
+        background: var(--dl-ink);
+        color: var(--dl-surface);
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <template id="view">
+      <div>
+        <div class="strip">
+          <button type="button" aria-pressed="{{isAtt}}" onClick="{{asAtt}}">Attendant</button
+          ><button type="button" aria-pressed="{{isMgr}}" onClick="{{asMgr}}">Manager</button
+          ><button type="button" aria-pressed="{{offline}}" onClick="{{flip}}">Offline</button
+          ><button
+            type="button"
+            onClick="{{reset}}"
+            style="border-color: transparent; text-decoration: underline"
+          >
+            Start again
+          </button>
+        </div>
+        <div class="phone">
+          <div class="main">
+            <sc-if value="{{sub}}" hint-placeholder-val="{{ false }}"
+              ><div class="head">
+                <button
+                  type="button"
+                  class="ib"
+                  aria-label="Back"
+                  onClick="{{back}}"
+                  style="margin-left: -12px"
+                >
+                  <svg
+                    width="28"
+                    height="28"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 5l-7 7 7 7"></path>
+                  </svg>
+                </button>
+                <div>
+                  <h1>{{title}}</h1>
+                  <p class="note">{{subtitle}}</p>
+                </div>
+              </div></sc-if
+            >
+            <sc-if value="{{tabTitle}}" hint-placeholder-val="{{ false }}"
+              ><div class="head">
+                <div>
+                  <h1>{{title}}</h1>
+                  <p class="note">{{subtitle}}</p>
+                </div>
+              </div></sc-if
+            >
+            <sc-if value="{{home}}" hint-placeholder-val="{{ true }}"
+              ><div class="head">
+                <img
+                  src="dipledger-logo.svg"
+                  alt="DipLedger"
+                  style="width: 40px; height: 40px; object-fit: cover; object-position: left"
+                />
+                <div>
+                  <h1>{{hello}}</h1>
+                  <p class="note">Ikeja · Phone 1</p>
+                </div>
+                <button type="button" class="ib" aria-label="Lock now" onClick="{{lock}}">
+                  <svg
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"></path>
+                  </svg>
+                </button>
+              </div>
+              <button type="button" class="{{syncClass}}" onClick="{{syncNow}}">
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M7 18a4.500 4.500 0 0 1-.500-9 6 6 0 0 1 11.500 1.500A3.800 3.800 0 0 1 17.500 18z"
+                  ></path></svg
+                ><span style="flex: 1"
+                  ><b style="font-weight: 600">{{syncState}}</b><br /><span
+                    class="note"
+                    style="font-size: 14px"
+                    >{{syncNote}}</span
+                  ></span
+                ><span style="font-weight: 600; text-decoration: underline">{{syncAct}}</span>
+              </button>
+              <sc-if value="{{hasNeeds}}" hint-placeholder-val="{{ false }}"
+                ><div class="row">
+                  <h2>Needs you</h2>
+                  <span class="count">{{needCount}}</span>
+                </div>
+                <sc-for list="{{needs}}" as="i" hint-placeholder-count="3"
+                  ><sc-if value="{{i.main}}" hint-placeholder-val="{{ true }}"
+                    ><div class="card need">
+                      <div class="row top">
+                        <svg
+                          width="26"
+                          height="26"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="{{i.icon}}"></path>
+                        </svg>
+                        <div class="grow">
+                          <h3 style="font-size: 16px">{{i.title}}</h3>
+                          <p class="note">{{i.text}}</p>
+                        </div>
+                      </div>
+                      <button type="button" class="{{i.btn}}" onClick="{{i.go}}">
+                        {{i.action}}
+                      </button>
+                    </div></sc-if
+                  ><sc-if value="{{i.small}}" hint-placeholder-val="{{ false }}"
+                    ><button type="button" class="card need tapcard" onClick="{{i.go}}">
+                      <span class="row"
+                        ><svg
+                          width="26"
+                          height="26"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="{{i.icon}}"></path></svg
+                        ><span class="grow"
+                          ><b style="font-weight: 600">{{i.title}}</b><br /><span class="note"
+                            >{{i.text}}</span
+                          ></span
+                        ><svg
+                          width="22"
+                          height="22"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.400"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M9 5l7 7-7 7"></path></svg
+                      ></span></button></sc-if
+                ></sc-for>
+              </sc-if>
+              <sc-if value="{{noNeeds}}" hint-placeholder-val="{{ false }}"
+                ><div class="ok">✓ <span>Nothing needs you now.</span></div></sc-if
+              >
+              <sc-if value="{{mineOpen}}" hint-placeholder-val="{{ false }}"
+                ><h2>Your shift</h2>
+                <div class="card">
+                  <div class="row top">
+                    <div class="grow">
+                      <h3 style="font-size: 17px">{{own.pump}}</h3>
+                      <p class="note">Open since {{own.opened}}</p>
+                    </div>
+                    <span class="chip open">● Open</span>
+                  </div>
+                  <div class="row" style="align-items: flex-end">
+                    <div>
+                      <p class="note">{{own.count}}</p>
+                      <p class="big" style="font-size: 24px">{{own.value}}</p>
+                    </div>
+                  </div>
+                  <button type="button" class="btn main1" onClick="{{toSell}}">
+                    <svg
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h14M8 7h4M15 11h2a2 2 0 0 1 2 2v3a1.500 1.500 0 0 0 3 0V9l-3-3"
+                      ></path></svg
+                    >Record a sale
+                  </button>
+                  <div class="grid">
+                    <button type="button" class="btn" onClick="{{own.see}}">See sales</button
+                    ><button type="button" class="btn" onClick="{{own.close}}">Close shift</button>
+                  </div>
+                </div></sc-if
+              >
+              <sc-if value="{{mineNone}}" hint-placeholder-val="{{ false }}"
+                ><div class="card">
+                  <h2>You have no open shift</h2>
+                  <p class="note">Open a shift to start selling.</p>
+                  <button type="button" class="btn main1" onClick="{{toOpen}}">Open a shift</button>
+                </div></sc-if
+              >
+              <sc-if value="{{isMgr}}" hint-placeholder-val="{{ false }}"
+                ><h2>Today so far</h2>
+                <div class="grid">
+                  <div class="card fig">
+                    <p class="note">Sales value</p>
+                    <p class="big">{{fig.value}}</p>
+                  </div>
+                  <div class="card fig">
+                    <p class="note">Litres sold</p>
+                    <p class="big">{{fig.litres}}</p>
+                  </div>
+                  <div class="card fig">
+                    <p class="note">Cash difference</p>
+                    <p class="{{fig.diffClass}}">{{fig.diff}}</p>
+                  </div>
+                  <div class="card fig">
+                    <p class="note">Open shifts</p>
+                    <p class="big">{{fig.open}}</p>
+                  </div>
+                </div>
+                <div class="row">
+                  <h2>Open shifts</h2>
+                  <button type="button" class="btn slim" onClick="{{toOpen}}">
+                    + Open a shift
+                  </button>
+                </div>
+                <sc-for list="{{openCards}}" as="s" hint-placeholder-count="3"
+                  ><button type="button" class="card tapcard" onClick="{{s.go}}">
+                    <span
+                      ><span class="row"
+                        ><b class="grow" style="font-weight: 600; font-size: 17px">{{s.title}}</b
+                        ><span class="{{s.chipClass}}">{{s.chip}}</span></span
+                      ><span class="note">{{s.sub}}</span></span
+                    ><span class="row"
+                      ><span class="num">{{s.value}}</span
+                      ><span class="{{s.diffClass}}">{{s.diff}}</span></span
+                    >
+                  </button></sc-for
+                >
+              </sc-if>
+              <h2>Fuel prices now</h2>
+              <div class="grid">
+                <div class="card fig">
+                  <p class="note">PMS</p>
+                  <p class="big">₦950.00</p>
+                  <p class="note">a litre</p>
+                </div>
+                <div class="card fig">
+                  <p class="note">AGO</p>
+                  <p class="big">₦1,180.00</p>
+                  <p class="note">a litre</p>
+                </div>
+              </div>
+              <h2>More</h2>
+              <div class="grid">
+                <sc-for list="{{more}}" as="m" hint-placeholder-count="3"
+                  ><button type="button" class="tile" onClick="{{m.go}}">
+                    <svg
+                      width="28"
+                      height="28"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="{{m.icon}}"></path></svg
+                    >{{m.label}}
+                  </button></sc-for
+                >
+              </div></sc-if
+            >
+            <sc-if value="{{shifts}}" hint-placeholder-val="{{ false }}"
+              ><sc-if value="{{isMgr}}" hint-placeholder-val="{{ false }}"
+                ><div class="seg" role="group" aria-label="Show">
+                  <sc-for list="{{tabsList}}" as="b" hint-placeholder-count="3"
+                    ><button type="button" aria-pressed="{{b.on}}" onClick="{{b.go}}">
+                      {{b.label}}
+                    </button></sc-for
+                  >
+                </div></sc-if
+              >
+              <sc-for list="{{cards}}" as="s" hint-placeholder-count="3"
+                ><button type="button" class="card tapcard" onClick="{{s.go}}">
+                  <span
+                    ><span class="row"
+                      ><b class="grow" style="font-weight: 600; font-size: 17px">{{s.title}}</b
+                      ><span class="{{s.chipClass}}">{{s.chip}}</span></span
+                    ><span class="note">{{s.sub}}</span></span
+                  ><span class="row"
+                    ><span class="num">{{s.value}}</span
+                    ><span class="{{s.diffClass}}">{{s.diff}}</span></span
+                  >
+                </button></sc-for
+              >
+              <sc-if value="{{noCards}}" hint-placeholder-val="{{ false }}"
+                ><p class="note">No shift here now.</p></sc-if
+              >
+            </sc-if>
+            <sc-if value="{{detail}}" hint-placeholder-val="{{ false }}"
+              ><div class="card" style="background: var(--dl-paper)">
+                <div class="row top" style="flex-wrap: wrap; gap: 8px">
+                  <p class="{{d.diffClass}}" style="font-size: 24px; line-height: 1.25">
+                    {{d.diff}}
+                  </p>
+                  <span class="{{d.chipClass}}">{{d.chip}}</span>
+                </div>
+                <p>{{d.say}}</p>
+              </div>
+              <sc-if value="{{d.mismatch}}" hint-placeholder-val="{{ false }}"
+                ><div class="warn">
+                  <b style="font-weight: 600">Opening meter does not match</b>
+                  <p>
+                    Nozzle 2A closed the morning at <span class="num">152,318.0</span> and opened at
+                    <span class="num">152,330.5</span>.
+                  </p>
+                  <p class="note">
+                    Halima’s reason: “Pump test after the morning shift was not recorded.”
+                  </p>
+                </div></sc-if
+              >
+              <sc-if value="{{d.isOpen}}" hint-placeholder-val="{{ false }}"
+                ><div class="card">
+                  <p class="note">{{d.count}}</p>
+                  <p class="big" style="font-size: 24px">{{d.value}}</p>
+                </div>
+                <sc-if value="{{d.hasSales}}" hint-placeholder-val="{{ false }}"
+                  ><div>
+                    <h2 style="margin-bottom: 8px">Last sales</h2>
+                    <sc-for list="{{d.sales}}" as="x" hint-placeholder-count="3"
+                      ><div class="line">
+                        <span
+                          ><b style="font-weight: 600">{{x.nozzle}}</b>
+                          <span class="note">{{x.litres}}</span><br /><span class="note"
+                            >{{x.method}}, {{x.at}}</span
+                          ></span
+                        ><span class="num">{{x.amount}}</span>
+                      </div></sc-for
+                    ><button
+                      type="button"
+                      class="btn"
+                      style="margin-top: 10px"
+                      onClick="{{d.allSales}}"
+                    >
+                      {{d.allLabel}}
+                    </button>
+                  </div></sc-if
+                >
+              </sc-if>
+              <div>
+                <h2 style="margin-bottom: 8px">Meters</h2>
+                <sc-for list="{{d.nozzles}}" as="z" hint-placeholder-count="3"
+                  ><div class="line">
+                    <span
+                      ><b style="font-weight: 600">{{z.name}}</b><br /><span class="note num"
+                        >{{z.meter}}</span
+                      ></span
+                    ><span class="num">{{z.litres}}</span>
+                  </div></sc-for
+                >
+              </div>
+              <sc-if value="{{d.counted}}" hint-placeholder-val="{{ false }}"
+                ><div>
+                  <h2 style="margin-bottom: 8px">Money</h2>
+                  <sc-for list="{{money}}" as="m" hint-placeholder-count="6"
+                    ><div class="{{m.cls}}">
+                      <span>{{m.label}}</span><span class="num">{{m.value}}</span>
+                    </div></sc-for
+                  >
+                </div></sc-if
+              >
+              <sc-if value="{{d.decide}}" hint-placeholder-val="{{ false }}"
+                ><label class="lab" for="comment"
+                  >Comment<span class="note" style="font-weight: 400">
+                    (needed for both choices)</span
+                  ><input
+                    id="comment"
+                    class="field"
+                    style="font-size: 18px; font-weight: 400"
+                    placeholder="What did you find?"
+                    maxlength="300"
+                    value="{{comment}}"
+                    onChange="{{typeComment}}" /></label
+              ></sc-if>
+            </sc-if>
+            <sc-if value="{{sales}}" hint-placeholder-val="{{ false }}"
+              ><div class="seg" role="group" aria-label="Paid by">
+                <sc-for list="{{sv.tabs}}" as="b" hint-placeholder-count="4"
+                  ><button type="button" aria-pressed="{{b.on}}" onClick="{{b.go}}">
+                    {{b.label}}
+                  </button></sc-for
+                >
+              </div>
+              <div class="card" style="background: var(--dl-paper); gap: 2px">
+                <p class="note">{{sv.count}}</p>
+                <p class="big" style="font-size: 24px">{{sv.total}}</p>
+              </div>
+              <sc-if value="{{sv.tip}}" hint-placeholder-val="{{ true }}"
+                ><p class="note">Tap a sale to void it.</p></sc-if
+              >
+              <sc-if value="{{sv.none}}" hint-placeholder-val="{{ false }}"
+                ><p class="note">No sales here yet.</p></sc-if
+              >
+              <div>
+                <sc-for list="{{sv.hours}}" as="h" hint-placeholder-count="3"
+                  ><div class="hour">
+                    <span>{{h.label}}</span
+                    ><span class="note" style="font-weight: 400">{{h.count}}</span>
+                  </div>
+                  <sc-for list="{{h.rows}}" as="x" hint-placeholder-count="6"
+                    ><button
+                      type="button"
+                      class="sale"
+                      aria-expanded="{{x.open}}"
+                      onClick="{{x.go}}"
+                    >
+                      <span
+                        ><b style="font-weight: 600">{{x.method}}</b>
+                        <span class="note">{{x.nozzle}}, {{x.litres}}</span><br /><span class="note"
+                          >{{x.at}}</span
+                        ></span
+                      ><span style="text-align: right"
+                        ><span class="{{x.cls}}">{{x.amount}}</span
+                        ><sc-if value="{{x.voided}}" hint-placeholder-val="{{ false }}"
+                          ><br /><span class="err" style="font-size: 14px"
+                            >Voided: {{x.voided}}</span
+                          ></sc-if
+                        ></span
+                      >
+                    </button>
+                    <sc-if value="{{x.edit}}" hint-placeholder-val="{{ false }}"
+                      ><div class="card" style="margin: 4px 0 14px">
+                        <h3>Why void this sale?</h3>
+                        <div style="display: grid; gap: 8px">
+                          <sc-for list="{{sv.reasons}}" as="z" hint-placeholder-count="5"
+                            ><button
+                              type="button"
+                              class="pick"
+                              aria-pressed="{{z.on}}"
+                              onClick="{{z.go}}"
+                              style="min-height: 52px; font-size: 16px"
+                            >
+                              {{z.label}}
+                            </button></sc-for
+                          >
+                        </div>
+                        <sc-if value="{{sv.needPin}}" hint-placeholder-val="{{ false }}"
+                          ><p class="note">
+                            More than 2 minutes have passed, so a manager must approve this with
+                            their PIN.
+                          </p>
+                          <label class="lab" for="mnum"
+                            >Manager’s staff number<input
+                              id="mnum"
+                              class="field fnum"
+                              inputmode="numeric"
+                              autocomplete="off"
+                              maxlength="6"
+                              value="{{sv.num}}"
+                              onChange="{{sv.typeNum}}" /></label
+                          ><label class="lab" for="mpin"
+                            >Manager’s PIN<input
+                              id="mpin"
+                              class="field fnum"
+                              type="password"
+                              inputmode="numeric"
+                              autocomplete="off"
+                              maxlength="6"
+                              value="{{sv.pin}}"
+                              onChange="{{sv.typePin}}" /></label></sc-if
+                        ><button
+                          type="button"
+                          class="btn red"
+                          disabled="{{sv.off}}"
+                          onClick="{{x.void}}"
+                        >
+                          Void sale
+                        </button>
+                      </div></sc-if
+                    ></sc-for
+                  >
+                </sc-for>
+              </div>
+            </sc-if>
+            <sc-if value="{{sell}}" hint-placeholder-val="{{ false }}"
+              ><sc-if value="{{saved}}" hint-placeholder-val="{{ false }}"
+                ><div class="ok" role="status">✓ <span>{{saved}}</span></div></sc-if
+              >
+              <div>
+                <h3 style="margin-bottom: 6px">1. Nozzle</h3>
+                <div class="grid">
+                  <sc-for list="{{sellNozzles}}" as="z" hint-placeholder-count="3"
+                    ><button type="button" class="pick" aria-pressed="{{z.on}}" onClick="{{z.go}}">
+                      {{z.label}}<small>{{z.hint}}</small>
+                    </button></sc-for
+                  >
+                </div>
+              </div>
+              <div>
+                <div class="row" style="margin-bottom: 8px">
+                  <h3>2. How much</h3>
+                  <div class="seg" role="group" aria-label="Enter in" style="width: 190px">
+                    <button type="button" aria-pressed="{{byNaira}}" onClick="{{setNaira}}">
+                      Naira</button
+                    ><button type="button" aria-pressed="{{byLitres}}" onClick="{{setLitres}}">
+                      Litres
+                    </button>
+                  </div>
+                </div>
+                <input
+                  class="field fnum money"
+                  inputmode="decimal"
+                  aria-label="{{amountLabel}}"
+                  placeholder="{{amountHint}}"
+                  value="{{amount}}"
+                  onChange="{{typeAmount}}"
+                />
+                <p
+                  class="num"
+                  style="min-height: 24px; margin-top: 6px; font-weight: 600; text-align: left"
+                >
+                  {{equals}}
+                </p>
+                <sc-if value="{{badAmount}}" hint-placeholder-val="{{ false }}"
+                  ><p class="err">Type an amount above zero.</p></sc-if
+                >
+              </div>
+              <div>
+                <h3 style="margin-bottom: 6px">3. Paid by</h3>
+                <div class="grid" style="grid-template-columns: 1fr 1fr 1fr">
+                  <sc-for list="{{methods}}" as="z" hint-placeholder-count="3"
+                    ><button
+                      type="button"
+                      class="pick"
+                      aria-pressed="{{z.on}}"
+                      onClick="{{z.go}}"
+                      style="padding: 10px 4px"
+                    >
+                      <svg
+                        width="26"
+                        height="26"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="{{z.icon}}"></path></svg
+                      >{{z.label}}
+                    </button></sc-for
+                  >
+                </div>
+              </div>
+              <sc-if value="{{needRef}}" hint-placeholder-val="{{ false }}"
+                ><label class="lab" for="ref"
+                  >Reference<span class="note" style="font-weight: 400"> (optional)</span
+                  ><input id="ref" class="field" value="{{ref}}" onChange="{{typeRef}}" /></label
+              ></sc-if>
+            </sc-if>
+            <sc-if value="{{closing}}" hint-placeholder-val="{{ false }}"
+              ><div class="steps" aria-hidden="true">
+                <sc-for list="{{steps}}" as="p" hint-placeholder-count="3"
+                  ><i class="{{p.c}}"></i
+                ></sc-for>
+              </div>
+              <sc-if value="{{step1}}" hint-placeholder-val="{{ false }}"
+                ><sc-for list="{{closeNozzles}}" as="z" hint-placeholder-count="3"
+                  ><label class="lab" for="{{z.id}}"
+                    >{{z.label}}<input
+                      id="{{z.id}}"
+                      class="field fnum"
+                      inputmode="decimal"
+                      value="{{z.value}}"
+                      onChange="{{z.type}}"
+                    /><span class="note" style="font-weight: 400"
+                      >Opening meter: <span class="num">{{z.from}}</span></span
+                    ><sc-if value="{{z.bad}}" hint-placeholder-val="{{ false }}"
+                      ><span class="err" style="display: block"
+                        >The closing meter is below the opening meter.</span
+                      ></sc-if
+                    >
+                  </label></sc-for
+                >
+                <button
+                  type="button"
+                  class="btn"
+                  style="border-style: dashed"
+                  onClick="{{fillMeters}}"
+                >
+                  Fill in sample readings
+                </button></sc-if
+              >
+              <sc-if value="{{step2}}" hint-placeholder-val="{{ false }}"
+                ><div class="seg" role="group" aria-label="Count by">
+                  <button type="button" aria-pressed="{{byTotal}}" onClick="{{setTotal}}">
+                    One total</button
+                  ><button type="button" aria-pressed="{{byNotes}}" onClick="{{setNotes}}">
+                    By notes
+                  </button>
+                </div>
+                <sc-if value="{{byTotal}}" hint-placeholder-val="{{ true }}"
+                  ><label class="lab" for="cash"
+                    >Cash handed in (₦)<input
+                      id="cash"
+                      class="field fnum money"
+                      inputmode="decimal"
+                      value="{{cash}}"
+                      onChange="{{typeCash}}" /></label
+                ></sc-if>
+                <sc-if value="{{byNotes}}" hint-placeholder-val="{{ false }}"
+                  ><div>
+                    <sc-for list="{{notes}}" as="k" hint-placeholder-count="8"
+                      ><div class="row" style="padding: 5px 0">
+                        <label
+                          for="{{k.id}}"
+                          class="num"
+                          style="width: 76px; text-align: left; font-weight: 600"
+                          >{{k.label}}</label
+                        ><input
+                          id="{{k.id}}"
+                          class="field fnum"
+                          style="flex: 1; width: 40px; min-width: 0; min-height: 48px; margin: 0"
+                          inputmode="numeric"
+                          placeholder="0"
+                          value="{{k.value}}"
+                          onChange="{{k.type}}"
+                        /><span class="num" style="width: 112px">{{k.sum}}</span>
+                      </div></sc-for
+                    >
+                    <div class="line sum">
+                      <span>Counted</span><span class="num">{{counted}}</span>
+                    </div>
+                  </div></sc-if
+                >
+                <button
+                  type="button"
+                  class="btn"
+                  style="border-style: dashed"
+                  onClick="{{fillCash}}"
+                >
+                  Fill in a sample count
+                </button></sc-if
+              >
+              <sc-if value="{{step3}}" hint-placeholder-val="{{ false }}"
+                ><div class="card" style="background: var(--dl-paper)">
+                  <p class="{{rv.diffClass}}" style="font-size: 24px; line-height: 1.25">
+                    {{rv.diff}}
+                  </p>
+                  <p>{{rv.say}}</p>
+                </div>
+                <div>
+                  <sc-for list="{{money}}" as="m" hint-placeholder-count="6"
+                    ><div class="{{m.cls}}">
+                      <span>{{m.label}}</span><span class="num">{{m.value}}</span>
+                    </div></sc-for
+                  >
+                </div></sc-if
+              >
+            </sc-if>
+            <sc-if value="{{opening}}" hint-placeholder-val="{{ false }}"
+              ><sc-if value="{{isMgr}}" hint-placeholder-val="{{ false }}"
+                ><div>
+                  <h3 style="margin-bottom: 6px">Attendant</h3>
+                  <div class="grid">
+                    <sc-for list="{{people}}" as="z" hint-placeholder-count="3"
+                      ><button
+                        type="button"
+                        class="pick"
+                        aria-pressed="{{z.on}}"
+                        onClick="{{z.go}}"
+                        style="font-size: 16px"
+                      >
+                        {{z.label}}
+                      </button></sc-for
+                    >
+                  </div>
+                </div></sc-if
+              >
+              <div>
+                <h3 style="margin-bottom: 6px">Nozzles</h3>
+                <div class="grid">
+                  <sc-for list="{{openNozzles}}" as="z" hint-placeholder-count="6"
+                    ><button
+                      type="button"
+                      class="pick"
+                      aria-pressed="{{z.on}}"
+                      disabled="{{z.off}}"
+                      onClick="{{z.go}}"
+                    >
+                      {{z.label}}<small>{{z.hint}}</small>
+                    </button></sc-for
+                  >
+                </div>
+              </div>
+              <sc-for list="{{picks}}" as="k" hint-placeholder-count="1"
+                ><div>
+                  <label class="lab" for="{{k.id}}"
+                    >{{k.label}}<input
+                      id="{{k.id}}"
+                      class="field fnum"
+                      inputmode="decimal"
+                      value="{{k.value}}"
+                      onChange="{{k.type}}"
+                    /><span class="note" style="font-weight: 400"
+                      >Last reading: <span class="num">{{k.last}}</span></span
+                    ></label
+                  ><sc-if value="{{k.changed}}" hint-placeholder-val="{{ false }}"
+                    ><div class="warn" style="margin-top: 10px">
+                      <h3 style="margin-bottom: 8px">{{k.ask}}</h3>
+                      <div style="display: grid; gap: 8px">
+                        <sc-for list="{{k.reasons}}" as="z" hint-placeholder-count="4"
+                          ><button
+                            type="button"
+                            class="pick"
+                            aria-pressed="{{z.on}}"
+                            onClick="{{z.go}}"
+                            style="min-height: 52px; font-size: 16px"
+                          >
+                            {{z.label}}
+                          </button></sc-for
+                        >
+                      </div>
+                    </div></sc-if
+                  >
+                </div></sc-for
+              >
+            </sc-if>
+            <sc-if value="{{reports}}" hint-placeholder-val="{{ false }}"
+              ><div class="seg" role="group" aria-label="Trading day">
+                <button type="button" aria-pressed="{{isToday}}" onClick="{{setToday}}">
+                  Today</button
+                ><button type="button" aria-pressed="{{isYest}}" onClick="{{setYest}}">
+                  Yesterday</button
+                ><button
+                  type="button"
+                  aria-pressed="{{isOlder}}"
+                  onClick="{{openCal}}"
+                  style="
+                    display: flex;
+                    flex: 1.3;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 7px;
+                  "
+                >
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 6h16v15H4zM4 10.500h16M8 3v5M16 3v5"></path></svg
+                  >{{pickLabel}}
+                </button>
+              </div>
+              <h2>{{dayName}}</h2>
+              <sc-if value="{{noLink}}" hint-placeholder-val="{{ false }}"
+                ><div class="warn">
+                  <b style="font-weight: 600">This day needs the internet</b>
+                  <p class="note">
+                    Today and yesterday are kept on this phone. Older days open when it is online.
+                  </p>
+                </div></sc-if
+              >
+              <sc-if value="{{noDay}}" hint-placeholder-val="{{ false }}"
+                ><p class="note">No shift of this day has closed.</p></sc-if
+              >
+              <sc-if value="{{hasDay}}" hint-placeholder-val="{{ true }}"
+                ><sc-if value="{{dayNote}}" hint-placeholder-val="{{ true }}"
+                  ><p class="note">{{dayNote}}</p></sc-if
+                ><sc-for list="{{cards}}" as="s" hint-placeholder-count="3"
+                  ><button type="button" class="card tapcard" onClick="{{s.go}}">
+                    <span
+                      ><span class="row"
+                        ><b class="grow" style="font-weight: 600; font-size: 17px">{{s.title}}</b
+                        ><span class="{{s.chipClass}}">{{s.chip}}</span></span
+                      ><span class="note">{{s.sub}}</span></span
+                    ><span class="row"
+                      ><span class="num">{{s.value}}</span
+                      ><span class="{{s.diffClass}}">{{s.diff}}</span></span
+                    >
+                  </button></sc-for
+                >
+                <div class="card" style="gap: 6px">
+                  <h2>Card terminals</h2>
+                  <div class="line" style="margin-top: 6px">
+                    <span>Card sales recorded</span><span class="num">{{term.sales}}</span>
+                  </div>
+                  <div class="line">
+                    <span>Terminal total, POS 1</span><span class="num">{{term.total}}</span>
+                  </div>
+                  <div class="line sum">
+                    <span>Card difference</span><span class="{{term.cls}}">{{term.diff}}</span>
+                  </div>
+                  <sc-if value="{{term.check}}" hint-placeholder-val="{{ true }}"
+                    ><p class="note">Check the terminal’s slips against the sales.</p></sc-if
+                  ><sc-if value="{{term.enter}}" hint-placeholder-val="{{ true }}"
+                    ><button type="button" class="btn" onClick="{{notDrawn}}">
+                      Enter a terminal total
+                    </button></sc-if
+                  >
+                </div></sc-if
+              >
+            </sc-if>
+            <sc-if value="{{alerts}}" hint-placeholder-val="{{ false }}"
+              ><sc-for list="{{alertList}}" as="a" hint-placeholder-count="3"
+                ><button type="button" class="{{a.cls}}" onClick="{{a.go}}">
+                  <span class="row top"
+                    ><b class="grow" style="font-weight: 600">{{a.title}}</b
+                    ><span class="note">{{a.at}}</span></span
+                  ><span class="note">{{a.text}}</span>
+                </button></sc-for
+              >
+              <sc-if value="{{hasUnread}}" hint-placeholder-val="{{ false }}"
+                ><button type="button" class="btn" onClick="{{readAll}}">
+                  Mark all as read
+                </button></sc-if
+              >
+            </sc-if>
+            <sc-if value="{{locked}}" hint-placeholder-val="{{ false }}"
+              ><div style="text-align: center; padding-top: 12px">
+                <img src="dipledger-logo.svg" alt="DipLedger" style="height: 44px; width: auto" />
+              </div>
+              <sc-if value="{{ended}}" hint-placeholder-val="{{ false }}"
+                ><div class="ok">✓ <span>{{ended}}</span></div></sc-if
+              >
+              <div style="text-align: center">
+                <h1>{{lockTitle}}</h1>
+                <p class="note">{{lockWho}}</p>
+              </div>
+              <div class="pins" aria-label="PIN">
+                <sc-for list="{{pins}}" as="p" hint-placeholder-count="4"
+                  ><i class="{{p.c}}"></i
+                ></sc-for>
+              </div>
+              <div class="keys">
+                <sc-for list="{{keys}}" as="k" hint-placeholder-count="12"
+                  ><button
+                    type="button"
+                    aria-label="{{k.name}}"
+                    style="{{k.style}}"
+                    onClick="{{k.go}}"
+                  >
+                    {{k.label}}
+                  </button></sc-for
+                >
+              </div>
+              <p class="note" style="text-align: center">
+                Any 4 digits work in this mockup.
+              </p></sc-if
+            >
+          </div>
+          <sc-if value="{{hasAct}}" hint-placeholder-val="{{ false }}"
+            ><div class="foot act" style="{{actStyle}}">
+              <sc-if value="{{actHint}}" hint-placeholder-val="{{ false }}"
+                ><p class="note" style="grid-column: 1 / -1; text-align: center">
+                  {{actHint}}
+                </p></sc-if
+              ><button type="button" class="btn main1" disabled="{{act.off}}" onClick="{{act.go}}">
+                {{act.label}}</button
+              ><sc-if value="{{act2}}" hint-placeholder-val="{{ false }}"
+                ><button type="button" class="btn" disabled="{{act2.off}}" onClick="{{act2.go}}">
+                  {{act2.label}}
+                </button></sc-if
+              >
+            </div></sc-if
+          >
+          <sc-if value="{{hasTabs}}" hint-placeholder-val="{{ true }}"
+            ><nav class="foot tabs" aria-label="Main">
+              <sc-for list="{{nav}}" as="n" hint-placeholder-count="4"
+                ><button type="button" aria-current="{{n.cur}}" onClick="{{n.go}}">
+                  <span class="ico"
+                    ><svg
+                      width="25"
+                      height="25"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="{{n.icon}}"></path></svg></span
+                  >{{n.label}}<sc-if value="{{n.count}}" hint-placeholder-val="{{ false }}"
+                    ><span class="count">{{n.count}}</span></sc-if
+                  >
+                </button></sc-for
+              >
+            </nav></sc-if
+          >
+          <sc-if value="{{cal}}" hint-placeholder-val="{{ false }}"
+            ><button
+              type="button"
+              class="shade"
+              aria-label="Close the calendar"
+              onClick="{{closeCal}}"
+            ></button>
+            <div class="sheet" role="dialog" aria-label="Pick a trading day">
+              <div class="row">
+                <button type="button" class="ib" aria-label="Earlier month" onClick="{{calBack}}">
+                  <svg
+                    width="26"
+                    height="26"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 5l-7 7 7 7"></path>
+                  </svg>
+                </button>
+                <h2>{{calTitle}}</h2>
+                <button
+                  type="button"
+                  class="ib"
+                  aria-label="Later month"
+                  disabled="{{calLast}}"
+                  style="{{calNextStyle}}"
+                  onClick="{{calNext}}"
+                >
+                  <svg
+                    width="26"
+                    height="26"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M9 5l7 7-7 7"></path>
+                  </svg>
+                </button>
+              </div>
+              <div class="week">
+                <sc-for list="{{weekdays}}" as="w" hint-placeholder-count="7"
+                  ><span class="wd">{{w}}</span></sc-for
+                ><sc-for list="{{calDays}}" as="c" hint-placeholder-count="31"
+                  ><button
+                    type="button"
+                    aria-label="{{c.name}}"
+                    aria-pressed="{{c.on}}"
+                    aria-current="{{c.today}}"
+                    disabled="{{c.off}}"
+                    style="{{c.style}}"
+                    onClick="{{c.go}}"
+                  >
+                    {{c.n}}
+                  </button></sc-for
+                >
+              </div>
+              <p class="note" style="text-align: center">
+                Today and yesterday also open without internet.
+              </p>
+              <button type="button" class="btn" onClick="{{closeCal}}">Cancel</button>
+            </div></sc-if
+          >
+          <sc-if value="{{toast}}" hint-placeholder-val="{{ false }}"
+            ><div class="toast" role="status">{{toast}}</div></sc-if
+          >
+        </div>
+      </div>
+    </template>
+    <script>
+      /* Reference only: do not copy this file's runtime into the app. Part 1 draws the template; part 2 is the
+   sample data and every rule for what shows when. Open index.html#owner (and so on) to start on a screen. */
+      const STARTS = {
+        attendant: {},
+        manager: { role: 'mgr' },
+        sell: { page: 'sell', amount: '10,000', method: 'Cash' },
+        close: { page: 'close', sel: 5, step: 2 },
+        review: { role: 'mgr', page: 'detail', sel: 1 },
+        shifts: { role: 'mgr', page: 'shifts' },
+        lock: { page: 'lock' },
+        offline: { offline: true, wait: 2 },
+        sales: { page: 'sales', sel: 5, back: 'home' },
+        reports: { role: 'mgr', page: 'reports' },
+        calendar: { role: 'mgr', page: 'reports', cal: true },
+        'past-day': { role: 'mgr', page: 'reports', day: 7 },
+        'past-day-offline': { role: 'mgr', page: 'reports', day: 7, offline: true },
+        'manager-shift': { role: 'mgr', page: 'detail', sel: 6 },
+        open: {
+          role: 'mgr',
+          page: 'open',
+          person: 'Yusuf Bello',
+          picks: { '4A': { om: '49,820.0', why: '' } },
+        },
+        meters: { page: 'close', sel: 5, step: 1 },
+        check: {
+          page: 'close',
+          sel: 5,
+          step: 3,
+          cash: '592,400',
+          meters: { '1A': '186,442.0', '1B': '99,285.5' },
+        },
+        alerts: { role: 'mgr', page: 'alerts' },
+        void: { page: 'sales', sel: 5, sale: '5-80' },
+      };
+      const hole = /{{\s*([^}]+?)\s*}}/g,
+        whole = /^\s*{{\s*([^}]+?)\s*}}\s*$/;
+      const read = (path, scope) =>
+        path === 'true'
+          ? true
+          : path === 'false'
+            ? false
+            : path.split('.').reduce((v, k) => v?.[k], scope);
+      const EVENTS = {
+        onClick: 'click',
+        onMouseEnter: 'mouseenter',
+        onMouseLeave: 'mouseleave',
+        onFocus: 'focus',
+        onBlur: 'blur',
+      };
+      const ATTRS = Object.fromEntries(
+        [
+          'onClick',
+          'onChange',
+          'onMouseEnter',
+          'onMouseLeave',
+          'onFocus',
+          'onBlur',
+          'readOnly',
+        ].map((n) => [n.toLowerCase(), n]),
+      );
+      function draw(node, scope) {
+        if (node.nodeType === 3)
+          return [document.createTextNode(node.data.replace(hole, (_, p) => read(p, scope) ?? ''))];
+        if (node.nodeType !== 1) return [];
+        const tag = node.localName,
+          all = (s) => [...node.childNodes].flatMap((n) => draw(n, s));
+        const val = (name) => read(node.getAttribute(name).match(whole)[1], scope);
+        if (tag === 'sc-if') return val('value') ? all(scope) : [];
+        if (tag === 'sc-for')
+          return val('list').flatMap((x) => all({ ...scope, [node.getAttribute('as')]: x }));
+        const el = document.createElementNS(node.namespaceURI, tag.replace(/^x-/, ''));
+        el.on = {};
+        for (const { name, value } of node.attributes) {
+          const n = ATTRS[name] ?? name,
+            m = value.match(whole),
+            v = m ? read(m[1], scope) : value.replace(hole, (_, p) => read(p, scope) ?? '');
+          if (n === 'onChange') el.on[tag === 'select' ? 'change' : 'input'] = v;
+          else if (EVENTS[n]) el.on[EVENTS[n]] = v;
+          else if (v && typeof v === 'object') Object.assign(el.style, v);
+          else if (v === true) el.setAttribute(name, name.startsWith('aria-') ? 'true' : '');
+          else if (v !== false || name.startsWith('aria-')) el.setAttribute(name, v ?? '');
+        }
+        el.append(...all(scope));
+        return [el];
+      }
+      const listen = (el) => {
+        for (const type of Object.keys(el.on ?? {}))
+          if (!(el.heard ??= {})[type]) {
+            el.heard[type] = 1;
+            el.addEventListener(type, (e) => el.on[type]?.(e));
+          }
+      };
+      function patch(parent, next) {
+        next.forEach((b, i) => {
+          const a = parent.childNodes[i];
+          if (!a) {
+            parent.append(b);
+            wire(b);
+            return;
+          }
+          if (a.nodeName !== b.nodeName) {
+            parent.replaceChild(b, a);
+            wire(b);
+            return;
+          }
+          if (a.nodeType === 3) {
+            if (a.data !== b.data) a.data = b.data;
+            return;
+          }
+          for (const { name } of [...a.attributes])
+            if (!b.hasAttribute(name)) a.removeAttribute(name);
+          for (const { name, value } of b.attributes)
+            if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+          if (
+            (a.localName === 'input' || a.localName === 'select') &&
+            a.value !== (b.getAttribute('value') ?? '')
+          )
+            a.value = b.getAttribute('value') ?? '';
+          a.on = b.on;
+          listen(a);
+          patch(a, [...b.childNodes]);
+        });
+        while (parent.childNodes.length > next.length) parent.lastChild.remove();
+      }
+      const wire = (n) => {
+        if (n.nodeType === 1) {
+          listen(n);
+          if (n.localName === 'select') n.value = n.getAttribute('value') ?? '';
+          [...n.childNodes].forEach(wire);
+        }
+      };
+      class DCLogic {
+        constructor(props) {
+          this.props = props ?? {};
+        }
+        setState(more) {
+          const next = typeof more === 'function' ? more(this.state) : more;
+          if (Object.keys(next).every((k) => Object.is(this.state[k], next[k]))) return;
+          this.state = { ...this.state, ...next };
+          this.show();
+        }
+        show() {
+          const v = this.renderVals();
+          patch(
+            document.getElementById('app'),
+            [...document.getElementById('view').content.childNodes].flatMap((n) => draw(n, v)),
+          );
+        }
+      }
+
+      /* ---- Part 2: the mockup itself ---- */
+      const PRICE = { PMS: 950, AGO: 1180 };
+      const n0 = (x) => Math.round(x).toLocaleString('en-NG');
+      const n1 = (x) =>
+        x.toLocaleString('en-NG', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      const n2 = (x) =>
+        x.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
+      const num = (t) => {
+        const s = String(t).replace(/[,\s]/g, '');
+        return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+      };
+      const tone = (d) => (d === null ? 'none' : d < 0 ? 'short' : d > 0 ? 'over' : 'balanced');
+      const words = (d, f) =>
+        d === null
+          ? 'Not counted yet'
+          : d === 0
+            ? '✓ No difference'
+            : (d < 0 ? '▼ Short ₦' : '▲ Over ₦') + (f || n0)(Math.abs(d));
+      const z = (name, p, from, l) => ({ name, p, from, l });
+      // every sale of an open shift: the amounts add up to the shift's value, card and transfer totals
+      const clock = (m) =>
+        (Math.floor(m / 60) % 12 || 12) +
+        ':' +
+        String(m % 60).padStart(2, '0') +
+        ' ' +
+        (m < 720 ? 'am' : 'pm');
+      const parts = (total, n, seed) => {
+        const w = Array.from({ length: n }, (_, i) => 3 + ((i * 7 + seed * 5) % 11)),
+          all = sum(w, (x) => x),
+          out = w.map((x) => Math.max(500, Math.round((total * x) / all / 500) * 500));
+        out[n - 1] = 0;
+        out[n - 1] = total - sum(out, (x) => x);
+        if (out[n - 1] < 500) {
+          const big = out.indexOf(Math.max(...out));
+          out[big] -= 5000;
+          out[n - 1] += 5000;
+        }
+        return out;
+      };
+      const withSales = (s, from) => {
+        const value = sum(s.nozzles, (x) => x.l * PRICE[x.p]),
+          list = [];
+        let cardLeft = s.card,
+          moveLeft = s.transfer,
+          left = s.n;
+        s.nozzles.forEach((x, i) => {
+          const mine = x.l * PRICE[x.p],
+            end = i === s.nozzles.length - 1,
+            share = mine / value;
+          const card = end ? cardLeft : Math.round((s.card * share) / 500) * 500,
+            move = end ? moveLeft : Math.round((s.transfer * share) / 500) * 500;
+          cardLeft -= card;
+          moveLeft -= move;
+          const n = end ? left : Math.round(s.n * share);
+          left -= n;
+          const nc = Math.max(1, Math.round((n * card) / mine)),
+            nm = Math.max(1, Math.round((n * move) / mine));
+          [
+            ['Card', card, nc],
+            ['Transfer', move, nm],
+            ['Cash', mine - card - move, n - nc - nm],
+          ].forEach(([method, total, k], q) =>
+            parts(total, k, i + q + s.id).forEach((amount) =>
+              list.push({ nozzle: x.name, method, amount, l: amount / PRICE[x.p] }),
+            ),
+          );
+        });
+        const mixed = list
+            .map((x, i) => [(i * 37 + 11) % 97, i, x])
+            .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+            .map((x) => x[2]),
+          last = 996;
+        return {
+          ...s,
+          sales: mixed.map((x, i) => {
+            const m = Math.round(last - (i * (last - from - 3)) / Math.max(1, mixed.length - 1));
+            return { ...x, key: s.id + '-' + (mixed.length - i), m, at: clock(m) };
+          }),
+        };
+      };
+      // closed shifts of earlier days, from the same daily litres as the web mockup
+      const PMS = [
+          10420, 10880, 12150, 11640, 7810, 9930, 10260, 10510, 11020, 12480, 11890, 8040, 10170,
+        ],
+        AGO = [2210, 2340, 2480, 1720, 690, 2150, 2290, 2260, 2410, 2530, 1810, 740, 2180];
+      const START = {
+          '1A': 184220,
+          '1B': 97415.5,
+          '2A': 151008,
+          '2B': 62330.5,
+          '3A': 120744,
+          '4A': 48902,
+        },
+        FIRST_DAY = 28;
+      const half = (x) => Math.round(x * 2) / 2;
+      const litres = (ago, name) => {
+        const i = (130 - ago) % 13,
+          p = PMS[i],
+          a = AGO[i];
+        return {
+          '1A': half(p * 0.24),
+          '1B': half(p * 0.22),
+          '2A': half(p * 0.2),
+          '2B': half(a * 0.4),
+          '3A': p - half(p * 0.24) - half(p * 0.22) - half(p * 0.2),
+          '4A': a - half(a * 0.4),
+        }[name];
+      };
+      const DAYS = {};
+      const dayShifts = (ago) => {
+        if (ago < 1 || ago > FIRST_DAY) return [];
+        if (DAYS[ago]) return DAYS[ago];
+        const start = (name) => {
+          let v = START[name];
+          for (let d = 1; d <= ago; d++) v -= litres(d, name);
+          return v;
+        };
+        const crew = [
+          ['Pump 1', ['1A', '1B'], 'Musa Ibrahim', 'Samuel Okon'],
+          ['Pump 2', ['2A', '2B'], 'Blessing Udo', 'Halima Sani'],
+          ['Pump 3', ['3A'], 'Kemi Adeyemi', 'Emeka Obi'],
+          ['Pump 4', ['4A'], 'Yusuf Bello', 'Grace Eze'],
+        ];
+        const make = (late) =>
+          crew.map(([pump, names, am, pm], k) => {
+            const nozzles = names.map((name) => {
+              const all = litres(ago, name),
+                first = half(all * 0.55);
+              return z(
+                name,
+                /2B|4A/.test(name) ? 'AGO' : 'PMS',
+                start(name) + (late ? first : 0),
+                late ? all - first : first,
+              );
+            });
+            const value = sum(nozzles, (x) => x.l * PRICE[x.p]),
+              seed = (ago * 5 + k * 3 + (late ? 7 : 0)) % 12;
+            return {
+              id: ago * 100 + k + (late ? 10 : 0),
+              who: late ? pm : am,
+              pump,
+              nozzles,
+              opened: clock((late ? 840 : 360) + seed),
+              closed: clock((late ? 1320 : 840) + seed),
+              card: Math.round((value * 0.28) / 500) * 500,
+              transfer: Math.round((value * 0.25) / 500) * 500,
+              diff: [0, -400, 0, 250, 0, 0, -900, 0, -3500, 0, 0, 150][seed],
+              state: 'closed',
+              note: seed === 8 ? 'Wrong change given, agreed with the attendant.' : '',
+            };
+          });
+        return (DAYS[ago] = [...make(true), ...make(false)]);
+      };
+      const TODAY = Date.UTC(2026, 11, 22),
+        dateOf = (ago) => new Date(TODAY - ago * 864e5);
+      const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+        MO = [
+          'January',
+          'February',
+          'March',
+          'April',
+          'May',
+          'June',
+          'July',
+          'August',
+          'September',
+          'October',
+          'November',
+          'December',
+        ];
+      const longDay = (ago) => {
+        const d = dateOf(ago);
+        return WD[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MO[d.getUTCMonth()];
+      };
+      const VOIDS = [
+        'Wrong amount',
+        'Wrong nozzle',
+        'Wrong payment method',
+        'Fuel was not dispensed',
+        'Other',
+      ];
+      const SHIFTS = () => [
+        {
+          id: 1,
+          who: 'Musa Ibrahim',
+          pump: 'Pump 1',
+          nozzles: [z('1A', 'PMS', 184220, 1480), z('1B', 'PMS', 97415.5, 1360)],
+          opened: '6:02 am',
+          closed: '2:04 pm',
+          card: 812000,
+          transfer: 640500,
+          diff: -6500,
+          state: 'mgr',
+        },
+        {
+          id: 2,
+          who: 'Blessing Udo',
+          pump: 'Pump 2',
+          nozzles: [z('2A', 'PMS', 151008, 1310), z('2B', 'AGO', 62330.5, 620)],
+          opened: '6:05 am',
+          closed: '2:11 pm',
+          card: 655000,
+          transfer: 512000,
+          diff: -18200,
+          state: 'own',
+        },
+        {
+          id: 3,
+          who: 'Kemi Adeyemi',
+          pump: 'Pump 3',
+          nozzles: [z('3A', 'PMS', 120744, 2455.5)],
+          opened: '6:01 am',
+          closed: '2:06 pm',
+          card: 498500,
+          transfer: 702300,
+          diff: 400,
+          state: 'closed',
+        },
+        {
+          id: 4,
+          who: 'Yusuf Bello',
+          pump: 'Pump 4',
+          nozzles: [z('4A', 'AGO', 48902, 905)],
+          opened: '6:10 am',
+          closed: '2:02 pm',
+          card: 240000,
+          transfer: 385000,
+          diff: 0,
+          state: 'closed',
+        },
+        withSales(
+          {
+            id: 5,
+            who: 'Samuel Okon',
+            pump: 'Pump 1',
+            nozzles: [z('1A', 'PMS', 185700, 742), z('1B', 'PMS', 98775.5, 510)],
+            opened: '2:09 pm',
+            closed: null,
+            card: 310000,
+            transfer: 286500,
+            diff: null,
+            state: 'open',
+            n: 86,
+          },
+          849,
+        ),
+        withSales(
+          {
+            id: 6,
+            who: 'Halima Sani',
+            pump: 'Pump 2',
+            nozzles: [z('2A', 'PMS', 152330.5, 488), z('2B', 'AGO', 62950.5, 214)],
+            opened: '2:16 pm',
+            closed: null,
+            card: 198000,
+            transfer: 145000,
+            diff: null,
+            state: 'open',
+            n: 52,
+          },
+          856,
+        ),
+        withSales(
+          {
+            id: 7,
+            who: 'Emeka Obi',
+            pump: 'Pump 3',
+            nozzles: [z('3A', 'PMS', 123199.5, 903)],
+            opened: '2:12 pm',
+            closed: null,
+            card: 226500,
+            transfer: 304000,
+            diff: null,
+            state: 'open',
+            n: 64,
+          },
+          852,
+        ),
+      ];
+      const val = (s) => s.value ?? sum(s.nozzles, (x) => x.l * PRICE[x.p]);
+      const NOTES = [1000, 500, 200, 100, 50, 20, 10, 5];
+      const REASONS = [
+        'The last reading was wrong',
+        'Fuel was sold between shifts',
+        'The pump was repaired',
+        'Other',
+      ];
+      const I = {
+        home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+        list: 'M6 4h12v17H6zM9 2.500h6v3H9zM9 11h6M9 15h6',
+        pump: 'M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h14M8 7h4M15 11h2a2 2 0 0 1 2 2v3a1.500 1.500 0 0 0 3 0V9l-3-3',
+        bell: 'M6 9a6 6 0 0 1 12 0c0 6 2.500 7 2.500 7h-17S6 15 6 9M10 20h4',
+        doc: 'M6 3h8l4 4v14H6zM9 12h6M9 16h6',
+        cash: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
+        card: 'M3 5h18v14H3zM3 10h18M7 15h3',
+        transfer: 'M4 8h15l-4-4M20 16H5l4 4',
+        gauge: 'M4 18a9 9 0 1 1 16 0M12 14l4-5',
+        beaker:
+          'M9 3h6M10 3v6l-5 10a1.500 1.500 0 0 0 1.500 2h11a1.500 1.500 0 0 0 1.500-2l-5-10V3M7.500 15h9',
+        cog: 'M12 15.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200',
+        users: 'M4 8h13l-3-3M20 16H7l3 3',
+      };
+      const FIRST = STARTS[location.hash.slice(1)] || {};
+      class Component extends DCLogic {
+        constructor(props) {
+          super(props);
+          this.state = this.fresh(FIRST);
+        }
+        fresh(s) {
+          return {
+            role: 'att',
+            page: 'home',
+            shifts: SHIFTS(),
+            sel: null,
+            tab: 'wait',
+            offline: false,
+            wait: 0,
+            seen: false,
+            read: false,
+            comment: '',
+            nozzle: '1A',
+            by: 'naira',
+            amount: '',
+            method: '',
+            ref: '',
+            saved: '',
+            step: 1,
+            meters: {},
+            byNotes: false,
+            cash: '',
+            notes: {},
+            person: '',
+            picks: {},
+            day: 0,
+            cal: false,
+            month: 11,
+            paid: '',
+            sale: null,
+            voidWhy: '',
+            mpin: '',
+            mnum: '',
+            pin: '',
+            ended: '',
+            toast: '',
+            ...s,
+          };
+        }
+        componentWillUnmount() {
+          clearTimeout(this.timer);
+        }
+        say(toast, more) {
+          clearTimeout(this.timer);
+          this.setState({ ...more, toast });
+          this.timer = setTimeout(() => this.setState({ toast: '' }), 4000);
+        }
+        edit(id, part) {
+          return this.state.shifts.map((s) => (s.id === id ? { ...s, ...part } : s));
+        }
+        renderVals() {
+          const S = this.state,
+            mgr = S.role === 'mgr',
+            set = (o) => () => this.setState(o);
+          const top = () => {
+            if (typeof scrollTo === 'function') scrollTo(0, 0);
+          };
+          const go = (page, more) => () => {
+            this.setState({ page, saved: '', comment: '', ...more });
+            top();
+          };
+          const me = mgr ? 'Tunde Bakare' : 'Samuel Okon';
+          const own = S.shifts.find((s) => s.who === me && s.state === 'open');
+          const kept = S.offline ? S.wait + 1 : 0;
+          const notDrawn = () =>
+            this.say('This works in the app today. It takes the same look, but is not drawn here.');
+          const CHIP = {
+            open: ['open', '● Open'],
+            mgr: ['wait', mgr ? 'Waiting for you' : 'Waiting for manager'],
+            own: ['wait', 'Waiting for owner'],
+            recount: ['wait', 'Count again'],
+            closed: ['closed', '✓ Closed'],
+          };
+          const card = (s) => ({
+            title: mgr ? s.who : s.pump,
+            sub: (mgr ? s.pump + ', ' : '') + s.opened + ' to ' + (s.closed || 'now'),
+            chip: CHIP[s.state][1],
+            chipClass: 'chip ' + CHIP[s.state][0],
+            value: '₦' + n2(val(s)),
+            diff: words(s.diff),
+            diffClass: 'diff ' + tone(s.diff),
+            go: go('detail', { sel: s.id, from: S.page }),
+          });
+          const waiting = S.shifts.filter((s) => ['mgr', 'own', 'recount'].includes(s.state)),
+            open = S.shifts.filter((s) => s.state === 'open'),
+            closed = S.shifts.filter((s) => s.state === 'closed');
+          const group = { wait: waiting, open, closed };
+          const list =
+            S.page === 'reports'
+              ? S.day
+                ? dayShifts(S.day)
+                : [...waiting, ...closed]
+              : mgr
+                ? group[S.tab]
+                : S.shifts.filter((s) => s.who === me);
+          // needs you
+          const needs = [],
+            musa = S.shifts.find((s) => s.id === 1);
+          if (mgr) {
+            waiting
+              .filter((s) => s.state === 'mgr')
+              .forEach((s) =>
+                needs.push({
+                  icon: I.cash,
+                  title:
+                    'Approve ' +
+                    s.who +
+                    '’s ' +
+                    (s.diff < 0 ? 'shortage' : 'excess') +
+                    ' of ₦' +
+                    n0(Math.abs(s.diff)),
+                  text: s.pump + ', closed ' + s.closed,
+                  action: 'Review',
+                  btn: needs.length ? 'btn' : 'btn main1',
+                  go: go('detail', { sel: s.id, from: 'home' }),
+                }),
+              );
+            if (!S.seen)
+              needs.push({
+                icon: I.gauge,
+                title: 'Pump 2 opened 12.5 L above its last closing meter',
+                text: 'Halima Sani, 2:16 pm',
+                action: 'Check',
+                btn: 'btn',
+                go: go('detail', { sel: 6, from: 'home' }),
+              });
+            needs.push({
+              icon: I.card,
+              title: 'Card terminal is ₦12,000 below recorded card sales',
+              text: 'Morning shifts',
+              action: 'Check',
+              btn: 'btn',
+              go: go('reports', { day: 0 }),
+            });
+          } else
+            S.shifts
+              .filter((s) => s.who === me && s.state === 'recount')
+              .forEach((s) =>
+                needs.push({
+                  icon: I.cash,
+                  title: 'Count the cash of ' + s.pump + ' again',
+                  text: 'Sent back: ' + s.note,
+                  action: 'Count again',
+                  btn: 'btn main1',
+                  go: go('close', { sel: s.id, step: 2, cash: '', notes: {} }),
+                }),
+              );
+          // sale
+          const sn =
+              (own && own.nozzles.find((x) => x.name === S.nozzle)) || (own && own.nozzles[0]),
+            price = sn ? PRICE[sn.p] : 0,
+            typed = num(S.amount);
+          const lit = typed
+              ? S.by === 'naira'
+                ? Math.round((typed / price) * 1000) / 1000
+                : typed
+              : 0,
+            naira = typed ? (S.by === 'naira' ? typed : Math.round(typed * price * 100) / 100) : 0;
+          const save = () => {
+            const method = S.method,
+              at = '4:40 pm';
+            const nozzles = own.nozzles.map((x) => (x === sn ? { ...x, l: x.l + lit } : x));
+            const part = {
+              nozzles,
+              value: val(own) + naira,
+              n: own.n + 1,
+              sales: [
+                {
+                  nozzle: sn.name,
+                  method,
+                  amount: naira,
+                  l: lit,
+                  at,
+                  m: 1000,
+                  key: own.id + '-' + (own.sales.length + 1),
+                },
+                ...own.sales,
+              ],
+            };
+            if (method === 'Card') part.card = own.card + naira;
+            if (method === 'Transfer') part.transfer = own.transfer + naira;
+            this.setState({
+              shifts: this.edit(own.id, part),
+              wait: kept,
+              amount: '',
+              method: '',
+              ref: '',
+              saved:
+                'Saved: ' +
+                sn.name +
+                ', ' +
+                lit.toLocaleString('en-NG', { maximumFractionDigits: 3 }) +
+                ' litres, ₦' +
+                n2(naira) +
+                ', ' +
+                method.toLowerCase() +
+                '.' +
+                (S.offline ? ' It uploads when the phone is online.' : ''),
+            });
+            top();
+          };
+          // the shift on screen
+          const cur =
+              S.shifts.find((s) => s.id === S.sel) ||
+              dayShifts(S.day).find((s) => s.id === S.sel) ||
+              S.shifts[0],
+            recount = cur.state === 'recount';
+          const typedM = (x) => S.meters[x.name] ?? '',
+            mv = (x) => num(typedM(x)),
+            bad = (x) => mv(x) !== null && mv(x) < x.from;
+          const metersOk = cur.nozzles.every((x) => mv(x) !== null && !bad(x));
+          const counted = sum(NOTES, (k) => k * (num(S.notes[k] || 0) || 0)),
+            cash = S.byNotes ? counted || null : num(S.cash);
+          const closing = S.page === 'close',
+            metered =
+              closing && !recount && metersOk
+                ? sum(cur.nozzles, (x) => Math.round((mv(x) - x.from) * PRICE[x.p]))
+                : val(cur);
+          const expected = metered - cur.card - cur.transfer,
+            diff = closing
+              ? cash === null
+                ? null
+                : Math.round((cash - expected) * 100) / 100
+              : cur.diff;
+          const band =
+            diff === null
+              ? ''
+              : Math.abs(diff) <= 1000
+                ? 'closed'
+                : Math.abs(diff) <= 10000
+                  ? 'mgr'
+                  : 'own';
+          const L = (label, v, c) => ({
+            label,
+            value: (v < 0 ? '−₦' : '₦') + n2(Math.abs(v)),
+            cls: 'line' + (c ? ' sum' : ''),
+          });
+          const money = [
+            L('Sales by the meters', metered),
+            L('Less card sales', -cur.card),
+            L('Less transfer sales', -cur.transfer),
+            L('Cash expected', expected, 1),
+            L('Cash counted', expected + (diff || 0)),
+            L('Difference', diff || 0, 1),
+          ];
+          const finish = () => {
+            const part = { closed: '4:40 pm', diff, state: band, value: metered };
+            if (!recount) part.nozzles = cur.nozzles.map((x) => ({ ...x, l: mv(x) - x.from }));
+            const shifts = this.edit(cur.id, part),
+              line =
+                (band === 'closed'
+                  ? 'The shift is closed. '
+                  : 'The shift is closed and waits for approval. ') +
+                words(diff, n2) +
+                '.';
+            const clean = {
+              shifts,
+              wait: kept,
+              step: 1,
+              meters: {},
+              cash: '',
+              notes: {},
+              sel: null,
+            };
+            if (mgr)
+              this.say(line, {
+                ...clean,
+                page: 'shifts',
+                tab: band === 'closed' ? 'closed' : 'wait',
+              });
+            else
+              this.setState({
+                ...clean,
+                page: 'lock',
+                pin: '',
+                ended: 'Your shift' + line.slice(9),
+              });
+            top();
+          };
+          const decide = (ok) => () => {
+            this.say(ok ? 'Approved. The shift is closed.' : 'Sent back for a recount.', {
+              shifts: this.edit(
+                cur.id,
+                ok
+                  ? { state: 'closed', note: S.comment.trim() }
+                  : { state: 'recount', note: S.comment.trim() },
+              ),
+              wait: kept,
+              comment: '',
+              page: S.from || 'home',
+            });
+            top();
+          };
+          const say = {
+            open: 'Meters are read and cash is counted when the shift closes.',
+            mgr: mgr
+              ? 'Check the figures, then approve it or ask for a recount.'
+              : 'The station manager must approve this difference.',
+            own: 'This is above the manager’s limit, so an owner must decide it.',
+            recount: 'Sent back. The cash must be counted again.',
+            closed: cur.note ? 'Approved: ' + cur.note : 'Within the limit. No approval needed.',
+          };
+          // every sale of a shift, newest first, by hour
+          const recorded = S.day ? sum(dayShifts(S.day), (s) => s.card) : 2205500,
+            termDiff = S.day ? (S.day % 5 === 0 ? -4500 : 0) : -12000;
+          const allSales = cur.sales || [],
+            live = allSales.filter((x) => !x.void),
+            paidBy = (x) => !S.paid || x.method === S.paid,
+            shown = allSales.filter(paidBy),
+            picked = allSales.find((x) => x.key === S.sale);
+          const needPin = !mgr && !!picked && 1000 - picked.m > 2;
+          const voidIt = (x) => () => {
+            const part = {
+              sales: cur.sales.map((y) => (y === x ? { ...y, void: S.voidWhy } : y)),
+              n: cur.n - 1,
+              value: val(cur) - x.amount,
+              nozzles: cur.nozzles.map((q) => (q.name === x.nozzle ? { ...q, l: q.l - x.l } : q)),
+            };
+            if (x.method === 'Card') part.card = cur.card - x.amount;
+            if (x.method === 'Transfer') part.transfer = cur.transfer - x.amount;
+            this.say('Sale voided: ₦' + n2(x.amount) + '.', {
+              shifts: this.edit(cur.id, part),
+              sale: null,
+              voidWhy: '',
+              mpin: '',
+              mnum: '',
+              wait: kept,
+            });
+          };
+          const hours = [...new Set(shown.map((x) => Math.floor(x.m / 60)))];
+          const sv =
+            S.page !== 'sales'
+              ? {}
+              : {
+                  tabs: ['', 'Cash', 'Card', 'Transfer'].map((k) => ({
+                    label: k || 'All',
+                    on: S.paid === k,
+                    go: set({ paid: k, sale: null }),
+                  })),
+                  none: !shown.length,
+                  tip: shown.length > 0,
+                  num: S.mnum,
+                  typeNum: (e) => this.setState({ mnum: e.target.value }),
+                  count:
+                    live.filter(paidBy).length +
+                    (live.filter(paidBy).length === 1 ? ' sale' : ' sales') +
+                    (S.paid ? ' by ' + S.paid.toLowerCase() : ''),
+                  total: '₦' + n2(sum(live.filter(paidBy), (x) => x.amount)),
+                  reasons: VOIDS.map((label) => ({
+                    label,
+                    on: S.voidWhy === label,
+                    go: set({ voidWhy: label }),
+                  })),
+                  needPin,
+                  pin: S.mpin,
+                  typePin: (e) => this.setState({ mpin: e.target.value }),
+                  off: !S.voidWhy || (needPin && (!S.mnum.trim() || !/^\d{4,6}$/.test(S.mpin))),
+                  hours: hours.map((h) => {
+                    const rows = shown.filter((x) => Math.floor(x.m / 60) === h);
+                    return {
+                      label: 'From ' + clock(h * 60),
+                      count: rows.length + (rows.length === 1 ? ' sale' : ' sales'),
+                      rows: rows.map((x) => ({
+                        method: x.method,
+                        nozzle: x.nozzle,
+                        litres: x.l.toLocaleString('en-NG', { maximumFractionDigits: 3 }) + ' L',
+                        at: x.at,
+                        amount: '₦' + n2(x.amount),
+                        cls: 'num' + (x.void ? ' gone' : ''),
+                        voided: x.void || '',
+                        open: x.key === S.sale,
+                        edit: x.key === S.sale && !x.void,
+                        void: voidIt(x),
+                        go: () =>
+                          this.setState({
+                            sale: x.key === this.state.sale || x.void ? null : x.key,
+                            voidWhy: '',
+                            mpin: '',
+                            mnum: '',
+                          }),
+                      })),
+                    };
+                  }),
+                };
+          // actions fixed at the bottom
+          let act = null,
+            act2 = null;
+          const typedText = S.comment.trim();
+          if (S.page === 'sell')
+            act = {
+              label: lit && naira ? 'Save sale · ₦' + n2(naira) : 'Save sale',
+              off: !(lit && naira && S.method),
+              go: save,
+            };
+          if (S.page === 'shifts' && (mgr || !own))
+            act = { label: 'Open a shift', off: false, go: go('open') };
+          const last = (k) =>
+              Math.max(
+                ...S.shifts.flatMap((s) =>
+                  s.nozzles.filter((x) => x.name === k).map((x) => x.from + x.l),
+                ),
+              ),
+            fuelOf = (k) =>
+              S.shifts.flatMap((s) => s.nozzles).find((x) => x.name === k)?.p || 'AGO';
+          const P = Object.keys(S.picks).sort(),
+            moved = (k) => num(S.picks[k].om) !== null && num(S.picks[k].om) !== num(n1(last(k)));
+          const setPick = (k, part) =>
+            this.setState({
+              picks: { ...this.state.picks, [k]: { ...this.state.picks[k], ...part } },
+            });
+          if (S.page === 'open')
+            act = {
+              label: 'Open shift',
+              off: !(
+                P.length &&
+                P.every((k) => num(S.picks[k].om) !== null && (!moved(k) || S.picks[k].why)) &&
+                (!mgr || S.person)
+              ),
+              go: () => {
+                const who = mgr ? S.person : me,
+                  pump = [...new Set(P.map((k) => 'Pump ' + k[0]))].join(' and ');
+                this.say('Shift opened for ' + who + ', ' + pump + '.', {
+                  shifts: [
+                    ...S.shifts,
+                    {
+                      id: 90 + S.shifts.length,
+                      who,
+                      pump,
+                      nozzles: P.map((k) => z(k, fuelOf(k), num(S.picks[k].om), 0)),
+                      opened: '4:40 pm',
+                      closed: null,
+                      card: 0,
+                      transfer: 0,
+                      diff: null,
+                      state: 'open',
+                      n: 0,
+                      sales: [],
+                    },
+                  ],
+                  page: mgr ? 'shifts' : 'home',
+                  tab: 'open',
+                  nozzle: P[0],
+                  picks: {},
+                  person: '',
+                  wait: kept,
+                });
+                top();
+              },
+            };
+          if (closing)
+            act =
+              S.step === 1
+                ? {
+                    label: 'Next: count the cash',
+                    off: !metersOk,
+                    go: () => {
+                      this.setState({ step: 2 });
+                      top();
+                    },
+                  }
+                : S.step === 2
+                  ? {
+                      label: 'Next: check the figures',
+                      off: cash === null,
+                      go: () => {
+                        this.setState({ step: 3 });
+                        top();
+                      },
+                    }
+                  : {
+                      label: recount ? 'Save the new count' : 'Close shift',
+                      off: false,
+                      go: finish,
+                    };
+          if (closing && S.step === 3)
+            act2 = { label: 'Change the figures', off: false, go: set({ step: recount ? 2 : 1 }) };
+          const startClose = (id) =>
+            go('close', {
+              sel: id,
+              step: 1,
+              meters: {},
+              cash: '',
+              notes: {},
+              byNotes: false,
+              from: S.page,
+            });
+          if (S.page === 'detail') {
+            if (cur.state === 'mgr' && mgr) {
+              act = { label: 'Approve', off: !typedText, go: decide(true) };
+              act2 = { label: 'Send back', off: !typedText, go: decide(false) };
+            }
+            if (cur.state === 'recount')
+              act = {
+                label: 'Count the cash again',
+                off: false,
+                go: go('close', { sel: cur.id, step: 2, cash: '', notes: {} }),
+              };
+            if (cur.state === 'open') {
+              act =
+                cur.id === 6 && mgr && !S.seen
+                  ? {
+                      label: 'Mark meter as seen',
+                      off: false,
+                      go: () => {
+                        this.say('Marked as seen.', { seen: true, page: S.from || 'home' });
+                        top();
+                      },
+                    }
+                  : { label: 'Close shift', off: false, go: startClose(cur.id) };
+              if (cur.id === 6 && mgr && !S.seen)
+                act2 = { label: 'Close shift', off: false, go: startClose(cur.id) };
+            }
+            if (cur.state === 'closed') act = { label: 'Share as PDF', off: false, go: notDrawn };
+          }
+          const alertList = (
+            mgr
+              ? [
+                  {
+                    title: 'Musa Ibrahim is short ₦6,500',
+                    text: 'Pump 1. Decide this difference.',
+                    at: '2:04 pm',
+                    go: go('detail', { sel: 1, from: 'alerts' }),
+                  },
+                  {
+                    title: 'Pump 2 opened 12.5 L above its last meter',
+                    text: 'Halima Sani, nozzle 2A.',
+                    at: '2:16 pm',
+                    go: go('detail', { sel: 6, from: 'alerts' }),
+                  },
+                ]
+              : [
+                  {
+                    title: 'PMS stays at ₦950.00',
+                    text: 'No price change is planned today.',
+                    at: '12:00 pm',
+                    go: set({ read: true }),
+                  },
+                ]
+          ).map((a) => ({ ...a, cls: 'card tapcard' + (S.read ? '' : ' need') }));
+          const unread = S.read ? 0 : alertList.length;
+          const tab = (page, label, icon, count, more) => ({
+            label,
+            icon,
+            count: count || '',
+            cur: S.page === page ? 'page' : 'false',
+            go: go(page, more),
+          });
+          const nav = mgr
+            ? [
+                tab('home', 'Home', I.home),
+                tab('shifts', 'Shifts', I.list, waiting.filter((s) => s.state === 'mgr').length),
+                tab('reports', 'Reports', I.doc),
+                tab('alerts', 'Alerts', I.bell, unread),
+              ]
+            : [
+                tab('home', 'Home', I.home),
+                ...(own ? [tab('sell', 'Sell', I.pump)] : []),
+                tab('shifts', 'Shifts', I.list),
+                tab('alerts', 'Alerts', I.bell, unread),
+              ];
+          const T = {
+            shifts: ['Shifts', mgr ? 'Ikeja, today' : 'Yours, today'],
+            reports: ['Shift reports', 'Ikeja'],
+            alerts: ['Alerts', S.read ? 'All read' : unread + ' new'],
+            sell: ['Record a sale', own ? own.pump + ', your shift' : ''],
+            open: ['Open a shift', 'Ikeja'],
+            detail: [
+              mgr ? cur.who : cur.pump,
+              (mgr ? cur.pump + ', ' : '') + cur.opened + ' to ' + (cur.closed || 'now'),
+            ],
+            close: [
+              recount
+                ? 'Count the cash again'
+                : ['Closing meters', 'Count the cash', 'Check the figures'][S.step - 1],
+              cur.who + ', ' + cur.pump,
+            ],
+          };
+          T.sales = [
+            'Sales',
+            (mgr ? cur.who + ', ' : '') + cur.pump + ', ' + cur.opened + ' to now',
+          ];
+          const isSub = ['sell', 'open', 'detail', 'close', 'sales'].includes(S.page);
+          const key = (label, name, fn) => ({
+            label,
+            name: name || label,
+            go: fn,
+            style: label ? {} : { visibility: 'hidden' },
+          });
+          const press = (d) => () => {
+            const pin = S.pin + d;
+            if (pin.length < 4) return this.setState({ pin });
+            this.setState({ pin: '', ended: '', page: 'home' });
+            top();
+          };
+          const total = S.shifts,
+            dif = sum(total, (s) => s.diff || 0);
+          return {
+            isAtt: !mgr,
+            isMgr: mgr,
+            offline: S.offline,
+            asAtt: () => {
+              this.setState(this.fresh({ offline: S.offline }));
+              top();
+            },
+            asMgr: () => {
+              this.setState(this.fresh({ role: 'mgr', offline: S.offline }));
+              top();
+            },
+            reset: () => {
+              this.setState(this.fresh({ role: S.role }));
+              top();
+            },
+            flip: () =>
+              S.offline
+                ? this.say(S.wait ? 'Online again. Everything is uploaded.' : 'Online again.', {
+                    offline: false,
+                    wait: 0,
+                  })
+                : this.setState({ offline: true }),
+            home: S.page === 'home',
+            sell: S.page === 'sell',
+            shifts: S.page === 'shifts',
+            reports: S.page === 'reports',
+            alerts: S.page === 'alerts',
+            detail: S.page === 'detail',
+            closing,
+            opening: S.page === 'open',
+            locked: S.page === 'lock',
+            sub: isSub,
+            tabTitle: ['shifts', 'reports', 'alerts'].includes(S.page),
+            title: (T[S.page] || [''])[0],
+            subtitle: (T[S.page] || ['', ''])[1],
+            sales: S.page === 'sales',
+            back: () => {
+              if (S.page === 'sales') this.setState({ page: S.back || 'detail' });
+              else if (closing && S.step > (recount ? 2 : 1)) this.setState({ step: S.step - 1 });
+              else if (closing) this.setState({ page: 'detail' });
+              else
+                this.setState({
+                  page: S.page === 'detail' ? S.from || 'shifts' : 'home',
+                  saved: '',
+                });
+              top();
+            },
+            hello: 'Hello, ' + me.split(' ')[0],
+            lock: go('lock', { pin: '', ended: '' }),
+            notDrawn,
+            syncClass: 'sync' + (S.offline ? ' off' : ''),
+            syncState: S.offline ? 'Offline. Saved on this phone' : 'Online',
+            syncNote: S.offline
+              ? (S.wait === 1 ? '1 change' : S.wait + ' changes') + ' to upload'
+              : 'All uploaded at 4:38 pm',
+            syncAct: 'Sync now',
+            syncNow: () =>
+              this.say(
+                S.offline ? 'No connection. Your work uploads by itself later.' : 'Synced now.',
+              ),
+            hasNeeds: needs.length > 0,
+            noNeeds: mgr && !needs.length,
+            needs: needs.map((x, k) => ({ ...x, main: !k, small: !!k, btn: 'btn main1' })),
+            needCount: needs.length,
+            mineOpen: !mgr && !!own,
+            mineNone: !mgr && !own,
+            own: own
+              ? {
+                  pump:
+                    own.pump +
+                    ', nozzle' +
+                    (own.nozzles.length > 1 ? 's ' : ' ') +
+                    own.nozzles.map((x) => x.name).join(' and '),
+                  opened: own.opened,
+                  count: own.n + (own.n === 1 ? ' sale' : ' sales'),
+                  value: '₦' + n2(val(own)),
+                  see: go('sales', { sel: own.id, back: 'home', paid: '', sale: null }),
+                  close: startClose(own.id),
+                }
+              : {},
+            toSell: go('sell'),
+            toOpen: go('open'),
+            fig: {
+              value: '₦' + n0(sum(total, val)),
+              litres: n1(sum(total, (s) => sum(s.nozzles, (x) => x.l))) + ' L',
+              diff: words(dif),
+              diffClass: 'diff ' + tone(dif),
+              open: open.length,
+            },
+            openCards: open.map(card),
+            cards: list.map(card),
+            noCards: !list.length,
+            more: [
+              ...(mgr
+                ? [
+                    { label: 'Pumps', icon: I.pump, go: notDrawn },
+                    { label: 'Pump tests', icon: I.beaker, go: notDrawn },
+                  ]
+                : []),
+              { label: 'Settings', icon: I.cog, go: notDrawn },
+              {
+                label: 'Switch user',
+                icon: I.users,
+                go: () => {
+                  this.setState(
+                    this.fresh({ role: mgr ? 'att' : 'mgr', page: 'lock', offline: S.offline }),
+                  );
+                  top();
+                },
+              },
+            ],
+            tabsList: [
+              ['wait', 'Waiting ' + waiting.length],
+              ['open', 'Open ' + open.length],
+              ['closed', 'Closed ' + closed.length],
+            ].map(([k, label]) => ({ label, on: S.tab === k, go: set({ tab: k }) })),
+            d: {
+              diff: words(cur.diff, n2),
+              diffClass: 'diff ' + tone(cur.diff),
+              chip: CHIP[cur.state][1],
+              chipClass: 'chip ' + CHIP[cur.state][0],
+              say: say[cur.state],
+              mismatch: cur.id === 6 && mgr,
+              isOpen: cur.state === 'open',
+              counted: cur.state !== 'open',
+              decide: mgr && cur.state === 'mgr',
+              count: (cur.n || 0) + ' sales so far',
+              value: '₦' + n2(val(cur)),
+              hasSales: !!(cur.sales && cur.sales.length),
+              allLabel: 'See all ' + (cur.n || 0) + ' sales',
+              allSales: go('sales', { sel: cur.id, back: 'detail', paid: '', sale: null }),
+              sales: (cur.sales || [])
+                .filter((x) => !x.void)
+                .slice(0, 3)
+                .map((x) => ({
+                  nozzle: x.nozzle,
+                  litres: x.l.toLocaleString('en-NG', { maximumFractionDigits: 3 }) + ' L',
+                  method: x.method,
+                  at: x.at,
+                  amount: '₦' + n2(x.amount),
+                })),
+              nozzles: cur.nozzles.map((x) => ({
+                name: x.name + ', ' + x.p,
+                meter:
+                  n1(x.from) + (cur.state === 'open' ? ' at opening' : ' to ' + n1(x.from + x.l)),
+                litres: n1(x.l) + ' L',
+              })),
+            },
+            money,
+            comment: S.comment,
+            typeComment: (e) => this.setState({ comment: e.target.value }),
+            saved: S.saved,
+            sellNozzles: own
+              ? own.nozzles.map((x) => ({
+                  label: x.name,
+                  hint: x.p + ', ₦' + n2(PRICE[x.p]),
+                  on: x === sn,
+                  go: set({ nozzle: x.name }),
+                }))
+              : [],
+            byNaira: S.by === 'naira',
+            byLitres: S.by === 'litres',
+            setNaira: set({ by: 'naira', amount: '' }),
+            setLitres: set({ by: 'litres', amount: '' }),
+            amountLabel: S.by === 'naira' ? 'Amount in naira' : 'Litres',
+            amountHint: S.by === 'naira' ? '₦0' : '0 L',
+            amount: S.amount,
+            typeAmount: (e) => this.setState({ amount: e.target.value, saved: '' }),
+            equals: typed
+              ? S.by === 'naira'
+                ? '= ' + lit.toLocaleString('en-NG', { maximumFractionDigits: 3 }) + ' litres'
+                : '= ₦' + n2(naira)
+              : '',
+            badAmount: S.amount.trim() !== '' && !typed,
+            methods: [
+              ['Cash', I.cash],
+              ['Card', I.card],
+              ['Transfer', I.transfer],
+            ].map(([label, icon]) => ({
+              label,
+              icon,
+              on: S.method === label,
+              go: set({ method: label }),
+            })),
+            needRef: S.method === 'Card' || S.method === 'Transfer',
+            ref: S.ref,
+            typeRef: (e) => this.setState({ ref: e.target.value }),
+            steps: (recount ? [2, 3] : [1, 2, 3]).map((k) => ({ c: S.step >= k ? 'on' : '' })),
+            step1: S.step === 1,
+            step2: S.step === 2,
+            step3: S.step === 3,
+            closeNozzles: cur.nozzles.map((x) => ({
+              id: 'cm' + x.name,
+              label: 'Closing meter of ' + x.name,
+              from: n1(x.from),
+              value: typedM(x),
+              bad: bad(x),
+              type: (e) =>
+                this.setState({ meters: { ...this.state.meters, [x.name]: e.target.value } }),
+            })),
+            fillMeters: () =>
+              this.setState({
+                meters: Object.fromEntries(cur.nozzles.map((x) => [x.name, n1(x.from + x.l)])),
+              }),
+            byTotal: !S.byNotes,
+            byNotes: S.byNotes,
+            setTotal: set({ byNotes: false }),
+            setNotes: set({ byNotes: true }),
+            cash: S.cash,
+            typeCash: (e) => this.setState({ cash: e.target.value }),
+            counted: '₦' + n2(counted),
+            notes: NOTES.map((k) => ({
+              id: 'n' + k,
+              label: '₦' + n0(k),
+              value: S.notes[k] || '',
+              sum: '₦' + n0(k * (num(S.notes[k] || 0) || 0)),
+              type: (e) => this.setState({ notes: { ...this.state.notes, [k]: e.target.value } }),
+            })),
+            fillCash: () => {
+              const want = Math.max(0, Math.floor((expected - (recount ? 0 : 500)) / 100) * 100);
+              this.setState({
+                cash: n0(want),
+                notes: {
+                  1000: String(Math.floor(want / 1000)),
+                  500: String(Math.floor((want % 1000) / 500)),
+                  100: String((want % 500) / 100),
+                },
+              });
+            },
+            rv: {
+              diff: words(diff, n2),
+              diffClass: 'diff ' + tone(diff),
+              say:
+                {
+                  closed: 'The shift closes now.',
+                  mgr: 'The station manager must approve this difference.',
+                  own: 'An owner must approve this difference.',
+                }[band] || '',
+            },
+            people: ['Yusuf Bello', 'Kemi Adeyemi', 'Musa Ibrahim', 'Tunde Bakare'].map((p) => ({
+              label: p === me ? p + ' (you)' : p,
+              on: S.person === p,
+              go: set({ person: p }),
+            })),
+            openNozzles: ['1A', '1B', '2A', '2B', '3A', '4A', '4B'].map((k) => {
+              const busy = open.some((s) => s.nozzles.some((x) => x.name === k)),
+                out = k === '4B';
+              return {
+                label: k,
+                hint: busy ? 'In an open shift' : out ? 'Out of service' : fuelOf(k),
+                off: out || busy,
+                on: !!S.picks[k] && !busy,
+                go: () => {
+                  const { [k]: was, ...rest } = this.state.picks;
+                  this.setState({
+                    picks: was ? rest : { ...rest, [k]: { om: n1(last(k)), why: '' } },
+                  });
+                },
+              };
+            }),
+            picks: P.map((k) => ({
+              id: 'om' + k,
+              label: 'Opening meter of ' + k,
+              value: S.picks[k].om,
+              last: n1(last(k)),
+              type: (e) => setPick(k, { om: e.target.value }),
+              changed: moved(k),
+              ask: 'Why does ' + k + ' differ from its last reading?',
+              reasons: REASONS.map((label) => ({
+                label,
+                on: S.picks[k].why === label,
+                go: () => setPick(k, { why: label }),
+              })),
+            })),
+            sv,
+            cal: S.cal,
+            openCal: set({
+              cal: true,
+              month: dateOf(S.day).getUTCMonth() + (dateOf(S.day).getUTCFullYear() - 2026) * 12,
+            }),
+            closeCal: set({ cal: false }),
+            calBack: set({ month: S.month - 1 }),
+            calNext: set({ month: Math.min(11, S.month + 1) }),
+            calLast: S.month >= 11,
+            calNextStyle: S.month >= 11 ? { visibility: 'hidden' } : {},
+            calTitle: MO[((S.month % 12) + 12) % 12] + ' ' + (2026 + Math.floor(S.month / 12)),
+            weekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+            calDays: Array.from(
+              { length: new Date(Date.UTC(2026, S.month + 1, 0)).getUTCDate() },
+              (_, i) => {
+                const at = Date.UTC(2026, S.month, i + 1),
+                  ago = Math.round((TODAY - at) / 864e5),
+                  first = ((new Date(at).getUTCDay() + 6) % 7) + 1;
+                return {
+                  n: i + 1,
+                  name: longDay(ago),
+                  on: ago === S.day,
+                  today: ago === 0 ? 'date' : 'false',
+                  off: ago < 0,
+                  style: i ? {} : { gridColumnStart: first },
+                  go: () => {
+                    this.setState({ day: ago, cal: false });
+                    top();
+                  },
+                };
+              },
+            ),
+            isToday: S.day === 0,
+            isYest: S.day === 1,
+            isOlder: S.day > 1,
+            setToday: set({ day: 0 }),
+            setYest: set({ day: 1 }),
+            pickLabel:
+              S.day > 1
+                ? dateOf(S.day).getUTCDate() + ' ' + MO[dateOf(S.day).getUTCMonth()].slice(0, 3)
+                : 'Pick a day',
+            dayName: longDay(S.day),
+            noLink: S.offline && S.day > 1,
+            hasDay:
+              !(S.offline && S.day > 1) && (S.day === 0 || list.length > 0 || S.page !== 'reports'),
+            dayNote:
+              S.day === 0
+                ? open.length +
+                  (open.length === 1 ? ' shift of this day is' : ' shifts of this day are') +
+                  ' still open.'
+                : list.length + ' shifts, all closed.',
+            noDay: S.day > 0 && !list.length && !(S.offline && S.day > 1),
+            term: {
+              sales: '₦' + n2(recorded),
+              total: '₦' + n2(recorded + termDiff),
+              diff: words(termDiff),
+              cls: 'diff ' + tone(termDiff),
+              check: Math.abs(termDiff) > 500,
+              enter: S.day < 2,
+            },
+            alertList,
+            hasUnread: !S.read,
+            readAll: set({ read: true }),
+            lockTitle: S.ended ? 'Sign in' : 'Locked',
+            lockWho: me + (mgr ? ' (1002)' : ' (1014)'),
+            ended: S.ended,
+            pins: [0, 1, 2, 3].map((k) => ({ c: S.pin.length > k ? 'on' : '' })),
+            keys: [...'123456789']
+              .map((d) => key(d, '', press(d)))
+              .concat([
+                key('', 'Empty', () => {}),
+                key('0', '', press('0')),
+                key('⌫', 'Delete', () => this.setState({ pin: S.pin.slice(0, -1) })),
+              ]),
+            hasAct: !!act,
+            actStyle:
+              S.page === 'detail' && act2 && cur.state === 'mgr'
+                ? { display: 'grid', gridTemplateColumns: '1fr 1fr' }
+                : {},
+            actHint:
+              S.page === 'detail' && cur.state === 'mgr' && mgr && !typedText
+                ? 'Write a comment below the figures to decide.'
+                : '',
+            act: act || {},
+            act2: act2 || false,
+            hasTabs: !isSub && S.page !== 'lock',
+            nav,
+            toast: S.toast,
+          };
+        }
+      }
+      window.mockup = new Component({});
+      window.mockup.show();
+    </script>
+  </body>
+</html>

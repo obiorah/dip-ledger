@@ -38,7 +38,7 @@ Each step starts when the task before it is done, not on a date. If the plan run
 
 Steps 2 and 3 can run side by side. Only step 1 holds up others: no tank, delivery, mart or expense page starts before
 it is merged. If time is short, restyling the pages of section 8 is the part of step 2 that can wait. The station app has
-its own mockup and its own step, after step 2, and is not part of this pack.
+its own pack in `docs/design/station-redesign`, which starts after step 2.
 
 In part A, Home leaves out part B's cards completely. How customers paid then takes the full row, with its
 three methods side by side.
