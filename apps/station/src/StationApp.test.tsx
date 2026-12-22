@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Pressable, Text } from 'react-native';
+import { BackHandler, Pressable, Text } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { ApiError, type StaffSession, type StationApi } from './api';
 import { memoryDeviceStore } from './device-store';
@@ -170,6 +170,41 @@ describe('PLT-05 staff sign-in on the device', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Save PIN' }));
     expect(api.changePin).toHaveBeenCalledWith('token-1', '1357', '2468');
     expect(screen.getByText('Hello, Bisi')).toBeTruthy();
+  });
+});
+
+describe('NFR-16, PLT-07 the Android Back key', () => {
+  type Listener = Parameters<typeof BackHandler.addEventListener>[1];
+
+  /** Presses the Back key as Android would: true means the app took it and stays open. */
+  function backKey(listeners: Listener[]) {
+    return listeners.map((listener) => listener({} as Parameters<Listener>[0])).some(Boolean);
+  }
+
+  it('NFR-16 PLT-07 Back goes back a screen and never closes the app or ends the session', async () => {
+    const listeners: Listener[] = [];
+    const spy = jest
+      .spyOn(BackHandler, 'addEventListener')
+      .mockImplementation((_event, listener) => {
+        listeners.push(listener);
+        return { remove: () => listeners.splice(listeners.indexOf(listener), 1) };
+      });
+    const api = fakeApi();
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
+    );
+    await screen.findByText('Ikeja · Ade Petroleum');
+    expect(await act(async () => backKey(listeners))).toBe(true);
+    await signInAs('0003', '1357');
+    await fireEvent.press(screen.getByLabelText('Settings'));
+    expect(screen.queryByText('Hello, Bisi')).toBeNull();
+    expect(await act(async () => backKey(listeners))).toBe(true);
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
+    // On home there is nowhere further back: the app stays open and the person stays signed in.
+    expect(await act(async () => backKey(listeners))).toBe(true);
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
+    expect(api.signOut).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });
 

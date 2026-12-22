@@ -1,7 +1,7 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StyleSheet, Text, View } from 'react-native';
 import { t } from '../i18n';
-import { Button, colors, Screen, styles as ui } from '../ui';
+import { BackButton, Button, colors, Screen, styles as ui } from '../ui';
 import type { QrScanner } from './RegisterScreen';
 
 /** DEV-01: reads the registration QR code with the back camera. */
@@ -34,7 +34,7 @@ export const CameraScanner: QrScanner = ({ onScanned, onCancel }) => {
       />
       <View style={styles.footer}>
         <Text style={[ui.note, styles.hint]}>{t('scan.point')}</Text>
-        <Button title={t('common.cancel')} variant="secondary" onPress={onCancel} />
+        <BackButton title={t('common.cancel')} onPress={onCancel} />
       </View>
     </View>
   );

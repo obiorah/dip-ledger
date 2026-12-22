@@ -12,7 +12,17 @@ import { ApiError, messageFor } from '../api';
 import { t } from '../i18n';
 import { PinEntry } from '../pin-pad';
 import type { NozzleState, SaleState, ShiftState } from '../sync/shifts';
-import { Button, Choices, ErrorText, PrivateField, Field, Screen, colors, styles } from '../ui';
+import {
+  BackButton,
+  Button,
+  Choices,
+  colors,
+  ErrorText,
+  Field,
+  PrivateField,
+  Screen,
+  styles,
+} from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
 import { unitName } from './SellScreen';
 
@@ -185,7 +195,7 @@ export function SalesScreen({
           </View>
         );
       })}
-      <Button title={t('common.back')} variant="secondary" onPress={onBack} disabled={busy} />
+      <BackButton title={t('common.back')} onPress={onBack} disabled={busy} />
     </Screen>
   );
 }
