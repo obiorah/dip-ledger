@@ -28,6 +28,7 @@ import { readDeviceStatus } from './device-status';
 import { newId } from './ids';
 import { inboxItems, type NotificationRow } from './notifications';
 import { UploadBatch } from './upload-batch';
+import { COUNT_COLUMN_NAMES, WRITABLE } from './writable';
 import { renewUploadTarget } from './upload-target';
 import { inOrder } from './in-order';
 import {
@@ -323,19 +324,7 @@ const meter_resets = new Table({
 });
 
 /** SHF-10: a count of the cash. The money is text; what only the server needs is uploaded with it. */
-const COUNT_COLUMNS = {
-  shift_id: column.text,
-  cash_count: column.text,
-  card_kobo: column.text,
-  transfer_kobo: column.text,
-  expected_sales_kobo: column.text,
-  expected_cash_kobo: column.text,
-  declared_cash_kobo: column.text,
-  variance_kobo: column.text,
-  band: column.text,
-  declared_at: column.text,
-  created_by: column.text,
-};
+const COUNT_COLUMNS = Object.fromEntries(COUNT_COLUMN_NAMES.map((name) => [name, column.text]));
 /**
  * SHF-09: a closing. Written here with the count and `nozzles`; the server's copy (SHF-15) replaces that with
  * the columns below, and its figures are in shift_closing_segments.
@@ -490,41 +479,6 @@ export const schema = new Schema({
 });
 
 const CLOCK_ROW = 'clock';
-
-/** Tables the app may write, and their columns (checked by insertStatement). */
-const WRITABLE: Record<string, readonly string[]> = {
-  pump_service_events: ['pump_id', 'out_of_service', 'reason'],
-  shifts: ['attendant_id', 'mode', 'status', 'opened_at', 'nozzles'],
-  fuel_sales: [
-    'shift_id',
-    'nozzle_id',
-    'product_id',
-    'entered_as',
-    'quantity_milli',
-    'unit_price_kobo',
-    'amount_kobo',
-    'method',
-    'reference',
-    'sold_at',
-  ],
-  fuel_sale_voids: ['sale_id', 'reason', 'note', 'approved_by', 'voided_at'],
-  shift_price_readings: ['shift_id', 'nozzle_id', 'effective_at', 'meter', 'read_at'],
-  pump_tests: [
-    'shift_id',
-    'nozzle_id',
-    'dispensed_milli',
-    'returned_milli',
-    'witness_staff_number',
-    'reverses_id',
-    'reason',
-    'tested_at',
-  ],
-  shift_closings: [...Object.keys(COUNT_COLUMNS), 'nozzles'],
-  shift_declarations: Object.keys(COUNT_COLUMNS),
-  shift_decisions: ['shift_id', 'declaration_id', 'decision', 'comment'],
-  terminal_totals: ['shift_id', 'trading_day', 'label', 'total_kobo', 'entered_at'],
-  notification_reads: ['notification_id'],
-};
 
 const batchSize = new UploadBatch();
 
@@ -769,7 +723,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       'SELECT shift_id, nozzle_id, effective_at, meter, read_at FROM shift_price_readings',
     );
     const tests = await db.getAll<PumpTestRow>(
-      `SELECT id, shift_id, nozzle_id, dispensed_milli, returned_milli, witness, reverses_id, tested_at
+      `SELECT id, shift_id, nozzle_id, dispensed_milli, returned_milli, witness, witness_staff_number,
+              reverses_id, tested_at
          FROM pump_tests`,
     );
     const resets = await db.getAll<ResetRow>(

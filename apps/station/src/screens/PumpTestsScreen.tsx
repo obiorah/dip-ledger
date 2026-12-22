@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { formatQuantity, parseQuantity } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { NozzleState, PumpTestState, ShiftState } from '../sync/shifts';
-import { Button, Choices, ErrorText, Field, PrivateField, Screen, styles } from '../ui';
+import { BackButton, Button, Choices, ErrorText, Field, PrivateField, Screen, styles } from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
 import { unitName } from './SellScreen';
 
@@ -214,7 +214,7 @@ export function PumpTestsScreen({
           </View>
         );
       })}
-      <Button title={t('common.back')} variant="secondary" disabled={busy} onPress={onBack} />
+      <BackButton title={t('common.back')} disabled={busy} onPress={onBack} />
     </Screen>
   );
 }

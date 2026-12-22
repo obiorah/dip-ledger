@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { t } from '../i18n';
 import type { PumpState } from '../sync/local-sync';
-import { Button, ErrorText, Field, Screen, colors, styles } from '../ui';
+import { BackButton, Button, colors, ErrorText, Field, Screen, styles } from '../ui';
 
 /**
  * SET-06, SET-S4: a station manager takes a pump out of service with a reason, or puts it back. Saved
@@ -101,7 +101,7 @@ export function PumpsScreen({
           )}
         </View>
       ))}
-      <Button title={t('common.back')} variant="secondary" onPress={onBack} />
+      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }

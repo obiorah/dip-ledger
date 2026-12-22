@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet, type TextStyle, type ViewStyle } from 'react-native';
 import { color, contrastRatio, touchTarget } from '@dip-ledger/ui';
 import { FACES } from './type';
-import { Button, colors, Field, FigureRow, type ButtonVariant } from './ui';
+import { BackButton, Button, colors, Field, FigureRow, pressBack, type ButtonVariant } from './ui';
 
 /** A style as one object: `flatten` may give undefined for an empty style. */
 const flat = <T,>(style: unknown) => (StyleSheet.flatten(style as never) ?? {}) as T;
@@ -87,5 +87,27 @@ describe('NFR-16 station theme', () => {
     const figure = flat<TextStyle>(screen.getByText('₦85,650.00').props.style);
     expect(figure.fontFamily).toBe(FACES.figures500);
     expect(figure.textAlign).toBe('right');
+  });
+});
+
+describe('NFR-16 the Android Back key', () => {
+  it('NFR-16 the Back key does what the Back button on the screen does', async () => {
+    const back = jest.fn();
+    await render(<BackButton title="Back" onPress={back} />);
+    expect(pressBack()).toBe(true);
+    expect(back).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    expect(back).toHaveBeenCalledTimes(2);
+  });
+
+  it('NFR-16 the Back key does nothing while Back is disabled, or once the screen has gone', async () => {
+    const back = jest.fn();
+    const view = await render(<BackButton title="Back" onPress={back} disabled />);
+    expect(pressBack()).toBe(false);
+    await view.rerender(<BackButton title="Back" onPress={back} />);
+    expect(pressBack()).toBe(true);
+    await view.unmount();
+    expect(pressBack()).toBe(false);
+    expect(back).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,0 +1,62 @@
+// The tables the station app may write, and their columns. The on-device outbox (powersync.ts) and the
+// in-memory one the tests use (local-sync.ts) both refuse anything else, so a screen that writes a
+// column the server sets (such as a pump test's witness, SHF-08) fails in tests, not on the phone.
+
+/** SHF-10: the columns of a count of the cash, written with a closing or a declaration. */
+export const COUNT_COLUMN_NAMES = [
+  'shift_id',
+  'cash_count',
+  'card_kobo',
+  'transfer_kobo',
+  'expected_sales_kobo',
+  'expected_cash_kobo',
+  'declared_cash_kobo',
+  'variance_kobo',
+  'band',
+  'declared_at',
+  'created_by',
+] as const;
+
+/** Tables the app may write, and their columns (checked by insertStatement). */
+export const WRITABLE: Readonly<Record<string, readonly string[]>> = {
+  pump_service_events: ['pump_id', 'out_of_service', 'reason'],
+  shifts: ['attendant_id', 'mode', 'status', 'opened_at', 'nozzles'],
+  fuel_sales: [
+    'shift_id',
+    'nozzle_id',
+    'product_id',
+    'entered_as',
+    'quantity_milli',
+    'unit_price_kobo',
+    'amount_kobo',
+    'method',
+    'reference',
+    'sold_at',
+  ],
+  fuel_sale_voids: ['sale_id', 'reason', 'note', 'approved_by', 'voided_at'],
+  shift_price_readings: ['shift_id', 'nozzle_id', 'effective_at', 'meter', 'read_at'],
+  pump_tests: [
+    'shift_id',
+    'nozzle_id',
+    'dispensed_milli',
+    'returned_milli',
+    'witness_staff_number',
+    'reverses_id',
+    'reason',
+    'tested_at',
+  ],
+  shift_closings: [...COUNT_COLUMN_NAMES, 'nozzles'],
+  shift_declarations: COUNT_COLUMN_NAMES,
+  shift_decisions: ['shift_id', 'declaration_id', 'decision', 'comment'],
+  terminal_totals: ['shift_id', 'trading_day', 'label', 'total_kobo', 'entered_at'],
+  notification_reads: ['notification_id'],
+};
+
+/** Throws as the on-device outbox does when a write names a table or column it may not write. */
+export function checkWritable(table: string, values: Readonly<Record<string, unknown>>): void {
+  const columns = WRITABLE[table];
+  if (!columns) throw new Error(`${table} is not a local table`);
+  for (const name of Object.keys(values)) {
+    if (!columns.includes(name)) throw new Error(`${table} has no column ${name}`);
+  }
+}

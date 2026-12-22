@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -195,6 +195,44 @@ export function Button({
       )}
     </Pressable>
   );
+}
+
+/**
+ * Android's Back key does what the Back (or Cancel) button on the screen does. Each enabled one that
+ * shows adds its action here; the key runs the newest. While it is disabled (saving) the key does
+ * nothing, and with none showing (home, sign-in) it does nothing either, so it never closes the app
+ * and loses the session or what was half entered.
+ */
+const backActions: Array<{ current: () => void }> = [];
+
+/** Runs what the Back key should do now. Answers whether a screen took it. */
+export function pressBack(): boolean {
+  const top = backActions[backActions.length - 1];
+  top?.current();
+  return top !== undefined;
+}
+
+export function BackButton({
+  title,
+  onPress,
+  disabled = false,
+}: {
+  title: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  const action = useRef(onPress);
+  action.current = onPress;
+  useEffect(() => {
+    if (disabled) return undefined;
+    const entry = { current: () => action.current() };
+    backActions.push(entry);
+    return () => {
+      const at = backActions.indexOf(entry);
+      if (at >= 0) backActions.splice(at, 1);
+    };
+  }, [disabled]);
+  return <Button title={title} variant="secondary" onPress={onPress} disabled={disabled} />;
 }
 
 /** A choice among a few, such as a nozzle or a payment method. Tall enough for a thumb (48 dp and up). */

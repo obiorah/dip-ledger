@@ -8,7 +8,7 @@ import {
 import { meterReadingToMl } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { AttendantState, NozzleState, ShiftState } from '../sync/shifts';
-import { Button, Choices, ErrorText, Field, Screen, styles } from '../ui';
+import { BackButton, Button, Choices, ErrorText, Field, Screen, styles } from '../ui';
 
 interface Entry {
   /** The reading shown when the nozzle was picked; what was typed is compared with this one. */
@@ -171,7 +171,7 @@ export function OpenShiftScreen({
       ))}
       <ErrorText>{error}</ErrorText>
       <Button title={t('open.confirm')} busy={busy} disabled={!ready} onPress={() => void open()} />
-      <Button title={t('common.back')} variant="secondary" onPress={onBack} disabled={busy} />
+      <BackButton title={t('common.back')} onPress={onBack} disabled={busy} />
     </Screen>
   );
 }

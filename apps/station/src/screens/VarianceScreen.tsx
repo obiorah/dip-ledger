@@ -4,7 +4,7 @@ import type { VarianceDecisionInput } from '@dip-ledger/contracts';
 import { formatQuantity } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { hasLateReading, testedMilli, type ShiftState, type varianceStep } from '../sync/shifts';
-import { Button, ErrorText, Field, Screen, styles } from '../ui';
+import { BackButton, Button, ErrorText, Field, Screen, styles } from '../ui';
 import { CashFigures } from './CashFigures';
 import { unitName } from './SellScreen';
 
@@ -96,7 +96,7 @@ export function VarianceScreen({
           {t(step === 'owner' ? 'variance.owner' : 'variance.someoneElse')}
         </Text>
       )}
-      <Button title={t('common.back')} variant="secondary" disabled={busy} onPress={onBack} />
+      <BackButton title={t('common.back')} disabled={busy} onPress={onBack} />
     </Screen>
   );
 }

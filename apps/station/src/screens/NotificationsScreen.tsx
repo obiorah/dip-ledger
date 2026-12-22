@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { t } from '../i18n';
 import type { InboxItem } from '../sync/notifications';
-import { Button, Screen, styles } from '../ui';
+import { BackButton, Button, Screen, styles } from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
 
 /** Where a notification leads. */
@@ -87,7 +87,7 @@ export function NotificationsScreen({
           </View>
         );
       })}
-      <Button title={t('common.back')} variant="secondary" onPress={onBack} />
+      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }
