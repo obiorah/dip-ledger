@@ -52,6 +52,25 @@ export const WRITABLE: Readonly<Record<string, readonly string[]>> = {
   notification_reads: ['notification_id'],
 };
 
+/**
+ * SHF-08 and the rest: columns the device writes only to show its own record until the server's row syncs
+ * down. The server never takes them from an upload (its contracts leave them out) and sets its own: the
+ * status, the times, the variance and band it works out, who made it. Every other column a table here
+ * sends must be one the server's contract takes (writable.test.ts), so a field only the server may set
+ * can't be written by mistake again.
+ */
+export const SHOWN_UNTIL_SYNCED: Readonly<Record<string, readonly string[]>> = {
+  shifts: ['status', 'opened_at'],
+  fuel_sales: ['product_id', 'sold_at'],
+  fuel_sale_voids: ['voided_at'],
+  shift_price_readings: ['read_at'],
+  pump_tests: ['tested_at'],
+  shift_closings: ['expected_sales_kobo', 'variance_kobo', 'band', 'declared_at', 'created_by'],
+  shift_declarations: ['expected_sales_kobo', 'variance_kobo', 'band', 'declared_at', 'created_by'],
+  shift_decisions: ['shift_id'],
+  terminal_totals: ['entered_at'],
+};
+
 /** Throws as the on-device outbox does when a write names a table or column it may not write. */
 export function checkWritable(table: string, values: Readonly<Record<string, unknown>>): void {
   const columns = WRITABLE[table];
