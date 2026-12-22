@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "jest",
+    "eas-build-post-install": "pnpm --filter @dip-ledger/ui build",
     "soak": "node --env-file-if-exists=../../.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON soak/soak.mjs"
   },
   "dependencies": {

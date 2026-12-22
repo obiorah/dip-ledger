@@ -1,3 +1,4 @@
+import { color } from '@dip-ledger/ui';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 // Expo runs this file in Node, but the rest of the app has no Node types, and should not get them.
@@ -5,6 +6,24 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 const { existsSync } = require('node:fs') as { existsSync: (path: string) => boolean };
 
 const LOCAL_FILE = './google-services.json';
+
+type Plugins = NonNullable<ExpoConfig['plugins']>;
+
+/** NFR-16: the colours Android draws outside the app, taken from the tokens rather than copied into app.json. */
+const PLUGIN_COLOURS: Record<string, Record<string, string>> = {
+  'expo-splash-screen': { backgroundColor: color.ink },
+  'expo-notifications': { color: color.ink },
+};
+
+function withColours(plugins: Plugins = []): Plugins {
+  return plugins.map((plugin) => {
+    const name = typeof plugin === 'string' ? plugin : plugin[0];
+    const colours = name ? PLUGIN_COLOURS[name] : undefined;
+    if (!name || !colours) return plugin;
+    const options = typeof plugin === 'string' ? undefined : (plugin[1] as object | undefined);
+    return [name, { ...options, ...colours }];
+  });
+}
 
 // Adds Firebase's Android config, which push messages need (NOT-01) and which is never in the repo. EAS cloud
 // builds get it from the secret file GOOGLE_SERVICES_JSON; builds on this machine use the gitignored copy next
@@ -15,6 +34,11 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     (existsSync(`${projectRoot}/${LOCAL_FILE}`) ? LOCAL_FILE : undefined);
   return {
     ...(config as ExpoConfig),
-    android: { ...config.android, ...(googleServicesFile ? { googleServicesFile } : {}) },
+    plugins: withColours(config.plugins),
+    android: {
+      ...config.android,
+      adaptiveIcon: { ...config.android?.adaptiveIcon, backgroundColor: color.ink },
+      ...(googleServicesFile ? { googleServicesFile } : {}),
+    },
   };
 };
