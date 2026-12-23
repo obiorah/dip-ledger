@@ -19,6 +19,8 @@ export interface StaffSession {
   /** DEV-07: empty while signed in offline, until the server has confirmed the sign-in. */
   token: string;
   expiresAt: string;
+  /** DEV-07: the server's time at the sign-in. Missing from an older server, and offline. */
+  serverTime?: string;
   /** DEV-03: named as the creator of what this person records on the device. */
   userId: string;
   staffNumber: string;

@@ -187,6 +187,16 @@ describe('PLT-05 staff number and PIN on a registered device', () => {
     expect((await client(baseUrl, { bearer: next.token }).get('/me')).status).toBe(200);
   });
 
+  it('DEV-07 a sign-in tells the device the server time, 12 hours before the session ends', async () => {
+    const world = await createWorld(adminUrl, { label: 'pin-server-time' });
+    const before = Date.now();
+    const session = await (await deviceSignIn(baseUrl, world, world.attendant)).json();
+    const serverTime = Date.parse(session.serverTime);
+    expect(serverTime).toBeGreaterThanOrEqual(before - 1_000);
+    expect(serverTime).toBeLessThanOrEqual(Date.now() + 1_000);
+    expect(Date.parse(session.expiresAt) - serverTime).toBe(12 * 60 * 60 * 1000);
+  });
+
   it('PLT-05 web sessions still refresh as they are used', async () => {
     const world = await createWorld(adminUrl, { label: 'pin-web-refresh' });
     const manager = await signIn(baseUrl, world.manager.email, world.tenantId);

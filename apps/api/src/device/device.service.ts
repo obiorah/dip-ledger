@@ -48,6 +48,8 @@ export interface DeviceCredential {
 export interface DeviceSession {
   token: string;
   expiresAt: string;
+  /** DEV-07: when the server made the session, so the device can reset when it last saw the time. */
+  serverTime: string;
   /** DEV-03: the device names this user as the creator of what they record offline. */
   userId: string;
   staffNumber: string;
@@ -263,9 +265,10 @@ export class DeviceService {
   async createSession(
     tx: TenantTx,
     input: { userId: string; tenantId: string; deviceId: string; userAgent?: string },
-  ): Promise<{ token: string; expiresAt: string }> {
+  ): Promise<{ token: string; expiresAt: string; serverTime: string }> {
     const token = randomToken();
-    const expiresAt = new Date(Date.now() + DEVICE_SESSION_MS);
+    const serverTime = new Date();
+    const expiresAt = new Date(serverTime.getTime() + DEVICE_SESSION_MS);
     await tx.insert(sessions).values({
       id: randomUUID(),
       token,
@@ -275,7 +278,7 @@ export class DeviceService {
       deviceId: input.deviceId,
       userAgent: input.userAgent ?? null,
     });
-    return { token, expiresAt: expiresAt.toISOString() };
+    return { token, expiresAt: expiresAt.toISOString(), serverTime: serverTime.toISOString() };
   }
 
   /** PLT-06: the staff member chooses a new PIN, required after a manager's reset. */
