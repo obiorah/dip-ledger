@@ -1,12 +1,13 @@
 # Prompt: web app redesign, part A
 
-Paste everything below the line into Claude Code after the station fixes from the demo are merged.
+Paste everything below the line into Claude Code after the two station code fixes from the demo are merged.
 
 ---
 
 Redesign the web back office (`apps/web`) to match an approved mockup. This is part A of the pack described below.
-The P1.3 demo was accepted on 23 Dec 2026. Do not start while the station fixes that followed it are still open, or during a merge
-freeze: say so and stop.
+The 30 Dec merge freeze is lifted: the P1.3 demo was accepted on 23 Dec 2026. Do not start until the two code fixes that followed the
+demo are merged (DEV-07 last seen, and Back from an alert in the station app): if either is still open, say so and stop. The DEV-06 upload
+item is an ADR only, so do not wait for its review.
 
 **1. Get the pack.** From an up-to-date `main`, on a new branch `feat/web-redesign-fonts-tokens`:
 
