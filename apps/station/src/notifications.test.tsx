@@ -5,6 +5,7 @@ import type { StaffSession, StationApi } from './api';
 import { memoryDeviceStore } from './device-store';
 import { memoryStaffVault } from './staff-vault';
 import { StationApp } from './StationApp';
+import { pressBack } from './ui';
 import { memoryLocalSync } from './sync/local-sync';
 import { inboxItems, type NotificationRow } from './sync/notifications';
 import type { ShiftState } from './sync/shifts';
@@ -265,6 +266,29 @@ describe('NOT-01 push messages on the phone', () => {
     await push.tap(uuid(61));
     expect(screen.getByText('Short by ₦5,000.00.')).toBeTruthy();
     expect(local.saved).toMatchObject([{ values: { notification_id: uuid(61) } }]);
+  });
+
+  it('NOT-01 NFR-16 Back from a screen a tapped alert opened goes home, by the button or the Back key', async () => {
+    const push = phonePush();
+    await signedIn(MANAGER, [row(61)], push);
+    await push.tap(uuid(61));
+    expect(screen.getByText('Short by ₦5,000.00.')).toBeTruthy();
+    await press('Back');
+    expect(await screen.findByText('Hello, Tunde')).toBeTruthy();
+
+    await push.tap(uuid(61));
+    expect(screen.getByText('Short by ₦5,000.00.')).toBeTruthy();
+    expect(await act(async () => pressBack())).toBe(true);
+    expect(await screen.findByText('Hello, Tunde')).toBeTruthy();
+  });
+
+  it('NOT-01 opened from the alerts list, Back from the variance still goes to the shifts', async () => {
+    await signedIn(MANAGER, [row(61)]);
+    await press('Alerts (1 new)');
+    await press('Decide this variance');
+    await press('Back');
+    expect(screen.queryByText('Hello, Tunde')).toBeNull();
+    expect(screen.queryByText('Short by ₦5,000.00.')).toBeNull();
   });
 
   it('NOT-01 tapped before signing in, it opens only after the PIN', async () => {
