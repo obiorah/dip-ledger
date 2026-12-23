@@ -21,7 +21,7 @@ in a browser at phone width, click through both roles, online and offline, and l
 `measurements.json` and the mockup's `<style>` block, not by eye. Then read the PRD text of SHF-01 to SHF-17, BR-SHF-01 to 13, ROLE-03, DEV-03,
 DEV-06, DEV-07, DEV-11, NFR-01, NFR-03, NFR-16, NFR-17 and NFR-25.
 
-**3. Compare with the code.** The pack was written against `main` at `439bdad`. List what has changed since then in `apps/station`, the shifts
+**3. Compare with the code.** The pack was written against `main` at `439bdad`, before the station fixes that followed the P1.3 demo. List what has changed since then in `apps/station`, the shifts
 module and `packages/ui`, and adapt. Tanks, deliveries, mart and expenses may have added screens: give them the same shared parts. The PRD wins
 where it differs from the pack.
 

@@ -1,11 +1,12 @@
 # Prompt: web app redesign, part A
 
-Paste everything below the line into Claude Code once the fuel shifts demo (P1.3) is accepted.
+Paste everything below the line into Claude Code after the station fixes from the demo are merged.
 
 ---
 
 Redesign the web back office (`apps/web`) to match an approved mockup. This is part A of the pack described below.
-Do not start if the P1.3 demo has not been accepted or the merge freeze is still on: say so and stop.
+The P1.3 demo was accepted on 23 Dec 2026. Do not start while the station fixes that followed it are still open, or during a merge
+freeze: say so and stop.
 
 **1. Get the pack.** From an up-to-date `main`, on a new branch `feat/web-redesign-fonts-tokens`:
 
@@ -19,15 +20,17 @@ Commit that folder in your first PR.
 **2. Study it before writing code.** Read `docs/design/web-redesign/README.md` in full. Open
 `docs/design/web-redesign/mockup/index.html` in a browser, click through both roles, and look at every image in `screens/`.
 Read the `<style>` block of the mockup and `measurements.json`: take values from them, not from memory or by eye.
-Then read the PRD text of SHF-11, SHF-12, SHF-14, SHF-15, BR-SHF-07 to 09, ROLE-03, ROLE-06, RPT-01, RPT-14, NOT-07, NFR-18 and NFR-25.
+Then read the PRD text of SHF-11, SHF-12, SHF-14, SHF-15, BR-SHF-07 to 09, ROLE-03, ROLE-06, RPT-01, RPT-14, NOT-01, NOT-02, NOT-07, NFR-18 and NFR-25.
 
-**3. Compare with the code.** The pack was written against `main` at `439bdad`. List what has changed since then in `apps/web`,
+**3. Compare with the code.** The pack was checked against `main` at `c2f0d3d`. List what has changed since then in `apps/web`,
 the shifts and notifications modules and `packages/ui`, and adapt. The PRD wins where it differs from the pack.
 
 **4. Fix the fonts first.** Section 3 of the README. Show the cause and the proof.
 
 **5. Build part A only,** in the PR order of section 12. Leave part B (Stations today, Sales by day, Which station is
-short, the comparison with last week) until shifts, tanks, mart and expenses all record real figures. Leave out everything in section 1. Do not change the
+short, the comparison with last week) until shifts, tanks, mart and expenses all record real figures. Leave out everything in section 1.
+One thing the product owner asked for by name: "How to tell me" leaves the Notifications page and becomes a section of a new Settings page,
+with a Settings link in the menu for everyone (README, sections 6 and 7). Do not change the
 station app, business rules or existing permissions. Add no UI or chart library.
 
 **6. Prove it matches.** For each UI PR, take screenshots of the running app at 1440, 1200, 768, 390 and 360 px, put them beside

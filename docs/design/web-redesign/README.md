@@ -1,7 +1,8 @@
 # Web app redesign: build pack
 
-Look approved by the product owner on 22 Dec 2026. Build starts when the fuel shifts demo (P1.3) is accepted. This folder is
-the reference for `apps/web`. Nothing in it is imported by the app.
+Look approved by the product owner on 22 Dec 2026. The fuel shifts demo (P1.3) was accepted on 23 Dec 2026, so step 1 can
+start. On accepting it, the product owner asked for one change, included here: "How to tell me" moves from the Notifications page to a
+new Settings page with its own link in the menu. This folder is the reference for `apps/web`. Nothing in it is imported by the app.
 
 | File                | Use it for                                                                                              |
 | ------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -11,7 +12,7 @@ the reference for `apps/web`. Nothing in it is imported by the app.
 | This file           | What the mockup cannot say: rules, data, states, build order and checks.                                |
 
 Open a screen directly by adding one of these to the mockup's address: `#manager`, `#owner`, `#shifts`,
-`#owner-shifts`, `#approve`, `#mismatch`, `#bell`, `#menu`.
+`#owner-shifts`, `#approve`, `#mismatch`, `#bell`, `#menu`, `#notifications`, `#settings`.
 
 **When sources differ:** `docs/PRD.md` wins on behaviour, this file on what is shown, the mockup on look.
 Copy the CSS values from the mockup's `<style>` block. Do not copy its script: it is a small template
@@ -29,12 +30,12 @@ runner with sample data. People, stations and amounts in it are invented.
 
 Each step starts when the task before it is done, not on a date. If the plan runs early or late, the order stays the same.
 
-| Step                        | Starts when                                              | What                                                                                                                                                        | Done when                                    |
-| --------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| 1. Foundation               | The product owner accepts the fuel shifts demo (P1.3)    | Fonts, tokens, shell and menu, shared components                                                                                                            | The first three PRs of section 12 are merged |
-| 2. Web pages (part A)       | Step 1 is done                                           | Shifts and its panel, notifications panel, all other pages in the new style, and Home with: Needs you, the four figures, How customers paid, Today's shifts | Section 13's checks pass for part A          |
-| 3. New modules              | Each module's own sprint, after step 1                   | Tanks and deliveries, mart, expenses: pages built from the shared components, with their menu item and Home card                                            | That sprint's acceptance criteria            |
-| 4. Owner dashboard (part B) | Shifts, tanks, mart and expenses all record real figures | The rest of Home, with RPT-01: Stations today, Sales by day, Which station is short this week, and the "against last Tuesday" comparison                    | Section 13's checks pass for part B          |
+| Step                        | Starts when                                               | What                                                                                                                                                                 | Done when                                    |
+| --------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 1. Foundation               | The fuel shifts demo (P1.3) is accepted: done 23 Dec 2026 | Fonts, tokens, shell and menu with the Settings page, shared components                                                                                              | The first three PRs of section 12 are merged |
+| 2. Web pages (part A)       | Step 1 is done                                            | Shifts and its panel, notifications panel and page, all other pages in the new style, and Home with: Needs you, the four figures, How customers paid, Today's shifts | Section 13's checks pass for part A          |
+| 3. New modules              | Each module's own sprint, after step 1                    | Tanks and deliveries, mart, expenses: pages built from the shared components, with their menu item and Home card                                                     | That sprint's acceptance criteria            |
+| 4. Owner dashboard (part B) | Shifts, tanks, mart and expenses all record real figures  | The rest of Home, with RPT-01: Stations today, Sales by day, Which station is short this week, and the "against last Tuesday" comparison                             | Section 13's checks pass for part B          |
 
 Steps 2 and 3 can run side by side. Only step 1 holds up others: no tank, delivery, mart or expense page starts before
 it is merged. If time is short, restyling the pages of section 8 is the part of step 2 that can wait. The station app has
@@ -104,7 +105,9 @@ Products, Prices. People: Staff, Devices. Records: Shift reports, Audit log.
   for you or for someone else, at stations you can see. No count shows at zero.
 - The box under the logo shows the business name and the station, or "All 4 stations". With several businesses
   it is the existing business switcher (PLT-08).
-- The foot shows the user's name, role and Sign out.
+- The foot shows **Settings**, then the user's name, role and Sign out. Settings is there for everyone who is signed in,
+  whatever their role: it is not in `PAGES`, which asks for a permission. It has `aria-current` like any other item.
+- Settings must be reachable in the phone drawer too, which scrolls when it is taller than the screen.
 - Icons: 19 px, 1.8 px line, `currentColor`. Take the paths from the mockup or an equal line set already in the repo.
 
 **Page head**: title, a line under it with the trading day and time in Lagos, and the Notifications button with
@@ -193,11 +196,35 @@ Not counted yet: write "Not counted yet" in the difference column, never ₦0.00
 ### Notifications panel
 
 "Needs you" (the same items as Home), then "For information" (latest read and unread others, at most ten), then
-"All notifications and settings", which opens the existing page. Opening the panel does not mark anything read.
+two buttons: "All notifications" (`/notifications`) and "How to tell me" (`/settings#how-to-tell-me`). Opening the panel does
+not mark anything read.
+
+### Notifications page
+
+The inbox only: today's `InboxList` in one card, with "Mark all as read", "Open" and "Mark as read" as they work now. The mockup draws the rows without the
+last two; keep them. Under the card, one line says whether push messages are on in this browser, with the link "Choose how you are told in
+Settings". Say nothing about push when its state is `unavailable` or not known yet, but keep the link. When it is `blocked`,
+say that this browser blocks them. Emails and push messages keep opening `/notifications`.
+
+### Settings
+
+A new page, `/settings`, for every signed-in person. For now it has one card:
+
+- **How to tell me** (`id="how-to-tell-me"`): the push row and the choices table, moved here from the Notifications page. Move
+  `PushSwitch`, `PreferenceTable` and `choicesFor`; do not copy them. Nothing stays behind on the Notifications page except the line above.
+- They are the person's own choices, so the page needs no permission. `choicesFor` still limits the rows to what the person can be told about.
+- The push row has the four states of today's `PushSwitch`: off (main button "Turn on here"), on (quiet button "Turn off here"),
+  blocked (the sentence that explains it, no button), and unavailable (no row).
+- Boxes that cannot be turned off (NOT-02) are disabled, ticked and marked "Always on". A change saves at once, as now. If
+  saving fails, the box returns to its real value and the reason shows.
+- Phones: each notification type is a block with three rows, each 44 px high.
+- No API, rule or database change is needed. Business settings are not on this page yet: the cash difference limits stay on Shifts, and a
+  station's settings stay on its Stations page. When a later sprint adds business settings (such as PLT-14), they become
+  further cards here, shown only to people with the permission and checked on the server.
 
 ## 8. Pages not drawn
 
-Staff, Devices, Stations, Products, Prices, Shift reports, Needs attention, Audit log, Notifications, and sign-in and
+Staff, Devices, Stations, Products, Prices, Shift reports, Needs attention, Audit log, and sign-in and
 business choice keep their content and behaviour. Give each: the shell and page head; one card for each table or form;
 the shared table, stacked into rows at 1130 px and below; shared fields, buttons and chips; and the empty, loading and
 error states. Long forms are one column, at most 640 px wide. The sign-in screen has no menu.
@@ -233,9 +260,9 @@ a day's totals or sales by day. Add one read-only overview (suggested `GET /over
 
 ## 12. Build order
 
-Small PRs, each green and merged before the next: (1) fonts and tokens, (2) shell and menu, (3) shared card, table, chip,
+Small PRs, each green and merged before the next: (1) fonts and tokens, (2) shell and menu, with the Settings page ("How to tell me" moves here in this PR, so the menu link never leads nowhere), (3) shared card, table, chip,
 switch, panel, message and state components, (4) overview endpoint, (5) Shifts and the panel, (6) Home part A and the
-notifications panel, (7) the remaining pages. Finish 1 to 3 before any tank page is built, whatever the date.
+notifications panel, (7) the Notifications page, (8) the remaining pages. Finish 1 to 3 before any tank page is built, whatever the date.
 
 ## 13. Acceptance checks
 
@@ -245,9 +272,11 @@ notifications panel, (7) the remaining pages. Finish 1 to 3 before any tank page
 - [ ] Computed styles of the main parts match `measurements.json` (font, weight, size, colour, radius, padding).
 - [ ] No sideways scroll at 360 px on every page, signed in as owner, station manager and accountant.
 - [ ] Keyboard only: menu, panel, switches, chart and decision all work, with visible focus and focus returned on close.
+- [ ] Settings: the link shows for every role, also one with no other menu item, on desktop and in the phone drawer. "How to tell me" is gone from the
+      Notifications page, and turning push on or off and each choice still works (NOT-02, NOT-07).
 - [ ] Permission tests: each role sees only its menu items, cards and stations. The server refuses the rest.
 - [ ] Existing tests still pass. An expectation changes only for wording or time format, and the report lists each one.
-- [ ] New tests start with their requirement ID (SHF-11, SHF-12, SHF-15, RPT-01, RPT-14, NFR-18, NFR-25).
+- [ ] New tests start with their requirement ID (SHF-11, SHF-12, SHF-15, NOT-01, NOT-02, NOT-07, RPT-01, RPT-14, NFR-18, NFR-25).
 
 ## 14. Questions the PRD does not answer
 

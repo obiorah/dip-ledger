@@ -590,6 +590,119 @@
       "padding": "0px 12px"
     }
   ],
+  "desktop 1440: settings": [
+    {
+      "label": "card",
+      "size": "860x610",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "14px",
+      "padding": "20px"
+    },
+    {
+      "label": "push row",
+      "size": "818x72",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#f6f4ee",
+      "border": "none",
+      "radius": "12px",
+      "padding": "14px 16px",
+      "gap": "12px 20px"
+    },
+    {
+      "label": "push button",
+      "size": "126x40",
+      "font": "600 15px/22.5px Inter",
+      "colour": "#ffffff",
+      "background": "#0f1e3d",
+      "border": "1px solid #0f1e3d",
+      "radius": "8px",
+      "padding": "0px 16px"
+    },
+    {
+      "label": "tick",
+      "size": "91x32",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "8px"
+    },
+    {
+      "label": "tick box",
+      "size": "20x20",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "menu item, current",
+      "size": "215x40",
+      "font": "500 15px/22.5px Inter",
+      "colour": "#ffffff",
+      "background": "#0f1e3d",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px"
+    }
+  ],
+  "desktop 1440: notifications page": [
+    {
+      "label": "inbox row",
+      "size": "818x72",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "1px solid #ebe8df",
+      "radius": "0px",
+      "padding": "13px 0px",
+      "gap": "4px 16px"
+    },
+    {
+      "label": "chip, new",
+      "size": "46x24",
+      "font": "600 13px/18.2px Inter",
+      "colour": "#8a5200",
+      "background": "#fff4e0",
+      "border": "none",
+      "radius": "7px",
+      "padding": "3px 9px",
+      "gap": "6px"
+    }
+  ],
+  "phone 390: settings": [
+    {
+      "label": "tick",
+      "size": "324x44",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "8px"
+    },
+    {
+      "label": "push row",
+      "size": "324x149",
+      "font": "400 15px/22.5px Inter",
+      "colour": "#0f1e3d",
+      "background": "#f6f4ee",
+      "border": "none",
+      "radius": "12px",
+      "padding": "14px 16px",
+      "gap": "12px 20px"
+    }
+  ],
   "phone 390: manager home": [
     {
       "label": "top bar",
