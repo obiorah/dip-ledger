@@ -8,6 +8,10 @@
   },
   "scripts": {
     "dev": "turbo run dev",
+    "demo:build": "node scripts/demo.mjs build",
+    "demo:start": "node scripts/demo.mjs start",
+    "demo:check": "node scripts/demo.mjs check",
+    "demo:stop": "node scripts/demo.mjs stop",
     "build": "turbo run build",
     "lint": "turbo run lint && pnpm lint:brand",
     "lint:brand": "node --test scripts/check-brand.test.mjs && node scripts/check-brand.mjs",

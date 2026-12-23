@@ -60,6 +60,29 @@ If a port is taken, change it in `.env`, and change the same port in the URLs th
 `REDIS_URL`, `S3_ENDPOINT`, `SMTP_URL`). `pnpm infra:up` warns when they disagree, or when `.env` is missing a key
 that `.env.example` has.
 
+### Run it for a demo or rehearsal
+
+`pnpm dev` watches files and restarts the API when it thinks one changed, which can fail a save mid-shift. For a
+demo, run production builds instead: the API and worker from `dist` with no watching, the web app with `next start`,
+and Metro for the station development build. Stop `pnpm dev` first (Ctrl+C), because it uses the same folders.
+
+```sh
+pnpm infra:up && pnpm sync:up   # the local stack and PowerSync, as for pnpm dev
+pnpm demo:build                 # builds the API, worker and web app (a few minutes)
+pnpm demo:start                 # starts them in the background and waits until each answers
+pnpm demo:check                 # shows up or DOWN for the API, worker, web app, Metro and PowerSync
+pnpm demo:stop                  # stops only what demo:start started
+```
+
+`demo:start` writes each app's log to `.demo/<name>.log`, and their process ids to `.demo/pids.json`. `demo:stop`
+stops only those processes, so other projects on the machine keep running. Rebuild after pulling new code.
+The admin console is not part of it: run `pnpm --filter admin dev` if you need it.
+
+To give a rehearsal or a demo its own clean business, seed one under a new name:
+`pnpm db:seed --demo "Rehearsal Fuels"`. It has an owner, a station manager and a pump attendant, and a
+station with tanks, pumps, nozzles and prices, but no shifts and no device. It prints the logins. The emails follow
+the name, for example `owner.rehearsal-fuels@example.com`. Other demo data is left as it is.
+
 ## Commands
 
 | Command                          | What it does                                                                                                                |
