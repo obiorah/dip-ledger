@@ -9,6 +9,7 @@ new Settings page with its own link in the menu. This folder is the reference fo
 | `mockup/index.html` | The working mockup. Open it in a browser (no server needed) and click through it.                       |
 | `screens/*.png`     | What each screen must look like. Desktop shots are 1440 px wide at 1x, phone shots 390 or 360 px at 2x. |
 | `measurements.json` | Size, font, colour, border, radius, padding and gap of each part, read from the running mockup.         |
+| `CHECKLIST.md`      | Every link, button, form and message of today's web app, and where each one goes. Ticked with proof.    |
 | This file           | What the mockup cannot say: rules, data, states, build order and checks.                                |
 
 Open a screen directly by adding one of these to the mockup's address: `#manager`, `#owner`, `#shifts`,
@@ -34,12 +35,15 @@ Each step starts when the task before it is done, not on a date. If the plan run
 | --------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | 1. Foundation               | The fuel shifts demo (P1.3) is accepted: done 23 Dec 2026 | Fonts, tokens, shell and menu with the Settings page, shared components                                                                                              | The first three PRs of section 12 are merged |
 | 2. Web pages (part A)       | Step 1 is done                                            | Shifts and its panel, notifications panel and page, all other pages in the new style, and Home with: Needs you, the four figures, How customers paid, Today's shifts | Section 13's checks pass for part A          |
-| 3. New modules              | Each module's own sprint, after step 1                    | Tanks and deliveries, mart, expenses: pages built from the shared components, with their menu item and Home card                                                     | That sprint's acceptance criteria            |
-| 4. Owner dashboard (part B) | Shifts, tanks, mart and expenses all record real figures  | The rest of Home, with RPT-01: Stations today, Sales by day, Which station is short this week, and the "against last Tuesday" comparison                             | Section 13's checks pass for part B          |
+| 3. Station app              | Step 2 is done                                            | `docs/design/station-redesign`: the whole pack, ending in one phone build                                                                                            | That pack's section 8                        |
+| 4. New modules              | Each module's own sprint, after step 3                    | Tanks and deliveries, mart, expenses: pages built from the shared components, with their menu item and Home card                                                     | That sprint's acceptance criteria            |
+| 5. Owner dashboard (part B) | Shifts, tanks, mart and expenses all record real figures  | The rest of Home, with RPT-01: Stations today, Sales by day, Which station is short this week, and the "against last Tuesday" comparison                             | Section 13's checks pass for part B          |
 
-Steps 2 and 3 can run side by side. Only step 1 holds up others: no tank, delivery, mart or expense page starts before
-it is merged. If time is short, restyling the pages of section 8 is the part of step 2 that can wait. The station app has
-its own pack in `docs/design/station-redesign`, which starts after step 2.
+One step at a time. Tanks, deliveries, mart and expenses start after step 3, so that their pages and phone screens are built once, in the new
+look (decided 23 Dec 2026). Their sprints move back by the time steps 1 to 3 take. Every page of section 8 belongs to step 2: none is left for later.
+
+**Nothing may get lost.** The product owner asked for this by name. `CHECKLIST.md` lists what the web app does today and where each item
+goes. No item is dropped, hidden or merged into another without the product owner's yes. Every pull request ticks its rows with proof.
 
 In part A, Home leaves out part B's cards completely. How customers paid then takes the full row, with its
 three methods side by side.
@@ -105,13 +109,17 @@ Products, Prices. People: Staff, Devices. Records: Shift reports, Audit log.
   for you or for someone else, at stations you can see. No count shows at zero.
 - The box under the logo shows the business name and the station, or "All 4 stations". With several businesses
   it is the existing business switcher (PLT-08).
+- A page inside another marks its parent: `/stations/{id}` marks Stations. "My station" opens the same Stations page.
+- Sign out keeps its first step: this browser stops getting push messages.
+- Without a menu, full page, as now: loading, the error with Try again, "No business" with Sign out, and the choice of business.
 - The foot shows **Settings**, then the user's name, role and Sign out. Settings is there for everyone who is signed in,
   whatever their role: it is not in `PAGES`, which asks for a permission. It has `aria-current` like any other item.
 - Settings must be reachable in the phone drawer too, which scrolls when it is taller than the screen.
 - Icons: 19 px, 1.8 px line, `currentColor`. Take the paths from the mockup or an equal line set already in the repo.
 
 **Page head**: title, a line under it with the trading day and time in Lagos, and the Notifications button with
-its unread count.
+its unread count. That is the number of unread notifications, as today, not the number of items under Needs you (the mockup shows the same
+number for both). It keeps changing by itself through the live connection (`useInbox`).
 
 **Panels** (shift details, notifications) slide over the right edge: 520 px wide, full width on phones. The
 menu drawer is 300 px on the left. Each is a modal dialog: focus moves in and stays in, Escape and the shade
@@ -153,6 +161,7 @@ the browser's Back button closes it.
    products: ask before choosing colours. Plain HTML and CSS is enough; add no chart library.
 5. **How customers paid** (one station) or **Which station is short this week** (part B, several stations). Several stations in part A: How customers paid, added up.
 6. **Today's shifts**: up to six. Waiting first (largest difference first), then open, then closed, newest first. "See all shifts" opens Shifts.
+   Someone who may open no page at all sees "There is nothing for you in the back office yet." in place of the cards.
    Someone who may read reports but not decide (an accountant) has no Shifts page: their rows and "See all" open Shift reports.
 
 ### Shifts
@@ -191,18 +200,22 @@ Not counted yet: write "Not counted yet" in the difference column, never ₦0.00
   until it has text. Nobody decides their own shift (ROLE-03). After a decision: close the panel, show the message
   "Approved. The shift is closed." or "Sent back for a recount.", and refresh the list and counts.
 - If the server refuses (someone else decided first), keep the panel open, show the server's reason and reload the shift.
-- Below the money lines, list earlier decisions and comments when there are any.
+- Under the meters: "Pump tests, left out of the sales" with the litres, and today's late price-change note when `latePriceReading` is true.
+- **Counts and decisions**, below the money: every count with its time, who counted, cash counted and difference, then its decision with the
+  comment, by whom and when. For a recount, each count's own sales, card, transfer and expected cash can be opened, as today's table shows them.
+- "Open the full shift report" is on every counted shift, for people with `reports.station.view`. It opens Shift reports at that station, day and shift.
+  Reopen to correct, Correct this shift, terminal totals, earlier versions and printing stay there. Do not copy them into the panel.
 
 ### Notifications panel
 
-"Needs you" (the same items as Home), then "For information" (latest read and unread others, at most ten), then
+"Needs you" (the same items as Home), then "For information" (latest read and unread others, at most ten; each opens what it is about, as "Open" on the page does), then
 two buttons: "All notifications" (`/notifications`) and "How to tell me" (`/settings#how-to-tell-me`). Opening the panel does
 not mark anything read.
 
 ### Notifications page
 
-The inbox only: today's `InboxList` in one card, with "Mark all as read", "Open" and "Mark as read" as they work now. The mockup draws the rows without the
-last two; keep them. Under the card, one line says whether push messages are on in this browser, with the link "Choose how you are told in
+The inbox only: today's `InboxList` in one card, with "Mark all as read", "Open" and "Mark as read" as they work now. "Open" shows only when the
+person may open that page (`pageFor`); an approval opens the shift's panel, a report opens its station and day. Under the card, one line says whether push messages are on in this browser, with the link "Choose how you are told in
 Settings". Say nothing about push when its state is `unavailable` or not known yet, but keep the link. When it is `blocked`,
 say that this browser blocks them. Emails and push messages keep opening `/notifications`.
 
@@ -228,6 +241,20 @@ Staff, Devices, Stations, Products, Prices, Shift reports, Needs attention, Audi
 business choice keep their content and behaviour. Give each: the shell and page head; one card for each table or form;
 the shared table, stacked into rows at 1130 px and below; shared fields, buttons and chips; and the empty, loading and
 error states. Long forms are one column, at most 640 px wide. The sign-in screen has no menu.
+
+Every row of `CHECKLIST.md` for these pages stays. Also:
+
+- **Shift reports** reads `?station=` and `?day=` from the address (and `#` the shift), so that links from Home, the panel and notifications open the right
+  report. Without them it opens as today. The server still checks the station.
+- **Printing** keeps today's result. `globals.css` hides `.topbar`, `.no-print` and forms: the new menu, page head, drawer, panels, messages and
+  buttons must be hidden too, cards print without shadow or colour, tables print as tables and not as stacked rows, and the print header shows. Test it by
+  making a PDF of a day with two shifts, before and after.
+- **Tabs** of Products and Prices use the shared switch and wrap on phones. Give each tab an address so that Back works.
+- **Tables with many columns** (Audit log, History, Devices, Needs attention) show every column as a line in the stacked row. Leave none out.
+- **Change and Manage** open their card where they do now, under the table, and move focus to it.
+- **Questions before** archive, revoke, deactivate and cancel use one shared dialog with today's words.
+- **Outside the menu:** sign in (password or email code), accept an invitation, choose a business, the error page and page not found. Each keeps its buttons.
+- **Results of an action:** success may be a message that goes away. An error stays beside the form until the next action, with its table of problems by row.
 
 ## 9. States
 
@@ -262,10 +289,12 @@ a day's totals or sales by day. Add one read-only overview (suggested `GET /over
 
 Small PRs, each green and merged before the next: (1) fonts and tokens, (2) shell and menu, with the Settings page ("How to tell me" moves here in this PR, so the menu link never leads nowhere), (3) shared card, table, chip,
 switch, panel, message and state components, (4) overview endpoint, (5) Shifts and the panel, (6) Home part A and the
-notifications panel, (7) the Notifications page, (8) the remaining pages. Finish 1 to 3 before any tank page is built, whatever the date.
+notifications panel, (7) the Notifications page, (8) the remaining pages, in as many PRs as needed, (9) the final walk through `CHECKLIST.md`. Then the station app, then the tanks pages.
 
 ## 13. Acceptance checks
 
+- [ ] `CHECKLIST.md` is filled in: every row has a before and an after, walked through as owner, station manager, accountant and storekeeper.
+- [ ] A printed shift report is the same as before, with no menu or buttons on it.
 - [ ] Brand fonts proven to load (section 3). `check-brand.mjs` passes with no new exception.
 - [ ] Screenshots at 1440, 1200, 768, 390 and 360 px beside the matching file in `screens/`, attached to each UI PR. Differences
       are either fixed or listed with a reason. Compare sizes with `measurements.json`: within 2 px.

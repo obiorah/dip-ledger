@@ -1020,9 +1020,18 @@
                     <span
                       ><b style="font-weight: 600">{{z.name}}</b><br /><span class="note num"
                         >{{z.meter}}</span
+                      ><br /><span class="note">{{z.price}}</span></span
+                    ><span style="text-align: right"
+                      ><span class="num">{{z.litres}}</span><br /><span class="note num"
+                        >{{z.value}}</span
                       ></span
-                    ><span class="num">{{z.litres}}</span>
+                    >
                   </div></sc-for
+                >
+                <sc-if value="{{d.counted}}" hint-placeholder-val="{{ false }}"
+                  ><div class="line">
+                    <span>Pump tests, not sold</span><span class="num">0.0 L</span>
+                  </div></sc-if
                 >
               </div>
               <sc-if value="{{d.counted}}" hint-placeholder-val="{{ false }}"
@@ -1034,6 +1043,66 @@
                     </div></sc-for
                   >
                 </div></sc-if
+              >
+              <sc-if value="{{d.counted}}" hint-placeholder-val="{{ false }}"
+                ><div>
+                  <h2 style="margin-bottom: 8px">Counts and approvals</h2>
+                  <sc-for list="{{d.log}}" as="g" hint-placeholder-count="1"
+                    ><div class="line">
+                      <span>{{g.text}}<br /><span class="note">{{g.after}}</span></span>
+                    </div></sc-for
+                  >
+                </div>
+                <sc-if value="{{isMgr}}" hint-placeholder-val="{{ true }}"
+                  ><div class="card" style="gap: 6px">
+                    <h2>Card terminals of this shift</h2>
+                    <div class="line" style="margin-top: 6px">
+                      <span>Card sales recorded</span><span class="num">{{st.sales}}</span>
+                    </div>
+                    <sc-for list="{{st.list}}" as="q" hint-placeholder-count="0"
+                      ><div class="line">
+                        <span>Terminal total, {{q.name}}</span><span class="num">{{q.sum}}</span>
+                      </div></sc-for
+                    >
+                    <p class="note">{{st.basis}}</p>
+                    <sc-if value="{{st.enter}}" hint-placeholder-val="{{ true }}"
+                      ><sc-if value="{{tf.shut}}" hint-placeholder-val="{{ true }}"
+                        ><button type="button" class="btn" onClick="{{tf.show}}">
+                          Enter a terminal total
+                        </button></sc-if
+                      ><sc-if value="{{tf.open}}" hint-placeholder-val="{{ false }}"
+                        ><label class="lab" for="tname"
+                          >Terminal, such as POS 1<input
+                            id="tname"
+                            class="field"
+                            maxlength="40"
+                            value="{{tf.name}}"
+                            onChange="{{tf.typeName}}" /></label
+                        ><label class="lab" for="tsum"
+                          >End-of-day total (₦)<input
+                            id="tsum"
+                            class="field fnum"
+                            inputmode="decimal"
+                            value="{{tf.sum}}"
+                            onChange="{{tf.typeSum}}" /></label
+                        ><button
+                          type="button"
+                          class="btn"
+                          disabled="{{tf.off}}"
+                          onClick="{{tf.save}}"
+                        >
+                          Save terminal total</button
+                        ><button type="button" class="btn" onClick="{{tf.hide}}">Cancel</button>
+                        <p class="note">
+                          To correct a total, enter the same terminal again.
+                        </p></sc-if
+                      ></sc-if
+                    >
+                  </div>
+                  <button type="button" class="btn" onClick="{{notDrawn}}">
+                    Share as PDF
+                  </button></sc-if
+                ></sc-if
               >
               <sc-if value="{{d.decide}}" hint-placeholder-val="{{ false }}"
                 ><label class="lab" for="comment"
@@ -1110,7 +1179,15 @@
                             </button></sc-for
                           >
                         </div>
-                        <sc-if value="{{sv.needPin}}" hint-placeholder-val="{{ false }}"
+                        <label class="lab" for="vnote"
+                          >{{sv.noteLabel}}<input
+                            id="vnote"
+                            class="field"
+                            style="font-size: 18px"
+                            maxlength="300"
+                            value="{{sv.note}}"
+                            onChange="{{sv.typeNote}}" /></label
+                        ><sc-if value="{{sv.needPin}}" hint-placeholder-val="{{ false }}"
                           ><p class="note">
                             More than 2 minutes have passed, so a manager must approve this with
                             their PIN.
@@ -1140,8 +1217,8 @@
                           disabled="{{sv.off}}"
                           onClick="{{x.void}}"
                         >
-                          Void sale
-                        </button>
+                          Void sale</button
+                        ><button type="button" class="btn" onClick="{{x.go}}">Cancel</button>
                       </div></sc-if
                     ></sc-for
                   >
@@ -1295,6 +1372,18 @@
                         /><span class="num" style="width: 112px">{{k.sum}}</span>
                       </div></sc-for
                     >
+                    <div class="row" style="padding: 5px 0 10px">
+                      <label for="coins" style="width: 76px; font-weight: 600">Coins (₦)</label
+                      ><input
+                        id="coins"
+                        class="field fnum"
+                        style="flex: 1; width: 40px; min-width: 0; min-height: 48px; margin: 0"
+                        inputmode="decimal"
+                        placeholder="0"
+                        value="{{coins}}"
+                        onChange="{{typeCoins}}"
+                      /><span class="num" style="width: 112px">{{coinSum}}</span>
+                    </div>
                     <div class="line sum">
                       <span>Counted</span><span class="num">{{counted}}</span>
                     </div>
@@ -1316,6 +1405,20 @@
                   </p>
                   <p>{{rv.say}}</p>
                 </div>
+                <sc-if value="{{rv.meters}}" hint-placeholder-val="{{ true }}"
+                  ><div>
+                    <h2 style="margin-bottom: 8px">Sold by the meters</h2>
+                    <sc-for list="{{rv.sold}}" as="z" hint-placeholder-count="2"
+                      ><div class="line">
+                        <span
+                          ><b style="font-weight: 600">{{z.name}}</b><br /><span class="note num"
+                            >{{z.litres}}</span
+                          ></span
+                        ><span class="num">{{z.value}}</span>
+                      </div></sc-for
+                    >
+                  </div></sc-if
+                >
                 <div>
                   <sc-for list="{{money}}" as="m" hint-placeholder-count="6"
                     ><div class="{{m.cls}}">
@@ -1388,10 +1491,17 @@
                           </button></sc-for
                         >
                       </div>
-                    </div></sc-if
-                  >
-                </div></sc-for
-              >
+                      <label class="lab" style="margin-top: 12px" for="{{k.nid}}"
+                        >{{k.noteLabel}}<input
+                          id="{{k.nid}}"
+                          class="field"
+                          style="font-size: 18px"
+                          maxlength="300"
+                          value="{{k.note}}"
+                          onChange="{{k.typeNote}}"
+                      /></label></div
+                  ></sc-if></div
+              ></sc-for>
             </sc-if>
             <sc-if value="{{reports}}" hint-placeholder-val="{{ false }}"
               ><div class="seg" role="group" aria-label="Trading day">
@@ -1459,18 +1569,50 @@
                   <div class="line" style="margin-top: 6px">
                     <span>Card sales recorded</span><span class="num">{{term.sales}}</span>
                   </div>
-                  <div class="line">
-                    <span>Terminal total, POS 1</span><span class="num">{{term.total}}</span>
-                  </div>
+                  <sc-for list="{{term.list}}" as="q" hint-placeholder-count="1"
+                    ><div class="line">
+                      <span>Terminal total, {{q.name}}</span><span class="num">{{q.sum}}</span>
+                    </div></sc-for
+                  >
                   <div class="line sum">
                     <span>Card difference</span><span class="{{term.cls}}">{{term.diff}}</span>
                   </div>
                   <sc-if value="{{term.check}}" hint-placeholder-val="{{ true }}"
                     ><p class="note">Check the terminal’s slips against the sales.</p></sc-if
                   ><sc-if value="{{term.enter}}" hint-placeholder-val="{{ true }}"
-                    ><button type="button" class="btn" onClick="{{notDrawn}}">
-                      Enter a terminal total
-                    </button></sc-if
+                    ><p class="note">
+                      Enter a terminal here when all shifts of the day used it. When only one shift
+                      did, enter it in that shift.
+                    </p>
+                    <sc-if value="{{tf.shut}}" hint-placeholder-val="{{ true }}"
+                      ><button type="button" class="btn" onClick="{{tf.show}}">
+                        Enter a terminal total
+                      </button></sc-if
+                    ><sc-if value="{{tf.open}}" hint-placeholder-val="{{ false }}"
+                      ><label class="lab" for="tname"
+                        >Terminal, such as POS 1<input
+                          id="tname"
+                          class="field"
+                          maxlength="40"
+                          value="{{tf.name}}"
+                          onChange="{{tf.typeName}}" /></label
+                      ><label class="lab" for="tsum"
+                        >End-of-day total (₦)<input
+                          id="tsum"
+                          class="field fnum"
+                          inputmode="decimal"
+                          value="{{tf.sum}}"
+                          onChange="{{tf.typeSum}}" /></label
+                      ><button
+                        type="button"
+                        class="btn"
+                        disabled="{{tf.off}}"
+                        onClick="{{tf.save}}"
+                      >
+                        Save terminal total</button
+                      ><button type="button" class="btn" onClick="{{tf.hide}}">Cancel</button>
+                      <p class="note">To correct a total, enter the same terminal again.</p></sc-if
+                    ></sc-if
                   >
                 </div></sc-if
               >
@@ -1501,6 +1643,15 @@
                 <h1>{{lockTitle}}</h1>
                 <p class="note">{{lockWho}}</p>
               </div>
+              <sc-if value="{{ended}}" hint-placeholder-val="{{ false }}"
+                ><label class="lab" for="snum"
+                  >Staff number<input
+                    id="snum"
+                    class="field fnum"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    maxlength="20" /></label
+              ></sc-if>
               <div class="pins" aria-label="PIN">
                 <sc-for list="{{pins}}" as="p" hint-placeholder-count="4"
                   ><i class="{{p.c}}"></i
@@ -1518,9 +1669,10 @@
                   </button></sc-for
                 >
               </div>
-              <p class="note" style="text-align: center">
-                Any 4 digits work in this mockup.
-              </p></sc-if
+              <p class="note" style="text-align: center">Any 4 digits work in this mockup.</p>
+              <button type="button" class="btn" onClick="{{lockOther}}">
+                {{lockOtherLabel}}
+              </button></sc-if
             >
           </div>
           <sc-if value="{{hasAct}}" hint-placeholder-val="{{ false }}"
@@ -2130,6 +2282,12 @@
             paid: '',
             sale: null,
             voidWhy: '',
+            vnote: '',
+            coins: '',
+            tform: false,
+            tname: '',
+            tsum: '',
+            terms: {},
             mpin: '',
             mnum: '',
             pin: '',
@@ -2169,7 +2327,7 @@
             open: ['open', '● Open'],
             mgr: ['wait', mgr ? 'Waiting for you' : 'Waiting for manager'],
             own: ['wait', 'Waiting for owner'],
-            recount: ['wait', 'Count again'],
+            recount: ['wait', mgr ? 'Count again' : 'Sent back'],
             closed: ['closed', '✓ Closed'],
           };
           const card = (s) => ({
@@ -2233,16 +2391,17 @@
               btn: 'btn',
               go: go('reports', { day: 0 }),
             });
-          } else
+          }
+          if (mgr)
             S.shifts
-              .filter((s) => s.who === me && s.state === 'recount')
+              .filter((s) => s.state === 'recount')
               .forEach((s) =>
                 needs.push({
                   icon: I.cash,
-                  title: 'Count the cash of ' + s.pump + ' again',
-                  text: 'Sent back: ' + s.note,
+                  title: 'Count the cash of ' + s.who + ' again',
+                  text: s.pump + '. Sent back: ' + s.note,
                   action: 'Count again',
-                  btn: 'btn main1',
+                  btn: 'btn',
                   go: go('close', { sel: s.id, step: 2, cash: '', notes: {} }),
                 }),
               );
@@ -2310,7 +2469,8 @@
             mv = (x) => num(typedM(x)),
             bad = (x) => mv(x) !== null && mv(x) < x.from;
           const metersOk = cur.nozzles.every((x) => mv(x) !== null && !bad(x));
-          const counted = sum(NOTES, (k) => k * (num(S.notes[k] || 0) || 0)),
+          const counted =
+              sum(NOTES, (k) => k * (num(S.notes[k] || 0) || 0)) + (num(S.coins || 0) || 0),
             cash = S.byNotes ? counted || null : num(S.cash);
           const closing = S.page === 'close',
             metered =
@@ -2345,7 +2505,24 @@
             L('Difference', diff || 0, 1),
           ];
           const finish = () => {
-            const part = { closed: '4:40 pm', diff, state: band, value: metered };
+            const part = { closed: '4:40 pm', diff, state: band, value: metered, note: '' };
+            if (recount)
+              part.log = [
+                ...(cur.log || []),
+                {
+                  text:
+                    'Count ' +
+                    ((cur.log || []).length + 1) +
+                    ', ' +
+                    cur.closed +
+                    ': ₦' +
+                    n2(expected + cur.diff) +
+                    ' declared. ' +
+                    words(cur.diff, n2) +
+                    '.',
+                  after: 'Sent back: ' + cur.note,
+                },
+              ];
             if (!recount) part.nozzles = cur.nozzles.map((x) => ({ ...x, l: mv(x) - x.from }));
             const shifts = this.edit(cur.id, part),
               line =
@@ -2398,12 +2575,21 @@
               ? 'Check the figures, then approve it or ask for a recount.'
               : 'The station manager must approve this difference.',
             own: 'This is above the manager’s limit, so an owner must decide it.',
-            recount: 'Sent back. The cash must be counted again.',
+            recount:
+              'Sent back: “' +
+              (cur.note || '') +
+              '”' +
+              (mgr
+                ? ' The cash must be counted again.'
+                : ' A manager counts the cash again with you.'),
             closed: cur.note ? 'Approved: ' + cur.note : 'Within the limit. No approval needed.',
           };
           // every sale of a shift, newest first, by hour
           const recorded = S.day ? sum(dayShifts(S.day), (s) => s.card) : 2205500,
             termDiff = S.day ? (S.day % 5 === 0 ? -4500 : 0) : -12000;
+          const dayTerms = S.terms['d' + S.day] || [{ name: 'POS 1', sum: recorded + termDiff }],
+            termNow = sum(dayTerms, (q) => q.sum) - recorded,
+            mineTerms = S.terms['s' + cur.id] || [];
           const allSales = cur.sales || [],
             live = allSales.filter((x) => !x.void),
             paidBy = (x) => !S.paid || x.method === S.paid,
@@ -2423,6 +2609,7 @@
               shifts: this.edit(cur.id, part),
               sale: null,
               voidWhy: '',
+              vnote: '',
               mpin: '',
               mnum: '',
               wait: kept,
@@ -2452,10 +2639,17 @@
                     on: S.voidWhy === label,
                     go: set({ voidWhy: label }),
                   })),
+                  note: S.vnote,
+                  typeNote: (e) => this.setState({ vnote: e.target.value }),
+                  noteLabel:
+                    S.voidWhy === 'Other' ? 'Reason (needed for Other)' : 'Note (optional)',
                   needPin,
                   pin: S.mpin,
                   typePin: (e) => this.setState({ mpin: e.target.value }),
-                  off: !S.voidWhy || (needPin && (!S.mnum.trim() || !/^\d{4,6}$/.test(S.mpin))),
+                  off:
+                    !S.voidWhy ||
+                    (S.voidWhy === 'Other' && !S.vnote.trim()) ||
+                    (needPin && (!S.mnum.trim() || !/^\d{4,6}$/.test(S.mpin))),
                   hours: hours.map((h) => {
                     const rows = shown.filter((x) => Math.floor(x.m / 60) === h);
                     return {
@@ -2476,6 +2670,7 @@
                           this.setState({
                             sale: x.key === this.state.sale || x.void ? null : x.key,
                             voidWhy: '',
+                            vnote: '',
                             mpin: '',
                             mnum: '',
                           }),
@@ -2493,8 +2688,7 @@
               off: !(lit && naira && S.method),
               go: save,
             };
-          if (S.page === 'shifts' && (mgr || !own))
-            act = { label: 'Open a shift', off: false, go: go('open') };
+          if (S.page === 'shifts') act = { label: 'Open a shift', off: false, go: go('open') };
           const last = (k) =>
               Math.max(
                 ...S.shifts.flatMap((s) =>
@@ -2514,7 +2708,13 @@
               label: 'Open shift',
               off: !(
                 P.length &&
-                P.every((k) => num(S.picks[k].om) !== null && (!moved(k) || S.picks[k].why)) &&
+                P.every(
+                  (k) =>
+                    num(S.picks[k].om) !== null &&
+                    (!moved(k) ||
+                      (S.picks[k].why &&
+                        (S.picks[k].why !== 'Other' || (S.picks[k].note || '').trim()))),
+                ) &&
                 (!mgr || S.person)
               ),
               go: () => {
@@ -2590,7 +2790,7 @@
               act = { label: 'Approve', off: !typedText, go: decide(true) };
               act2 = { label: 'Send back', off: !typedText, go: decide(false) };
             }
-            if (cur.state === 'recount')
+            if (cur.state === 'recount' && mgr)
               act = {
                 label: 'Count the cash again',
                 off: false,
@@ -2611,7 +2811,6 @@
               if (cur.id === 6 && mgr && !S.seen)
                 act2 = { label: 'Close shift', off: false, go: startClose(cur.id) };
             }
-            if (cur.state === 'closed') act = { label: 'Share as PDF', off: false, go: notDrawn };
           }
           const alertList = (
             mgr
@@ -2689,10 +2888,17 @@
           });
           const press = (d) => () => {
             const pin = S.pin + d;
-            if (pin.length < 4) return this.setState({ pin });
-            this.setState({ pin: '', ended: '', page: 'home' });
-            top();
+            if (pin.length <= 6) this.setState({ pin });
           };
+          if (S.page === 'lock')
+            act = {
+              label: S.ended ? 'Sign in' : 'Unlock',
+              off: S.pin.length < 4,
+              go: () => {
+                this.setState({ pin: '', ended: '', page: 'home' });
+                top();
+              },
+            };
           const total = S.shifts,
             dif = sum(total, (s) => s.diff || 0);
           return {
@@ -2837,11 +3043,35 @@
                   at: x.at,
                   amount: '₦' + n2(x.amount),
                 })),
+              log: [
+                ...(cur.log || []),
+                {
+                  text:
+                    'Count ' +
+                    ((cur.log || []).length + 1) +
+                    ', ' +
+                    cur.closed +
+                    ': ₦' +
+                    n2(val(cur) - cur.card - cur.transfer + (cur.diff || 0)) +
+                    ' declared. ' +
+                    words(cur.diff, n2) +
+                    '.',
+                  after:
+                    {
+                      closed: cur.note
+                        ? 'Approved: ' + cur.note
+                        : 'Within the limit, no approval needed.',
+                      recount: 'Sent back: ' + cur.note,
+                    }[cur.state] || 'Waiting for approval.',
+                },
+              ],
               nozzles: cur.nozzles.map((x) => ({
                 name: x.name + ', ' + x.p,
                 meter:
                   n1(x.from) + (cur.state === 'open' ? ' at opening' : ' to ' + n1(x.from + x.l)),
                 litres: n1(x.l) + ' L',
+                price: 'at ₦' + n2(PRICE[x.p]),
+                value: '₦' + n2(x.l * PRICE[x.p]),
               })),
             },
             money,
@@ -2907,6 +3137,9 @@
             cash: S.cash,
             typeCash: (e) => this.setState({ cash: e.target.value }),
             counted: '₦' + n2(counted),
+            coins: S.coins,
+            typeCoins: (e) => this.setState({ coins: e.target.value }),
+            coinSum: '₦' + n0(num(S.coins || 0) || 0),
             notes: NOTES.map((k) => ({
               id: 'n' + k,
               label: '₦' + n0(k),
@@ -2934,6 +3167,15 @@
                   mgr: 'The station manager must approve this difference.',
                   own: 'An owner must approve this difference.',
                 }[band] || '',
+              meters: !recount,
+              sold:
+                closing && !recount && metersOk
+                  ? cur.nozzles.map((x) => ({
+                      name: x.name + ', ' + x.p,
+                      litres: n1(mv(x) - x.from) + ' L at ₦' + n2(PRICE[x.p]),
+                      value: '₦' + n2((mv(x) - x.from) * PRICE[x.p]),
+                    }))
+                  : [],
             },
             people: ['Yusuf Bello', 'Kemi Adeyemi', 'Musa Ibrahim', 'Tunde Bakare'].map((p) => ({
               label: p === me ? p + ' (you)' : p,
@@ -2963,6 +3205,11 @@
               last: n1(last(k)),
               type: (e) => setPick(k, { om: e.target.value }),
               changed: moved(k),
+              nid: 'on' + k,
+              note: S.picks[k].note || '',
+              typeNote: (e) => setPick(k, { note: e.target.value }),
+              noteLabel:
+                S.picks[k].why === 'Other' ? 'Reason (needed for Other)' : 'Note (optional)',
               ask: 'Why does ' + k + ' differ from its last reading?',
               reasons: REASONS.map((label) => ({
                 label,
@@ -3025,19 +3272,67 @@
             noDay: S.day > 0 && !list.length && !(S.offline && S.day > 1),
             term: {
               sales: '₦' + n2(recorded),
-              total: '₦' + n2(recorded + termDiff),
-              diff: words(termDiff),
-              cls: 'diff ' + tone(termDiff),
-              check: Math.abs(termDiff) > 500,
+              list: dayTerms.map((q) => ({ name: q.name, sum: '₦' + n2(q.sum) })),
+              diff: words(termNow),
+              cls: 'diff ' + tone(termNow),
+              check: Math.abs(termNow) > 500,
               enter: S.day < 2,
             },
+            st: {
+              sales: '₦' + n2(cur.card),
+              list: mineTerms.map((q) => ({ name: q.name, sum: '₦' + n2(q.sum) })),
+              basis: mineTerms.length
+                ? 'From this shift’s own terminal totals: ' +
+                  words(sum(mineTerms, (q) => q.sum) - cur.card, n2) +
+                  '.'
+                : 'Checked in the day’s terminal totals, with the other shifts.',
+              enter: S.day < 2,
+            },
+            tf: {
+              shut: !S.tform,
+              open: S.tform,
+              show: set({ tform: true }),
+              hide: set({ tform: false, tname: '', tsum: '' }),
+              name: S.tname,
+              sum: S.tsum,
+              typeName: (e) => this.setState({ tname: e.target.value }),
+              typeSum: (e) => this.setState({ tsum: e.target.value }),
+              off: !S.tname.trim() || num(S.tsum) === null,
+              save: () => {
+                const k = S.page === 'detail' ? 's' + cur.id : 'd' + S.day,
+                  old = S.page === 'detail' ? mineTerms : dayTerms,
+                  name = S.tname.trim();
+                this.say('Terminal total saved.', {
+                  tform: false,
+                  tname: '',
+                  tsum: '',
+                  wait: kept,
+                  terms: {
+                    ...S.terms,
+                    [k]: [...old.filter((q) => q.name !== name), { name, sum: num(S.tsum) }],
+                  },
+                });
+              },
+            },
+            notDrawn,
             alertList,
             hasUnread: !S.read,
             readAll: set({ read: true }),
             lockTitle: S.ended ? 'Sign in' : 'Locked',
-            lockWho: me + (mgr ? ' (1002)' : ' (1014)'),
+            lockWho: S.ended ? 'Ikeja · Sunrise Fuels Ltd' : me + (mgr ? ' (1002)' : ' (1014)'),
             ended: S.ended,
-            pins: [0, 1, 2, 3].map((k) => ({ c: S.pin.length > k ? 'on' : '' })),
+            lockOther: S.ended
+              ? notDrawn
+              : () => {
+                  this.setState(
+                    this.fresh({ role: mgr ? 'att' : 'mgr', page: 'lock', offline: S.offline }),
+                  );
+                  top();
+                },
+            lockOtherLabel: S.ended ? 'New here? Use your invite code' : 'Switch user',
+            pins: Array.from({ length: Math.max(4, S.pin.length) }, (_, k) => k).map((k) => ({
+              c: S.pin.length > k ? 'on' : '',
+            })),
             keys: [...'123456789']
               .map((d) => key(d, '', press(d)))
               .concat([

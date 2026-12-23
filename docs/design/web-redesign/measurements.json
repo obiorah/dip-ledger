@@ -658,7 +658,7 @@
   "desktop 1440: notifications page": [
     {
       "label": "inbox row",
-      "size": "818x72",
+      "size": "818x120",
       "font": "400 15px/22.5px Inter",
       "colour": "#0f1e3d",
       "background": "none",

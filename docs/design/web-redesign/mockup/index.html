@@ -1421,6 +1421,14 @@
                           ><span class="chip wait" style="margin-left: 8px">New</span></sc-if
                         >
                         <p class="muted" style="font-size: 14px">{{i.text}}</p>
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+                          <button type="button" class="btn alt" onClick="{{i.go}}">Open</button
+                          ><sc-if value="{{i.fresh}}" hint-placeholder-val="{{ false }}"
+                            ><button type="button" class="btn alt" onClick="{{i.read}}">
+                              Mark as read
+                            </button></sc-if
+                          >
+                        </div>
                       </div>
                       <span class="muted sm" style="white-space: nowrap">{{i.at}}</span>
                     </div></sc-for
@@ -1494,10 +1502,15 @@
             <div>
               <h3 style="margin-bottom: 6px">For information</h3>
               <sc-for list="{{info}}" as="i" hint-placeholder-count="3"
-                ><div class="line">
+                ><button
+                  type="button"
+                  class="row"
+                  onClick="{{i.go}}"
+                  style="display: flex; justify-content: space-between; gap: 12px"
+                >
                   <span>{{i.text}}</span
                   ><span class="muted sm" style="white-space: nowrap">{{i.at}}</span>
-                </div></sc-for
+                </button></sc-for
               >
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: 10px">
@@ -1571,6 +1584,11 @@
                 </div></sc-for
               >
             </div>
+            <sc-if value="{{sel.counted}}" hint-placeholder-val="{{ true }}"
+              ><div class="line" style="margin-top: -12px">
+                <span>Pump tests, left out of the sales</span><span class="num">{{sel.tests}}</span>
+              </div></sc-if
+            >
             <div>
               <h3 style="margin-bottom: 6px">Money</h3>
               <sc-for list="{{sel.money}}" as="m" hint-placeholder-count="5"
@@ -1579,6 +1597,18 @@
                 </div></sc-for
               >
             </div>
+            <sc-if value="{{sel.counted}}" hint-placeholder-val="{{ true }}"
+              ><div>
+                <h3 style="margin-bottom: 6px">Counts and decisions</h3>
+                <div class="line">
+                  <span
+                    >{{sel.count}}<span class="muted sm" style="display: block"
+                      >{{sel.after}}</span
+                    ></span
+                  >
+                </div>
+              </div></sc-if
+            >
             <sc-if value="{{sel.can}}" hint-placeholder-val="{{ false }}"
               ><div style="display: flex; flex-direction: column; gap: 10px">
                 <label for="comment" style="font-weight: 600"
@@ -1609,6 +1639,11 @@
             >
             <sc-if value="{{sel.seen}}" hint-placeholder-val="{{ false }}"
               ><button type="button" class="btn" onClick="{{markSeen}}">Mark as seen</button></sc-if
+            >
+            <sc-if value="{{sel.counted}}" hint-placeholder-val="{{ true }}"
+              ><button type="button" class="btn alt" onClick="{{toReport}}">
+                Open the full shift report
+              </button></sc-if
             >
           </div></sc-if
         >
@@ -2138,6 +2173,7 @@
             push: false,
             tell: {},
             allRead: false,
+            readOne: {},
             toast: '',
             ...s,
           };
@@ -2436,6 +2472,13 @@
                   ...row(x),
                   place: x.station + ', ' + x.pump,
                   diffLong: words(x.diff, n2),
+                  counted: !!x.closed,
+                  count: `Count 1, ${x.closed} by ${x.who}: ₦${n2(x.cash + (x.diff || 0))} counted. ${words(x.diff, n2)}.`,
+                  after: d
+                    ? `${d.ok ? 'Approved' : 'Sent back'} by ${me}: ${d.text}`
+                    : !t
+                      ? 'Within the limit, no approval needed.'
+                      : 'Waiting for a decision.',
                   can,
                   seen: x.id === 6 && !own && !S.seen.meter,
                   money,
@@ -2463,6 +2506,7 @@
                     litres: n1(z.l),
                     price: n2(PRICE[z.p]),
                   })),
+                  tests: x.closed ? '0.0 L' : '',
                 };
               })();
           const decide = (ok) => () => {
@@ -2533,6 +2577,10 @@
                 { text: 'Kemi Adeyemi closed a shift', at: '2:06 pm' },
                 { text: 'Yusuf Bello closed a shift with no difference', at: '2:02 pm' },
               ];
+          info.forEach((i) => {
+            const s = SHIFTS.find((s) => i.text.startsWith(s.who));
+            i.go = open(s.id);
+          });
           const nn = needs.length,
             settings = S.page === 'settings',
             notes = S.page === 'notifications';
@@ -2605,7 +2653,7 @@
             notesHint: S.push
               ? 'This browser gets your push messages.'
               : 'Push messages are off in this browser.',
-            hasNew: nn > 0 && !S.allRead,
+            hasNew: !S.allRead && needs.some((n) => !S.readOne[n.title]),
             readAll: () => this.say('Marked as read.', { allRead: true }),
             otherHead: cur.soon
               ? `${cur.label}: not built yet`
@@ -2625,10 +2673,17 @@
                 title: n.title,
                 text: n.text,
                 at: (n.text.match(/\d+:\d\d [ap]m/) || ['4:38 pm'])[0],
-                fresh: !S.allRead,
+                go: () => {
+                  n.go();
+                  this.setState({ readOne: { ...S.readOne, [n.title]: 1 } });
+                },
+                read: () =>
+                  this.say('Marked as read.', { readOne: { ...S.readOne, [n.title]: 1 } }),
+                fresh: !S.allRead && !S.readOne[n.title],
               }))
               .concat(
                 info.map((i) => ({
+                  go: i.go,
                   title: i.text,
                   text: own ? 'For information. A manager decides this one.' : 'For information.',
                   at: i.at,
@@ -2688,6 +2743,7 @@
             noComment: !S.comment.trim(),
             approve: decide(true),
             sendBack: decide(false),
+            toReport: go('reports'),
             markSeen: () =>
               this.say('Marked as seen.', { seen: { ...S.seen, meter: 1 }, sel: null }),
             toast: S.toast,
