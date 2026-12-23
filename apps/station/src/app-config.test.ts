@@ -28,7 +28,7 @@ describe('NFR-16 the colours Android draws outside the app', () => {
     expect(config.android!.adaptiveIcon!.backgroundColor).toBe(color.ink);
     expect(options(config, 'expo-splash-screen')).toMatchObject({
       backgroundColor: color.ink,
-      image: './assets/brand/dipledger-lockup-reversed.png',
+      image: './assets/brand/dipledger-mark-512.png',
     });
     expect(options(config, 'expo-notifications')).toMatchObject({
       color: color.ink,

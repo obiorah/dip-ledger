@@ -28,8 +28,8 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/brand/dipledger-lockup-reversed.png",
-          "imageWidth": 240,
+          "image": "./assets/brand/dipledger-mark-512.png",
+          "imageWidth": 160,
           "resizeMode": "contain"
         }
       ],

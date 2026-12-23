@@ -144,6 +144,69 @@ describe('PLT-05 staff number and PIN on a registered device', () => {
     // Company-wide roles can sign in at any station.
     expect((await deviceSignIn(baseUrl, world, world.owner)).status).toBe(200);
   });
+
+  it('PLT-05 a device session ends 12 hours after the PIN sign-in, and using it does not extend it', async () => {
+    const world = await createWorld(adminUrl, { label: 'pin-12h' });
+    const signedInAt = Date.now();
+    const session = await (await deviceSignIn(baseUrl, world, world.attendant)).json();
+    const twelveHours = 12 * 60 * 60 * 1000;
+    expect(Date.parse(session.expiresAt) - signedInAt).toBeGreaterThan(twelveHours - 60_000);
+    expect(Date.parse(session.expiresAt) - signedInAt).toBeLessThanOrEqual(twelveHours + 60_000);
+
+    const ends = async () =>
+      withClient(adminUrl, async (admin) => {
+        const { rows } = await admin.query<{ expires_at: Date }>(
+          'SELECT expires_at FROM sessions WHERE token = $1',
+          [session.token],
+        );
+        return rows[0]!.expires_at.getTime();
+      });
+    const end = await ends();
+    expect(end).toBe(Date.parse(session.expiresAt));
+    // Better Auth refreshes a session it reads; for a device session the end must stay where it is.
+    const api = client(baseUrl, { bearer: session.token });
+    for (let i = 0; i < 3; i++) expect((await api.get('/me')).status).toBe(200);
+    expect(await ends()).toBe(end);
+    // Not by a direct write either: the end of a device session never moves later.
+    await withClient(adminUrl, (admin) =>
+      admin.query(
+        "UPDATE sessions SET expires_at = expires_at + interval '7 days' WHERE token = $1",
+        [session.token],
+      ),
+    );
+    expect(await ends()).toBe(end);
+
+    // Twelve hours later the session is over; the next PIN sign-in starts a new one.
+    await withClient(adminUrl, (admin) =>
+      admin.query("UPDATE sessions SET expires_at = now() - interval '1 second' WHERE token = $1", [
+        session.token,
+      ]),
+    );
+    expect((await api.get('/me')).status).toBe(401);
+    const next = await (await deviceSignIn(baseUrl, world, world.attendant)).json();
+    expect((await client(baseUrl, { bearer: next.token }).get('/me')).status).toBe(200);
+  });
+
+  it('PLT-05 web sessions still refresh as they are used', async () => {
+    const world = await createWorld(adminUrl, { label: 'pin-web-refresh' });
+    const manager = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const end = () =>
+      withClient(adminUrl, async (admin) => {
+        const { rows } = await admin.query<{ expires_at: Date }>(
+          'SELECT expires_at FROM sessions WHERE user_id = $1 AND device_id IS NULL',
+          [world.manager.userId],
+        );
+        return rows[0]!.expires_at.getTime();
+      });
+    await withClient(adminUrl, (admin) =>
+      admin.query(
+        "UPDATE sessions SET expires_at = now() + interval '2 days' WHERE user_id = $1 AND device_id IS NULL",
+        [world.manager.userId],
+      ),
+    );
+    expect((await manager.get('/me')).status).toBe(200);
+    expect((await end()) - Date.now()).toBeGreaterThan(6 * 24 * 60 * 60 * 1000);
+  });
 });
 
 describe('PLT-06 PIN reset', () => {

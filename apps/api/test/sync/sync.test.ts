@@ -263,6 +263,28 @@ describe('removed devices (DEV-02)', () => {
     expect((await wrong.post('/sync/upload', { entries: [entry(world)] })).status).toBe(401);
     expect(await journal(world)).toEqual([]);
   });
+
+  it('PLT-05 an upload on an ended session is refused whole, and goes through after the next sign-in', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-session-ended' });
+    const response = await deviceSignIn(baseUrl, world, world.attendant);
+    const { token } = (await response.json()) as { token: string };
+    await withClient(adminUrl, (admin) =>
+      admin.query("UPDATE sessions SET expires_at = now() - interval '1 second' WHERE token = $1", [
+        token,
+      ]),
+    );
+    // The phone keeps the change in its queue: a 401 applies nothing, so nothing can be half done.
+    const change = entry(world);
+    const refused = await upload(client(baseUrl, { bearer: token }), [change]);
+    expect(refused.status).toBe(401);
+    expect(await journal(world)).toEqual([]);
+
+    const again = await upload(await deviceClient(baseUrl, world, world.attendant), [change]);
+    expect(again.status).toBe(200);
+    expect(again.body.results).toEqual([
+      expect.objectContaining({ opId: change.opId, status: 'applied' }),
+    ]);
+  });
 });
 
 describe('uploads from a registered device (DEV-05, DEV-09)', () => {

@@ -22,7 +22,8 @@ const DEVICE: RegisteredDevice = {
 const SESSION: StaffSession = {
   token: 'token-1',
   userId: '0193f5d2-0000-4000-8000-000000000004',
-  expiresAt: '2026-12-17T10:00:00.000Z',
+  // PLT-05: the app locks when this passes, and these tests run on the real clock.
+  expiresAt: new Date(Date.now() + 12 * 3_600_000).toISOString(),
   staffNumber: '0003',
   name: 'Bisi Ade',
   mustChangePin: false,

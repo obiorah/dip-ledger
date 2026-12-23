@@ -190,6 +190,13 @@
       "when": 1797857963544,
       "tag": "0026_pump_test_witness",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797972270631,
+      "tag": "0027_device_session_fixed_end",
+      "breakpoints": true
     }
   ]
 }

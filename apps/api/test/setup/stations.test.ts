@@ -159,6 +159,40 @@ it('SET-01 a station manager sees their station and changes nothing', async () =
   expect((await manager.patch(`/tanks/${tank}`, { name: 'X' })).status).toBe(403);
 });
 
+it('BR-SHF-11 Q4 a new station rings up every sale, and only the owner changes the mode, with who, when, old and new in the audit log', async () => {
+  const id = await made(await owner.post('/stations', newStation));
+  const { station } = await read<Setup>(await owner.get(`/stations/${id}`));
+  expect(station).toMatchObject({ recordingMode: 'per_transaction' });
+
+  // The station manager can't change it, whatever the screen shows.
+  expect(
+    (await manager.patch(`/stations/${world.stationId}`, { recordingMode: 'totals' })).status,
+  ).toBe(403);
+  expect((await setup()).station).toMatchObject({ recordingMode: 'per_transaction' });
+  expect(await audit('station.update')).toEqual([]);
+
+  const asked = new Date();
+  expect((await owner.patch(`/stations/${world.stationId}`, { recordingMode: 'totals' })).ok).toBe(
+    true,
+  );
+  expect((await setup()).station).toMatchObject({ recordingMode: 'totals' });
+  const entries = await withClient(adminUrl, async (admin) =>
+    admin.query<{ user_id: string; server_at: Date; before: unknown; after: unknown }>(
+      `SELECT user_id, server_at, before, after FROM audit_log
+        WHERE tenant_id = $1 AND action = 'station.update' AND entity_id = $2`,
+      [world.tenantId, world.stationId],
+    ),
+  );
+  expect(entries.rows).toHaveLength(1);
+  const [entry] = entries.rows;
+  expect(entry).toMatchObject({
+    user_id: world.owner.userId,
+    before: { recordingMode: 'per_transaction' },
+    after: { recordingMode: 'totals' },
+  });
+  expect(entry!.server_at.getTime()).toBeGreaterThanOrEqual(asked.getTime() - 5_000);
+});
+
 it('SET-03 a tank keeps its capacity, alert, dead stock and calibration chart', async () => {
   const id = await addTank('Tank 1', { lowLevel: { percent: 15 }, deadStockMilli: '500000' });
   const chart = [
