@@ -31,7 +31,10 @@ export const phonePush: PushMessages = {
       name: 'Alerts',
       importance: Notifications.AndroidImportance.HIGH,
     });
-    const { granted } = await Notifications.requestPermissionsAsync();
+    // Asking again when it was given still opens Android's permission screen for a moment, which takes the
+    // keyboard and looked like a stray permission prompt after every sign-in.
+    const given = await Notifications.getPermissionsAsync();
+    const { granted } = given.granted ? given : await Notifications.requestPermissionsAsync();
     if (!granted) return null;
     const projectId = (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)
       ?.eas?.projectId;
