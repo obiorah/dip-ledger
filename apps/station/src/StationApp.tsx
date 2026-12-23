@@ -106,7 +106,14 @@ type Phase =
   | { kind: 'sell'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'sales'; device: RegisteredDevice; session: StaffSession; shiftId: string }
   | { kind: 'close-shift'; device: RegisteredDevice; session: StaffSession; shiftId: string }
-  | { kind: 'variance'; device: RegisteredDevice; session: StaffSession; shiftId: string }
+  | {
+      kind: 'variance';
+      device: RegisteredDevice;
+      session: StaffSession;
+      shiftId: string;
+      /** NOT-01: opened from a tapped alert, so Back goes home rather than to the shifts. */
+      from?: 'home';
+    }
   | {
       kind: 'price-readings';
       device: RegisteredDevice;
@@ -486,12 +493,20 @@ export function StationApp({
     current: { device: RegisteredDevice; session: StaffSession },
     item: InboxItem,
     target: InboxTarget,
+    /** NOT-01: a tapped alert opens the screen straight from wherever the person was, so Back goes home. */
+    fromAlert = false,
   ) => {
     const { device, session } = current;
     if (!item.read) await save('notification_reads', { notification_id: item.id }, session);
     setPhase(
       target === 'variance'
-        ? { kind: 'variance', device, session, shiftId: item.entityId }
+        ? {
+            kind: 'variance',
+            device,
+            session,
+            shiftId: item.entityId,
+            ...(fromAlert ? { from: 'home' as const } : {}),
+          }
         : { kind: 'shifts', device, session },
     );
   };
@@ -506,7 +521,7 @@ export function StationApp({
     const item = inboxOf(session).find(({ id }) => id === tapped);
     const target = item && targetOf(item, may(session, MANAGES_SHIFTS));
     const inbox = () => setPhase({ kind: 'notifications', device, session });
-    if (item && target) void openItem({ device, session }, item, target).catch(inbox);
+    if (item && target) void openItem({ device, session }, item, target, true).catch(inbox);
     else inbox();
   });
 
@@ -893,7 +908,8 @@ export function StationApp({
       }
       case 'variance': {
         const shift = data.shifts.find((each) => each.id === phase.shiftId);
-        const back = () => setPhase({ ...phase, kind: 'shifts' });
+        const back = () =>
+          setPhase({ kind: phase.from ?? 'shifts', device: phase.device, session: phase.session });
         if (shift?.status !== 'pending_approval') return shiftGone(t('variance.title'), back);
         return (
           <VarianceScreen
@@ -911,7 +927,14 @@ export function StationApp({
               );
               if (decision === 'approve') back();
             }}
-            onRecount={() => setPhase({ ...phase, kind: 'close-shift' })}
+            onRecount={() =>
+              setPhase({
+                kind: 'close-shift',
+                device: phase.device,
+                session: phase.session,
+                shiftId: phase.shiftId,
+              })
+            }
             onBack={back}
           />
         );
