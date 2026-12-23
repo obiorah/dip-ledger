@@ -528,7 +528,7 @@ People hear about what needs them, through push, in-app and email, without SMS o
 4. **NOT-04** The daily owner summary is sent at a time set by the owner (default 22:00 WAT), covering each station: litres by product, fuel and mart sales value, cash variance, wet-stock variance, expenses and open alerts; it links to the dashboard.
 5. **NOT-05** Push payloads contain no amounts or customer names; they say what happened and link into the app. Email may contain amounts.
 6. **NOT-06** Notifications are created by background jobs with retries; a failed push falls back to the in-app inbox and email for approval types.
-7. **NOT-07** Device push tokens are stored per user per device and removed on logout or device revocation.
+7. **NOT-07** Device push tokens are stored per user per device and removed on logout or device revocation. A push goes only to a device where its recipient is signed in; on a shared station device that is whoever signed in last. The idle lock (PLT-07) and a session running out keep the token. Signing out (including at shift close), switching user, turning alerts off, revoking the device or removing the person deletes it. Someone signed in on no device still gets the item in the in-app inbox (NOT-01) and, for an approval, by email.
 
 ### RPT: Reports, dashboards and compliance outputs
 
@@ -1269,7 +1269,7 @@ The questions below need the product owner's answer; the assumptions are the def
 | Q1 | Which pilot business and station goes live first on 15 February, and who on site is trained? | Week 4 (4 Jan) | Build order week 9 |
 | Q2 | What devices will the first station use, and does the mart need printed receipts? | Week 4 (4 Jan) | DEV-11, POS-07 |
 | Q3 | Will the pilot run paper alongside Dip Ledger for the first week? | Week 9 | Go-live plan |
-| Q4 | Do the pilots ring up every fuel sale, or record totals at shift end? | Week 3 (28 Dec) | SHF-03, SHF-07 |
+| Q4 | Do the pilots ring up every fuel sale, or record totals at shift end? **Answered 23 Dec 2026: both.** The owner (tenant admin) chooses the mode for each station; a new station rings up every sale. A change applies to the next shift opened, and is in the audit log. | Week 3 (28 Dec) | SHF-03, SHF-07, BR-SHF-11 |
 | Q5 | What variance thresholds do pilot owners use today (default ₦1,000 and ₦10,000)? | Week 3 | BR-SHF-08 |
 | Q6 | When does the pilot's trading day start (default 06:00)? | Week 2 | BR-NUM-04 |
 | Q7 | Can a pilot share a tank calibration chart and a sample waybill? | Week 4 | WET-01, WET-03 |
