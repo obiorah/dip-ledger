@@ -404,6 +404,36 @@ describe('SHF-03 recording a sale on the device', () => {
     expect(screen.getByRole('button', { name: 'Sell' })).toBeTruthy();
   });
 
+  it('BR-SHF-11 Q4 an open shift keeps its mode when the station changes, on the phone and offline', async () => {
+    const { local } = await signedIn(ATTENDANT, {
+      recordingMode: 'per_transaction',
+      shifts: [shift()],
+    });
+    expect(screen.getByRole('button', { name: 'Sell' })).toBeTruthy();
+    // The owner switches the station to totals and the phone hears of it: the open shift still sells.
+    await act(async () => local.set({ recordingMode: 'totals' }));
+    expect(screen.getByRole('button', { name: 'Sell' })).toBeTruthy();
+    // And a totals shift stays a totals shift when the station goes back.
+    await act(async () =>
+      local.set({ recordingMode: 'per_transaction', shifts: [shift({ mode: 'totals' })] }),
+    );
+    expect(screen.queryByRole('button', { name: 'Sell' })).toBeNull();
+  });
+
+  it('BR-SHF-11 Q4 the next shift opened after a change takes the new mode', async () => {
+    const { local } = await signedIn(MANAGER, {
+      recordingMode: 'per_transaction',
+      shifts: [shift({ nozzleIds: [A.id] })],
+    });
+    await act(async () => local.set({ recordingMode: 'totals' }));
+    await press('Shifts');
+    await press('Open a shift');
+    await tick('Pump 2 A');
+    await choose('Grace Effiong');
+    await press('Open shift');
+    expect(local.saved.at(-1)).toMatchObject({ values: { attendant_id: GRACE, mode: 'totals' } });
+  });
+
   it('SET-06 warns about an out-of-service pump and still records the sale', async () => {
     const { local } = await signedIn(ATTENDANT, {
       shifts: [shift()],
