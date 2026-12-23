@@ -3,6 +3,7 @@ import {
   deviceSessionOver,
   MAX_FAILED_PINS,
   offlineSignInState,
+  type ServerContact,
 } from '@dip-ledger/domain';
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -64,9 +65,75 @@ const matches = async (record: StaffRecord, pin: string) =>
 
 const deviceIdOf = (credential: string) => credential.split('.')[1] ?? '';
 
+// DEV-07 (ADR 0009): `seenAt` is the latest time the device clock has shown. A clock set back more than
+// a few minutes behind it needs a connection to sign in, so setting the clock back cannot stretch the
+// 72 hours. It moves only forward: at a PIN check, on every server answer, when the app comes to the
+// foreground or goes to the background, and every 5 minutes while it runs (`useLastSeen`). Only an
+// online sign-in resets it, to the server's time, so a clock that was ahead and has been put right
+// works offline again.
+//
+// The gap that remains: nothing runs while the app is closed or the phone is off. A clock set back
+// during that time, by no more than how long it lasted, is not noticed, and the 72 hours stretch by
+// up to that much. Android's time since boot (elapsedRealtime) is not used: it restarts when the
+// phone does, so it would not close that gap.
+
+/**
+ * All changes to the contact, one after another, so a late tick cannot undo a reset. Each is worked
+ * out from the time it was asked for at, not when its turn comes.
+ */
+const contactTurns = new WeakMap<StaffVault, Promise<unknown>>();
+
+function updateContact(
+  vault: StaffVault,
+  at: number,
+  change: (contact: ServerContact | null, at: number) => ServerContact | null,
+): Promise<void> {
+  const work = async () => {
+    const before = await vault.contact();
+    const after = change(before, at);
+    if (after && (after.reachedAt !== before?.reachedAt || after.seenAt !== before?.seenAt)) {
+      await vault.setContact(after);
+    }
+  };
+  const next = (contactTurns.get(vault) ?? Promise.resolve()).then(work, work);
+  contactTurns.set(
+    vault,
+    next.catch(() => undefined),
+  );
+  return next;
+}
+
+/** The latest time the clock has shown, never moving back. Nothing before the first contact. */
+export function advanceSeen(vault: StaffVault, now: () => number = Date.now): Promise<void> {
+  return updateContact(vault, now(), (contact, at) =>
+    contact && at > contact.seenAt ? { ...contact, seenAt: at } : contact,
+  );
+}
+
 /** For `watchServerContact`: the server answered now, so the 72 hours start again. */
 export function recordContact(vault: StaffVault, now: () => number = Date.now) {
-  return () => vault.setContact({ reachedAt: now(), seenAt: now() });
+  return () =>
+    updateContact(vault, now(), (contact, at) => ({
+      reachedAt: at,
+      seenAt: Math.max(at, contact?.seenAt ?? at),
+    }));
+}
+
+/**
+ * The server accepted a sign-in: start again from its time. Never later than the device clock, so a
+ * clock that is slow is not taken for one set back. Without the server's time (an older server), the
+ * device's own.
+ */
+export function resetSeen(
+  vault: StaffVault,
+  serverTime: string | undefined,
+  now: () => number = Date.now,
+): Promise<void> {
+  return updateContact(vault, now(), (_contact, deviceNow) => {
+    const server = serverTime ? Date.parse(serverTime) : Number.NaN;
+    const at = Number.isFinite(server) ? Math.min(deviceNow, server) : deviceNow;
+    return { reachedAt: at, seenAt: at };
+  });
 }
 
 export interface StaffSignIn {
@@ -167,6 +234,8 @@ export function createStaffSignIn(
       const session = await (unreported > 0
         ? server.signIn(credential, staffNumber, pin, unreported)
         : server.signIn(credential, staffNumber, pin));
+      const answeredAt = now();
+      inBackground(() => resetSeen(vault, session.serverTime, () => answeredAt));
       if (session.mustChangePin) {
         changing = { credential, session };
         inBackground(() => vault.remove(session.staffNumber));
@@ -205,7 +274,7 @@ export function createStaffSignIn(
             : 'This device has not reached the server for more than 72 hours. Connect it to the network to sign in. What was recorded on it is kept.',
         );
       }
-      if (deviceNow > contact.seenAt) await vault.setContact({ ...contact, seenAt: deviceNow });
+      await advanceSeen(vault, () => deviceNow);
       const locked = () =>
         new OfflineSignInError(
           'Too many wrong PINs on this device. Ask a manager to unlock you, then sign in with a connection.',
@@ -253,6 +322,8 @@ export function createStaffSignIn(
       },
       async redeemInvite(credential, code, pin) {
         const session = await server.redeemInvite(credential, code, pin);
+        const answeredAt = now();
+        inBackground(() => resetSeen(vault, session.serverTime, () => answeredAt));
         keep(credential, session, pin);
         return session;
       },

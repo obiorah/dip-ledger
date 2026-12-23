@@ -13,6 +13,7 @@ import {
 import type { DeviceStore } from './device-store';
 import { t, type StringKey } from './i18n';
 import { useIdleLock } from './idle';
+import { useLastSeen } from './last-seen';
 import { correctedTime, tradingDayOf, type Permission } from '@dip-ledger/domain';
 import {
   createStaffSignIn,
@@ -218,6 +219,8 @@ export function StationApp({
   const wiping = useRef(false);
 
   const vault = useMemo(() => givenVault ?? memoryStaffVault(), [givenVault]);
+  // DEV-07: keeps the latest time the clock has shown, so setting it back cannot stretch the 72 hours.
+  useLastSeen(vault, now);
 
   // DEV-02: the API answers DEVICE_REVOKED to any call from a removed device. Forget the
   // registration (the credential in secure storage), every signed-in session and every PIN kept for

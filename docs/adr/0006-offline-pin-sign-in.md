@@ -3,6 +3,7 @@
 - Status: accepted (P1.2, DEV-07; CTO decisions of 19 December 2026 on the 72-hour limit, the hash rounds and the
   list of deactivated staff)
 - Date: 19 December 2026
+- Updated by: [0009](0009-dev-07-last-seen.md) (how the device keeps "last seen")
 
 ## Context
 
