@@ -1,4 +1,5 @@
-// pnpm db:seed: two demo businesses for local development and the Friday demo (P1.1).
+// pnpm db:seed: two demo businesses for local development (P1.1). pnpm db:seed --demo "<name>": one
+// clean business for a rehearsal or a demo, with no shifts (see seed-demo.ts).
 // Idempotent: fixed ids, and rows that exist are left alone. Runs as app_user through withTenant,
 // so the seed obeys row-level security like the API does. Local only: never run it against staging
 // or production. All names are made up; addresses use example.com.
@@ -7,7 +8,8 @@ import { sql } from 'drizzle-orm';
 import { loadRootEnv, requireEnv } from '../src/env.js';
 import { hashPin, sha256 } from '../src/secrets.js';
 import { createTenantDatabase, type TenantTx } from '../src/tenant.js';
-import { seedMart, seedStationSetup, type StationSetup } from './seed-setup.js';
+import { demoBusiness, type Business, type Person } from './seed-demo.js';
+import { seedMart, seedStationSetup } from './seed-setup.js';
 
 loadRootEnv();
 const db = createTenantDatabase(requireEnv('DATABASE_URL'), { max: 2 });
@@ -15,28 +17,6 @@ const db = createTenantDatabase(requireEnv('DATABASE_URL'), { max: 2 });
 const PASSWORD = 'dipledger-demo';
 const GROWTH_V1 = '00000000-0000-4000-8000-000000000102';
 const NO_EMAIL = 'no-email.dipledger.invalid';
-
-interface Person {
-  id: string;
-  name: string;
-  /** null: staff without email, who use the shared device only. */
-  email: string | null;
-  staffNumber: string;
-  pin?: string;
-  /** PLT-10: has left, so devices must refuse their offline sign-in. */
-  deactivated?: boolean;
-  roles: { role: string; station: string | null }[];
-}
-
-interface Business {
-  id: string;
-  name: string;
-  slug: string;
-  stations: Record<string, string>;
-  setup: StationSetup[];
-  device?: { id: string; station: string; secret: string };
-  people: Person[];
-}
 
 const id = (n: number) => `5eed0000-0000-4000-8000-${n.toString().padStart(12, '0')}`;
 
@@ -49,7 +29,7 @@ const shared: Person = {
   roles: [{ role: 'accountant', station: null }],
 };
 
-const businesses: Business[] = [
+const standard: Business[] = [
   {
     id: id(100),
     name: 'Sunrise Fuels Ltd (demo)',
@@ -179,6 +159,18 @@ function titleCase(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+/** `--demo "<name>"` seeds only that one clean business; without it, the two standard ones. */
+function chosenBusinesses(args: string[]): Business[] {
+  const at = args.indexOf('--demo');
+  if (at === -1) return standard;
+  const name = args[at + 1];
+  if (!name || name.startsWith('--'))
+    throw new Error('Usage: pnpm db:seed --demo "<business name>"');
+  return [demoBusiness(name)];
+}
+
+const businesses = chosenBusinesses(process.argv.slice(2));
+
 try {
   const passwordHash = await hashPassword(PASSWORD);
   for (const business of businesses) {
@@ -186,7 +178,9 @@ try {
       seedBusiness(tx, business, passwordHash),
     );
   }
-  console.log(`Seeded two demo businesses. Every email login uses the password "${PASSWORD}".`);
+  console.log(
+    `Seeded ${businesses.length === 1 ? 'one demo business' : 'two demo businesses'}. Every email login uses the password "${PASSWORD}".`,
+  );
   for (const business of businesses) {
     console.log(`\n${business.name} (${business.id})`);
     for (const person of business.people) {
