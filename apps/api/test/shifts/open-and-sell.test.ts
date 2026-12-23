@@ -352,6 +352,20 @@ describe('opening a shift', () => {
       code: 'TOTALS_MODE',
     });
   });
+  it('BR-SHF-11 Q4 a shift already open keeps its mode when the owner changes the station', async () => {
+    const shift = await openA();
+    expect(
+      (await owner.patch(`/stations/${world.stationId}`, { recordingMode: 'totals' })).ok,
+    ).toBe(true);
+    // The open shift still rings up sales; only the next one opened records totals.
+    expect(await put('fuel_sales', 1, tenLitres(shift))).toMatchObject({ status: 'applied' });
+    expect(
+      await rows(`SELECT mode FROM shifts WHERE tenant_id = $1 AND id = $2`, [
+        world.tenantId,
+        shift,
+      ]),
+    ).toEqual([{ mode: 'per_transaction' }]);
+  });
 });
 
 describe('fuel sales', () => {
