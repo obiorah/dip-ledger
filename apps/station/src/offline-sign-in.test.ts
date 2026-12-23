@@ -6,7 +6,7 @@ import {
   type StaffSession,
   type StationApi,
 } from './api';
-import { createStaffSignIn, recordContact, SessionOverError } from './offline-sign-in';
+import { advanceSeen, createStaffSignIn, recordContact, SessionOverError } from './offline-sign-in';
 import { memoryStaffVault } from './staff-vault';
 
 const HOUR = 3_600_000;
@@ -25,7 +25,15 @@ const SESSION: StaffSession = {
 function setUp() {
   const clock = { now: Date.UTC(2026, 11, 19, 8) };
   const now = () => clock.now;
-  const server = { reachable: true, pin: '1357', mustChange: false, refusal: '', expiresAt: '' };
+  const server = {
+    reachable: true,
+    pin: '1357',
+    mustChange: false,
+    refusal: '',
+    expiresAt: '',
+    /** The server's clock, when the test sets one: DEV-07 sends it with the sign-in. */
+    time: 0,
+  };
   const signIn = jest.fn(async (_credential: string, _staffNumber: string, pin: string) => {
     if (!server.reachable) throw new NetworkError();
     if (server.refusal) throw new ApiError(403, server.refusal, 'refused');
@@ -34,6 +42,7 @@ function setUp() {
       ...SESSION,
       mustChangePin: server.mustChange,
       expiresAt: server.expiresAt || SESSION.expiresAt,
+      ...(server.time ? { serverTime: new Date(server.time).toISOString() } : {}),
     };
   });
   const raw = {
@@ -52,6 +61,9 @@ function setUp() {
     createStaffSignIn(api, vault, async (userId) => deactivated.has(userId), 2, now);
   return { clock, deactivated, server, signIn, vault, start, staff: start() };
 }
+
+/** Lets what the sign-in keeps in the background finish. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const failureOf = (work: Promise<unknown>) =>
   work.then(
@@ -244,6 +256,87 @@ describe('DEV-07 the 72-hour limit on signing in offline', () => {
     expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(
       /^This device's clock was set back\. Connect it/,
     );
+  });
+
+  const SET_BACK = /^This device's clock was set back\. Connect it/;
+
+  it('DEV-07 the time the app was running counts, so a clock set back after it needs a connection', async () => {
+    const { clock, server, staff, vault } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    await settled();
+    server.reachable = false;
+    // Nobody signs in for 30 hours, but the app records the time as it runs (foreground,
+    // background, every 5 minutes).
+    for (let hour = 0; hour < 30; hour++) {
+      clock.now += HOUR;
+      await advanceSeen(vault, () => clock.now);
+    }
+    clock.now -= 20 * HOUR;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(SET_BACK);
+  });
+
+  it('DEV-07 the gap (ADR 0009): a clock set back while the app was closed or the phone off is not noticed', async () => {
+    const { clock, server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    await settled();
+    server.reachable = false;
+    // 30 hours with the app closed, so nothing records the time; then the clock goes back 20 hours.
+    clock.now += 30 * HOUR;
+    clock.now -= 20 * HOUR;
+    // Not noticed: the 72 hours stretch by those 20 hours. No more than the time the app was closed.
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+    clock.now += 62 * HOUR;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+    clock.now += 1;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+  });
+
+  it('DEV-07 a clock that was ahead and is put right works offline again after an online sign-in', async () => {
+    const { clock, server, staff, vault } = setUp();
+    const real = clock.now;
+    server.time = real;
+    // The device clock is 10 hours ahead, and the app runs on it for an hour.
+    clock.now = real + 10 * HOUR;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    clock.now += HOUR;
+    await advanceSeen(vault, () => clock.now);
+    // The clock is put right. Last seen only moves forward, so offline this looks like a clock set back.
+    clock.now = real + HOUR;
+    server.time = clock.now;
+    server.reachable = false;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(SET_BACK);
+    // Other calls reaching the server do not reset it: only a sign-in does.
+    server.reachable = true;
+    await staff.api.syncToken('token-1');
+    server.reachable = false;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(SET_BACK);
+    server.reachable = true;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    await settled();
+    server.reachable = false;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+  });
+
+  it('DEV-07 an online sign-in resets last seen to the server time, so correcting a fast clock is fine', async () => {
+    const { clock, server, staff } = setUp();
+    const real = clock.now;
+    server.time = real;
+    clock.now = real + HOUR;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    await settled();
+    server.reachable = false;
+    clock.now = real + 60_000;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
+  });
+
+  it('DEV-07 a slow clock is not taken for one set back: last seen is never reset past the device clock', async () => {
+    const { clock, server, staff } = setUp();
+    server.time = clock.now + 10 * HOUR;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    await settled();
+    server.reachable = false;
+    clock.now += 60_000;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
   });
 
   it('PLT-05 a try after the limit is not counted as a wrong PIN', async () => {
