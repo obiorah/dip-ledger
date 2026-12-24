@@ -1,0 +1,277 @@
+'use client';
+
+// NFR-25, NFR-18: the shared parts of the web redesign (docs/design/web-redesign, sections 5, 8 and 9).
+// Every page builds from these, so a card, a table or a message looks and behaves the same everywhere.
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Icon } from './Icon';
+import { Sheet } from './Sheet';
+
+/** A white card: a head with its title and actions, then its content. */
+export function Card({
+  title,
+  sub,
+  actions,
+  id,
+  className,
+  children,
+}: {
+  title?: ReactNode;
+  sub?: ReactNode;
+  actions?: ReactNode;
+  id?: string;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const titleId = useId();
+  return (
+    <section
+      className={className ? `card ${className}` : 'card'}
+      id={id}
+      aria-labelledby={title ? titleId : undefined}
+    >
+      {title || actions ? (
+        <div className="head card-head">
+          <div>
+            {title ? <h2 id={titleId}>{title}</h2> : null}
+            {sub ? <p className="muted">{sub}</p> : null}
+          </div>
+          {actions ? <div className="actions">{actions}</div> : null}
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+export interface Column<T> {
+  /** The heading, and the label of the line in a stacked row. */
+  label: string;
+  cell: (row: T) => ReactNode;
+  /** Money, litres and meters: figures font, right-aligned. */
+  figure?: boolean;
+  /** The stacked row's title line instead of a labelled line (one column at most). */
+  title?: boolean;
+}
+
+/**
+ * NFR-18: the shared table. From 1131 px a table; at 1130 px and below each row is a block with its
+ * title line and then every other column as a labelled line, none left out. Print always uses the table.
+ */
+export function DataTable<T>({
+  columns,
+  rows,
+  rowKey,
+  empty,
+  caption,
+  footer,
+}: {
+  columns: readonly Column<T>[];
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  /** One sentence saying what will appear here (section 9). */
+  empty: ReactNode;
+  caption?: string;
+  /** A totals row, already laid out by column. */
+  footer?: readonly ReactNode[];
+}) {
+  if (rows.length === 0) return <Empty>{empty}</Empty>;
+  const lead = columns.find((column) => column.title);
+  return (
+    <>
+      <div className="desk">
+        <table className="t">
+          {caption ? <caption className="sr-only">{caption}</caption> : null}
+          <thead>
+            <tr>
+              {columns.map((column) => (
+                <th key={column.label} scope="col" className={column.figure ? 'r' : undefined}>
+                  {column.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={rowKey(row)}>
+                {columns.map((column) => (
+                  <td key={column.label} className={column.figure ? 'r num' : undefined}>
+                    {column.cell(row)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+          {footer ? (
+            <tfoot>
+              <tr>
+                {footer.map((cell, i) => (
+                  <td key={i} className={columns[i]?.figure ? 'r num' : undefined}>
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          ) : null}
+        </table>
+      </div>
+      <ul className="mob rows" aria-label={caption}>
+        {rows.map((row) => (
+          <li key={rowKey(row)} className="row">
+            {lead ? <div className="row-title">{lead.cell(row)}</div> : null}
+            <dl>
+              {columns
+                .filter((column) => column !== lead)
+                .map((column) => (
+                  <div key={column.label} className="row-line">
+                    <dt className="muted">{column.label}</dt>
+                    <dd className={column.figure ? 'num' : undefined}>{column.cell(row)}</dd>
+                  </div>
+                ))}
+            </dl>
+          </li>
+        ))}
+        {footer ? (
+          <li className="row row-sum">
+            <dl>
+              {footer.map((cell, i) =>
+                cell === null || cell === undefined || cell === '' ? null : (
+                  <div key={i} className="row-line">
+                    <dt className="muted">{columns[i]?.label}</dt>
+                    <dd className={columns[i]?.figure ? 'num' : undefined}>{cell}</dd>
+                  </div>
+                ),
+              )}
+            </dl>
+          </li>
+        ) : null}
+      </ul>
+    </>
+  );
+}
+
+export type ChipTone = 'wait' | 'closed' | 'open' | 'back' | 'stale' | 'plain';
+
+/** A state in a word or two: "Waiting for you", "Closed", "Open", "Sent back". */
+export function Chip({ tone, children }: { tone: ChipTone; children: ReactNode }) {
+  return <span className={`chip ${tone}`}>{children}</span>;
+}
+
+/**
+ * A switch between a few views (Value or Litres, 7 or 14 days, the tabs of Products and Prices).
+ * Buttons with aria-pressed, in a labelled group; it wraps on phones.
+ */
+export function Switch<V extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly { value: V; label: ReactNode }[];
+  value: V;
+  onChange: (value: V) => void;
+}) {
+  return (
+    <div className="seg" role="group" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A panel over the right edge, 520 px, full width on phones: shift details, notifications. A modal
+ * dialog with a close button; Escape and the shade close it too, and focus goes back to the opener.
+ */
+export function Panel({
+  open,
+  onClose,
+  title,
+  sub,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  sub?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Sheet open={open} onClose={onClose} side="right" label={title}>
+      <div className="side-panel">
+        <div className="side-panel-head">
+          <div>
+            <h2>{title}</h2>
+            {sub ? <p className="muted">{sub}</p> : null}
+          </div>
+          <button type="button" className="x" aria-label="Close" onClick={onClose}>
+            <Icon name="close" size={22} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </Sheet>
+  );
+}
+
+/** How long a success message stays before it goes away by itself. */
+export const TOAST_MS = 5000;
+
+/** A success, at the foot of the screen; it goes away by itself (section 8, results of an action). */
+export function Toast({ children }: { children: ReactNode }) {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(false), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div role="status" className="toast no-print" hidden={!shown}>
+      {children}
+    </div>
+  );
+}
+
+/** An error: it stays beside the form until the next action. */
+export function ErrorNote({ children }: { children: ReactNode }) {
+  return (
+    <div role="alert" className="note-error">
+      {children}
+    </div>
+  );
+}
+
+/** Section 9, loading: quiet blocks at the card's final height, so nothing jumps when the data comes. */
+export function Loading({ lines = 3, label = 'Loading' }: { lines?: number; label?: string }) {
+  return (
+    <div className="loading" role="status" aria-label={label}>
+      {Array.from({ length: lines }, (_, i) => (
+        <span key={i} className="block" aria-hidden="true" />
+      ))}
+    </div>
+  );
+}
+
+/** Section 9, empty: one sentence saying what will appear here. */
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="muted empty">{children}</p>;
+}
+
+/** Section 9, error: one sentence and Try again, inside the card that failed. Other cards still work. */
+export function LoadError({ children, onRetry }: { children: ReactNode; onRetry: () => void }) {
+  return (
+    <div className="load-error" role="alert">
+      <p>{children}</p>
+      <button type="button" className="btn alt" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
