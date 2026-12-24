@@ -256,6 +256,11 @@ tr.selected {
   white-space: nowrap;
 }
 
+/* As in the mockup, figures are medium weight; a heading over a figures column keeps its own. */
+.num:not(th) {
+  font-weight: 500;
+}
+
 td.num,
 th.num {
   text-align: right;
@@ -676,6 +681,7 @@ fieldset {
 
 /* A panel over the right edge (shift details, notifications): 520 px, the full width on a phone. */
 .side-panel {
+  min-height: 100%;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -691,6 +697,7 @@ fieldset {
 
 .side-panel-head h2 {
   margin: 0;
+  font-size: 22px;
 }
 
 .side-panel-head .muted {
@@ -778,6 +785,7 @@ fieldset {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding: 12px 0;
 }
 
 .loading .block {
@@ -1021,6 +1029,20 @@ fieldset {
 .t th:last-child,
 .t td:last-child {
   padding-right: 0;
+}
+
+.t .r {
+  text-align: right;
+}
+
+.t tfoot td {
+  border-top: 1px solid var(--dl-ink);
+  border-bottom: 0;
+  font-weight: 600;
+}
+
+.t.hov tbody tr:hover td {
+  background: var(--dl-paper);
 }
 
 .tick {

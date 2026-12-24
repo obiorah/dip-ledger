@@ -132,9 +132,12 @@ export function DataTable<T>({
         ))}
         {footer ? (
           <li className="row row-sum">
+            {lead && !isBlank(footer[columns.indexOf(lead)]) ? (
+              <div className="row-title">{footer[columns.indexOf(lead)]}</div>
+            ) : null}
             <dl>
               {footer.map((cell, i) =>
-                cell === null || cell === undefined || cell === '' ? null : (
+                isBlank(cell) || columns[i] === lead ? null : (
                   <div key={i} className="row-line">
                     <dt className="muted">{columns[i]?.label}</dt>
                     <dd className={columns[i]?.figure ? 'num' : undefined}>{cell}</dd>
@@ -147,6 +150,10 @@ export function DataTable<T>({
       </ul>
     </>
   );
+}
+
+function isBlank(cell: ReactNode): boolean {
+  return cell === null || cell === undefined || cell === '';
 }
 
 export type ChipTone = 'wait' | 'closed' | 'open' | 'back' | 'stale' | 'plain';

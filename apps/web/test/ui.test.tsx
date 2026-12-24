@@ -67,7 +67,8 @@ describe('shared table', () => {
   it('NFR-18 stacks a totals row too, under an ink rule', () => {
     const html = table({ footer: ['Total', '', '₦135,500.00'] });
     expect(html).toContain('<tfoot><tr><td>Total</td><td></td><td class="r num">₦135,500.00</td>');
-    expect(html).toContain('<li class="row row-sum">');
+    expect(html).toContain('<li class="row row-sum"><div class="row-title">Total</div><dl>');
+    expect(html).not.toContain('<dt class="muted">Attendant</dt><dd>Total</dd>');
     expect(html).toContain('<dt class="muted">Sales</dt><dd class="num">₦135,500.00</dd>');
   });
 
