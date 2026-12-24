@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../../components/PageHead';
 import { useRouter } from 'next/navigation';
 import { api } from '../../../components/api-client';
 import { StationForm } from '../../../components/StationForm';
@@ -13,7 +14,7 @@ export default function StationsPage() {
 
   return (
     <>
-      <h1>Stations</h1>
+      <PageHead title="Stations" />
       <Outcome message={message} />
       {data ? <StationTable stations={data.stations} /> : null}
       {data?.mayEdit ? (

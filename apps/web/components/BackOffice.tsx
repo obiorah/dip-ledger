@@ -7,9 +7,13 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { NotificationInbox } from '@dip-ledger/contracts';
 import { ApiError, type Me, type Station } from '../lib/api';
 import { forgetPush, thisBrowser, type PushState } from '../lib/push';
-import { can, PAGES, tenantStep } from '../lib/session';
+import { can, scopeText, tenantStep } from '../lib/session';
 import { api } from './api-client';
 import { BusinessChooser } from './BusinessChooser';
+import { Icon } from './Icon';
+import { NotificationsButton } from './NotificationsButton';
+import { Sheet } from './Sheet';
+import { SideMenu } from './SideMenu';
 import { useInbox } from './useInbox';
 import { usePush } from './usePush';
 
@@ -23,6 +27,10 @@ interface Office {
   /** NOT-07: push messages in this browser. null until it is known. */
   push: PushState | null;
   turnPush: (on: boolean) => Promise<void>;
+  /** BR-NUM-04: when the business's trading day starts; null if it could not be read. */
+  tradingDayStart: string | null;
+  /** SHF-11: the count on Shifts in the menu; call after a decision. */
+  reloadWaiting: () => void;
 }
 
 const OfficeContext = createContext<Office | null>(null);
@@ -39,7 +47,7 @@ type State =
   | { kind: 'error'; message: string }
   | { kind: 'choose'; me: Me; message: string | null }
   | { kind: 'none' }
-  | { kind: 'ready'; me: Me; stations: Station[] };
+  | { kind: 'ready'; me: Me; stations: Station[]; tradingDayStart: string | null };
 
 /** PLT-08: loads the session, makes sure a business is active, then shows the back office. */
 export function BackOffice({ children }: { children: ReactNode }) {
@@ -48,6 +56,25 @@ export function BackOffice({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const { inbox, reload } = useInbox(state.kind === 'ready' ? state.me.activeTenantId : null);
   const { push, turnPush } = usePush(state.kind === 'ready' ? state.me : null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [waiting, setWaiting] = useState<number | null>(null);
+  const approver = state.kind === 'ready' && can(state.me, 'shift.variance.approve.tier1');
+
+  // SHF-11: the count on Shifts. It is read again on every page change, whenever a notification arrives
+  // (a new approval, a decision) and when a page asks, so it follows decisions made here or elsewhere.
+  const [waitingAsked, setWaitingAsked] = useState(0);
+  const reloadWaiting = useCallback(() => setWaitingAsked((times) => times + 1), []);
+  useEffect(() => {
+    if (!approver) return;
+    let live = true;
+    api.shiftApprovals().then(
+      (approvals) => live && setWaiting(approvals.length),
+      () => live && setWaiting(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [approver, pathname, inbox, waitingAsked]);
 
   const apply = useCallback(
     (next: State | 'signed-out') => {
@@ -124,7 +151,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
     );
   }
 
-  const { me, stations } = state;
+  const { me, stations, tradingDayStart } = state;
   const names = new Map(stations.map((station) => [station.id, station.name]));
   const office: Office = {
     me,
@@ -134,65 +161,65 @@ export function BackOffice({ children }: { children: ReactNode }) {
     reloadInbox: reload,
     push,
     turnPush,
+    tradingDayStart,
+    reloadWaiting,
   };
+  const menu = (
+    <SideMenu
+      me={me}
+      pathname={pathname}
+      scope={scopeText(stations)}
+      waiting={approver ? waiting : null}
+      onChooseBusiness={(id) => void choose(id)}
+      onSignOut={() => void signOut()}
+    />
+  );
   return (
     <OfficeContext.Provider value={office}>
-      <header className="topbar">
-        <Link href="/" aria-label="Dip Ledger home">
-          <Image
-            className="logo"
-            src="/brand/dipledger-logo.svg"
-            alt="Dip Ledger"
-            width={95}
-            height={28}
-            priority
-            unoptimized
-          />
-        </Link>
-        {me.businesses.length > 1 ? (
-          <select
-            aria-label="Business"
-            value={me.activeTenantId ?? ''}
-            onChange={(event) => void choose(event.target.value)}
+      <div className="shell">
+        {/* At 1130 px and below the menu is a drawer opened from this bar. */}
+        <header className="topbar">
+          <button
+            type="button"
+            className="iconbtn"
+            aria-label="Open menu"
+            aria-haspopup="dialog"
+            onClick={() => setMenuOpen(true)}
           >
-            {me.businesses.map((business) => (
-              <option key={business.id} value={business.id}>
-                {business.name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span>{me.businesses[0]?.name}</span>
-        )}
-        <nav>
-          {PAGES.filter((page) => can(me, page.permission)).map((page) => (
-            <Link
-              key={page.href}
-              href={page.href}
-              className={pathname.startsWith(page.href) ? 'active' : undefined}
-            >
-              {page.label}
-            </Link>
-          ))}
+            <Icon name="menu" size={24} />
+          </button>
+          <Link href="/" aria-label="Dip Ledger home" className="topbar-logo">
+            <Image
+              className="logo"
+              src="/brand/dipledger-logo.svg"
+              alt="Dip Ledger"
+              width={102}
+              height={30}
+              priority
+              unoptimized
+            />
+          </Link>
+          <NotificationsButton unread={inbox?.unread ?? 0} compact />
+        </header>
+        <nav className="side" aria-label="Main menu">
+          {menu}
         </nav>
-        <span className="spacer" />
-        <Link
-          href="/notifications"
-          className={pathname.startsWith('/notifications') ? 'bell active' : 'bell'}
-        >
-          Notifications
-          {inbox?.unread ? (
-            <span className="count" aria-label={`${inbox.unread} unread`}>
-              {inbox.unread}
-            </span>
-          ) : null}
-        </Link>
-        <span>{me.user?.name}</span>
-        <button type="button" onClick={() => void signOut()}>
-          Sign out
-        </button>
-      </header>
-      <main>{children}</main>
+        <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} side="left" label="Main menu">
+          {/* Choosing a link closes the drawer, also when it is the page already open. */}
+          <nav
+            className="side drawer"
+            aria-label="Main menu"
+            onClick={(event) => {
+              if ((event.target as Element).closest('a')) setMenuOpen(false);
+            }}
+          >
+            {menu}
+          </nav>
+        </Sheet>
+        <main className="main">
+          <div className="wrap">{children}</div>
+        </main>
+      </div>
     </OfficeContext.Provider>
   );
 }
@@ -209,7 +236,12 @@ async function resolveState(message: string | null): Promise<State | 'signed-out
     }
     if (step.kind === 'choose') return { kind: 'choose', me, message };
     if (step.kind === 'none' || step.kind === 'activate') return { kind: 'none' };
-    return { kind: 'ready', me, stations: await api.stations() };
+    const [stations, settings] = await Promise.all([
+      api.stations(),
+      // The trading day in the page head; the back office works without it.
+      api.settings().catch(() => null),
+    ]);
+    return { kind: 'ready', me, stations, tradingDayStart: settings?.tradingDayStart ?? null };
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return 'signed-out';
     return {

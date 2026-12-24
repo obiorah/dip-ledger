@@ -18,8 +18,24 @@
   background: var(--bg);
 }
 
+/* As in the mockup: a width includes padding and border, so the 244 px menu is 244 px. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
+  font-family: var(--dl-font-body);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 3px solid var(--dl-amber);
+  outline-offset: 2px;
 }
 
 main {
@@ -37,73 +53,25 @@ h1,
 h2,
 h3 {
   font-family: var(--dl-font-display);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
 }
 
 h1 {
-  font-size: 1.5rem;
+  font-size: 28px;
+  font-weight: 800;
 }
 
 h2 {
-  font-size: 1.15rem;
+  font-size: 18px;
+  font-weight: 700;
   margin-top: 2rem;
 }
 
 h3 {
-  font-size: 1rem;
+  font-size: 15px;
+  font-weight: 700;
   margin-bottom: 0.4rem;
-}
-
-.topbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-  padding: 0.75rem 1.5rem;
-  background: var(--dl-surface);
-  border-bottom: 1px solid var(--line);
-}
-
-.topbar .logo {
-  display: block;
-  height: 28px;
-  width: auto;
-}
-
-.topbar nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-}
-
-.topbar nav a {
-  color: var(--muted);
-  text-decoration: none;
-}
-
-.topbar nav a.active {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.topbar .bell {
-  color: var(--muted);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.topbar .bell.active {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.bell .count {
-  margin-left: 0.35rem;
-  padding: 0.05rem 0.45rem;
-  border-radius: 999px;
-  background: var(--highlight);
-  color: var(--ink);
-  font-size: 0.8rem;
-  font-weight: 600;
 }
 
 .inbox {
@@ -159,8 +127,7 @@ button.secondary {
 }
 
 button.link,
-.tabs button,
-.topbar button {
+.tabs button {
   min-height: 0;
   font-weight: inherit;
   background: none;
@@ -359,6 +326,509 @@ fieldset {
   font-size: 0.85rem;
 }
 
+/*
+ * NFR-16, NFR-18: the shell of the web redesign (docs/design/web-redesign, sections 5 and 6). Values are
+ * the mockup's; measurements.json has them per part. From 1131 px the menu is a fixed side column; at
+ * 1130 px and below it is a drawer opened from the top bar.
+ */
+.sm {
+  font-size: 13px;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.shell {
+  display: flex;
+  align-items: flex-start;
+  min-height: 100vh;
+}
+
+.side {
+  position: sticky;
+  top: 0;
+  flex: 0 0 244px;
+  width: 244px;
+  height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 14px;
+  background: var(--dl-surface);
+  border-right: 1px solid var(--dl-line);
+}
+
+.side-logo {
+  align-self: flex-start;
+  margin: 0 12px;
+}
+
+.side-logo .logo {
+  display: block;
+  height: 34px;
+  width: auto;
+}
+
+.tenant {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--dl-paper);
+}
+
+.tenant-name,
+.who {
+  font-weight: 600;
+}
+
+.tenant select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--dl-line-strong);
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.side h3 {
+  margin: 0;
+  padding: 0 12px 4px;
+  font-family: var(--dl-font-body);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: var(--dl-slate);
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dl-ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.nav:hover {
+  background: var(--dl-paper);
+  color: var(--dl-ink);
+}
+
+.nav[aria-current='page'] {
+  background: var(--dl-ink);
+  color: var(--dl-surface);
+}
+
+.nav svg {
+  flex: none;
+}
+
+.nav .grow {
+  flex: 1;
+}
+
+.count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--dl-amber);
+  color: var(--dl-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: center;
+}
+
+.side-foot {
+  margin-top: auto;
+  padding: 14px 12px 0;
+  border-top: 1px solid var(--dl-line);
+}
+
+.side-foot > .nav:first-child {
+  margin: 0 -12px 14px;
+  width: calc(100% + 24px);
+}
+
+.side-foot .signout {
+  width: auto;
+  margin: 8px 0 0 -12px;
+  font-weight: 500;
+}
+
+.side-foot .signout:disabled {
+  background: transparent;
+}
+
+.main {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: 26px 32px 48px;
+}
+
+.wrap {
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.page-head {
+  margin-bottom: 20px;
+}
+
+.page-head h1 {
+  margin: 0;
+}
+
+.page-head p {
+  margin: 0;
+}
+
+.page-head .muted {
+  font-size: inherit;
+}
+
+/* The main button on the web is ink with white text; the quiet one is white with a strong border. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--dl-ink);
+  border-radius: 8px;
+  background: var(--dl-ink);
+  color: var(--dl-surface);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--dl-ink-raised);
+  color: var(--dl-surface);
+}
+
+.btn.alt {
+  background: var(--dl-surface);
+  color: var(--dl-ink);
+  border-color: var(--dl-line-strong);
+}
+
+.btn.alt:hover {
+  background: var(--dl-paper);
+  color: var(--dl-ink);
+}
+
+.btn .count {
+  display: inline-block;
+  margin-left: 8px;
+}
+
+.iconbtn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dl-ink);
+}
+
+.iconbtn:hover {
+  background: var(--dl-paper);
+  color: var(--dl-ink);
+}
+
+.iconbtn .count {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.topbar {
+  display: none;
+}
+
+.topbar-logo {
+  flex: 1;
+}
+
+.topbar-logo .logo {
+  display: block;
+  height: 30px;
+  width: auto;
+}
+
+.card {
+  background: var(--dl-surface);
+  border: 1px solid var(--dl-line);
+  border-radius: 14px;
+  padding: 20px;
+}
+
+.card h2 {
+  margin: 0;
+}
+
+.card > h2 + .muted {
+  margin: 4px 0 0;
+  font-size: inherit;
+}
+
+.settings-card {
+  max-width: 860px;
+}
+
+.desk {
+  overflow-x: auto;
+}
+
+.mob {
+  display: none;
+}
+
+.pushrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin: 16px 0 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--dl-paper);
+}
+
+.pushrow-text {
+  flex: 1 1 300px;
+}
+
+.pushrow-text p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.t {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.t th {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--dl-line);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dl-slate);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.t td {
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--dl-line-soft);
+  vertical-align: middle;
+}
+
+.t tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.t th:first-child,
+.t td:first-child {
+  padding-left: 0;
+}
+
+.t th:last-child,
+.t td:last-child {
+  padding-right: 0;
+}
+
+.tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.tick input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--dl-ink);
+}
+
+.pref-block {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 0 6px;
+  border-top: 1px solid var(--dl-line-soft);
+}
+
+.pref-block .tick {
+  display: flex;
+}
+
+.push-line a {
+  color: var(--dl-ink);
+  font-weight: 500;
+}
+
+/* A sheet: the phone menu on the left, shift details and notifications on the right (section 6). */
+dialog.sheet {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(300px, 86%);
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--dl-surface);
+  color: var(--dl-ink);
+  overflow: hidden;
+  animation: sheet-from-left 0.18s ease-out;
+}
+
+dialog.sheet.right {
+  inset: 0 0 0 auto;
+  width: min(520px, 100%);
+  animation-name: sheet-from-right;
+}
+
+dialog.sheet::backdrop {
+  background: color-mix(in srgb, var(--dl-ink) 50%, transparent);
+}
+
+.sheet-body {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.side.drawer {
+  position: static;
+  width: 100%;
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
+  border-right: 0;
+}
+
+/* While a sheet or a question is open, the page behind it does not scroll. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+@keyframes sheet-from-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes sheet-from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.sheet {
+    animation: none;
+  }
+}
+
+@media (max-width: 1130px) {
+  .shell {
+    display: block;
+  }
+
+  .side {
+    display: none;
+  }
+
+  .side.drawer {
+    display: flex;
+  }
+
+  .nav {
+    min-height: 44px;
+  }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--dl-surface);
+    border-bottom: 1px solid var(--dl-line);
+  }
+
+  .main {
+    padding: 18px 16px 40px;
+  }
+
+  .page-head {
+    margin-bottom: 14px;
+  }
+
+  .page-head .bell {
+    display: none;
+  }
+
+  h1 {
+    font-size: 24px;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .desk {
+    display: none;
+  }
+
+  .mob {
+    display: block;
+  }
+
+  .btn,
+  .tick {
+    min-height: 44px;
+  }
+}
+
 /* NFR-16: a 360 px phone: less padding, and wide tables scroll sideways instead of the page. */
 @media (max-width: 40rem) {
   main {
@@ -367,10 +837,6 @@ fieldset {
 
   main.narrow {
     margin-top: 1rem;
-  }
-
-  .topbar {
-    padding: 0.5rem 1rem;
   }
 
   table {
@@ -391,9 +857,27 @@ fieldset {
   }
 
   .topbar,
+  .side,
+  dialog,
   .no-print,
   form {
     display: none;
+  }
+
+  .shell {
+    display: block;
+  }
+
+  .main,
+  .wrap {
+    max-width: none;
+    padding: 0;
+  }
+
+  .card {
+    border: 0;
+    padding: 0;
+    background: none;
   }
 
   .print-header {

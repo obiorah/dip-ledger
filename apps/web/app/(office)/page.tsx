@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useOffice } from '../../components/BackOffice';
+import { PageHead } from '../../components/PageHead';
 import { can, PAGES } from '../../lib/session';
 
 export default function HomePage() {
@@ -9,7 +10,7 @@ export default function HomePage() {
   const pages = PAGES.filter((page) => can(me, page.permission));
   return (
     <>
-      <h1>Welcome, {me.user?.name}</h1>
+      <PageHead title={`Welcome, ${me.user?.name ?? ''}`} />
       {pages.length === 0 ? (
         <p>There is nothing for you in the back office yet.</p>
       ) : (

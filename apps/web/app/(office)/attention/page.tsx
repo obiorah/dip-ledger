@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../../components/PageHead';
 import { useEffect, useState } from 'react';
 import type { AttentionItem } from '../../../lib/api';
 import { can } from '../../../lib/session';
@@ -66,7 +67,7 @@ export default function AttentionPage() {
 
   return (
     <>
-      <h1>Needs attention</h1>
+      <PageHead title="Needs attention" />
       <p>
         Records from station devices that were held for a manager or refused. Held records wait for
         you to approve or refuse them.

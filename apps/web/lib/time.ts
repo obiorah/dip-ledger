@@ -37,3 +37,29 @@ const display = new Intl.DateTimeFormat('en-GB', {
 export function formatLagos(iso: string | null): string {
   return iso ? display.format(new Date(iso)) : '';
 }
+
+const longDay = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+
+/** A trading day (YYYY-MM-DD) in words, e.g. "Tuesday 22 December 2026". */
+export function formatDay(day: string): string {
+  if (!DAY.test(day)) throw new Error(`Not a date: ${day}`);
+  return longDay.format(new Date(`${day}T00:00:00Z`)).replace(',', '');
+}
+
+const clock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Lagos',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+});
+
+/** The time of day in Lagos, e.g. "4:40 pm". */
+export function formatClock(at: Date): string {
+  return clock.format(at).replace(/\s/g, ' ').toLowerCase();
+}

@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../../components/PageHead';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { Device, RegistrationCode } from '../../../lib/api';
 import { can } from '../../../lib/session';
@@ -60,7 +61,7 @@ export default function DevicesPage() {
 
   return (
     <>
-      <h1>Devices</h1>
+      <PageHead title="Devices" />
       {message ? (
         <p className={message.kind === 'error' ? 'error' : 'ok'} role="status">
           {message.text}

@@ -1,5 +1,5 @@
 // PLT-08: which business the back office is working in. Pure, so it is tested without a browser.
-import type { Permission } from '@dip-ledger/domain';
+import { ROLE_NAMES, type Permission } from '@dip-ledger/domain';
 import type { Business, Me } from './api';
 
 export type TenantStep =
@@ -34,19 +34,146 @@ export function can(me: Me | null, permission: Permission, stationId?: string | 
   return stationId !== null && where.includes(stationId);
 }
 
-/** The back office's pages, each shown only with the permission it needs. */
-export const PAGES: readonly { href: string; label: string; permission: Permission }[] = [
+export type MenuGroup = 'operations' | 'setup' | 'people' | 'records';
+export type IconName =
+  | 'home'
+  | 'clock'
+  | 'pump'
+  | 'drop'
+  | 'tag'
+  | 'people'
+  | 'phone'
+  | 'doc'
+  | 'list'
+  | 'sync'
+  | 'cog'
+  | 'bell'
+  | 'menu'
+  | 'close';
+
+export interface Page {
+  href: string;
+  label: string;
+  permission: Permission;
+  group: MenuGroup;
+  icon: IconName;
+}
+
+/** The back office's pages, each shown only with the permission it needs, grouped in the menu by `group`. */
+export const PAGES: readonly Page[] = [
   // SHF-11, SHF-12: cash differences waiting for someone to accept them.
-  { href: '/shifts', label: 'Shifts', permission: 'shift.variance.approve.tier1' },
+  {
+    href: '/shifts',
+    label: 'Shifts',
+    permission: 'shift.variance.approve.tier1',
+    group: 'operations',
+    icon: 'clock',
+  },
   // SHF-13, SHF-15: what each shift sold and how it was paid, and the card terminals.
-  { href: '/shift-reports', label: 'Shift reports', permission: 'reports.station.view' },
+  {
+    href: '/shift-reports',
+    label: 'Shift reports',
+    permission: 'reports.station.view',
+    group: 'records',
+    icon: 'doc',
+  },
   // SET-01 to SET-14: station managers look; the API says what each person may change.
-  { href: '/stations', label: 'Stations', permission: 'station.setup' },
-  { href: '/products', label: 'Products', permission: 'station.setup' },
-  { href: '/prices', label: 'Prices', permission: 'station.setup' },
-  { href: '/staff', label: 'Staff', permission: 'staff.edit' },
-  { href: '/devices', label: 'Devices', permission: 'device.register' },
+  {
+    href: '/stations',
+    label: 'Stations',
+    permission: 'station.setup',
+    group: 'setup',
+    icon: 'pump',
+  },
+  {
+    href: '/products',
+    label: 'Products',
+    permission: 'station.setup',
+    group: 'setup',
+    icon: 'drop',
+  },
+  { href: '/prices', label: 'Prices', permission: 'station.setup', group: 'setup', icon: 'tag' },
+  { href: '/staff', label: 'Staff', permission: 'staff.edit', group: 'people', icon: 'people' },
+  {
+    href: '/devices',
+    label: 'Devices',
+    permission: 'device.register',
+    group: 'people',
+    icon: 'phone',
+  },
   // DEV-09 (CTO decision, 18 Dec 2026): uploads the server held or refused.
-  { href: '/attention', label: 'Needs attention', permission: 'sync.attention.view' },
-  { href: '/audit', label: 'Audit log', permission: 'audit.log.view' },
+  {
+    href: '/attention',
+    label: 'Needs attention',
+    permission: 'sync.attention.view',
+    group: 'operations',
+    icon: 'sync',
+  },
+  {
+    href: '/audit',
+    label: 'Audit log',
+    permission: 'audit.log.view',
+    group: 'records',
+    icon: 'list',
+  },
 ];
+
+const GROUP_TITLES: readonly [MenuGroup, string][] = [
+  ['operations', 'Operations'],
+  ['setup', 'Setup'],
+  ['people', 'People'],
+  ['records', 'Records'],
+];
+
+export interface MenuItem {
+  href: string;
+  label: string;
+  icon: IconName;
+  current: boolean;
+}
+
+/** Home and Settings are for everyone signed in, so they ask for no permission. */
+export const HOME = { href: '/', label: 'Home', icon: 'home' } as const;
+export const SETTINGS = { href: '/settings', label: 'Settings', icon: 'cog' } as const;
+
+/** The menu item a path belongs to: a page inside another (`/stations/{id}`) marks its parent. */
+export function isCurrent(href: string, pathname: string): boolean {
+  if (href === '/') return pathname === '/';
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/**
+ * ROLE-06, NFR-16: the side menu. Home stands alone, then each group with the pages this person may
+ * open; a group with none is left out. "Stations" reads "My station" for someone who sets up one
+ * station only. The API checks every page again.
+ */
+export function menuFor(
+  me: Me,
+  pathname: string,
+): { home: MenuItem; groups: { title: string; items: MenuItem[] }[] } {
+  const setupAt = me.permissions['station.setup'];
+  const oneStation = Array.isArray(setupAt) && setupAt.length === 1;
+  const groups = GROUP_TITLES.map(([group, title]) => ({
+    title,
+    items: PAGES.filter((page) => page.group === group && can(me, page.permission)).map((page) => ({
+      href: page.href,
+      label: page.href === '/stations' && oneStation ? 'My station' : page.label,
+      icon: page.icon,
+      current: isCurrent(page.href, pathname),
+    })),
+  })).filter((group) => group.items.length > 0);
+  return { home: { ...HOME, current: isCurrent('/', pathname) }, groups };
+}
+
+/** The line under the business name: the station, or "All 4 stations". */
+export function scopeText(stations: readonly { name: string }[]): string {
+  const [only] = stations;
+  if (stations.length === 1 && only) return only.name;
+  if (stations.length === 0) return 'No station yet';
+  return `All ${stations.length} stations`;
+}
+
+/** The roles the person holds, by name, for the foot of the menu and the Settings page. */
+export function roleText(me: Me): string {
+  return [...new Set(me.roles.map((role) => ROLE_NAMES[role.role]))].join(', ');
+}

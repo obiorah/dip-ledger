@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../../components/PageHead';
 import { useCallback, useEffect, useState } from 'react';
 import { tradingDayOf } from '@dip-ledger/domain';
 import { api } from '../../../components/api-client';
@@ -32,7 +33,7 @@ export default function ShiftReportsPage() {
   const station = stations?.find((each) => each.id === stationId);
   return (
     <>
-      <h1 className="no-print">Shift reports</h1>
+      <PageHead title="Shift reports" />
       {problem ? <p className="error">{problem}</p> : null}
       {stations ? (
         <div className="filters no-print">
