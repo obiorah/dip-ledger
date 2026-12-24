@@ -16,6 +16,10 @@ export const color = {
   'status-short': '#9A5B00',
   'status-balanced': '#1E7B3A',
   'balanced-tint': '#EEF7F3',
+  'ink-tint': '#E6EAF4',
+  'over-tint': '#FBE6E3',
+  'line-soft': '#EBE8DF',
+  'line-strong': '#8D8A7D',
 } as const;
 
 export type ColorName = keyof typeof color;

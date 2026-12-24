@@ -14,6 +14,10 @@
   --dl-status-short: #9a5b00;
   --dl-status-balanced: #1e7b3a;
   --dl-balanced-tint: #eef7f3;
+  --dl-ink-tint: #e6eaf4;
+  --dl-over-tint: #fbe6e3;
+  --dl-line-soft: #ebe8df;
+  --dl-line-strong: #8d8a7d;
 
   /* Each app sets --font-display, --font-body and --font-figures to its loaded fonts (next/font). */
   --dl-font-display: var(--font-display, 'Plus Jakarta Sans'), 'Inter', system-ui, sans-serif;
