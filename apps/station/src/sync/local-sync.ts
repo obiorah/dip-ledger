@@ -118,6 +118,12 @@ export interface LocalSync {
    * DEV-05: the record gets a new UUIDv7 id made on the device, which is returned.
    */
   save(table: string, values: SaveValues, createdBy: string): Promise<string>;
+  /**
+   * DEV-06 (ADR 0010): while nobody is signed in, upload the queue with the device credential now
+   * and every minute, as long as Android keeps the app running. Signing in ends it; so does the
+   * returned stop. `onRemoved` is called when the server says the device was removed (DEV-02).
+   */
+  uploadWhileSignedOut(device: RegisteredDevice, onRemoved: () => void): () => void;
   /** PLT-10: whether this person was deactivated, by the list downloaded at the last sync. */
   isDeactivated(userId: string): Promise<boolean>;
   /**
@@ -141,6 +147,10 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
   /** User ids on the downloaded list of deactivated staff. */
   deactivated: Set<string>;
   wiped: number;
+  /** DEV-06: the credential the signed-out uploads run with now; null while they do not run. */
+  uploadingSignedOut: string | null;
+  /** DEV-06: what the signed-out uploads were told to call when the device is removed. */
+  onRemovedSignedOut: (() => void) | null;
   /** What the next syncNow calls answer. */
   nextSync: () => Promise<SyncResult>;
   set(next: Partial<SyncSnapshot>): void;
@@ -158,6 +168,8 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
     connectedAs: null as string | null,
     deactivated: new Set<string>(),
     wiped: 0,
+    uploadingSignedOut: null as string | null,
+    onRemovedSignedOut: null as (() => void) | null,
     nextSync: async (): Promise<SyncResult> => 'synced',
     syncNow: () => fake.nextSync(),
     set(next: Partial<SyncSnapshot>) {
@@ -166,6 +178,14 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
     },
     async connect(_device: RegisteredDevice, session: StaffSession) {
       fake.connectedAs = session.userId;
+      fake.uploadingSignedOut = null;
+    },
+    uploadWhileSignedOut(device: RegisteredDevice, onRemoved: () => void) {
+      fake.uploadingSignedOut = device.credential;
+      fake.onRemovedSignedOut = onRemoved;
+      return () => {
+        if (fake.uploadingSignedOut === device.credential) fake.uploadingSignedOut = null;
+      };
     },
     async disconnect() {
       fake.connectedAs = null;
@@ -182,6 +202,7 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
     isDeactivated: async (userId: string) => fake.deactivated.has(userId),
     async wipe() {
       fake.wiped += 1;
+      fake.uploadingSignedOut = null;
       fake.connectedAs = null;
       fake.set({ ...EMPTY_SNAPSHOT });
     },

@@ -1,6 +1,7 @@
 import {
   CREATOR_CHANGED,
   FROM_REVOKED_DEVICE,
+  syncUploadEntry,
   type SyncDecisions,
   type SyncUploadEntry,
   type SyncUploadResponse,
@@ -82,6 +83,19 @@ export function toUploadEntries(
       createdBy: meta?.createdBy ?? fallbackCreator,
     };
   });
+}
+
+/**
+ * DEV-06 (ADR 0010): how many changes at the head of the queue say who made them. While nobody is
+ * signed in there is no one to name instead, so the upload stops before the first that does not;
+ * it and everything after it wait for the next sign-in, which names the person signed in.
+ */
+export function withRecordedCreator(changes: readonly QueuedChange[]): number {
+  const index = changes.findIndex(
+    (change) =>
+      !syncUploadEntry.shape.createdBy.safeParse(readMetadata(change.metadata)?.createdBy).success,
+  );
+  return index === -1 ? changes.length : index;
 }
 
 /** The refused changes of an upload, to keep in "needs attention" (DEV-09). */

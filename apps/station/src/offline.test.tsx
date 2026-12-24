@@ -259,3 +259,33 @@ describe('DEV-07 working a shift without a connection', () => {
     expect(await store.load()).toBeNull();
   });
 });
+
+describe('DEV-06 uploads while nobody is signed in (ADR 0010)', () => {
+  beforeEach(() => jest.useFakeTimers({ now: NOW }));
+  afterEach(() => jest.useRealTimers());
+
+  it('DEV-06 the sign-in screen uploads with the device credential, and stops when someone signs in', async () => {
+    const { local } = await setUp();
+    await screen.findByLabelText('Staff number');
+    expect(local.uploadingSignedOut).toBe(DEVICE.credential);
+
+    await signIn();
+    await screen.findByText('Hello, Bisi');
+    expect(local.uploadingSignedOut).toBeNull();
+    expect(local.connectedAs).toBe('user-1');
+
+    await press('Switch user');
+    await screen.findByLabelText('Staff number');
+    expect(local.uploadingSignedOut).toBe(DEVICE.credential);
+  });
+
+  it('DEV-06 DEV-02 a device found removed by a signed-out upload is wiped', async () => {
+    const { local, vault, store } = await setUp();
+    await screen.findByLabelText('Staff number');
+    await act(async () => local.onRemovedSignedOut?.());
+    expect(screen.getByText(/A manager removed this device from Ade Petroleum/)).toBeTruthy();
+    expect(local.wiped).toBe(1);
+    expect(vault.records.size).toBe(0);
+    expect(await store.load()).toBeNull();
+  });
+});

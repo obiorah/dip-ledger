@@ -253,7 +253,9 @@ export function updateRequiredBy(error: unknown): string | null {
 /**
  * DEV-07: calls `onReached` after every call the API accepted, before its answer is passed on. Offline
  * sign-in is allowed for 72 hours from then. Refusals do not count: a deactivated person's tries must
- * not keep the device going. `signOut` hides its failures, so it does not count either.
+ * not keep the device going. `signOut` hides its failures, so it does not count either. Nor does an
+ * upload made while nobody is signed in (DEV-06, ADR 0010): it brings no new staff list, so someone
+ * deactivated meanwhile could keep signing in offline.
  */
 export function watchServerContact(api: StationApi, onReached: () => Promise<void>): StationApi {
   const watched = {} as Record<string, unknown>;
@@ -263,7 +265,12 @@ export function watchServerContact(api: StationApi, onReached: () => Promise<voi
   ][]) {
     watched[name] = async (...args: unknown[]) => {
       const answer = await method(...args);
-      if (name !== 'signOut') {
+      const signedOutUpload =
+        name === 'syncUpload' &&
+        typeof args[0] === 'object' &&
+        args[0] !== null &&
+        'credential' in args[0];
+      if (name !== 'signOut' && !signedOutUpload) {
         await onReached().catch((error: unknown) =>
           console.warn('Server contact not recorded', error),
         );
