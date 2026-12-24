@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../../components/PageHead';
 import { useCallback, useState, type FormEvent } from 'react';
 import { parseNaira } from '@dip-ledger/domain';
 import type {
@@ -31,7 +32,7 @@ export default function PricesPage() {
   const [tab, setTab] = useState<Tab>('fuel');
   return (
     <>
-      <h1>Prices</h1>
+      <PageHead title="Prices" />
       <div className="tabs" role="tablist">
         {TABS.map(([key, label]) => (
           <button

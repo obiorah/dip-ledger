@@ -19,6 +19,7 @@ import {
 } from '../../../../lib/setup';
 import { formatLagos } from '../../../../lib/time';
 import { api } from '../../../../components/api-client';
+import { PageHead } from '../../../../components/PageHead';
 import { StationForm } from '../../../../components/StationForm';
 import { PumpTable, TankTable } from '../../../../components/stations';
 import {
@@ -43,7 +44,7 @@ export default function StationPage({ params }: { params: Promise<{ id: string }
   if (!data)
     return (
       <>
-        <h1>Station</h1>
+        <PageHead title="Station" />
         <Outcome message={message} />
       </>
     );
@@ -57,9 +58,9 @@ export default function StationPage({ params }: { params: Promise<{ id: string }
       <p>
         <Link href="/stations">All stations</Link>
       </p>
-      <h1>
-        {station.name} ({station.code}){station.archived ? ' · archived' : ''}
-      </h1>
+      <PageHead
+        title={`${station.name} (${station.code})${station.archived ? ' · archived' : ''}`}
+      />
       <Outcome message={message} />
 
       <h2>Tanks</h2>

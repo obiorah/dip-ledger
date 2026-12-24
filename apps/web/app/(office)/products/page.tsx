@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../../components/PageHead';
 import { useCallback, useState, type FormEvent } from 'react';
 import { FUEL_UNITS, MAX_CUSTOM_FIELDS } from '@dip-ledger/domain';
 import type { CatalogueOptions, ImportCheck, Item, Named } from '../../../lib/setup';
@@ -22,7 +23,7 @@ export default function ProductsPage() {
   const [tab, setTab] = useState<Tab>('items');
   return (
     <>
-      <h1>Products</h1>
+      <PageHead title="Products" />
       <div className="tabs" role="tablist">
         {TABS.map(([key, label]) => (
           <button

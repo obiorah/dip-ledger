@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../../components/PageHead';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { isValidPin } from '@dip-ledger/domain';
 import type { CreatedInvitation, Device, Invitation, StaffMember, Station } from '../../../lib/api';
@@ -81,7 +82,7 @@ export default function StaffPage() {
 
   return (
     <>
-      <h1>Staff</h1>
+      <PageHead title="Staff" />
       {message ? (
         <p className={message.kind === 'error' ? 'error' : 'ok'} role="status">
           {message.text}

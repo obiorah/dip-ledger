@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../../components/PageHead';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { AuditEntry, StaffMember } from '../../../lib/api';
 import { can } from '../../../lib/session';
@@ -84,7 +85,7 @@ export default function AuditPage() {
 
   return (
     <>
-      <h1>Audit log</h1>
+      <PageHead title="Audit log" />
       <form onSubmit={submit} className="filters">
         <label>
           From

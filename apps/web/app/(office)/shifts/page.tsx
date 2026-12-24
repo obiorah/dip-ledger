@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../../components/PageHead';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { ApprovalList, LimitsForm, limitsOf } from '../../../components/shifts';
@@ -13,11 +14,11 @@ const load = async () => {
 
 /** SHF-11, SHF-12, BR-SHF-08: closed shifts whose cash difference someone must accept, and the limits. */
 export default function ShiftsPage() {
-  const { me } = useOffice();
+  const { me, reloadWaiting } = useOffice();
   const { data, act, message } = useData(load);
   return (
     <>
-      <h1>Shifts</h1>
+      <PageHead title="Shifts" />
       <h2>Waiting for approval</h2>
       <Outcome message={message} />
       {data ? (
@@ -30,7 +31,7 @@ export default function ShiftsPage() {
                 decision === 'approve'
                   ? 'Approved. The shift is closed.'
                   : 'Sent back. The manager counts the cash again on the station app.',
-              )
+              ).then(reloadWaiting)
             }
           />
           {can(me, 'company.settings.manage') ? (
