@@ -1,0 +1,2757 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dip Ledger web app redesign: reference mockup</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&amp;family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;700;800&amp;display=swap"
+    />
+    <style>
+      :root {
+        --dl-ink: #0f1e3d;
+        --dl-ink-raised: #22386e;
+        --dl-amber: #f5a300;
+        --dl-amber-text: #8a5200;
+        --dl-amber-tint: #fff4e0;
+        --dl-paper: #f6f4ee;
+        --dl-surface: #fff;
+        --dl-slate: #4a5468;
+        --dl-slate-on-ink: #b8c0d0;
+        --dl-line: #dcd9cf;
+        --dl-status-over: #b42318;
+        --dl-status-short: #9a5b00;
+        --dl-status-balanced: #1e7b3a;
+        --dl-balanced-tint: #eef7f3;
+        --dl-ink-tint: #e6eaf4;
+        --dl-over-tint: #fbe6e3;
+        --dl-line-soft: #ebe8df;
+        --dl-line-strong: #8d8a7d;
+        --dl-font-display: 'Plus Jakarta Sans', Inter, sans-serif;
+        --dl-font-body: Inter, system-ui, sans-serif;
+        --dl-font-figures: 'IBM Plex Mono', ui-monospace, monospace;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        background: var(--dl-paper);
+        color: var(--dl-ink);
+        font: 400 15px/1.5 var(--dl-font-body);
+      }
+      a {
+        color: var(--dl-ink);
+      }
+      a:hover {
+        color: var(--dl-ink-raised);
+      }
+      h1,
+      h2,
+      h3 {
+        font-family: var(--dl-font-display);
+        margin: 0;
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+      }
+      h1 {
+        font-size: 28px;
+        font-weight: 800;
+      }
+      h2 {
+        font-size: 18px;
+        font-weight: 700;
+      }
+      h3 {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      p {
+        margin: 0;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      :focus-visible {
+        outline: 3px solid var(--dl-amber);
+        outline-offset: 2px;
+      }
+      .num {
+        font-family: var(--dl-font-figures);
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .muted {
+        color: var(--dl-slate);
+      }
+      .sm {
+        font-size: 13px;
+      }
+      .strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
+        padding: 6px 24px;
+        background: var(--dl-ink);
+        color: var(--dl-surface);
+        font-size: 13px;
+      }
+      .strip button {
+        min-height: 32px;
+        padding: 0 12px;
+        border: 1px solid var(--dl-slate-on-ink);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--dl-surface);
+      }
+      .strip button[aria-pressed='true'] {
+        background: var(--dl-surface);
+        color: var(--dl-ink);
+        border-color: var(--dl-surface);
+        font-weight: 600;
+      }
+      .app {
+        display: flex;
+        align-items: stretch;
+        min-height: calc(100vh - 44px);
+      }
+      .side {
+        flex: 0 0 244px;
+        background: var(--dl-surface);
+        border-right: 1px solid var(--dl-line);
+        padding: 20px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      .side h3 {
+        font: 500 13px/1.4 var(--dl-font-body);
+        color: var(--dl-slate);
+        letter-spacing: 0;
+        padding: 0 12px 4px;
+      }
+      .nav {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        width: 100%;
+        min-height: 40px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        text-align: left;
+        font-weight: 500;
+      }
+      .nav:hover {
+        background: var(--dl-paper);
+      }
+      .nav[aria-current='page'] {
+        background: var(--dl-ink);
+        color: var(--dl-surface);
+      }
+      .nav svg {
+        flex: none;
+      }
+      .nav .grow {
+        flex: 1;
+      }
+      .count {
+        min-width: 22px;
+        padding: 0 6px;
+        border-radius: 11px;
+        background: var(--dl-amber);
+        color: var(--dl-ink);
+        font-size: 13px;
+        font-weight: 600;
+        text-align: center;
+        line-height: 22px;
+      }
+      .soon {
+        padding: 0 7px;
+        border: 1px dashed var(--dl-line-strong);
+        border-radius: 6px;
+        color: var(--dl-slate);
+        font-size: 12px;
+        line-height: 20px;
+        white-space: nowrap;
+      }
+      .main {
+        flex: 1 1 0;
+        padding: 26px 32px 48px;
+      }
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .card {
+        background: var(--dl-surface);
+        border: 1px solid var(--dl-line);
+        border-radius: 14px;
+        padding: 20px;
+      }
+      .head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 16px;
+      }
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 16px;
+      }
+      .big {
+        font: 600 25px/1.25 var(--dl-font-figures);
+        letter-spacing: -0.03em;
+        white-space: nowrap;
+      }
+      .two {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+        gap: 16px;
+      }
+      .need {
+        display: grid;
+        grid-template-columns: 36px minmax(0, 1fr) auto;
+        gap: 14px;
+        align-items: center;
+        padding: 13px 0;
+        border-top: 1px solid var(--dl-line-soft);
+      }
+      .ic {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        background: var(--dl-amber-tint);
+        color: var(--dl-amber-text);
+      }
+      .btn {
+        min-height: 40px;
+        padding: 0 16px;
+        border-radius: 8px;
+        border: 1px solid var(--dl-ink);
+        background: var(--dl-ink);
+        color: var(--dl-surface);
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .btn:hover {
+        background: var(--dl-ink-raised);
+      }
+      .btn.alt {
+        background: var(--dl-surface);
+        color: var(--dl-ink);
+        border-color: var(--dl-line-strong);
+      }
+      .btn.alt:hover {
+        background: var(--dl-paper);
+      }
+      .btn:disabled {
+        background: var(--dl-line);
+        border-color: var(--dl-line);
+        color: var(--dl-slate);
+        cursor: not-allowed;
+      }
+      .seg {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 10px;
+        background: var(--dl-line-soft);
+      }
+      .seg button {
+        min-height: 34px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .seg button[aria-pressed='true'] {
+        background: var(--dl-surface);
+        font-weight: 600;
+        box-shadow: 0 1px 2px color-mix(in srgb, var(--dl-ink) 20%, transparent);
+      }
+      .t {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+      }
+      .t th {
+        font-weight: 500;
+        font-size: 13px;
+        color: var(--dl-slate);
+        text-align: left;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--dl-line);
+        white-space: nowrap;
+      }
+      .t td {
+        padding: 11px 10px;
+        border-bottom: 1px solid var(--dl-line-soft);
+        vertical-align: middle;
+      }
+      .t .r {
+        text-align: right;
+      }
+      .t tbody tr:last-child td {
+        border-bottom: 0;
+      }
+      .t tfoot td {
+        border-top: 1px solid var(--dl-ink);
+        border-bottom: 0;
+        font-weight: 600;
+      }
+      .t th:first-child,
+      .t td:first-child {
+        padding-left: 0;
+      }
+      .t th:last-child,
+      .t td:last-child {
+        padding-right: 0;
+      }
+      .t.hov tbody tr:hover td {
+        background: var(--dl-paper);
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px;
+        border-radius: 7px;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.4;
+        white-space: nowrap;
+      }
+      .chip.wait {
+        background: var(--dl-amber-tint);
+        color: var(--dl-amber-text);
+      }
+      .chip.closed {
+        background: var(--dl-balanced-tint);
+        color: var(--dl-status-balanced);
+      }
+      .chip.open {
+        background: var(--dl-ink-tint);
+        color: var(--dl-ink);
+      }
+      .chip.back {
+        background: var(--dl-over-tint);
+        color: var(--dl-status-over);
+      }
+      .chip.stale {
+        background: var(--dl-over-tint);
+        color: var(--dl-status-over);
+      }
+      .short {
+        color: var(--dl-status-short);
+      }
+      .over {
+        color: var(--dl-status-over);
+      }
+      .balanced {
+        color: var(--dl-status-balanced);
+      }
+      .none {
+        color: var(--dl-slate);
+      }
+      .diff {
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .sw {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        margin-right: 6px;
+      }
+      .plot {
+        position: relative;
+        height: 230px;
+        margin: 14px 0 26px 52px;
+      }
+      .grid {
+        position: absolute;
+        left: 0;
+        right: 0;
+        border-top: 1px solid var(--dl-line-soft);
+      }
+      .grid > span {
+        position: absolute;
+        right: 100%;
+        top: -10px;
+        width: 52px;
+        padding-right: 8px;
+        text-align: right;
+        font-size: 12px;
+        color: var(--dl-slate);
+      }
+      .bars {
+        position: absolute;
+        inset: 0;
+        display: flex;
+      }
+      .day {
+        flex: 1;
+        position: relative;
+        border: 0;
+        background: transparent;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        height: 100%;
+      }
+      .day:hover {
+        background: color-mix(in srgb, var(--dl-ink) 4%, transparent);
+      }
+      .day i {
+        display: block;
+        width: 58%;
+        max-width: 26px;
+      }
+      .day b {
+        position: absolute;
+        top: 100%;
+        margin-top: 6px;
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--dl-slate);
+        white-space: nowrap;
+      }
+      .tip {
+        position: absolute;
+        top: 0;
+        z-index: 3;
+        padding: 9px 12px;
+        border-radius: 9px;
+        background: var(--dl-ink);
+        color: var(--dl-surface);
+        font-size: 13px;
+        pointer-events: none;
+        white-space: nowrap;
+      }
+      .field {
+        min-height: 42px;
+        padding: 0 12px;
+        border: 1px solid var(--dl-line-strong);
+        border-radius: 8px;
+        background: var(--dl-surface);
+        font-size: 16px;
+      }
+      .shade {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        background: color-mix(in srgb, var(--dl-ink) 50%, transparent);
+        border: 0;
+        padding: 0;
+        width: 100%;
+      }
+      .panel {
+        position: fixed;
+        z-index: 21;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(520px, 100%);
+        background: var(--dl-surface);
+        overflow-y: auto;
+        padding: 22px 24px 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      .line {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 7px 0;
+        border-top: 1px solid var(--dl-line-soft);
+      }
+      .line.sum {
+        border-top: 1px solid var(--dl-ink);
+        font-weight: 600;
+      }
+      .x {
+        width: 44px;
+        height: 44px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        display: grid;
+        place-items: center;
+      }
+      .x:hover {
+        background: var(--dl-paper);
+      }
+      .toast {
+        position: fixed;
+        z-index: 30;
+        left: 50%;
+        bottom: 22px;
+        transform: translateX(-50%);
+        width: max-content;
+        max-width: calc(100% - 32px);
+        padding: 12px 18px;
+        border-radius: 10px;
+        background: var(--dl-ink);
+        color: var(--dl-surface);
+        font-weight: 500;
+      }
+      .tick {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 32px;
+      }
+      .tick input {
+        width: 20px;
+        height: 20px;
+        margin: 0;
+        accent-color: var(--dl-ink);
+      }
+      .pushrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px 20px;
+        margin: 16px 0 8px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        background: var(--dl-paper);
+      }
+      .note {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 16px;
+        padding: 13px 0;
+        border-top: 1px solid var(--dl-line-soft);
+      }
+      .desk {
+        overflow-x: auto;
+      }
+      .top,
+      .mob {
+        display: none;
+      }
+      .row {
+        display: block;
+        width: 100%;
+        padding: 13px 0;
+        border: 0;
+        border-top: 1px solid var(--dl-line-soft);
+        background: transparent;
+        text-align: left;
+      }
+      @media (max-width: 1400px) {
+        .kpis {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 1180px) {
+        .two {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 1130px) {
+        .strip {
+          padding: 6px 12px;
+          gap: 4px 8px;
+        }
+        .viewas {
+          display: none;
+        }
+        .strip button {
+          padding: 0 9px;
+        }
+        .app {
+          display: block;
+        }
+        .side {
+          display: none;
+        }
+        .side.show {
+          display: flex;
+          position: fixed;
+          z-index: 21;
+          top: 0;
+          left: 0;
+          bottom: 0;
+          width: min(300px, 86%);
+          overflow-y: auto;
+        }
+        .side .nav {
+          min-height: 44px;
+        }
+        .top {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 8px 10px;
+          background: var(--dl-surface);
+          border-bottom: 1px solid var(--dl-line);
+        }
+        .main {
+          padding: 18px 16px 40px;
+        }
+        .wrap {
+          gap: 14px;
+        }
+        .bell {
+          display: none;
+        }
+        .desk {
+          display: none;
+        }
+        .mob {
+          display: block;
+        }
+        .card {
+          padding: 16px;
+        }
+        h1 {
+          font-size: 24px;
+        }
+        .btn,
+        .seg button,
+        .tick {
+          min-height: 44px;
+        }
+        .kpis {
+          gap: 12px;
+        }
+      }
+      @media (max-width: 560px) {
+        .kpis {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .need {
+          grid-template-columns: 36px minmax(0, 1fr);
+        }
+        .need .btn {
+          grid-column: 2;
+          justify-self: start;
+        }
+        .plot {
+          margin-left: 44px;
+        }
+        .grid > span {
+          width: 44px;
+        }
+        .alt-day {
+          visibility: hidden;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <template id="view">
+      <div>
+        <div class="strip">
+          <span>Sample figures<span class="viewas">. View as</span></span>
+          <button type="button" aria-pressed="{{isMgr}}" onClick="{{asMgr}}">Manager</button>
+          <button type="button" aria-pressed="{{isOwn}}" onClick="{{asOwn}}">Owner</button>
+          <button
+            type="button"
+            onClick="{{reset}}"
+            style="border-color: transparent; text-decoration: underline"
+          >
+            Start again
+          </button>
+        </div>
+        <div class="top">
+          <button type="button" class="x" aria-label="Open menu" onClick="{{openMenu}}">
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4 7h16M4 12h16M4 17h16"></path>
+            </svg>
+          </button>
+          <img
+            src="dipledger-logo.svg"
+            alt="DipLedger"
+            style="height: 30px; width: auto; flex: 1; object-fit: contain; object-position: left"
+          />
+          <button
+            type="button"
+            class="x"
+            aria-label="Notifications"
+            onClick="{{toggleBell}}"
+            style="position: relative"
+          >
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20h4"></path></svg
+            ><sc-if value="{{hasNeeds}}" hint-placeholder-val="{{ true }}"
+              ><span class="count" style="position: absolute; top: 0; right: 0"
+                >{{needCount}}</span
+              ></sc-if
+            >
+          </button>
+        </div>
+        <div class="app">
+          <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}"
+            ><button
+              type="button"
+              class="shade"
+              aria-label="Close menu"
+              onClick="{{closeAll}}"
+            ></button
+          ></sc-if>
+          <nav class="{{sideClass}}" aria-label="Main menu">
+            <img
+              src="dipledger-logo.svg"
+              alt="DipLedger"
+              style="height: 34px; width: auto; align-self: flex-start; margin: 0 12px"
+            />
+            <div style="padding: 10px 12px; border-radius: 10px; background: var(--dl-paper)">
+              <div style="font-weight: 600">Sunrise Fuels Ltd</div>
+              <div class="muted sm">{{scope}}</div>
+            </div>
+            <sc-for list="{{groups}}" as="g" hint-placeholder-count="5"
+              ><div>
+                <sc-if value="{{g.title}}" hint-placeholder-val="{{ true }}"
+                  ><h3>{{g.title}}</h3></sc-if
+                >
+                <sc-for list="{{g.items}}" as="n" hint-placeholder-count="3"
+                  ><button
+                    type="button"
+                    class="nav"
+                    aria-current="{{n.current}}"
+                    onClick="{{n.go}}"
+                  >
+                    <svg
+                      width="19"
+                      height="19"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.9"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="{{n.icon}}"></path></svg
+                    ><span class="grow">{{n.label}}</span
+                    ><sc-if value="{{n.count}}" hint-placeholder-val="{{ false }}"
+                      ><span class="count">{{n.count}}</span></sc-if
+                    ><sc-if value="{{n.soon}}" hint-placeholder-val="{{ false }}"
+                      ><span class="soon">{{n.soon}}</span></sc-if
+                    >
+                  </button></sc-for
+                >
+              </div></sc-for
+            >
+            <div
+              style="margin-top: auto; padding: 14px 12px 0; border-top: 1px solid var(--dl-line)"
+            >
+              <button
+                type="button"
+                class="nav"
+                style="margin: 0 -12px 14px; width: calc(100% + 24px)"
+                aria-current="{{settingsOn}}"
+                onClick="{{openSettings}}"
+              >
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="{{cog}}"></path></svg
+                ><span class="grow">Settings</span>
+              </button>
+              <div style="font-weight: 600">{{user}}</div>
+              <div class="muted sm">{{role}}</div>
+              <button type="button" class="nav" style="margin: 8px 0 0 -12px" onClick="{{signOut}}">
+                Sign out
+              </button>
+            </div>
+          </nav>
+          <main class="main">
+            <div class="wrap">
+              <div class="head">
+                <div>
+                  <h1>{{title}}</h1>
+                  <p class="muted">{{sub}}</p>
+                </div>
+                <button type="button" class="btn alt bell" onClick="{{toggleBell}}">
+                  Notifications<sc-if value="{{hasNeeds}}" hint-placeholder-val="{{ true }}"
+                    ><span class="count" style="display: inline-block; margin-left: 8px"
+                      >{{needCount}}</span
+                    ></sc-if
+                  >
+                </button>
+              </div>
+
+              <sc-if value="{{home}}" hint-placeholder-val="{{ true }}">
+                <section class="card" style="padding-bottom: 8px">
+                  <div class="head" style="padding-bottom: 12px">
+                    <h2>Needs you</h2>
+                    <span class="muted sm">{{needText}}</span>
+                  </div>
+                  <sc-if value="{{noNeeds}}" hint-placeholder-val="{{ false }}"
+                    ><p style="padding: 14px 0; border-top: 1px solid var(--dl-line-soft)">
+                      Nothing is waiting for you. New alerts will show here first.
+                    </p></sc-if
+                  >
+                  <sc-for list="{{needs}}" as="n" hint-placeholder-count="3"
+                    ><div class="need">
+                      <span class="ic"
+                        ><svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="{{n.icon}}"></path></svg
+                      ></span>
+                      <div>
+                        <div style="font-weight: 600">{{n.title}}</div>
+                        <div class="muted" style="font-size: 14px">{{n.text}}</div>
+                      </div>
+                      <button type="button" class="{{n.btn}}" onClick="{{n.go}}">
+                        {{n.action}}
+                      </button>
+                    </div></sc-for
+                  >
+                </section>
+
+                <section class="kpis" aria-label="Today">
+                  <div class="card">
+                    <div class="muted">Sales value today</div>
+                    <div class="big">₦{{k.value}}<span style="font-size: 16px">.00</span></div>
+                    <p class="sm muted">{{k.valueNote}}</p>
+                  </div>
+                  <div class="card">
+                    <div class="muted">Litres sold today</div>
+                    <div class="big">{{k.litres}} L</div>
+                    <div style="display: flex; gap: 2px; height: 8px; margin: 8px 0 7px">
+                      <span
+                        style="border-radius: 4px; background: var(--dl-ink); width: {{k.pmsW}}"
+                      ></span
+                      ><span
+                        style="border-radius: 4px; background: var(--dl-amber); flex: 1"
+                      ></span>
+                    </div>
+                    <p class="sm muted">
+                      <span style="white-space: nowrap"
+                        ><span class="sw" style="background: var(--dl-ink)"></span>PMS {{k.pms}}
+                        L</span
+                      >
+                      &nbsp;
+                      <span style="white-space: nowrap"
+                        ><span class="sw" style="background: var(--dl-amber)"></span>AGO {{k.ago}}
+                        L</span
+                      >
+                    </p>
+                  </div>
+                  <div class="card">
+                    <div class="muted">Cash difference today</div>
+                    <div class="{{k.diffClass}}">{{k.diff}}</div>
+                    <p class="sm muted">{{k.diffNote}}</p>
+                  </div>
+                  <div class="card">
+                    <div class="muted">Open shifts now</div>
+                    <div class="big">{{k.open}}</div>
+                    <p class="sm muted">{{k.openNote}}</p>
+                  </div>
+                </section>
+
+                <sc-if value="{{isOwn}}" hint-placeholder-val="{{ false }}">
+                  <section class="card">
+                    <div class="head">
+                      <div>
+                        <h2>Stations today</h2>
+                        <p class="muted sm">
+                          Largest shortage first. Choose a station to see its shifts.
+                        </p>
+                      </div>
+                    </div>
+                    <div class="desk" style="margin-top: 8px">
+                      <x-table class="t hov"
+                        ><x-thead
+                          ><x-tr
+                            ><x-th scope="col" style="width: 17%">Station</x-th
+                            ><x-th scope="col" class="r" style="width: 12%">PMS</x-th
+                            ><x-th scope="col" class="r" style="width: 12%">AGO</x-th
+                            ><x-th scope="col" class="r" style="width: 17%">Sales value</x-th
+                            ><x-th scope="col" style="width: 16%">Cash difference</x-th
+                            ><x-th scope="col" style="width: 13%">Card difference</x-th
+                            ><x-th scope="col" style="width: 13%">Last sync</x-th></x-tr
+                          ></x-thead
+                        >
+                        <x-tbody
+                          ><sc-for list="{{stations}}" as="s" hint-placeholder-count="4"
+                            ><x-tr
+                              ><x-td
+                                ><button
+                                  type="button"
+                                  onClick="{{s.go}}"
+                                  style="
+                                    border: 0;
+                                    background: transparent;
+                                    padding: 6px 0;
+                                    font-weight: 600;
+                                    text-decoration: underline;
+                                    text-underline-offset: 3px;
+                                  "
+                                >
+                                  {{s.name}}
+                                </button></x-td
+                              ><x-td class="r num">{{s.pms}} L</x-td
+                              ><x-td class="r num">{{s.ago}} L</x-td
+                              ><x-td class="r num">₦{{s.value}}</x-td
+                              ><x-td><span class="{{s.diffClass}}">{{s.diff}}</span></x-td
+                              ><x-td><span class="{{s.cardClass}}">{{s.card}}</span></x-td
+                              ><x-td><span class="{{s.syncClass}}">{{s.sync}}</span></x-td></x-tr
+                            ></sc-for
+                          ></x-tbody
+                        >
+                        <x-tfoot
+                          ><x-tr
+                            ><x-td>All stations</x-td><x-td class="r num">{{k.pms}} L</x-td
+                            ><x-td class="r num">{{k.ago}} L</x-td
+                            ><x-td class="r num">₦{{k.value}}.00</x-td><x-td>{{k.diff}}</x-td
+                            ><x-td>{{k.cardDiff}}</x-td><x-td><br /></x-td></x-tr></x-tfoot
+                      ></x-table>
+                    </div>
+                    <div class="mob" style="margin-top: 10px">
+                      <sc-for list="{{stations}}" as="s" hint-placeholder-count="4"
+                        ><button type="button" class="row" onClick="{{s.go}}">
+                          <span style="display: flex; justify-content: space-between; gap: 10px"
+                            ><b>{{s.name}}</b><span class="num">₦{{s.value}}</span></span
+                          ><span
+                            style="
+                              display: flex;
+                              justify-content: space-between;
+                              gap: 10px;
+                              margin-top: 4px;
+                              font-size: 14px;
+                            "
+                            ><span class="{{s.diffClass}}">{{s.diff}}</span
+                            ><span class="{{s.syncClass}}">{{s.sync}}</span></span
+                          >
+                        </button></sc-for
+                      >
+                    </div>
+                  </section></sc-if
+                >
+
+                <div class="two">
+                  <section class="card">
+                    <div class="head">
+                      <h2>Sales by day</h2>
+                      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                        <div class="seg">
+                          <button type="button" aria-pressed="{{byValue}}" onClick="{{setValue}}">
+                            Value</button
+                          ><button
+                            type="button"
+                            aria-pressed="{{byLitres}}"
+                            onClick="{{setLitres}}"
+                          >
+                            Litres
+                          </button>
+                        </div>
+                        <div class="seg">
+                          <button type="button" aria-pressed="{{d7}}" onClick="{{set7}}">
+                            7 days</button
+                          ><button type="button" aria-pressed="{{d14}}" onClick="{{set14}}">
+                            14 days
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <p class="sm muted" style="margin-top: 10px">
+                      <span class="sw" style="background: var(--dl-ink)"></span>PMS &nbsp;
+                      <span class="sw" style="background: var(--dl-amber)"></span>AGO &nbsp;
+                      {{unitNote}} Today is still running.
+                    </p>
+                    <div class="plot">
+                      <sc-for list="{{ticks}}" as="t" hint-placeholder-count="5"
+                        ><div class="grid" style="bottom: {{t.at}}">
+                          <span>{{t.label}}</span>
+                        </div></sc-for
+                      >
+                      <div class="bars">
+                        <sc-for list="{{days}}" as="d" hint-placeholder-count="14"
+                          ><button
+                            type="button"
+                            class="day"
+                            aria-label="{{d.aria}}"
+                            onMouseEnter="{{d.on}}"
+                            onMouseLeave="{{hideTip}}"
+                            onFocus="{{d.on}}"
+                            onBlur="{{hideTip}}"
+                            onClick="{{d.on}}"
+                          >
+                            <i
+                              style="height: {{d.agoH}}; background: var(--dl-amber); border-radius: 4px 4px 0 0; margin-bottom: 2px; opacity: {{d.op}}"
+                            ></i
+                            ><i
+                              style="height: {{d.pmsH}}; background: var(--dl-ink); opacity: {{d.op}}"
+                            ></i
+                            ><b class="{{d.lab}}">{{d.day}}</b>
+                          </button></sc-for
+                        >
+                      </div>
+                      <sc-if value="{{tip}}" hint-placeholder-val="{{ false }}"
+                        ><div class="tip" style="{{tip.pos}}">
+                          <b>{{tip.day}}</b><br />PMS <span class="num">{{tip.pms}}</span><br />AGO
+                          <span class="num">{{tip.ago}}</span><br />Total
+                          <span class="num">{{tip.total}}</span>
+                        </div></sc-if
+                      >
+                    </div>
+                  </section>
+                  <sc-if value="{{isMgr}}" hint-placeholder-val="{{ true }}"
+                    ><section class="card">
+                      <h2>How customers paid today</h2>
+                      <p class="sm muted" style="margin: 4px 0 16px">Closed and open shifts</p>
+                      <sc-for list="{{pay}}" as="p" hint-placeholder-count="3"
+                        ><div style="margin-bottom: 18px">
+                          <div style="display: flex; justify-content: space-between; gap: 8px">
+                            <span style="font-weight: 500">{{p.name}}</span
+                            ><span class="muted">{{p.pct}}</span>
+                          </div>
+                          <div
+                            style="
+                              height: 10px;
+                              border-radius: 5px;
+                              background: var(--dl-line-soft);
+                              margin: 6px 0;
+                            "
+                          >
+                            <div
+                              style="height: 10px; border-radius: 5px; background: var(--dl-ink); width: {{p.pct}}"
+                            ></div>
+                          </div>
+                          <div class="num">₦{{p.amount}}</div>
+                        </div></sc-for
+                      >
+                    </section></sc-if
+                  >
+                  <sc-if value="{{isOwn}}" hint-placeholder-val="{{ false }}"
+                    ><section class="card">
+                      <h2>Which station is short this week?</h2>
+                      <p class="sm muted" style="margin: 4px 0 16px">
+                        Cash difference, 16 to 22 December
+                      </p>
+                      <sc-for list="{{week}}" as="w" hint-placeholder-count="4"
+                        ><div style="margin-bottom: 18px">
+                          <div style="display: flex; justify-content: space-between; gap: 8px">
+                            <span style="font-weight: 500">{{w.name}}</span
+                            ><span class="{{w.cls}}">{{w.text}}</span>
+                          </div>
+                          <div
+                            style="
+                              height: 10px;
+                              border-radius: 5px;
+                              background: var(--dl-line-soft);
+                              margin-top: 6px;
+                            "
+                          >
+                            <div
+                              style="height: 10px; border-radius: 5px; background: {{w.color}}; width: {{w.w}}"
+                            ></div>
+                          </div></div
+                      ></sc-for>
+                      <p class="sm muted">Bars show the size. The words say short or over.</p>
+                    </section></sc-if
+                  >
+                </div>
+              </sc-if>
+
+              <sc-if value="{{shiftsView}}" hint-placeholder-val="{{ false }}">
+                <div class="head">
+                  <div class="seg">
+                    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4"
+                      ><button type="button" aria-pressed="{{t.on}}" onClick="{{t.go}}">
+                        {{t.label}}
+                      </button></sc-for
+                    >
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 10px; flex: 0 1 auto">
+                    <sc-if value="{{isOwn}}" hint-placeholder-val="{{ false }}"
+                      ><select
+                        id="station"
+                        class="field"
+                        aria-label="Station"
+                        value="{{station}}"
+                        onChange="{{setStation}}"
+                      >
+                        <option value="">All stations</option>
+                        <option value="Ikeja">Ikeja</option>
+                        <option value="Lekki">Lekki</option>
+                        <option value="Surulere">Surulere</option>
+                        <option value="Ajah">Ajah</option>
+                      </select></sc-if
+                    >
+                    <input
+                      id="find"
+                      class="field"
+                      type="search"
+                      aria-label="Find an attendant"
+                      placeholder="Find an attendant"
+                      value="{{q}}"
+                      onChange="{{setQ}}"
+                      style="width: 220px; max-width: 100%"
+                    />
+                  </div>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{showTable}}" hint-placeholder-val="{{ true }}">
+                <section class="card">
+                  <div class="head">
+                    <h2>{{tableTitle}}</h2>
+                    <sc-if value="{{home}}" hint-placeholder-val="{{ true }}"
+                      ><button type="button" class="btn alt" onClick="{{allShifts}}">
+                        See all shifts
+                      </button></sc-if
+                    >
+                  </div>
+                  <div class="desk" style="margin-top: 8px">
+                    <x-table class="t hov"
+                      ><x-thead
+                        ><x-tr
+                          ><x-th scope="col" style="width: 20%">Attendant</x-th
+                          ><x-th scope="col" style="width: 17%">Pump</x-th
+                          ><x-th scope="col" style="width: 15%">Time</x-th
+                          ><x-th scope="col" class="r" style="width: 15%">Sales value</x-th
+                          ><x-th scope="col" style="width: 15%">Cash difference</x-th
+                          ><x-th scope="col" style="width: 18%">Status</x-th></x-tr
+                        ></x-thead
+                      >
+                      <x-tbody
+                        ><sc-for list="{{rows}}" as="s" hint-placeholder-count="6"
+                          ><x-tr
+                            ><x-td
+                              ><button
+                                type="button"
+                                onClick="{{s.go}}"
+                                style="
+                                  border: 0;
+                                  background: transparent;
+                                  padding: 6px 0;
+                                  font-weight: 600;
+                                  text-align: left;
+                                  text-decoration: underline;
+                                  text-underline-offset: 3px;
+                                "
+                              >
+                                {{s.who}}
+                              </button></x-td
+                            ><x-td>{{s.place}}</x-td><x-td class="muted">{{s.time}}</x-td
+                            ><x-td class="r num">₦{{s.value}}</x-td
+                            ><x-td><span class="{{s.diffClass}}">{{s.diff}}</span></x-td
+                            ><x-td><span class="{{s.chip}}">{{s.status}}</span></x-td></x-tr
+                          ></sc-for
+                        ></x-tbody
+                      ></x-table
+                    >
+                  </div>
+                  <div class="mob" style="margin-top: 10px">
+                    <sc-for list="{{rows}}" as="s" hint-placeholder-count="6"
+                      ><button type="button" class="row" onClick="{{s.go}}">
+                        <span style="display: flex; justify-content: space-between; gap: 10px"
+                          ><b>{{s.who}}</b><span class="num">₦{{s.value}}</span></span
+                        ><span class="muted" style="display: block; font-size: 14px"
+                          >{{s.place}}, {{s.time}}</span
+                        ><span
+                          style="
+                            display: flex;
+                            flex-wrap: wrap;
+                            justify-content: space-between;
+                            gap: 6px 10px;
+                            margin-top: 6px;
+                          "
+                          ><span class="{{s.chip}}">{{s.status}}</span
+                          ><span class="{{s.diffClass}}">{{s.diff}}</span></span
+                        >
+                      </button></sc-for
+                    >
+                  </div>
+                  <sc-if value="{{noRows}}" hint-placeholder-val="{{ false }}"
+                    ><p style="padding: 18px 0">
+                      No shift matches. Change the filter or the name.
+                    </p></sc-if
+                  >
+                  <sc-if value="{{shiftsView}}" hint-placeholder-val="{{ false }}"
+                    ><p class="sm muted" style="padding-top: 14px">
+                      A difference up to ₦1,000 closes by itself. Above that and up to ₦10,000 the
+                      station manager approves it. Above ₦10,000 the owner does.
+                    </p></sc-if
+                  >
+                </section></sc-if
+              >
+              <sc-if value="{{showLimits}}" hint-placeholder-val="{{ false }}"
+                ><section class="card">
+                  <h2>Limits</h2>
+                  <p class="sm muted" style="margin: 4px 0 14px">
+                    Shifts that are already closed keep the limits they were closed with.
+                  </p>
+                  <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px">
+                    <label for="limit1" style="flex: 1 1 240px; font-weight: 500"
+                      >A shift closes by itself up to (₦)<input
+                        id="limit1"
+                        class="field num"
+                        style="display: block; width: 100%; margin-top: 6px"
+                        value="1,000.00"
+                        readonly="{{ true }}" /></label
+                    ><label for="limit2" style="flex: 1 1 240px; font-weight: 500"
+                      >A station manager approves up to (₦)<input
+                        id="limit2"
+                        class="field num"
+                        style="display: block; width: 100%; margin-top: 6px"
+                        value="10,000.00"
+                        readonly="{{ true }}" /></label
+                    ><button type="button" class="btn" onClick="{{saveLimits}}">Save limits</button>
+                  </div>
+                </section></sc-if
+              >
+
+              <sc-if value="{{home}}" hint-placeholder-val="{{ true }}">
+                <section>
+                  <h2 style="margin-bottom: 10px">Not built yet. These join this page later</h2>
+                  <div
+                    style="
+                      display: grid;
+                      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+                      gap: 12px;
+                    "
+                  >
+                    <sc-for list="{{later}}" as="l" hint-placeholder-count="3"
+                      ><div
+                        style="
+                          border: 1px dashed var(--dl-line-strong);
+                          border-radius: 14px;
+                          padding: 16px 18px;
+                        "
+                      >
+                        <h3>{{l.name}}</h3>
+                        <p class="muted" style="font-size: 14px">{{l.text}}</p>
+                        <p class="sm" style="margin-top: 6px; font-weight: 600">{{l.when}}</p>
+                      </div></sc-for
+                    >
+                  </div>
+                </section></sc-if
+              >
+
+              <sc-if value="{{settings}}" hint-placeholder-val="{{ false }}"
+                ><section class="card" id="how-to-tell-me" style="max-width: 860px">
+                  <h2>How to tell me</h2>
+                  <p class="muted" style="margin-top: 4px">
+                    These are your own choices. Nobody else’s notifications change.
+                  </p>
+                  <div class="pushrow">
+                    <div style="flex: 1 1 300px">
+                      <div style="font-weight: 600">Push messages in this browser</div>
+                      <p class="muted" style="font-size: 14px">{{pushText}}</p>
+                    </div>
+                    <button type="button" class="{{pushBtn}}" onClick="{{turnPush}}">
+                      {{pushAction}}
+                    </button>
+                  </div>
+                  <div class="desk">
+                    <x-table class="t"
+                      ><x-thead
+                        ><x-tr
+                          ><x-th>Tell me when</x-th><x-th>Inbox</x-th><x-th>Push</x-th
+                          ><x-th>Email</x-th></x-tr
+                        ></x-thead
+                      ><x-tbody
+                        ><sc-for list="{{prefs}}" as="p" hint-placeholder-count="7"
+                          ><x-tr
+                            ><x-td>{{p.name}}</x-td
+                            ><x-td
+                              ><label class="tick"
+                                ><input
+                                  type="checkbox"
+                                  checked="{{p.inbox}}"
+                                  disabled="{{p.inboxLock}}"
+                                  aria-label="{{p.name}}: Inbox"
+                                  onChange="{{p.inboxSet}}"
+                                /><sc-if value="{{p.inboxLock}}" hint-placeholder-val="{{ false }}"
+                                  ><span class="muted sm">Always on</span></sc-if
+                                ></label
+                              ></x-td
+                            ><x-td
+                              ><label class="tick"
+                                ><input
+                                  type="checkbox"
+                                  checked="{{p.push}}"
+                                  disabled="{{p.pushLock}}"
+                                  aria-label="{{p.name}}: Push"
+                                  onChange="{{p.pushSet}}"
+                                /><sc-if value="{{p.pushLock}}" hint-placeholder-val="{{ false }}"
+                                  ><span class="muted sm">Always on</span></sc-if
+                                ></label
+                              ></x-td
+                            ><x-td
+                              ><label class="tick"
+                                ><input
+                                  type="checkbox"
+                                  checked="{{p.email}}"
+                                  disabled="{{p.emailLock}}"
+                                  aria-label="{{p.name}}: Email"
+                                  onChange="{{p.emailSet}}"
+                                /><sc-if value="{{p.emailLock}}" hint-placeholder-val="{{ false }}"
+                                  ><span class="muted sm">Always on</span></sc-if
+                                ></label
+                              ></x-td
+                            ></x-tr
+                          ></sc-for
+                        ></x-tbody
+                      ></x-table
+                    >
+                  </div>
+                  <div class="mob">
+                    <sc-for list="{{prefs}}" as="p" hint-placeholder-count="7"
+                      ><div style="padding: 12px 0 6px; border-top: 1px solid var(--dl-line-soft)">
+                        <div style="font-weight: 600">{{p.name}}</div>
+                        <div style="display: flex; flex-direction: column">
+                          <label class="tick"
+                            ><input
+                              type="checkbox"
+                              checked="{{p.inbox}}"
+                              disabled="{{p.inboxLock}}"
+                              aria-label="{{p.name}}: Inbox"
+                              onChange="{{p.inboxSet}}"
+                            /><span>Inbox</span
+                            ><sc-if value="{{p.inboxLock}}" hint-placeholder-val="{{ false }}"
+                              ><span class="muted sm">Always on</span></sc-if
+                            ></label
+                          ><label class="tick"
+                            ><input
+                              type="checkbox"
+                              checked="{{p.push}}"
+                              disabled="{{p.pushLock}}"
+                              aria-label="{{p.name}}: Push"
+                              onChange="{{p.pushSet}}"
+                            /><span>Push</span
+                            ><sc-if value="{{p.pushLock}}" hint-placeholder-val="{{ false }}"
+                              ><span class="muted sm">Always on</span></sc-if
+                            ></label
+                          ><label class="tick"
+                            ><input
+                              type="checkbox"
+                              checked="{{p.email}}"
+                              disabled="{{p.emailLock}}"
+                              aria-label="{{p.name}}: Email"
+                              onChange="{{p.emailSet}}"
+                            /><span>Email</span
+                            ><sc-if value="{{p.emailLock}}" hint-placeholder-val="{{ false }}"
+                              ><span class="muted sm">Always on</span></sc-if
+                            ></label
+                          >
+                        </div>
+                      </div></sc-for
+                    >
+                  </div>
+                </section></sc-if
+              >
+              <sc-if value="{{notes}}" hint-placeholder-val="{{ false }}"
+                ><section class="card" style="max-width: 860px; padding-bottom: 8px">
+                  <div class="head" style="padding-bottom: 12px">
+                    <h2>Inbox</h2>
+                    <sc-if value="{{hasNew}}" hint-placeholder-val="{{ true }}"
+                      ><button type="button" class="btn alt" onClick="{{readAll}}">
+                        Mark all as read
+                      </button></sc-if
+                    >
+                  </div>
+                  <sc-for list="{{inbox}}" as="i" hint-placeholder-count="4"
+                    ><div class="note">
+                      <div>
+                        <span style="font-weight: 600">{{i.title}}</span
+                        ><sc-if value="{{i.fresh}}" hint-placeholder-val="{{ false }}"
+                          ><span class="chip wait" style="margin-left: 8px">New</span></sc-if
+                        >
+                        <p class="muted" style="font-size: 14px">{{i.text}}</p>
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+                          <button type="button" class="btn alt" onClick="{{i.go}}">Open</button
+                          ><sc-if value="{{i.fresh}}" hint-placeholder-val="{{ false }}"
+                            ><button type="button" class="btn alt" onClick="{{i.read}}">
+                              Mark as read
+                            </button></sc-if
+                          >
+                        </div>
+                      </div>
+                      <span class="muted sm" style="white-space: nowrap">{{i.at}}</span>
+                    </div></sc-for
+                  >
+                </section>
+                <p class="muted">
+                  {{notesHint}}
+                  <button
+                    type="button"
+                    style="
+                      padding: 0;
+                      border: 0;
+                      min-height: 44px;
+                      background: none;
+                      color: var(--dl-ink);
+                      text-decoration: underline;
+                      font-weight: 500;
+                    "
+                    onClick="{{openSettings}}"
+                  >
+                    Choose how you are told in Settings
+                  </button>
+                </p></sc-if
+              >
+              <sc-if value="{{other}}" hint-placeholder-val="{{ false }}"
+                ><section class="card" style="padding: 32px">
+                  <h2>{{otherHead}}</h2>
+                  <p class="muted" style="margin: 8px 0 18px; max-width: 60ch">{{otherText}}</p>
+                  <button type="button" class="btn" onClick="{{goHome}}">Back to Home</button>
+                </section></sc-if
+              >
+            </div>
+          </main>
+        </div>
+
+        <sc-if value="{{bell}}" hint-placeholder-val="{{ false }}"
+          ><button
+            type="button"
+            class="shade"
+            aria-label="Close notifications"
+            onClick="{{closeAll}}"
+          ></button>
+          <div class="panel" role="dialog" aria-label="Notifications">
+            <div class="head">
+              <h2>Notifications</h2>
+              <button type="button" class="x" aria-label="Close" onClick="{{closeAll}}">
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 6l12 12M18 6L6 18"></path>
+                </svg>
+              </button>
+            </div>
+            <div>
+              <h3 style="margin-bottom: 6px">Needs you</h3>
+              <sc-for list="{{needs}}" as="n" hint-placeholder-count="3"
+                ><button type="button" class="row" onClick="{{n.go}}">
+                  <b>{{n.title}}</b
+                  ><span class="muted" style="display: block; font-size: 14px">{{n.text}}</span>
+                </button></sc-for
+              ><sc-if value="{{noNeeds}}" hint-placeholder-val="{{ false }}"
+                ><p class="muted">Nothing is waiting for you.</p></sc-if
+              >
+            </div>
+            <div>
+              <h3 style="margin-bottom: 6px">For information</h3>
+              <sc-for list="{{info}}" as="i" hint-placeholder-count="3"
+                ><button
+                  type="button"
+                  class="row"
+                  onClick="{{i.go}}"
+                  style="display: flex; justify-content: space-between; gap: 12px"
+                >
+                  <span>{{i.text}}</span
+                  ><span class="muted sm" style="white-space: nowrap">{{i.at}}</span>
+                </button></sc-for
+              >
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 10px">
+              <button type="button" class="btn alt" onClick="{{openNotes}}">
+                All notifications</button
+              ><button type="button" class="btn alt" onClick="{{openSettings}}">
+                How to tell me
+              </button>
+            </div>
+          </div></sc-if
+        >
+
+        <sc-if value="{{sel}}" hint-placeholder-val="{{ false }}"
+          ><button
+            type="button"
+            class="shade"
+            aria-label="Close shift"
+            onClick="{{closeAll}}"
+          ></button>
+          <div class="panel" role="dialog" aria-label="Shift details">
+            <div class="head" style="flex-wrap: nowrap; align-items: flex-start">
+              <div>
+                <h2 style="font-size: 22px">{{sel.who}}</h2>
+                <p class="muted">{{sel.place}}, {{sel.time}}</p>
+              </div>
+              <button type="button" class="x" aria-label="Close" onClick="{{closeAll}}">
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 6l12 12M18 6L6 18"></path>
+                </svg>
+              </button>
+            </div>
+            <div style="padding: 16px 18px; border-radius: 12px; background: var(--dl-paper)">
+              <div class="{{sel.diffClass}}" style="font-size: 24px; line-height: 1.3">
+                {{sel.diffLong}}
+              </div>
+              <p style="margin: 4px 0 8px">{{sel.explain}}</p>
+              <span class="{{sel.chip}}">{{sel.status}}</span>
+            </div>
+            <sc-if value="{{sel.note}}" hint-placeholder-val="{{ false }}"
+              ><div
+                style="padding: 12px 16px; border-radius: 10px; background: var(--dl-amber-tint)"
+              >
+                <b>{{sel.noteHead}}</b>
+                <p>{{sel.note}}</p>
+              </div></sc-if
+            >
+            <div>
+              <h3 style="margin-bottom: 6px">Meters</h3>
+              <sc-for list="{{sel.meters}}" as="m" hint-placeholder-count="2"
+                ><div class="line">
+                  <span
+                    ><b>{{m.name}}</b
+                    ><span class="muted sm" style="display: block"
+                      ><span class="num">{{m.from}}</span> {{m.join}}
+                      <span class="num">{{m.to}}</span></span
+                    ></span
+                  ><span style="text-align: right"
+                    ><span class="num">{{m.litres}} L</span
+                    ><span class="muted sm" style="display: block"
+                      >at <span class="num">₦{{m.price}}</span></span
+                    ></span
+                  >
+                </div></sc-for
+              >
+            </div>
+            <sc-if value="{{sel.counted}}" hint-placeholder-val="{{ true }}"
+              ><div class="line" style="margin-top: -12px">
+                <span>Pump tests, left out of the sales</span><span class="num">{{sel.tests}}</span>
+              </div></sc-if
+            >
+            <div>
+              <h3 style="margin-bottom: 6px">Money</h3>
+              <sc-for list="{{sel.money}}" as="m" hint-placeholder-count="5"
+                ><div class="{{m.cls}}">
+                  <span>{{m.label}}</span><span class="num">{{m.amount}}</span>
+                </div></sc-for
+              >
+            </div>
+            <sc-if value="{{sel.counted}}" hint-placeholder-val="{{ true }}"
+              ><div>
+                <h3 style="margin-bottom: 6px">Counts and decisions</h3>
+                <div class="line">
+                  <span
+                    >{{sel.count}}<span class="muted sm" style="display: block"
+                      >{{sel.after}}</span
+                    ></span
+                  >
+                </div>
+              </div></sc-if
+            >
+            <sc-if value="{{sel.can}}" hint-placeholder-val="{{ false }}"
+              ><div style="display: flex; flex-direction: column; gap: 10px">
+                <label for="comment" style="font-weight: 600"
+                  >Comment
+                  <span class="muted" style="font-weight: 400"
+                    >(needed for both choices)</span
+                  ></label
+                ><input
+                  id="comment"
+                  class="field"
+                  value="{{comment}}"
+                  onChange="{{setComment}}"
+                  placeholder="What did you find?"
+                />
+                <div style="display: flex; flex-wrap: wrap; gap: 10px">
+                  <button type="button" class="btn" disabled="{{noComment}}" onClick="{{approve}}">
+                    Approve difference</button
+                  ><button
+                    type="button"
+                    class="btn alt"
+                    disabled="{{noComment}}"
+                    onClick="{{sendBack}}"
+                  >
+                    Send back for recount
+                  </button>
+                </div>
+              </div></sc-if
+            >
+            <sc-if value="{{sel.seen}}" hint-placeholder-val="{{ false }}"
+              ><button type="button" class="btn" onClick="{{markSeen}}">Mark as seen</button></sc-if
+            >
+            <sc-if value="{{sel.counted}}" hint-placeholder-val="{{ true }}"
+              ><button type="button" class="btn alt" onClick="{{toReport}}">
+                Open the full shift report
+              </button></sc-if
+            >
+          </div></sc-if
+        >
+        <sc-if value="{{toast}}" hint-placeholder-val="{{ false }}"
+          ><div class="toast" role="status">{{toast}}</div></sc-if
+        >
+      </div>
+    </template>
+    <script>
+      /* Reference only: do not copy this file's runtime into the app. Part 1 draws the template; part 2 is the
+   sample data and every rule for what shows when. Open index.html#owner (and so on) to start on a screen. */
+      const STARTS = {
+        manager: {},
+        owner: { role: 'own' },
+        shifts: { page: 'shifts' },
+        'owner-shifts': { role: 'own', page: 'shifts' },
+        approve: { page: 'shifts', sel: 1 },
+        mismatch: { sel: 6 },
+        menu: { menu: true },
+        bell: { bell: true },
+        settings: { page: 'settings' },
+        notifications: { page: 'notifications' },
+      };
+      const hole = /{{\s*([^}]+?)\s*}}/g,
+        whole = /^\s*{{\s*([^}]+?)\s*}}\s*$/;
+      const read = (path, scope) =>
+        path === 'true'
+          ? true
+          : path === 'false'
+            ? false
+            : path.split('.').reduce((v, k) => v?.[k], scope);
+      const EVENTS = {
+        onClick: 'click',
+        onMouseEnter: 'mouseenter',
+        onMouseLeave: 'mouseleave',
+        onFocus: 'focus',
+        onBlur: 'blur',
+      };
+      const ATTRS = Object.fromEntries(
+        [
+          'onClick',
+          'onChange',
+          'onMouseEnter',
+          'onMouseLeave',
+          'onFocus',
+          'onBlur',
+          'readOnly',
+        ].map((n) => [n.toLowerCase(), n]),
+      );
+      function draw(node, scope) {
+        if (node.nodeType === 3)
+          return [document.createTextNode(node.data.replace(hole, (_, p) => read(p, scope) ?? ''))];
+        if (node.nodeType !== 1) return [];
+        const tag = node.localName,
+          all = (s) => [...node.childNodes].flatMap((n) => draw(n, s));
+        const val = (name) => read(node.getAttribute(name).match(whole)[1], scope);
+        if (tag === 'sc-if') return val('value') ? all(scope) : [];
+        if (tag === 'sc-for')
+          return val('list').flatMap((x) => all({ ...scope, [node.getAttribute('as')]: x }));
+        const el = document.createElementNS(node.namespaceURI, tag.replace(/^x-/, ''));
+        el.on = {};
+        for (const { name, value } of node.attributes) {
+          const n = ATTRS[name] ?? name,
+            m = value.match(whole),
+            v = m ? read(m[1], scope) : value.replace(hole, (_, p) => read(p, scope) ?? '');
+          if (n === 'onChange') el.on[tag === 'select' ? 'change' : 'input'] = v;
+          else if (EVENTS[n]) el.on[EVENTS[n]] = v;
+          else if (v && typeof v === 'object') Object.assign(el.style, v);
+          else if (v === true) el.setAttribute(name, name.startsWith('aria-') ? 'true' : '');
+          else if (v !== false || name.startsWith('aria-')) el.setAttribute(name, v ?? '');
+        }
+        el.append(...all(scope));
+        return [el];
+      }
+      const listen = (el) => {
+        for (const type of Object.keys(el.on ?? {}))
+          if (!(el.heard ??= {})[type]) {
+            el.heard[type] = 1;
+            el.addEventListener(type, (e) => el.on[type]?.(e));
+          }
+      };
+      function patch(parent, next) {
+        next.forEach((b, i) => {
+          const a = parent.childNodes[i];
+          if (!a) {
+            parent.append(b);
+            wire(b);
+            return;
+          }
+          if (a.nodeName !== b.nodeName) {
+            parent.replaceChild(b, a);
+            wire(b);
+            return;
+          }
+          if (a.nodeType === 3) {
+            if (a.data !== b.data) a.data = b.data;
+            return;
+          }
+          for (const { name } of [...a.attributes])
+            if (!b.hasAttribute(name)) a.removeAttribute(name);
+          for (const { name, value } of b.attributes)
+            if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+          if (
+            (a.localName === 'input' || a.localName === 'select') &&
+            a.type !== 'checkbox' &&
+            a.value !== (b.getAttribute('value') ?? '')
+          )
+            a.value = b.getAttribute('value') ?? '';
+          if (a.type === 'checkbox') a.checked = b.hasAttribute('checked');
+          a.on = b.on;
+          listen(a);
+          patch(a, [...b.childNodes]);
+        });
+        while (parent.childNodes.length > next.length) parent.lastChild.remove();
+      }
+      const wire = (n) => {
+        if (n.nodeType === 1) {
+          listen(n);
+          if (n.localName === 'select') n.value = n.getAttribute('value') ?? '';
+          [...n.childNodes].forEach(wire);
+        }
+      };
+      class DCLogic {
+        constructor(props) {
+          this.props = props ?? {};
+        }
+        setState(more) {
+          const next = typeof more === 'function' ? more(this.state) : more;
+          if (Object.keys(next).every((k) => Object.is(this.state[k], next[k]))) return;
+          this.state = { ...this.state, ...next };
+          this.show();
+        }
+        show() {
+          const v = this.renderVals();
+          patch(
+            document.getElementById('app'),
+            [...document.getElementById('view').content.childNodes].flatMap((n) => draw(n, v)),
+          );
+        }
+      }
+
+      /* ---- Part 2: the mockup itself ---- */
+      const PRICE = { PMS: 950, AGO: 1180 };
+      // id, station, attendant, pump, nozzles [name, product, litres], opened, closed, card, transfer, cash difference
+      const RAW = [
+        [
+          1,
+          'Ikeja',
+          'Musa Ibrahim',
+          'Pump 1',
+          [
+            ['1A', 'PMS', 1480],
+            ['1B', 'PMS', 1360],
+          ],
+          '6:02 am',
+          '2:04 pm',
+          812000,
+          640500,
+          -6500,
+        ],
+        [
+          2,
+          'Ikeja',
+          'Blessing Udo',
+          'Pump 2',
+          [
+            ['2A', 'PMS', 1310],
+            ['2B', 'AGO', 620],
+          ],
+          '6:05 am',
+          '2:11 pm',
+          655000,
+          512000,
+          -18200,
+        ],
+        [
+          3,
+          'Ikeja',
+          'Kemi Adeyemi',
+          'Pump 3',
+          [['3A', 'PMS', 2455.5]],
+          '6:01 am',
+          '2:06 pm',
+          498500,
+          702300,
+          400,
+        ],
+        [
+          4,
+          'Ikeja',
+          'Yusuf Bello',
+          'Pump 4',
+          [['4A', 'AGO', 905]],
+          '6:10 am',
+          '2:02 pm',
+          240000,
+          385000,
+          0,
+        ],
+        [
+          5,
+          'Ikeja',
+          'Samuel Okon',
+          'Pump 1',
+          [
+            ['1A', 'PMS', 742],
+            ['1B', 'PMS', 510],
+          ],
+          '2:09 pm',
+          null,
+          310000,
+          286500,
+          null,
+        ],
+        [
+          6,
+          'Ikeja',
+          'Halima Sani',
+          'Pump 2',
+          [
+            ['2A', 'PMS', 488],
+            ['2B', 'AGO', 214],
+          ],
+          '2:16 pm',
+          null,
+          198000,
+          145000,
+          null,
+        ],
+        [
+          7,
+          'Ikeja',
+          'Emeka Obi',
+          'Pump 3',
+          [['3A', 'PMS', 903]],
+          '2:12 pm',
+          null,
+          226500,
+          304000,
+          null,
+        ],
+        [
+          8,
+          'Lekki',
+          'Ifeoma Nnadi',
+          'Pump 1',
+          [['1A', 'PMS', 3120]],
+          '6:00 am',
+          '2:08 pm',
+          1204000,
+          866000,
+          -12400,
+        ],
+        [
+          9,
+          'Lekki',
+          'Segun Alabi',
+          'Pump 2',
+          [
+            ['2A', 'PMS', 1890],
+            ['2B', 'AGO', 740],
+          ],
+          '6:04 am',
+          '2:15 pm',
+          910000,
+          744500,
+          -1700,
+        ],
+        [
+          10,
+          'Lekki',
+          'Zainab Lawal',
+          'Pump 3',
+          [['3A', 'AGO', 1120]],
+          '6:07 am',
+          '2:03 pm',
+          402000,
+          515000,
+          0,
+        ],
+        [
+          11,
+          'Lekki',
+          'Peter Ogar',
+          'Pump 1',
+          [['1A', 'PMS', 1015]],
+          '2:14 pm',
+          null,
+          388000,
+          251000,
+          null,
+        ],
+        [
+          12,
+          'Lekki',
+          'Chioma Ike',
+          'Pump 2',
+          [
+            ['2A', 'PMS', 560],
+            ['2B', 'AGO', 330],
+          ],
+          '2:20 pm',
+          null,
+          274000,
+          263500,
+          null,
+        ],
+        [
+          13,
+          'Surulere',
+          'Bola Akande',
+          'Pump 1',
+          [['1A', 'PMS', 2210]],
+          '6:03 am',
+          '2:05 pm',
+          533000,
+          621000,
+          -900,
+        ],
+        [
+          14,
+          'Surulere',
+          'Ruth Danjuma',
+          'Pump 2',
+          [
+            ['2A', 'PMS', 1745],
+            ['2B', 'AGO', 480],
+          ],
+          '6:06 am',
+          '2:10 pm',
+          602000,
+          574500,
+          0,
+        ],
+        [
+          15,
+          'Surulere',
+          'John Etim',
+          'Pump 1',
+          [['1A', 'PMS', 690]],
+          '2:11 pm',
+          null,
+          164000,
+          198500,
+          null,
+        ],
+        [
+          16,
+          'Surulere',
+          'Amina Garba',
+          'Pump 2',
+          [
+            ['2A', 'PMS', 405],
+            ['2B', 'AGO', 160],
+          ],
+          '2:15 pm',
+          null,
+          120000,
+          139000,
+          null,
+        ],
+        [
+          17,
+          'Ajah',
+          'Kelechi Uche',
+          'Pump 1',
+          [['1A', 'PMS', 860]],
+          '6:09 am',
+          null,
+          211000,
+          187000,
+          null,
+        ],
+        [
+          18,
+          'Ajah',
+          'Fatima Sule',
+          'Pump 2',
+          [
+            ['2A', 'PMS', 515],
+            ['2B', 'AGO', 205],
+          ],
+          '6:12 am',
+          null,
+          176000,
+          154500,
+          null,
+        ],
+      ];
+      // 9 to 21 December, litres a day
+      const PAST = {
+        Ikeja: {
+          PMS: [
+            10420, 10880, 12150, 11640, 7810, 9930, 10260, 10510, 11020, 12480, 11890, 8040, 10170,
+          ],
+          AGO: [2210, 2340, 2480, 1720, 690, 2150, 2290, 2260, 2410, 2530, 1810, 740, 2180],
+        },
+        Lekki: {
+          PMS: [9820, 10040, 11380, 11910, 8260, 9410, 9700, 9890, 10230, 11720, 12060, 8510, 9640],
+          AGO: [2650, 2720, 2890, 2010, 980, 2540, 2690, 2710, 2780, 2940, 2130, 1020, 2600],
+        },
+        Surulere: {
+          PMS: [7310, 7460, 8240, 7980, 5520, 7020, 7180, 7290, 7540, 8410, 8130, 5610, 7110],
+          AGO: [980, 1010, 1120, 840, 390, 940, 990, 1000, 1040, 1150, 870, 410, 960],
+        },
+        Ajah: {
+          PMS: [5940, 6080, 6750, 6910, 4730, 5710, 5860, 5930, 6120, 6890, 7050, 4880, 5790],
+          AGO: [1120, 1160, 1240, 930, 440, 1080, 1130, 1110, 1190, 1270, 950, 460, 1100],
+        },
+      };
+      const LASTWEEK = { Ikeja: 11384600, Lekki: 11702500, Surulere: 6011000, Ajah: 5120000 };
+      const WEEKDIFF = { Ikeja: -31500, Lekki: -8200, Surulere: 1400, Ajah: -2600 }; // 16 to 21 December
+      const CARD = { Ikeja: -12000, Lekki: 0, Surulere: 0, Ajah: null };
+      const SYNC = { Ikeja: '4:38 pm', Lekki: '4:36 pm', Surulere: '4:39 pm', Ajah: '9:58 am' };
+      const NAMES = Object.keys(PAST);
+      const START = {
+        '1A': 184220,
+        '1B': 97415.5,
+        '2A': 151008,
+        '2B': 62330.5,
+        '3A': 120744,
+        '4A': 48902,
+      };
+      const meter = {};
+      const n0 = (x) => Math.round(x).toLocaleString('en-NG');
+      const n1 = (x) =>
+        x.toLocaleString('en-NG', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      const n2 = (x) =>
+        x.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
+      const tone = (d) => (d === null ? 'none' : d < 0 ? 'short' : d > 0 ? 'over' : 'balanced');
+      const words = (d, f) =>
+        d === null
+          ? 'Not counted yet'
+          : d === 0
+            ? '✓ No difference'
+            : (d < 0 ? '▼ Short ₦' : '▲ Over ₦') + (f || n0)(Math.abs(d));
+      const SHIFTS = RAW.map(
+        ([id, station, who, pump, nz, opened, closed, card, transfer, diff]) => {
+          const nozzles = nz.map(([name, p, l]) => {
+            const key = station + name;
+            let from = meter[key] ?? START[name] + NAMES.indexOf(station) * 21350;
+            if (id === 6 && name === '2A') from += 12.5;
+            meter[key] = from + l;
+            return { name, p, l, from, to: from + l };
+          });
+          const lit = (p) =>
+            sum(
+              nozzles.filter((z) => z.p === p),
+              (z) => z.l,
+            );
+          const value = lit('PMS') * PRICE.PMS + lit('AGO') * PRICE.AGO;
+          return {
+            id,
+            station,
+            who,
+            pump,
+            nozzles,
+            opened,
+            closed,
+            card,
+            transfer,
+            diff,
+            pms: lit('PMS'),
+            ago: lit('AGO'),
+            value,
+            cash: value - card - transfer,
+          };
+        },
+      );
+      const I = {
+        home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+        clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',
+        tank: 'M5 6c0-1.7 3-3 7-3s7 1.3 7 3v12c0 1.700-3 3-7 3s-7-1.300-7-3zM5 6c0 1.700 3 3 7 3s7-1.300 7-3M5 13c0 1.700 3 3 7 3s7-1.300 7-3',
+        truck:
+          'M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
+        cart: 'M3 4h2l2.500 11h10l2-8H6M9 20h.01M17 20h.01',
+        pump: 'M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h14M8 7h4M15 11h2a2 2 0 0 1 2 2v3a1.500 1.500 0 0 0 3 0V9l-3-3',
+        drop: 'M12 3s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11',
+        tag: 'M4 4h8l8 8-8 8-8-8zM8.500 8.500h.01',
+        people:
+          'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21c0-4 3-6 7-6s7 2 7 6M16 3.500a4 4 0 0 1 0 7M18 15.500c2.500.7 4 2.500 4 5.500',
+        phone: 'M7 2h10v20H7zM11 18h2',
+        doc: 'M6 3h8l4 4v14H6zM9 12h6M9 16h6',
+        list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+        cash: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
+        gauge: 'M4 18a9 9 0 1 1 16 0M12 14l4-5',
+        card: 'M3 5h18v14H3zM3 10h18M7 15h3',
+        sync: 'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5',
+      };
+      const COG =
+        'M12 15.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200';
+      // name, email on at first, email always on. The inbox is always on and push starts on.
+      const TELL = [
+        ['Something waits for my approval', true, true],
+        ['A variance I asked about was decided', false],
+        ['A variance is so large that the owner must decide', true],
+        ['A meter reading does not follow the last one', false],
+        ['A sale on a pump that is out of service', false],
+        ['A shift open longer than 16 hours', false],
+        ['An attendant short on 3 of their last 7 shifts', false],
+      ];
+      const BUILT =
+        'This page already works in the app. It would take the same menu, cards and tables as Home and Shifts. It is not drawn in this mockup.';
+      const FIRST = STARTS[location.hash.slice(1)] || {};
+      class Component extends DCLogic {
+        constructor(props) {
+          super(props);
+          this.state = this.fresh(FIRST);
+        }
+        fresh(s) {
+          return {
+            role: 'mgr',
+            page: 'home',
+            sel: null,
+            comment: '',
+            done: {},
+            seen: {},
+            tab: 'all',
+            station: '',
+            q: '',
+            by: 'value',
+            span: 14,
+            tip: null,
+            menu: false,
+            bell: false,
+            push: false,
+            tell: {},
+            allRead: false,
+            readOne: {},
+            toast: '',
+            ...s,
+          };
+        }
+        componentWillUnmount() {
+          clearTimeout(this.timer);
+        }
+        say(toast, more) {
+          clearTimeout(this.timer);
+          this.setState({ ...more, toast });
+          this.timer = setTimeout(() => this.setState({ toast: '' }), 4500);
+        }
+        renderVals() {
+          const S = this.state,
+            own = S.role === 'own',
+            set = (o) => () => this.setState(o);
+          const go = (page, more) =>
+            set({ page, menu: false, bell: false, sel: null, tip: null, ...more });
+          const me = own ? 'Adaeze Nwosu' : 'Tunde Bakare';
+          const mine = SHIFTS.filter((s) => own || s.station === 'Ikeja');
+          const tier = (s) =>
+            s.diff === null || Math.abs(s.diff) <= 1000
+              ? ''
+              : Math.abs(s.diff) <= 10000
+                ? 'mgr'
+                : 'own';
+          const stat = (s) => {
+            if (!s.closed) return ['open', '● Open'];
+            const d = S.done[s.id];
+            if (d) return d.ok ? ['closed', '✓ Closed'] : ['back', '↩ Sent back'];
+            const t = tier(s);
+            if (!t) return ['closed', '✓ Closed'];
+            return [
+              'wait',
+              t === S.role
+                ? 'Waiting for you'
+                : t === 'own'
+                  ? 'Waiting for owner'
+                  : 'Waiting for manager',
+            ];
+          };
+          const waiting = (s) => ['wait', 'back'].includes(stat(s)[0]);
+          const open = (id, card) =>
+            set({ sel: id, cardView: !!card, comment: '', menu: false, bell: false, tip: null });
+          const row = (s) => {
+            const [c, status] = stat(s);
+            return {
+              who: s.who,
+              place: (own ? s.station + ', ' : '') + s.pump,
+              time: s.opened.replace(' am', ' am') + (s.closed ? ' to ' + s.closed : ' to now'),
+              value: n2(s.value),
+              diff: words(s.diff),
+              diffClass: 'diff ' + tone(s.diff),
+              chip: 'chip ' + c,
+              status,
+              go: open(s.id),
+            };
+          };
+
+          const needs = [];
+          mine
+            .filter((s) => stat(s)[0] === 'wait' && tier(s) === S.role)
+            .sort((a, b) => a.diff - b.diff)
+            .forEach((s) =>
+              needs.push({
+                icon: I.cash,
+                title: `Approve ${s.who}’s shortage of ₦${n0(-s.diff)}`,
+                text:
+                  `${own ? s.station + ', ' : ''}${s.pump}, closed ${s.closed}. ` +
+                  (s.id === 2
+                    ? 'Third shortage in this attendant’s last 7 shifts.'
+                    : own
+                      ? 'Above the manager’s ₦10,000 limit.'
+                      : 'Counted cash is below the meter sales.'),
+                action: 'Review',
+                btn: 'btn',
+                go: open(s.id),
+              }),
+            );
+          const cardRec = sum(
+            SHIFTS.filter((s) => s.station === 'Ikeja' && s.closed),
+            (s) => s.card,
+          );
+          if (!own) {
+            if (!S.seen.meter)
+              needs.push({
+                icon: I.gauge,
+                title: 'Pump 2 opened 12.5 L above its last closing meter',
+                text: 'Halima Sani, 2:16 pm. Check the reading on nozzle 2A.',
+                action: 'Check',
+                btn: 'btn alt',
+                go: open(6),
+              });
+            needs.push({
+              icon: I.card,
+              title: 'Card terminal is ₦12,000 below recorded card sales',
+              text: `Morning shifts: terminal ₦${n0(cardRec - 12000)}, recorded ₦${n0(cardRec)}.`,
+              action: 'Check',
+              btn: 'btn alt',
+              go: go('reports'),
+            });
+          } else
+            needs.push({
+              icon: I.sync,
+              title: 'Ajah has not synced since 9:58 am',
+              text: 'Its figures below are incomplete. Ask the station to connect its phone.',
+              action: 'See devices',
+              btn: 'btn alt',
+              go: go('devices'),
+            });
+
+          const tot = (xs) => ({
+            pms: sum(xs, (s) => s.pms),
+            ago: sum(xs, (s) => s.ago),
+            value: sum(xs, (s) => s.value),
+            diff: sum(xs, (s) => s.diff || 0),
+            closed: xs.filter((s) => s.closed),
+            open: xs.filter((s) => !s.closed),
+          });
+          const T = tot(mine),
+            names = own ? NAMES : ['Ikeja'];
+          const lw = sum(names, (x) => LASTWEEK[x]),
+            pc = Math.round((T.value / lw - 1) * 100);
+          const w = mine.filter(waiting).length;
+          const k = {
+            value: n0(T.value),
+            valueNote:
+              `${pc < 0 ? '▼' : '▲'} ${Math.abs(pc)}% against last Tuesday by 4:40 pm` +
+              (own ? '. Ajah is incomplete.' : ''),
+            litres: n1(T.pms + T.ago),
+            pms: n1(T.pms),
+            ago: n1(T.ago),
+            pmsW: ((T.pms / (T.pms + T.ago)) * 100).toFixed(1) + '%',
+            diff: words(T.diff),
+            diffClass: 'big ' + tone(T.diff),
+            diffNote: `${T.closed.length} closed shifts, ${w} waiting for a decision`,
+            open: T.open.length,
+            openNote: own
+              ? NAMES.map((x) => `${x} ${T.open.filter((s) => s.station === x).length}`).join(', ')
+              : T.open
+                  .map((s) => s.who.split(' ')[0])
+                  .join(', ')
+                  .replace(/, (\w+)$/, ' and $1'),
+            cardDiff: words(sum(NAMES, (x) => CARD[x] || 0)),
+          };
+
+          const stations = NAMES.map((name) => {
+            const t = tot(SHIFTS.filter((s) => s.station === name)),
+              d = t.closed.length ? t.diff : null,
+              stale = name === 'Ajah';
+            return {
+              d,
+              name,
+              pms: n1(t.pms),
+              ago: n1(t.ago),
+              value: n2(t.value),
+              diff: d === null ? 'No shift closed yet' : words(d),
+              diffClass: 'diff ' + tone(d),
+              card: CARD[name] === null ? 'Not entered' : words(CARD[name]),
+              cardClass: 'diff ' + tone(CARD[name]),
+              sync: stale ? '! ' + SYNC[name] : SYNC[name],
+              syncClass: stale ? 'chip stale' : 'muted',
+              go: go('shifts', { station: name, tab: 'all', q: '' }),
+            };
+          }).sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9));
+          const wk = NAMES.map((name) => ({
+              name,
+              d: WEEKDIFF[name] + tot(SHIFTS.filter((s) => s.station === name)).diff,
+            })).sort((a, b) => a.d - b.d),
+            wm = Math.max(...wk.map((x) => Math.abs(x.d)));
+          const week = wk.map((x) => ({
+            name: x.name,
+            text: words(x.d),
+            cls: 'diff ' + tone(x.d),
+            color: x.d < 0 ? 'var(--dl-status-short)' : 'var(--dl-status-over)',
+            w: (Math.abs(x.d) / wm) * 100 + '%',
+          }));
+
+          const val = S.by === 'value',
+            fmt = val ? (x) => '₦' + n0(x) : (x) => n0(x) + ' L';
+          const all = Array.from({ length: 14 }, (_, i) => {
+            const l = (p) =>
+              i === 13 ? (p === 'PMS' ? T.pms : T.ago) : sum(names, (x) => PAST[x][p][i]);
+            const m = (p) => l(p) * (val ? PRICE[p] : 1);
+            return {
+              i,
+              date: 9 + i,
+              wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][(3 + i) % 7],
+              pms: m('PMS'),
+              ago: m('AGO'),
+            };
+          }).slice(-S.span);
+          const mx = Math.max(...all.map((d) => d.pms + d.ago)),
+            raw = mx / 4,
+            mag = 10 ** Math.floor(Math.log10(raw)),
+            step = [1, 2, 2.5, 5, 10].map((x) => x * mag).find((x) => x >= raw),
+            top = step * Math.ceil(mx / step);
+          const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => ({
+            at: ((i * step) / top) * 100 + '%',
+            label:
+              i === 0
+                ? '0'
+                : val
+                  ? `₦${+((i * step) / 1e6).toFixed(1)}m`
+                  : `${+((i * step) / 1000).toFixed(1)}k`,
+          }));
+          const days = all.map((d, j) => ({
+            day: d.i === 13 ? 'Today' : S.span === 7 ? `${d.wd} ${d.date}` : d.date,
+            lab: S.span === 14 && (13 - d.i) % 2 ? 'alt-day' : '',
+            op: d.i === 13 ? 0.55 : 1,
+            pmsH: (d.pms / top) * 100 + '%',
+            agoH: (d.ago / top) * 100 + '%',
+            aria: `${d.wd} ${d.date} December: PMS ${fmt(d.pms)}, AGO ${fmt(d.ago)}`,
+            on: set({ tip: j }),
+          }));
+          const td = S.tip === null ? null : all[S.tip],
+            at = td ? ((S.tip + 0.5) / all.length) * 100 : 0;
+          const tip = td && {
+            day: `${td.wd} ${td.date} December` + (td.i === 13 ? ', so far' : ''),
+            pms: fmt(td.pms),
+            ago: fmt(td.ago),
+            total: fmt(td.pms + td.ago),
+            pos: at > 50 ? { right: 100 - at + 4 + '%' } : { left: at + 4 + '%' },
+          };
+          const card = sum(mine, (s) => s.card),
+            tr = sum(mine, (s) => s.transfer);
+          const pay = [
+            ['Cash', T.value - card - tr],
+            ['Card', card],
+            ['Transfer', tr],
+          ].map(([name, a]) => ({
+            name,
+            amount: n2(a),
+            pct: ((a / T.value) * 100).toFixed(1) + '%',
+          }));
+
+          const inSt = mine.filter((s) => !own || !S.station || s.station === S.station);
+          const TAB = {
+            all: () => true,
+            wait: waiting,
+            open: (s) => !s.closed,
+            closed: (s) => stat(s)[0] === 'closed',
+          };
+          const tabs = [
+            ['all', 'All'],
+            ['wait', 'Waiting'],
+            ['open', 'Open'],
+            ['closed', 'Closed'],
+          ].map(([id, l]) => ({
+            label: `${l} ${inSt.filter(TAB[id]).length}`,
+            on: S.tab === id,
+            go: set({ tab: id }),
+          }));
+          const rank = (s) => ({ wait: 0, back: 1, open: 2, closed: 3 })[stat(s)[0]];
+          const home = S.page === 'home',
+            shiftsView = S.page === 'shifts';
+          const list = (
+            home
+              ? mine
+              : inSt
+                  .filter(TAB[S.tab])
+                  .filter((s) => s.who.toLowerCase().includes(S.q.trim().toLowerCase()))
+          )
+            .slice()
+            .sort((a, b) => rank(a) - rank(b) || (a.diff ?? 0) - (b.diff ?? 0));
+          const rows = (home ? list.slice(0, 6) : list).map(row);
+
+          const x = S.sel && SHIFTS.find((s) => s.id === S.sel),
+            sel =
+              x &&
+              (() => {
+                const d = S.done[x.id],
+                  can = stat(x)[0] === 'wait' && (own || tier(x) === 'mgr'),
+                  t = tier(x);
+                const m = (label, a, cls) => ({
+                  label,
+                  amount: a,
+                  cls: 'line' + (cls ? ' sum' : ''),
+                });
+                const money = [
+                  m(x.closed ? 'Sales by the meters' : 'Sales rung up so far', '₦' + n2(x.value)),
+                  m('Less card sales', '−₦' + n2(x.card)),
+                  m('Less transfer sales', '−₦' + n2(x.transfer)),
+                  m(x.closed ? 'Cash expected' : 'Cash expected so far', '₦' + n2(x.cash), 1),
+                ];
+                if (x.closed)
+                  money.push(
+                    m('Cash counted', '₦' + n2(x.cash + x.diff)),
+                    m(
+                      'Difference',
+                      x.diff === 0 ? '₦0.00' : (x.diff < 0 ? '−₦' : '+₦') + n2(Math.abs(x.diff)),
+                      1,
+                    ),
+                  );
+                return {
+                  ...row(x),
+                  place: x.station + ', ' + x.pump,
+                  diffLong: words(x.diff, n2),
+                  counted: !!x.closed,
+                  count: `Count 1, ${x.closed} by ${x.who}: ₦${n2(x.cash + (x.diff || 0))} counted. ${words(x.diff, n2)}.`,
+                  after: d
+                    ? `${d.ok ? 'Approved' : 'Sent back'} by ${me}: ${d.text}`
+                    : !t
+                      ? 'Within the limit, no approval needed.'
+                      : 'Waiting for a decision.',
+                  can,
+                  seen: x.id === 6 && !own && !S.seen.meter,
+                  money,
+                  explain: d
+                    ? (d.ok ? `Approved by ${me}: ` : `Sent back by ${me}: `) + d.text
+                    : !x.closed
+                      ? 'Meters are read and cash is counted when the shift closes.'
+                      : !t
+                        ? 'Within ₦1,000, so the shift closed by itself.'
+                        : can
+                          ? own && t === 'mgr'
+                            ? 'The station manager can approve this. You can too.'
+                            : 'Check the figures below, then approve it or ask for a recount.'
+                          : 'Above your ₦10,000 limit. Adaeze Nwosu decides this one.',
+                  noteHead: 'Opening meter does not match',
+                  note:
+                    x.id === 6
+                      ? 'Nozzle 2A closed the morning at 152,318.0 and opened at 152,330.5. Halima’s reason: “Pump test after the morning shift was not recorded.”'
+                      : '',
+                  meters: x.nozzles.map((z) => ({
+                    name: `Nozzle ${z.name}, ${z.p}`,
+                    from: n1(z.from),
+                    join: x.closed ? 'to' : 'at opening',
+                    to: x.closed ? n1(z.to) : '',
+                    litres: n1(z.l),
+                    price: n2(PRICE[z.p]),
+                  })),
+                  tests: x.closed ? '0.0 L' : '',
+                };
+              })();
+          const decide = (ok) => () => {
+            if (S.comment.trim())
+              this.say(
+                ok
+                  ? 'Approved. The shift is closed.'
+                  : 'Sent back. The cash is counted again on the station app.',
+                {
+                  done: { ...S.done, [S.sel]: { ok, text: S.comment.trim() } },
+                  sel: null,
+                  comment: '',
+                },
+              );
+          };
+
+          const item = (id, label, icon, soon, count) => ({
+            label,
+            icon: I[icon],
+            soon: soon || '',
+            count: count || '',
+            current: S.page === id ? 'page' : 'false',
+            go: go(id, id === 'shifts' ? { station: '', tab: 'all', q: '' } : {}),
+          });
+          const groups = [
+            { title: '', items: [item('home', 'Home', 'home')] },
+            {
+              title: 'Operations',
+              items: [
+                item('shifts', 'Shifts', 'clock', '', w),
+                item('tanks', 'Tanks', 'tank', 'Later'),
+                item('deliveries', 'Deliveries', 'truck', 'Later'),
+                item('mart', 'Mart', 'cart', 'Later'),
+                item('attention', 'Needs attention', 'sync'),
+              ],
+            },
+            {
+              title: 'Setup',
+              items: [
+                item('stations', own ? 'Stations' : 'My station', 'pump'),
+                item('products', 'Products', 'drop'),
+                item('prices', 'Prices', 'tag'),
+              ],
+            },
+            {
+              title: 'People',
+              items: [item('staff', 'Staff', 'people'), item('devices', 'Devices', 'phone')],
+            },
+            {
+              title: 'Records',
+              items: [item('reports', 'Shift reports', 'doc'), item('audit', 'Audit log', 'list')],
+            },
+          ];
+          const cur =
+            S.page === 'notifications'
+              ? { label: 'Notifications' }
+              : S.page === 'settings'
+                ? { label: 'Settings' }
+                : groups.flatMap((g) => g.items).find((i) => i.current === 'page') ||
+                  groups[0].items[0];
+          const info = own
+            ? [
+                { text: 'Segun Alabi’s ₦1,700 shortage is with the Lekki manager', at: '2:15 pm' },
+                { text: 'Musa Ibrahim’s ₦6,500 shortage is with Tunde Bakare', at: '2:04 pm' },
+              ]
+            : [
+                { text: 'Blessing Udo’s ₦18,200 shortage is with Adaeze Nwosu', at: '2:11 pm' },
+                { text: 'Kemi Adeyemi closed a shift', at: '2:06 pm' },
+                { text: 'Yusuf Bello closed a shift with no difference', at: '2:02 pm' },
+              ];
+          info.forEach((i) => {
+            const s = SHIFTS.find((s) => i.text.startsWith(s.who));
+            i.go = open(s.id);
+          });
+          const nn = needs.length,
+            settings = S.page === 'settings',
+            notes = S.page === 'notifications';
+          const prefs = TELL.map(([name, mail, lock], i) => {
+            const p = {
+              name,
+              inbox: true,
+              inboxLock: true,
+              inboxSet: () => {},
+              pushLock: false,
+              emailLock: !!lock,
+            };
+            for (const [c, first] of [
+              ['push', true],
+              ['email', mail],
+            ]) {
+              const key = c + i;
+              p[c] = S.tell[key] ?? first;
+              p[c + 'Set'] = () =>
+                this.say('Saved. It applies from the next notification.', {
+                  tell: { ...S.tell, [key]: !p[c] },
+                });
+            }
+            return p;
+          });
+          return {
+            isMgr: !own,
+            isOwn: own,
+            asMgr: () => this.setState(this.fresh({ role: 'mgr' })),
+            asOwn: () => this.setState(this.fresh({ role: 'own' })),
+            reset: () => this.setState(this.fresh({ role: S.role })),
+            menu: S.menu,
+            bell: S.bell,
+            openMenu: set({ menu: true }),
+            signOut: () => this.say('Signed out. (Mockup only.)', { menu: false }),
+            saveLimits: () => this.say('Limits saved. Devices use them after their next sync.', {}),
+            openNotes: go('notifications'),
+            toggleBell: set({ bell: true }),
+            closeAll: set({ menu: false, bell: false, sel: null }),
+            sideClass: S.menu ? 'side show' : 'side',
+            scope: own ? 'All 4 stations' : 'Ikeja station',
+            user: me,
+            role: own ? 'Owner' : 'Station manager',
+            groups,
+            title: home ? (own ? 'All stations today' : 'Ikeja today') : cur.label,
+            sub: settings
+              ? me + ', ' + (own ? 'Owner' : 'Station manager')
+              : 'Tuesday 22 December 2026, 4:40 pm',
+            home,
+            shiftsView,
+            other: !home && !shiftsView && !settings && !notes,
+            settings,
+            notes,
+            prefs,
+            cog: COG,
+            settingsOn: settings ? 'page' : 'false',
+            openSettings: go('settings'),
+            pushText: S.push
+              ? 'This browser gets your push messages, also while Dip Ledger is closed.'
+              : 'Get push messages in this browser, also while Dip Ledger is closed.',
+            pushAction: S.push ? 'Turn off here' : 'Turn on here',
+            pushBtn: S.push ? 'btn alt' : 'btn',
+            turnPush: () =>
+              this.say(
+                S.push
+                  ? 'Push messages are off in this browser.'
+                  : 'Push messages are on in this browser.',
+                { push: !S.push },
+              ),
+            notesHint: S.push
+              ? 'This browser gets your push messages.'
+              : 'Push messages are off in this browser.',
+            hasNew: !S.allRead && needs.some((n) => !S.readOne[n.title]),
+            readAll: () => this.say('Marked as read.', { allRead: true }),
+            otherHead: cur.soon
+              ? `${cur.label}: not built yet`
+              : `${cur.label}: works today, not drawn here`,
+            otherText: cur.soon
+              ? `It is planned for the ${cur.soon} demo. It sits in the menu here to show there is room for it.`
+              : BUILT,
+            goHome: go('home'),
+            needs,
+            needCount: nn,
+            hasNeeds: nn > 0,
+            noNeeds: nn === 0,
+            needText: nn ? `${nn} ${nn === 1 ? 'thing' : 'things'} to do` : 'All done',
+            info,
+            inbox: needs
+              .map((n) => ({
+                title: n.title,
+                text: n.text,
+                at: (n.text.match(/\d+:\d\d [ap]m/) || ['4:38 pm'])[0],
+                go: () => {
+                  n.go();
+                  this.setState({ readOne: { ...S.readOne, [n.title]: 1 } });
+                },
+                read: () =>
+                  this.say('Marked as read.', { readOne: { ...S.readOne, [n.title]: 1 } }),
+                fresh: !S.allRead && !S.readOne[n.title],
+              }))
+              .concat(
+                info.map((i) => ({
+                  go: i.go,
+                  title: i.text,
+                  text: own ? 'For information. A manager decides this one.' : 'For information.',
+                  at: i.at,
+                  fresh: false,
+                })),
+              ),
+            k,
+            stations,
+            week,
+            pay,
+            ticks,
+            days,
+            tip,
+            hideTip: set({ tip: null }),
+            unitNote: val ? 'Value in naira.' : 'Volume in litres.',
+            byValue: val,
+            byLitres: !val,
+            setValue: set({ by: 'value', tip: null }),
+            setLitres: set({ by: 'litres', tip: null }),
+            d7: S.span === 7,
+            d14: S.span === 14,
+            set7: set({ span: 7, tip: null }),
+            set14: set({ span: 14, tip: null }),
+            tabs,
+            station: S.station,
+            setStation: (e) => this.setState({ station: e.target.value }),
+            q: S.q,
+            setQ: (e) => this.setState({ q: e.target.value }),
+            showLimits: own && shiftsView,
+            showTable: home || shiftsView,
+            tableTitle: home ? 'Today’s shifts' : 'Shifts on Tuesday 22 December',
+            rows,
+            noRows: rows.length === 0,
+            allShifts: go('shifts', { station: '', tab: 'all', q: '' }),
+            later: [
+              {
+                name: 'Tank levels',
+                text: 'Litres in each tank, and any loss or gain beyond the limit.',
+                when: 'Comes with the tanks work',
+              },
+              {
+                name: 'Mart sales',
+                text: 'Mart sales and till difference beside the fuel figures.',
+                when: 'Comes with the mart till',
+              },
+              {
+                name: own ? 'Expenses and margin' : 'Expenses',
+                text: own
+                  ? 'Expenses today, and gross margin by product and station.'
+                  : 'Station expenses paid from today’s cash.',
+                when: own ? 'Comes with expenses and reports' : 'Comes with expenses',
+              },
+            ],
+            sel,
+            comment: S.comment,
+            setComment: (e) => this.setState({ comment: e.target.value }),
+            noComment: !S.comment.trim(),
+            approve: decide(true),
+            sendBack: decide(false),
+            toReport: go('reports'),
+            markSeen: () =>
+              this.say('Marked as seen.', { seen: { ...S.seen, meter: 1 }, sel: null }),
+            toast: S.toast,
+          };
+        }
+      }
+      window.mockup = new Component({});
+      window.mockup.show();
+    </script>
+  </body>
+</html>
