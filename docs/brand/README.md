@@ -82,7 +82,8 @@ All free (SIL Open Font License) from Google Fonts, and all checked to contain t
 - Write money as `₦1,284,500.00` and volume as `26,360.5 L`. Formatting comes from `packages/domain`.
 - Do **not** swap in Manrope, DM Sans, Sora, Outfit, Rubik, Figtree, Geist, JetBrains Mono or Barlow:
   their Google Fonts builds have no ₦ glyph.
-- Web: load with `next/font/google`. Station app: bundle the TTFs with `expo-font` (offline-first, no runtime download).
+- Web: load the WOFF2 files in `apps/web/app/fonts` with `next/font/local` (see that folder's README), so no build or dev
+  server needs Google. Station app: bundle the TTFs with `expo-font` (offline-first, no runtime download).
 
 ## Voice
 
@@ -97,7 +98,7 @@ station staff; no jargon, no exclamation marks.
 - Web and admin (`apps/web`, `apps/admin`): `app/icon.svg` favicon and `app/apple-icon.png`.
 - Colours, faces and radii come from `packages/ui` (`@dip-ledger/ui`), built from `tokens.json`: the station
   app imports them in `apps/station/src/ui.tsx`; web and admin import `@dip-ledger/ui/tokens.css` in `globals.css`.
-- The faces ship with the apps: `next/font` self-hosts them on the web; the station app embeds the TTFs.
+- The faces ship with the apps: the web serves its own copies through `next/font/local`; the station app embeds the TTFs.
 - Outputs (reports, emails, push, exports, print) and the brand check that keeps hardcoded colours and fonts
   out: see [outputs.md](outputs.md).
 - The lockup is on the sign-in screens (and the station lock screen); headers and the web nav use the plain logo
