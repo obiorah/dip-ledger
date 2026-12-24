@@ -102,7 +102,7 @@ describe('BR-NUM times shown in Lagos', () => {
   });
 
   it('BR-NUM shows a UTC instant in Lagos time', () => {
-    expect(formatLagos('2026-12-16T23:30:00Z')).toBe('17 Dec 2026, 00:30');
+    expect(formatLagos('2026-12-16T23:30:00Z')).toBe('17 Dec 2026, 12:30 am');
     expect(formatLagos(null)).toBe('');
   });
 });

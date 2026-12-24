@@ -38,7 +38,7 @@ describe('notifications', () => {
     for (const text of [
       'Cash variance to approve',
       '₦15,000.00',
-      '20 Dec 2026, 09:00',
+      '20 Dec 2026, 9:00 am',
       'href="/shifts"',
       'Mark all as read',
     ])

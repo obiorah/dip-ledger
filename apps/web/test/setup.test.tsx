@@ -133,7 +133,7 @@ describe('stations, tanks and pumps', () => {
     const html = renderToStaticMarkup(
       <PumpTable pumps={[pump]} tanks={[tank]} selectedId={null} />,
     );
-    for (const text of ['Tank 1', '1000.00', '1250.50', 'Leaking hose', '19 Dec 2026, 09:00'])
+    for (const text of ['Tank 1', '1000.00', '1250.50', 'Leaking hose', '19 Dec 2026, 9:00 am'])
       expect(html).toContain(text);
   });
 });
@@ -332,7 +332,7 @@ describe('prices', () => {
     expect(html).toContain('₦950.50');
     expect(html).toContain('₦970.00');
     // Lekki's price ends tomorrow, then the company's applies.
-    expect(html).toContain('₦950.50 from 20 Dec 2026, 10:00');
+    expect(html).toContain('₦950.50 from 20 Dec 2026, 10:00 am');
     // Only where this person may end it.
     expect(html.match(/Return to company price/g)).toHaveLength(1);
   });
@@ -352,7 +352,7 @@ describe('prices', () => {
     const html = renderToStaticMarkup(
       <ScheduledPrices current={{ ...current, prices }} onCancel={nothing} />,
     );
-    expect(html.match(/₦990.00 from 21 Dec 2026, 06:00/g)).toHaveLength(2);
+    expect(html.match(/₦990.00 from 21 Dec 2026, 6:00 am/g)).toHaveLength(2);
     expect(html.match(/Cancel</g)).toHaveLength(2);
     // ADR 0007, item 11: the manager of Ikeja (s-1) cancels Ikeja's scheduled price, not the company's.
     const manager = renderToStaticMarkup(
@@ -401,7 +401,7 @@ describe('prices', () => {
       />,
     );
     expect(html).toContain('will be cancelled');
-    expect(html).toContain('₦990.00 from 21 Dec 2026, 06:00');
+    expect(html).toContain('₦990.00 from 21 Dec 2026, 6:00 am');
   });
 
   it('SET-12 the history shows who set a price, the old one and who ended it', () => {
@@ -446,8 +446,8 @@ describe('prices', () => {
       '₦970.00',
       'Ada Obi',
       'by Tunde Bello',
-      '18 Dec 2026, 10:00',
-      'by Bisi Ade, 18 Dec 2026, 12:00',
+      '18 Dec 2026, 10:00 am',
+      'by Bisi Ade, 18 Dec 2026, 12:00 pm',
     ])
       expect(html).toContain(text);
     expect(historyQuery({ kind: 'fuel', stationId: 's-1', offset: 0 }, 'csv')).toBe(

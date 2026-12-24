@@ -23,19 +23,18 @@ export function lagosInstant(local: string): string {
   return `${local}:00+01:00`;
 }
 
-const display = new Intl.DateTimeFormat('en-GB', {
+const date = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Africa/Lagos',
   day: 'numeric',
   month: 'short',
   year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
 });
 
-/** e.g. "16 Dec 2026, 14:05", in Lagos time. */
+/** e.g. "16 Dec 2026, 2:05 pm", in Lagos time (BR-NUM; the redesign shows times as "2:14 pm"). */
 export function formatLagos(iso: string | null): string {
-  return iso ? display.format(new Date(iso)) : '';
+  if (!iso) return '';
+  const at = new Date(iso);
+  return `${date.format(at)}, ${formatClock(at)}`;
 }
 
 const longDay = new Intl.DateTimeFormat('en-GB', {
