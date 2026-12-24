@@ -169,7 +169,9 @@ gauge_readings.
    DEV-10: the token request and every upload also carry `status` (`deviceStatus` in `packages/contracts`:
    app version, battery percent, pending uploads; on an upload, those left after the batch), stored on
    `devices` and shown on the same page. An older build that sends none leaves the last values.
-   DEV-06: sync runs by itself while someone is signed in and PowerSync retries after a lost connection. The
+   DEV-06: sync runs by itself while someone is signed in and PowerSync retries after a lost connection.
+   While nobody is signed in, the phone uploads (only) with its device credential, at once and every minute
+   while the app runs (ADR 0010); the server answers a change it already has with its first outcome. The
    home screen's `SyncIndicator` shows online state, pending uploads, last full sync and "Sync now", which
    reconnects so the upload queue and the download are both tried at once.
    Minimum app version (DEV-12, ADM-09): the app sends its version (`app.json`) as `x-app-version` on every call.
@@ -203,7 +205,8 @@ gauge_readings.
     marked done.
 11. Station app (`apps/station/src/sync`): `LocalSync` is the screens' view of the local database. `save()`
     resolves only after the SQLite commit. The app syncs while someone is signed in (locking keeps syncing) and
-    disconnects at sign-out; queued changes stay for the next person. On `DEVICE_REVOKED` it makes one last
+    disconnects at sign-out. Signed out, `uploads.ts` sends the queue with the device credential, one uploader
+    at a time, stopping before a change that names no creator; it does not restart the DEV-07 window (ADR 0010). On `DEVICE_REVOKED` it makes one last
     upload with the device credential, then `disconnectAndClear`.
 12. Working offline for 72 hours (DEV-07, ADR 0006): every station call to the API, answer included, has 20 seconds
     (`API_TIMEOUT_MS`; CTO decision, 19 Dec 2026), then "Could not reach the server". Staff who have signed in on a
