@@ -9,6 +9,7 @@ import {
   PreferenceTable,
   PushSwitch,
 } from '../../../components/settings';
+import { Card, Loading, LoadError } from '../../../components/ui';
 import { Outcome, useData } from '../../../components/useData';
 import { roleText } from '../../../lib/session';
 
@@ -18,7 +19,13 @@ import { roleText } from '../../../lib/session';
  */
 export default function SettingsPage() {
   const { me, push, turnPush } = useOffice();
-  const { data: preferences, act, message } = useData(api.notificationPreferences);
+  const {
+    data: preferences,
+    act,
+    message,
+    loadFailed,
+    reload,
+  } = useData(api.notificationPreferences);
   const choose = (type: string, channel: string, enabled: boolean) =>
     void act(
       () => api.chooseNotification({ type, channel, enabled }),
@@ -28,14 +35,13 @@ export default function SettingsPage() {
   return (
     <>
       <PageHead title="Settings" sub={[me.user?.name, roleText(me)].filter(Boolean).join(', ')} />
-      <Outcome message={message} />
-      <section
-        className="card settings-card"
+      {loadFailed ? null : <Outcome message={message} />}
+      <Card
+        className="settings-card"
         id="how-to-tell-me"
-        aria-labelledby="how-to-tell-me-title"
+        title="How to tell me"
+        sub="These are your own choices. Nobody else’s notifications change."
       >
-        <h2 id="how-to-tell-me-title">How to tell me</h2>
-        <p className="muted">These are your own choices. Nobody else’s notifications change.</p>
         <PushSwitch
           state={push}
           onTurn={(on) =>
@@ -56,10 +62,12 @@ export default function SettingsPage() {
               <PreferenceBlocks preferences={shown} onChoose={choose} />
             </div>
           </>
-        ) : message ? null : (
-          <p className="muted">Loading…</p>
+        ) : loadFailed ? (
+          <LoadError onRetry={reload}>Your notification choices did not load.</LoadError>
+        ) : (
+          <Loading lines={6} label="Loading your notification choices" />
         )}
-      </section>
+      </Card>
     </>
   );
 }
