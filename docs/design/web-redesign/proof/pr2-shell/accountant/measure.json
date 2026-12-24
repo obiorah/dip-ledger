@@ -1,0 +1,793 @@
+{
+  "1440 home": {
+    "side menu": {
+      "size": "244x900",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "20px 14px",
+      "gap": "18px",
+      "right": "1px rgb(220, 217, 207)"
+    },
+    "tenant box": {
+      "size": "215x80",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(246, 244, 238)",
+      "border": "none",
+      "radius": "10px",
+      "padding": "10px 12px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu group heading": {
+      "size": "215x22",
+      "font": "500 13px/18.2px Inter",
+      "colour": "rgb(74, 84, 104)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px 12px 4px",
+      "gap": "normal",
+      "right": "0px rgb(74, 84, 104)"
+    },
+    "menu item": {
+      "size": "215x40",
+      "font": "500 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu item, current": {
+      "size": "215x40",
+      "font": "500 15px/22.5px Inter",
+      "colour": "rgb(255, 255, 255)",
+      "background": "rgb(15, 30, 61)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px",
+      "right": "0px rgb(255, 255, 255)"
+    },
+    "menu icon": {
+      "size": "19x19",
+      "font": "500 15px/22.5px Inter",
+      "colour": "rgb(255, 255, 255)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(255, 255, 255)"
+    },
+    "count badge": "missing: nav.side:not(.drawer) .count",
+    "content area": {
+      "size": "1196x310",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "26px 32px 48px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "content column": {
+      "size": "1132x221",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "page title": {
+      "size": "322x34",
+      "font": "800 28px/33.6px PlusJakartaSans",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "page subtitle": {
+      "size": "322x23",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(74, 84, 104)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(74, 84, 104)"
+    },
+    "Notifications button": {
+      "size": "127x40",
+      "font": "600 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "1px solid rgb(141, 138, 125)",
+      "radius": "8px",
+      "padding": "0px 16px",
+      "gap": "normal",
+      "right": "1px rgb(141, 138, 125)"
+    },
+    "card": "missing: .card",
+    "push row": "missing: .pushrow",
+    "push button": "missing: .pushrow button",
+    "tick": "missing: .desk .tick",
+    "tick box": "missing: .desk .tick input"
+  },
+  "1440 home scroll": {
+    "scrollW": 1440,
+    "clientW": 1440
+  },
+  "1440 settings": {
+    "side menu": {
+      "size": "244x900",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "20px 14px",
+      "gap": "18px",
+      "right": "1px rgb(220, 217, 207)"
+    },
+    "tenant box": {
+      "size": "215x80",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(246, 244, 238)",
+      "border": "none",
+      "radius": "10px",
+      "padding": "10px 12px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu group heading": {
+      "size": "215x22",
+      "font": "500 13px/18.2px Inter",
+      "colour": "rgb(74, 84, 104)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px 12px 4px",
+      "gap": "normal",
+      "right": "0px rgb(74, 84, 104)"
+    },
+    "menu item": {
+      "size": "215x40",
+      "font": "500 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu item, current": {
+      "size": "215x40",
+      "font": "500 15px/22.5px Inter",
+      "colour": "rgb(255, 255, 255)",
+      "background": "rgb(15, 30, 61)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px",
+      "right": "0px rgb(255, 255, 255)"
+    },
+    "menu icon": {
+      "size": "19x19",
+      "font": "500 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "count badge": "missing: nav.side:not(.drawer) .count",
+    "content area": {
+      "size": "1196x427",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "26px 32px 48px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "content column": {
+      "size": "1132x353",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "page title": {
+      "size": "182x34",
+      "font": "800 28px/33.6px PlusJakartaSans",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "page subtitle": {
+      "size": "182x23",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(74, 84, 104)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(74, 84, 104)"
+    },
+    "Notifications button": {
+      "size": "127x40",
+      "font": "600 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "1px solid rgb(141, 138, 125)",
+      "radius": "8px",
+      "padding": "0px 16px",
+      "gap": "normal",
+      "right": "1px rgb(141, 138, 125)"
+    },
+    "card": {
+      "size": "860x277",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "1px solid rgb(220, 217, 207)",
+      "radius": "14px",
+      "padding": "20px",
+      "gap": "normal",
+      "right": "1px rgb(220, 217, 207)"
+    },
+    "push row": {
+      "size": "818x72",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(246, 244, 238)",
+      "border": "none",
+      "radius": "12px",
+      "padding": "14px 16px",
+      "gap": "12px 20px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "push button": {
+      "size": "126x40",
+      "font": "600 15px/22.5px Inter",
+      "colour": "rgb(255, 255, 255)",
+      "background": "rgb(15, 30, 61)",
+      "border": "1px solid rgb(15, 30, 61)",
+      "radius": "8px",
+      "padding": "0px 16px",
+      "gap": "normal",
+      "right": "1px rgb(15, 30, 61)"
+    },
+    "tick": {
+      "size": "91x32",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "8px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "tick box": {
+      "size": "20x20",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(84, 84, 84)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(84, 84, 84)"
+    }
+  },
+  "1440 settings scroll": {
+    "scrollW": 1440,
+    "clientW": 1440
+  },
+  "1440 stations": {
+    "side menu": {
+      "size": "244x900",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "20px 14px",
+      "gap": "18px",
+      "right": "1px rgb(220, 217, 207)"
+    },
+    "tenant box": {
+      "size": "215x80",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(246, 244, 238)",
+      "border": "none",
+      "radius": "10px",
+      "padding": "10px 12px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu group heading": {
+      "size": "215x22",
+      "font": "500 13px/18.2px Inter",
+      "colour": "rgb(74, 84, 104)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px 12px 4px",
+      "gap": "normal",
+      "right": "0px rgb(74, 84, 104)"
+    },
+    "menu item": {
+      "size": "215x40",
+      "font": "500 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu item, current": {
+      "size": "215x40",
+      "font": "500 15px/22.5px Inter",
+      "colour": "rgb(255, 255, 255)",
+      "background": "rgb(15, 30, 61)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px",
+      "right": "0px rgb(255, 255, 255)"
+    },
+    "menu icon": {
+      "size": "19x19",
+      "font": "500 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "count badge": "missing: nav.side:not(.drawer) .count",
+    "content area": {
+      "size": "1196x267",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "26px 32px 48px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "content column": {
+      "size": "1132x193",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "page title": {
+      "size": "282x34",
+      "font": "800 28px/33.6px PlusJakartaSans",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "page subtitle": {
+      "size": "282x23",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(74, 84, 104)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(74, 84, 104)"
+    },
+    "Notifications button": {
+      "size": "127x40",
+      "font": "600 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "1px solid rgb(141, 138, 125)",
+      "radius": "8px",
+      "padding": "0px 16px",
+      "gap": "normal",
+      "right": "1px rgb(141, 138, 125)"
+    },
+    "card": "missing: .card",
+    "push row": "missing: .pushrow",
+    "push button": "missing: .pushrow button",
+    "tick": "missing: .desk .tick",
+    "tick box": "missing: .desk .tick input"
+  },
+  "1440 stations scroll": {
+    "scrollW": 1440,
+    "clientW": 1440
+  },
+  "1200 home scroll": {
+    "scrollW": 1200,
+    "clientW": 1200
+  },
+  "1200 settings scroll": {
+    "scrollW": 1200,
+    "clientW": 1200
+  },
+  "1200 stations scroll": {
+    "scrollW": 1200,
+    "clientW": 1200
+  },
+  "768 home scroll": {
+    "scrollW": 768,
+    "clientW": 768
+  },
+  "768 settings scroll": {
+    "scrollW": 768,
+    "clientW": 768
+  },
+  "768 stations scroll": {
+    "scrollW": 768,
+    "clientW": 768
+  },
+  "768 drawer a11y": {
+    "open": true,
+    "label": "Main menu",
+    "focus": "<a aria-label=\"Dip Ledger home\" class=\"side-logo\" href=\"/\"><img alt=\"Dip Ledger\"",
+    "htmlOverflow": "hidden"
+  },
+  "768 after Escape": {
+    "open": false,
+    "focus": null
+  },
+  "390 home": {
+    "top bar": {
+      "size": "390x61",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "8px 10px",
+      "gap": "8px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu button": {
+      "size": "44x44",
+      "font": "600 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "page title": {
+      "size": "282x29",
+      "font": "800 24px/28.8px PlusJakartaSans",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "card": "missing: .card",
+    "push row": "missing: .pushrow",
+    "tick": "missing: .mob .tick",
+    "tick box": "missing: .mob .tick input",
+    "menu drawer": "missing: dialog[open] nav.side",
+    "menu item": "missing: dialog[open] .nav[aria-current=page]"
+  },
+  "390 home scroll": {
+    "scrollW": 390,
+    "clientW": 390
+  },
+  "390 settings": {
+    "top bar": {
+      "size": "390x61",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "8px 10px",
+      "gap": "8px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu button": {
+      "size": "44x44",
+      "font": "600 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "page title": {
+      "size": "182x29",
+      "font": "800 24px/28.8px PlusJakartaSans",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "card": {
+      "size": "358x451",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "1px solid rgb(220, 217, 207)",
+      "radius": "14px",
+      "padding": "16px",
+      "gap": "normal",
+      "right": "1px rgb(220, 217, 207)"
+    },
+    "push row": {
+      "size": "324x149",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(246, 244, 238)",
+      "border": "none",
+      "radius": "12px",
+      "padding": "14px 16px",
+      "gap": "12px 20px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "tick": {
+      "size": "324x44",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "8px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "tick box": {
+      "size": "20x20",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(84, 84, 84)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(84, 84, 84)"
+    },
+    "menu drawer": "missing: dialog[open] nav.side",
+    "menu item": "missing: dialog[open] .nav[aria-current=page]"
+  },
+  "390 settings scroll": {
+    "scrollW": 390,
+    "clientW": 390
+  },
+  "390 stations": {
+    "top bar": {
+      "size": "390x61",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "8px 10px",
+      "gap": "8px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu button": {
+      "size": "44x44",
+      "font": "600 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "page title": {
+      "size": "282x29",
+      "font": "800 24px/28.8px PlusJakartaSans",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "card": "missing: .card",
+    "push row": "missing: .pushrow",
+    "tick": "missing: .mob .tick",
+    "tick box": "missing: .mob .tick input",
+    "menu drawer": "missing: dialog[open] nav.side",
+    "menu item": "missing: dialog[open] .nav[aria-current=page]"
+  },
+  "390 stations scroll": {
+    "scrollW": 390,
+    "clientW": 390
+  },
+  "390 drawer": {
+    "top bar": {
+      "size": "390x61",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "8px 10px",
+      "gap": "8px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu button": {
+      "size": "44x44",
+      "font": "600 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "page title": {
+      "size": "182x29",
+      "font": "800 24px/28.8px PlusJakartaSans",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "card": {
+      "size": "358x451",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "1px solid rgb(220, 217, 207)",
+      "radius": "14px",
+      "padding": "16px",
+      "gap": "normal",
+      "right": "1px rgb(220, 217, 207)"
+    },
+    "push row": {
+      "size": "324x149",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(246, 244, 238)",
+      "border": "none",
+      "radius": "12px",
+      "padding": "14px 16px",
+      "gap": "12px 20px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "tick": {
+      "size": "324x44",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "8px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "tick box": {
+      "size": "20x20",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(84, 84, 84)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px",
+      "gap": "normal",
+      "right": "0px rgb(84, 84, 84)"
+    },
+    "menu drawer": {
+      "size": "300x844",
+      "font": "400 15px/22.5px Inter",
+      "colour": "rgb(15, 30, 61)",
+      "background": "rgb(255, 255, 255)",
+      "border": "none",
+      "radius": "0px",
+      "padding": "20px 14px",
+      "gap": "18px",
+      "right": "0px rgb(15, 30, 61)"
+    },
+    "menu item": {
+      "size": "272x44",
+      "font": "500 15px/22.5px Inter",
+      "colour": "rgb(255, 255, 255)",
+      "background": "rgb(15, 30, 61)",
+      "border": "none",
+      "radius": "8px",
+      "padding": "0px 12px",
+      "gap": "11px",
+      "right": "0px rgb(255, 255, 255)"
+    }
+  },
+  "390 drawer a11y": {
+    "open": true,
+    "label": "Main menu",
+    "focus": "<a aria-label=\"Dip Ledger home\" class=\"side-logo\" href=\"/\"><img alt=\"Dip Ledger\"",
+    "htmlOverflow": "hidden"
+  },
+  "390 after Escape": {
+    "open": false,
+    "focus": null
+  },
+  "360 home scroll": {
+    "scrollW": 360,
+    "clientW": 360
+  },
+  "360 settings scroll": {
+    "scrollW": 360,
+    "clientW": 360
+  },
+  "360 stations scroll": {
+    "scrollW": 360,
+    "clientW": 360
+  },
+  "360 drawer a11y": {
+    "open": true,
+    "label": "Main menu",
+    "focus": "<a aria-label=\"Dip Ledger home\" class=\"side-logo\" href=\"/\"><img alt=\"Dip Ledger\"",
+    "htmlOverflow": "hidden"
+  },
+  "360 after Escape": {
+    "open": false,
+    "focus": null
+  }
+}
