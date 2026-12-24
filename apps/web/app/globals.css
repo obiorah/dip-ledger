@@ -688,6 +688,11 @@ fieldset {
   padding: 22px 24px 28px;
 }
 
+/* A button in a panel is as wide as its words, as in the mockup. */
+.side-panel > .btn {
+  align-self: flex-start;
+}
+
 .side-panel-head {
   display: flex;
   align-items: flex-start;
