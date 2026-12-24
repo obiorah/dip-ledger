@@ -1,6 +1,6 @@
 import type { IconName } from '../lib/session';
 
-/** NFR-16: the menu's line icons, from the design pack's mockup: 24 px grid, round ends, currentColor. */
+/** NFR-25: the menu's line icons, from the design pack's mockup: 24 px grid, round ends, currentColor. */
 const PATHS: Record<IconName, string> = {
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',

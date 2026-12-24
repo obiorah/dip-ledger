@@ -23,7 +23,7 @@ function useNow(): Date {
 }
 
 /**
- * NFR-16: the head of every back-office page: its title, the trading day and time in Lagos (or another
+ * NFR-25: the head of every back-office page: its title, the trading day and time in Lagos (or another
  * line, as on Settings), and the Notifications button. It shows at once, before the page's data loads.
  */
 export function PageHead({ title, sub }: { title: ReactNode; sub?: ReactNode }) {

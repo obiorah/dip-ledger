@@ -12,7 +12,7 @@ it('NFR-16 takes every colour from the brand tokens, with no hex value of its ow
   expect(css.match(/#[0-9a-f]{3,8}\b/gi) ?? []).toEqual([]);
 });
 
-it('NFR-16 NFR-25 sets text in the brand faces from files in this repo, with the naira sign', () => {
+it('NFR-25 sets text in the brand faces from files in this repo, with the naira sign', () => {
   expect(css).toContain('font-family: var(--dl-font-body)');
   expect(css).toContain('font-family: var(--dl-font-display)');
   // next/font/google needs Google at build and dev time; without it `next dev` falls back to Arial.

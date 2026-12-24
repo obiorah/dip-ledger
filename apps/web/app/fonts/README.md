@@ -1,4 +1,4 @@
-# Brand font files (NFR-16)
+# Brand font files (NFR-25)
 
 `app/fonts.ts` loads these with `next/font/local`, so `next dev` and `next build` need no network and the
 faces are served from this app only. Before 24 Dec 2026 they came from `next/font/google`: when the fetch

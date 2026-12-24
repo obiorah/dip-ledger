@@ -143,7 +143,7 @@ export function isCurrent(href: string, pathname: string): boolean {
 }
 
 /**
- * ROLE-06, NFR-16: the side menu. Home stands alone, then each group with the pages this person may
+ * ROLE-06, NFR-25: the side menu. Home stands alone, then each group with the pages this person may
  * open; a group with none is left out. "Stations" reads "My station" for someone who sets up one
  * station only. The API checks every page again.
  */

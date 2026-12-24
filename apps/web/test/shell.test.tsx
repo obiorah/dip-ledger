@@ -58,7 +58,7 @@ const accountant = me({
 const labels = (person: Me, path = '/') =>
   menuFor(person, path).groups.map((group) => [group.title, group.items.map((item) => item.label)]);
 
-describe('ROLE-06 NFR-16 the side menu', () => {
+describe('ROLE-06 NFR-25 the side menu', () => {
   it('ROLE-06 groups the owner’s pages under Operations, Setup, People and Records', () => {
     expect(labels(owner)).toEqual([
       ['Operations', ['Shifts', 'Needs attention']],
@@ -77,7 +77,7 @@ describe('ROLE-06 NFR-16 the side menu', () => {
     expect(labels(manager)).toContainEqual(['Setup', ['My station', 'Products', 'Prices']]);
   });
 
-  it('NFR-16 marks the parent item current on a page inside it', () => {
+  it('NFR-25 marks the parent item current on a page inside it', () => {
     expect(isCurrent('/stations', '/stations/s-1')).toBe(true);
     expect(isCurrent('/stations', '/stations')).toBe(true);
     expect(isCurrent('/shifts', '/shift-reports')).toBe(false);
@@ -141,7 +141,7 @@ describe('ROLE-06 NFR-16 the side menu', () => {
     expect(render(two)).toContain('aria-label="Business"');
   });
 
-  it('NFR-16 names the station, or how many, under the business', () => {
+  it('NFR-25 names the station, or how many, under the business', () => {
     expect(scopeText([{ name: 'Sunrise Ikeja' }])).toBe('Sunrise Ikeja');
     expect(scopeText([{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }])).toBe(
       'All 4 stations',
@@ -149,7 +149,7 @@ describe('ROLE-06 NFR-16 the side menu', () => {
     expect(scopeText([])).toBe('No station yet');
   });
 
-  it('NFR-16 names each role once at the foot of the menu', () => {
+  it('NFR-25 names each role once at the foot of the menu', () => {
     const two = me({
       roles: [
         { role: 'station_manager', stationId: 's-1' },
@@ -161,8 +161,8 @@ describe('ROLE-06 NFR-16 the side menu', () => {
   });
 });
 
-describe('NFR-16 the page head', () => {
-  it('NFR-16 writes the trading day and the time in Lagos', () => {
+describe('NFR-25 the page head', () => {
+  it('NFR-25 writes the trading day and the time in Lagos', () => {
     expect(formatDay('2026-12-22')).toBe('Tuesday 22 December 2026');
     expect(formatClock(new Date('2026-12-22T15:40:00Z'))).toBe('4:40 pm');
     expect(nowText(new Date('2026-12-22T15:40:00Z'), '06:00')).toBe(
