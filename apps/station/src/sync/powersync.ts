@@ -6,12 +6,7 @@ import {
   type AbstractPowerSyncDatabase,
   type PowerSyncBackendConnector,
 } from '@powersync/react-native';
-import {
-  CREATOR_CHANGED,
-  FROM_REVOKED_DEVICE,
-  type RegisteredDevice,
-  type SyncUploadResponse,
-} from '@dip-ledger/contracts';
+import { CREATOR_CHANGED, FROM_REVOKED_DEVICE, type RegisteredDevice } from '@dip-ledger/contracts';
 import {
   appVersionSupported,
   correctedTime,
@@ -27,7 +22,6 @@ import { fetchTokenAndClock } from './clock';
 import { readDeviceStatus } from './device-status';
 import { newId } from './ids';
 import { inboxItems, type NotificationRow } from './notifications';
-import { UploadBatch } from './upload-batch';
 import { COUNT_COLUMN_NAMES, WRITABLE } from './writable';
 import { renewUploadTarget } from './upload-target';
 import { inOrder } from './in-order';
@@ -65,16 +59,8 @@ import {
   type VoidRow,
 } from './shifts';
 import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-now';
-import {
-  attentionFrom,
-  insertStatement,
-  newMetadata,
-  settleHeld,
-  toUploadEntries,
-  withFirstOutcome,
-  type AttentionItem,
-  type QueuedChange,
-} from './outbox';
+import { createUploads, laterOf, type QueuedBatch, type UploadStore } from './uploads';
+import { insertStatement, newMetadata, settleHeld, type AttentionItem } from './outbox';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
 // mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is
@@ -443,6 +429,9 @@ const device_clock = new Table(
   { localOnly: true },
 );
 
+/** DEV-06 (ADR 0010): when an upload made while nobody was signed in was last accepted. One row; local only. */
+const signed_out_upload = new Table({ uploaded_at: column.text }, { localOnly: true });
+
 export const schema = new Schema({
   tenants,
   stations,
@@ -476,11 +465,11 @@ export const schema = new Schema({
   notification_reads,
   needs_attention,
   device_clock,
+  signed_out_upload,
 });
 
 const CLOCK_ROW = 'clock';
-
-const batchSize = new UploadBatch();
+const SIGNED_OUT_ROW = 'signed-out';
 
 /** Changes not uploaded yet. */
 async function countPending(db: AbstractPowerSyncDatabase): Promise<number> {
@@ -541,49 +530,6 @@ async function refreshHeld(db: AbstractPowerSyncDatabase, api: StationApi, token
   });
 }
 
-/**
- * Uploads every queued change once. A refused change goes to "needs attention" before the batch is
- * marked done, so nothing is dropped (offline rule 6). A network failure throws and PowerSync
- * retries; the server makes the retry a no-op for changes it already has (DEV-05).
- */
-async function uploadQueue(
-  db: AbstractPowerSyncDatabase,
-  api: StationApi,
-  auth: { token: string } | { credential: string },
-  fallbackCreator: string,
-): Promise<{ deviceRevoked: boolean }> {
-  for (;;) {
-    const batch = await db.getCrudBatch(batchSize.size);
-    if (!batch) return { deviceRevoked: false };
-    const entries = toUploadEntries(
-      batch.crud as unknown as QueuedChange[],
-      fallbackCreator,
-      new Date(),
-    );
-    // DEV-10: the server shows the manager what is left after this batch.
-    const left = Math.max(0, (await countPending(db)) - entries.length);
-    let response: SyncUploadResponse;
-    try {
-      response = await api.syncUpload(auth, entries, await readDeviceStatus(left));
-    } catch (error) {
-      batchSize.failed(error);
-      throw error;
-    }
-    batchSize.succeeded();
-    const repeated = response.results.filter((result) => result.status === 'duplicate');
-    if ('token' in auth && repeated.length > 0) {
-      const { decisions } = await api.syncDecisions(
-        auth.token,
-        repeated.map((result) => result.opId),
-      );
-      response = withFirstOutcome(response, decisions);
-    }
-    await keepForAttention(db, attentionFrom(entries, response));
-    await batch.complete();
-    if (response.deviceRevoked) return { deviceRevoked: true };
-  }
-}
-
 export function createPowerSyncLocal(api: StationApi): LocalSync {
   const db = new PowerSyncDatabase({ schema, database: { dbFilename: 'dipledger-station.db' } });
   let session: StaffSession | null = null;
@@ -600,6 +546,29 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       offsetMs = row?.offset_ms ?? null;
     }
     return offsetMs;
+  };
+
+  const store: UploadStore = {
+    getCrudBatch: (limit) => db.getCrudBatch(limit) as Promise<QueuedBatch | null>,
+    countPending: () => countPending(db),
+    keepForAttention: (items) => keepForAttention(db, items),
+    deviceStatus: (left) => readDeviceStatus(left),
+    uploadedSignedOut: (at) =>
+      db.writeTransaction(async (tx) => {
+        await tx.execute('DELETE FROM signed_out_upload WHERE id = ?', [SIGNED_OUT_ROW]);
+        await tx.execute('INSERT INTO signed_out_upload (id, uploaded_at) VALUES (?, ?)', [
+          SIGNED_OUT_ROW,
+          at.toISOString(),
+        ]);
+      }),
+  };
+  const uploads = createUploads(store, api);
+  /** DEV-06: stops the uploads made while nobody is signed in; null while they are not running. */
+  let stopSignedOut: (() => Promise<void>) | null = null;
+  const endSignedOut = () => {
+    const stop = stopSignedOut;
+    stopSignedOut = null;
+    return stop ? stop() : Promise.resolve();
   };
 
   const connector: PowerSyncBackendConnector = {
@@ -628,12 +597,13 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       void refreshHeld(db, api, session.token).catch(() => undefined);
       return { endpoint: token.endpoint, token: token.token };
     },
-    async uploadData(database) {
+    async uploadData() {
       if (!session) throw new Error('No one is signed in; uploads wait');
       // DEV-12: a too old build keeps its queue; the server would refuse the upload as a whole.
       if (updateRequired) throw new Error('Update the app to upload');
       try {
-        await uploadQueue(database, api, { token: session.token }, session.userId);
+        // After any signed-out upload under way: one uploader at a time.
+        await uploads.signedIn(session.token, session.userId);
       } catch (error) {
         updateRequired = updateRequiredBy(error);
         throw error;
@@ -677,6 +647,10 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     const clock = await db.getOptional<{ offset_ms: number }>(
       'SELECT offset_ms FROM device_clock WHERE id = ?',
       [CLOCK_ROW],
+    );
+    const signedOutUpload = await db.getOptional<{ uploaded_at: string }>(
+      'SELECT uploaded_at FROM signed_out_upload WHERE id = ?',
+      [SIGNED_OUT_ROW],
     );
     // SET-10: fuel only; mart prices are looked up when needed, not held in every snapshot.
     const fuel = await db.getAll<ProductRow>(
@@ -790,7 +764,11 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     return {
       connected: status.connected,
       syncing: status.uploading || status.downloading,
-      lastSyncedAt: status.lastSyncedAt?.toISOString() ?? null,
+      // DEV-06: an upload made while nobody was signed in is a sync too, as people see it.
+      lastSyncedAt: laterOf(
+        status.lastSyncedAt?.toISOString() ?? null,
+        signedOutUpload?.uploaded_at ?? null,
+      ),
       pending: await countPending(db),
       attention: attention.map((row) => ({
         opId: row.op_id,
@@ -834,6 +812,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   return {
     async connect(_device: RegisteredDevice, next: StaffSession) {
       session = next;
+      // DEV-06: signed-out uploads end; one under way finishes before this person's upload starts.
+      void endSignedOut();
       // A shared device: the last person's upload must not hold back this person's downloads.
       await db.writeTransaction((tx) => renewUploadTarget(tx));
       await db.connect(connector);
@@ -885,13 +865,29 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       );
       return row !== null;
     },
+    uploadWhileSignedOut(device, onRemoved) {
+      void endSignedOut();
+      const stop = uploads.whileSignedOut(device.credential, {
+        onRevoked: onRemoved,
+        mayUpload: () => !session && !updateRequired,
+        onError(error) {
+          updateRequired = updateRequiredBy(error) ?? updateRequired;
+          if (!(error instanceof NetworkError)) console.warn('Signed-out upload failed', error);
+        },
+      });
+      stopSignedOut = stop;
+      return () => {
+        if (stopSignedOut === stop) void endSignedOut();
+      };
+    },
     async wipe(device) {
       session = null;
       syncing?.abort.abort();
+      await endSignedOut();
       await db.disconnect();
       if (device) {
         try {
-          await uploadQueue(db, api, { credential: device.credential }, '');
+          await uploads.signedOut(device.credential);
         } catch (error) {
           // Offline or refused: the records cannot reach the server; they are cleared with the rest.
           if (!(error instanceof NetworkError)) console.warn('Last upload failed', error);
@@ -920,6 +916,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
             'needs_attention',
             'stations',
             'device_clock',
+            'signed_out_upload',
             'products',
             'prices',
             'pumps',

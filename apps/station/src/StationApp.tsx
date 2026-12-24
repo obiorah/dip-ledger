@@ -283,6 +283,16 @@ export function StationApp({
     };
   }, [local, syncToken]);
 
+  // DEV-06 (ADR 0010): while nobody is signed in, what is queued still goes up, with the device
+  // credential, now and every minute, while Android keeps the app running. Signing in stops it.
+  const signedOutDevice =
+    phase.kind === 'sign-in' || phase.kind === 'join' ? phase.device.credential : null;
+  useEffect(() => {
+    const current = phaseRef.current;
+    if (!local || !signedOutDevice || !('device' in current)) return;
+    return local.uploadWhileSignedOut(current.device, onRemoved);
+  }, [local, signedOutDevice, onRemoved]);
+
   // NOT-01 / NOT-07: once signed in with the server, this device gets that person's push messages. The server
   // stops them at sign-out and when someone else signs in.
   /**

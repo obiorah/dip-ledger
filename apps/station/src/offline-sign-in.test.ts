@@ -53,6 +53,10 @@ function setUp() {
       if (!server.reachable) throw new NetworkError();
       return {};
     }),
+    syncUpload: jest.fn(async () => {
+      if (!server.reachable) throw new NetworkError();
+      return { results: [], deviceRevoked: false };
+    }),
   } as unknown as StationApi;
   const vault = memoryStaffVault();
   const api = watchServerContact(raw, recordContact(vault, now));
@@ -244,6 +248,26 @@ describe('DEV-07 the 72-hour limit on signing in offline', () => {
     server.reachable = false;
     clock.now += 2 * HOUR;
     expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+  });
+
+  it('DEV-07 DEV-06 an upload made while nobody is signed in does not restart the 72 hours', async () => {
+    const { clock, server, staff } = setUp();
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    clock.now += 71 * HOUR;
+    // With only the credential the device gets no new list of deactivated staff (ADR 0010).
+    await staff.api.syncUpload({ credential: CREDENTIAL }, []);
+    server.reachable = false;
+    clock.now += 2 * HOUR;
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(TOO_LONG);
+
+    // A signed-in upload does restart them.
+    server.reachable = true;
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    clock.now += 71 * HOUR;
+    await staff.api.syncUpload({ token: 'token-1' }, []);
+    server.reachable = false;
+    clock.now += 2 * HOUR;
+    expect((await staff.api.signIn(CREDENTIAL, '0003', '1357')).token).toBe('');
   });
 
   it('DEV-07 setting the clock back does not stretch the limit', async () => {
