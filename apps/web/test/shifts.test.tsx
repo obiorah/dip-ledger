@@ -79,7 +79,7 @@ describe('variance approvals', () => {
       }),
     ]);
     expect(page).toContain('Count again');
-    expect(page).toContain('by Tunde Ajayi, 19 Dec 2026, 15:00');
+    expect(page).toContain('by Tunde Ajayi, 19 Dec 2026, 3:00 pm');
     expect(page).toContain('No difference');
     expect(page).toContain('an owner must decide it');
     expect(page).not.toContain('<button');

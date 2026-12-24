@@ -256,6 +256,11 @@ tr.selected {
   white-space: nowrap;
 }
 
+/* As in the mockup, figures are medium weight; a heading over a figures column keeps its own. */
+.num:not(th) {
+  font-weight: 500;
+}
+
 td.num,
 th.num {
   text-align: right;
@@ -482,6 +487,15 @@ fieldset {
 .wrap {
   max-width: 1240px;
   margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* A page's cards are set apart by the column's gap, not by margins of their own. */
+.wrap > * {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 .head {
@@ -490,10 +504,6 @@ fieldset {
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
-}
-
-.page-head {
-  margin-bottom: 20px;
 }
 
 .page-head h1 {
@@ -542,9 +552,361 @@ fieldset {
   color: var(--dl-ink);
 }
 
+.btn:disabled,
+.btn:disabled:hover {
+  background: var(--dl-line);
+  border-color: var(--dl-line);
+  color: var(--dl-slate);
+  cursor: not-allowed;
+}
+
 .btn .count {
   display: inline-block;
   margin-left: 8px;
+}
+
+/* A switch between a few views: the chosen one is white on the quiet track. */
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--dl-line-soft);
+}
+
+.seg button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dl-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.seg button:hover {
+  background: transparent;
+  color: var(--dl-ink);
+}
+
+.seg button[aria-pressed='true'] {
+  background: var(--dl-surface);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--dl-ink) 20%, transparent);
+}
+
+/* A state in a word or two; the colour always comes with the words. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: var(--dl-line-soft);
+  color: var(--dl-ink);
+}
+
+.chip.wait {
+  background: var(--dl-amber-tint);
+  color: var(--dl-amber-text);
+}
+
+.chip.closed {
+  background: var(--dl-balanced-tint);
+  color: var(--dl-status-balanced);
+}
+
+.chip.open {
+  background: var(--dl-ink-tint);
+  color: var(--dl-ink);
+}
+
+.chip.back,
+.chip.stale {
+  background: var(--dl-over-tint);
+  color: var(--dl-status-over);
+}
+
+/* A difference: short, over or none, in words and colour. */
+.short {
+  color: var(--dl-status-short);
+}
+
+.over {
+  color: var(--dl-status-over);
+}
+
+.balanced {
+  color: var(--dl-status-balanced);
+}
+
+.none {
+  color: var(--dl-slate);
+}
+
+.diff {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.field {
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--dl-line-strong);
+  border-radius: 8px;
+  background: var(--dl-surface);
+  color: var(--dl-ink);
+  font-family: inherit;
+  font-size: 16px;
+}
+
+.card-head h2 + .muted {
+  margin: 4px 0 0;
+  font-size: inherit;
+}
+
+.card-head .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A panel over the right edge (shift details, notifications): 520 px, the full width on a phone. */
+.side-panel {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px 24px 28px;
+}
+
+/* A button in a panel is as wide as its words, as in the mockup. */
+.side-panel > .btn {
+  align-self: flex-start;
+}
+
+.side-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.side-panel-head h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.side-panel-head .muted {
+  margin: 4px 0 0;
+  font-size: inherit;
+}
+
+.line {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-top: 1px solid var(--dl-line-soft);
+}
+
+.line.sum {
+  border-top: 1px solid var(--dl-ink);
+  font-weight: 600;
+}
+
+.x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dl-ink);
+}
+
+.x:hover {
+  background: var(--dl-paper);
+  color: var(--dl-ink);
+}
+
+/* A success at the foot of the screen; it goes away by itself. */
+.toast {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: var(--dl-ink);
+  color: var(--dl-surface);
+  font-weight: 500;
+}
+
+/* An error stays beside the form, with its table of problems. */
+.note-error {
+  padding: 13px 16px;
+  border: 1px solid var(--dl-status-over);
+  border-radius: 10px;
+  background: var(--dl-over-tint);
+  color: var(--dl-ink);
+}
+
+.note-error > p {
+  margin: 0;
+  color: var(--dl-status-over);
+  font-weight: 600;
+}
+
+.note-error .t {
+  margin-top: 8px;
+}
+
+.note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  padding: 13px 0;
+  border-top: 1px solid var(--dl-line-soft);
+}
+
+/* Section 9: loading blocks at the final height, one sentence when empty, Try again when it failed. */
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0;
+}
+
+.loading .block {
+  display: block;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--dl-line-soft);
+}
+
+.empty {
+  margin: 0;
+  padding: 18px 0;
+  font-size: inherit;
+}
+
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 0;
+}
+
+.load-error p {
+  margin: 0;
+}
+
+/* NFR-18: a table row stacked on a phone, every column a line. */
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: block;
+  width: 100%;
+  padding: 13px 0;
+  border: 0;
+  border-top: 1px solid var(--dl-line-soft);
+  background: transparent;
+  color: var(--dl-ink);
+  text-align: left;
+}
+
+.rows > .row:first-child {
+  border-top: 0;
+}
+
+.row-title {
+  font-weight: 600;
+}
+
+.row dl {
+  margin: 4px 0 0;
+}
+
+.row-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+  font-size: 14px;
+}
+
+.row-line dd {
+  margin: 0;
+  text-align: right;
+}
+
+.row-sum {
+  border-top: 1px solid var(--dl-ink);
+  font-weight: 600;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.big {
+  font-family: var(--dl-font-figures);
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.two {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 1400px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1180px) {
+  .two {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .iconbtn {
@@ -674,6 +1036,20 @@ fieldset {
   padding-right: 0;
 }
 
+.t .r {
+  text-align: right;
+}
+
+.t tfoot td {
+  border-top: 1px solid var(--dl-ink);
+  border-bottom: 0;
+  font-weight: 600;
+}
+
+.t.hov tbody tr:hover td {
+  background: var(--dl-paper);
+}
+
 .tick {
   display: inline-flex;
   align-items: center;
@@ -799,10 +1175,6 @@ html:has(dialog[open]) {
     padding: 18px 16px 40px;
   }
 
-  .page-head {
-    margin-bottom: 14px;
-  }
-
   .page-head .bell {
     display: none;
   }
@@ -824,8 +1196,23 @@ html:has(dialog[open]) {
   }
 
   .btn,
+  .seg button,
   .tick {
     min-height: 44px;
+  }
+
+  .wrap {
+    gap: 14px;
+  }
+
+  .kpis {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 560px) {
+  .kpis {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -860,7 +1247,23 @@ html:has(dialog[open]) {
   .side,
   dialog,
   .no-print,
+  .page-head,
+  .toast,
+  .note-error,
+  .card-head .actions,
+  .seg,
+  .btn,
   form {
+    display: none;
+  }
+
+  /* NFR-18: tables print as tables, whatever the paper width. */
+  .desk {
+    display: block;
+    overflow: visible;
+  }
+
+  .mob {
     display: none;
   }
 

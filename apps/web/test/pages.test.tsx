@@ -51,7 +51,7 @@ describe('staff', () => {
     expect(html).toContain('Owner (company-wide)');
     expect(html).toContain('Pump attendant at Airport Road');
     expect(html).toContain('0003');
-    expect(html).toContain('Deactivated 15 Dec 2026, 10:00');
+    expect(html).toContain('Deactivated 15 Dec 2026, 10:00 am');
   });
 
   it('PLT-10 offers Reactivate for a deactivated person and Deactivate otherwise', () => {
@@ -181,7 +181,7 @@ describe('devices', () => {
       />,
     );
     expect(html).toContain('Pump tablet');
-    expect(html).toContain('Revoked 10 Dec 2026, 09:00');
+    expect(html).toContain('Revoked 10 Dec 2026, 9:00 am');
     expect(html.match(/>Revoke</g)).toHaveLength(1);
   });
 
@@ -189,7 +189,7 @@ describe('devices', () => {
     const html = renderToStaticMarkup(
       <DeviceTable devices={devices} mayRevoke={() => false} onRevoke={nothing} />,
     );
-    expect(html).toContain('18 Dec 2026, 10:30');
+    expect(html).toContain('18 Dec 2026, 10:30 am');
     expect(html).toContain('Never');
   });
 
@@ -250,7 +250,7 @@ describe('needs attention (DEV-09)', () => {
     expect(html).toContain('Held: from a removed device');
     expect(html).toContain('Musa Bello');
     expect(html).toContain('Unknown');
-    expect(html).toContain('18 Dec 2026, 10:00');
+    expect(html).toContain('18 Dec 2026, 10:00 am');
   });
 
   it('DEV-09 offers approve and refuse on held records only, and shows what the record says', () => {
@@ -347,7 +347,7 @@ describe('audit log', () => {
     const html = renderToStaticMarkup(
       <AuditTable entries={entries} userName={() => 'Ada Obi'} stationName={stationName} />,
     );
-    expect(html).toContain('16 Dec 2026, 10:15');
+    expect(html).toContain('16 Dec 2026, 10:15 am');
     expect(html).toContain('Ada Obi');
     expect(html).toContain('Main');
     expect(html).toContain('staff.pin_reset');
