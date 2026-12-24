@@ -347,7 +347,8 @@ describe('uploads from a registered device (DEV-05, DEV-09)', () => {
     const rows = await probeRows(world);
     expect(rows).toHaveLength(total);
     expect(new Set(rows)).toEqual(new Set(queue.map((change) => `probe.${change.opId}`)));
-  }, 180_000);
+    // 180 s in CI, so a real slowdown fails there; 10 minutes on a slower local machine.
+  }, process.env.CI ? 180_000 : 600_000);
 
   it('DEV-05 applies a record once when it is re-uploaded under a new opId', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-record-once' });
