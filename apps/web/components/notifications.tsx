@@ -1,6 +1,5 @@
 import Link from 'next/link';
-import type { NotificationItem, NotificationPreference } from '@dip-ledger/contracts';
-import { isNotificationType, NOTIFICATION_RULES, SHIFT_ALERTS_TO } from '@dip-ledger/domain';
+import type { NotificationItem } from '@dip-ledger/contracts';
 import type { Me } from '../lib/api';
 import type { PushState } from '../lib/push';
 import { can } from '../lib/session';
@@ -13,16 +12,6 @@ export function pageFor(me: Me, { type, stationId, entityType }: NotificationIte
   if (type === 'approval_requested' || type === 'variance_above_tier2')
     return can(me, 'shift.variance.approve.tier1', stationId) ? '/shifts' : null;
   return can(me, 'reports.station.view', stationId) ? '/shift-reports' : null;
-}
-
-/** NOT-02: the types this person can be told about. */
-export function choicesFor(me: Me, preferences: NotificationPreference[]) {
-  return preferences.filter(
-    ({ type }) =>
-      !isNotificationType(type) ||
-      !NOTIFICATION_RULES[type].forApprovers ||
-      can(me, SHIFT_ALERTS_TO),
-  );
 }
 
 export function InboxList({
@@ -76,77 +65,23 @@ export function InboxList({
   );
 }
 
-const CHANNEL_NAMES: Record<string, string> = {
-  in_app: 'Inbox',
-  push: 'Push',
-  email: 'Email',
-};
-
-/** NOT-07: push messages in the browser that shows this. */
-export function PushSwitch({
-  state,
-  onTurn,
-}: {
-  state: PushState | null;
-  onTurn: (on: boolean) => void;
-}) {
-  if (state === null || state === 'unavailable') return null;
-  if (state === 'blocked')
-    return (
-      <p className="muted">
-        This browser blocks push messages from Dip Ledger. Allow notifications in its settings for
-        this site to get them.
-      </p>
-    );
+/**
+ * NOT-07: one line under the inbox on whether push messages are on in this browser, with the way to
+ * Settings. Nothing about push while it cannot work here or is not known yet; the link stays.
+ */
+export function PushLine({ state }: { state: PushState | null }) {
+  const text =
+    state === 'on'
+      ? 'This browser gets your push messages. '
+      : state === 'off'
+        ? 'Push messages are off in this browser. '
+        : state === 'blocked'
+          ? 'This browser blocks push messages from Dip Ledger. '
+          : '';
   return (
-    <p>
-      {state === 'on'
-        ? 'This browser gets your push messages, also while Dip Ledger is closed. '
-        : 'Get push messages in this browser, also while Dip Ledger is closed. '}
-      <button type="button" onClick={() => onTurn(state === 'off')}>
-        {state === 'on' ? 'Turn off here' : 'Turn on here'}
-      </button>
+    <p className="muted push-line">
+      {text}
+      <Link href="/settings#how-to-tell-me">Choose how you are told in Settings</Link>
     </p>
-  );
-}
-
-export function PreferenceTable({
-  preferences,
-  onChoose,
-}: {
-  preferences: NotificationPreference[];
-  onChoose: (type: string, channel: string, enabled: boolean) => void;
-}) {
-  const channels = preferences[0]?.channels ?? [];
-  return (
-    <table>
-      <thead>
-        <tr>
-          <th>Tell me when</th>
-          {channels.map(({ channel }) => (
-            <th key={channel}>{CHANNEL_NAMES[channel] ?? channel}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {preferences.map(({ type, name, channels: own }) => (
-          <tr key={type}>
-            <td>{name}</td>
-            {own.map(({ channel, enabled, locked }) => (
-              <td key={channel}>
-                <input
-                  type="checkbox"
-                  aria-label={`${name}: ${CHANNEL_NAMES[channel] ?? channel}`}
-                  checked={enabled}
-                  disabled={locked}
-                  onChange={(event) => onChoose(type, channel, event.target.checked)}
-                />
-                {locked ? <span className="muted"> Always on</span> : null}
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }

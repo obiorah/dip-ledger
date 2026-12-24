@@ -1,13 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { NotificationItem, NotificationPreference } from '@dip-ledger/contracts';
-import {
-  choicesFor,
-  InboxList,
-  pageFor,
-  PreferenceTable,
-  PushSwitch,
-} from '../components/notifications';
+import { InboxList, pageFor } from '../components/notifications';
+import { choicesFor, PreferenceTable, PushSwitch } from '../components/settings';
 import { createApi, type Me } from '../lib/api';
 
 const nothing = () => undefined;
