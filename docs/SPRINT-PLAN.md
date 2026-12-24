@@ -123,6 +123,8 @@ Phase 1 builds the foundations first, then the forecourt, then the mart, then re
 - **Demo:** run a test shift on a phone with cash, card and transfer sales, a pump test and a price change; close it; approve a variance from a push notification.
 - **Obiorah actions:** answer Q4 (every sale rung up or totals at close) and Q5 (variance thresholds) before 28 Dec.
 
+**Redesign first (decided 23 Dec 2026):** after P1.3, the order follows finished tasks, not dates: web redesign part A (`docs/design/web-redesign`, README section 2, steps 1 and 2), then the station app redesign (`docs/design/station-redesign`), then P1.4 and every later sprint, whose dates move back by the time the two redesigns take. No tanks page or screen is started before the station app redesign is done.
+
 ### P1.4 Wet stock and deliveries · 4–10 Jan · demo Fri 8 Jan
 
 - **Goal:** every tank reconciles daily and every delivery is checked against its waybill.
