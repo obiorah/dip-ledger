@@ -18,7 +18,7 @@ import {
   syncUploadInput,
 } from '@dip-ledger/contracts';
 import {
-  AllowsRevokedDevice,
+  AllowsDeviceCredential,
   Public,
   RequirePermission,
   TenantCaller,
@@ -93,21 +93,29 @@ export class SyncController {
     return this.attention.decisions(auth, parse(syncDecisionsInput, body).opIds);
   }
 
-  /** A removed device may still upload, once, what it made before removal (DEV-02). */
-  @AllowsRevokedDevice()
+  /**
+   * A removed device may still upload, once, what it made before removal (DEV-02). A live device may
+   * upload with only its credential while nobody is signed in on it (DEV-06, ADR 0010).
+   */
+  @AllowsDeviceCredential()
   @Post('upload')
   @HttpCode(200)
   upload(@Req() req: ApiRequest, @Body() body: unknown) {
     const input = parse(syncUploadInput, body);
     if (req.revokedDevice) return this.uploads.fromRevokedDevice(req.revokedDevice, input);
+    const header = req.headers[APP_VERSION_HEADER];
+    const version = typeof header === 'string' ? header : null;
+    if (req.credentialDevice) {
+      const { tenantId, deviceId } = req.credentialDevice;
+      return this.uploads.fromDevice(
+        { tenantId, deviceId, userId: null, assignments: null },
+        input,
+        version,
+      );
+    }
     const auth = req.auth;
     if (!auth?.tenantId || !auth.membershipId)
       throw new Error('AuthGuard let a non-tenant caller in');
-    const version = req.headers[APP_VERSION_HEADER];
-    return this.uploads.fromDevice(
-      auth as TenantAuth,
-      input,
-      typeof version === 'string' ? version : null,
-    );
+    return this.uploads.fromDevice(auth as TenantAuth, input, version);
   }
 }

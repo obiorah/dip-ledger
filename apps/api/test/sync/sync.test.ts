@@ -254,10 +254,8 @@ describe('removed devices (DEV-02)', () => {
     expect((await client(baseUrl).post('/sync/upload', { entries: [entry(world)] })).status).toBe(
       401,
     );
-    // A live device still needs a signed-in staff member: the credential alone is not enough.
-    expect(
-      (await credentialClient(world).post('/sync/upload', { entries: [entry(world)] })).status,
-    ).toBe(401);
+    const live = credentialClient(world, `${world.tenantId}.${world.device.id}.not-the-secret`);
+    expect((await live.post('/sync/upload', { entries: [entry(world)] })).status).toBe(401);
     await revoke(world);
     const wrong = credentialClient(world, `${world.tenantId}.${world.device.id}.not-the-secret`);
     expect((await wrong.post('/sync/upload', { entries: [entry(world)] })).status).toBe(401);
@@ -529,6 +527,131 @@ describe('records made offline (DEV-03)', () => {
         .then((r) => r.rows),
     );
     expect(row).toEqual({ user_id: null, created_by: world.attendant.userId });
+  });
+});
+
+describe('uploads while nobody is signed in (DEV-06, ADR 0010)', () => {
+  it('DEV-06 a live device uploads with only its credential, each record as its creator, and shows the sync', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-signed-out' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const before = Date.now();
+    const change = entry(world);
+    const status = { appVersion: '0.1.0', batteryPercent: 40, pendingUploads: 0 };
+    const response = await credentialClient(world).post('/sync/upload', {
+      entries: [change],
+      status,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      deviceRevoked: false,
+      results: [{ opId: change.opId, status: 'applied' }],
+    });
+    // Nobody uploaded it: the creator is the actor, and no one is named as the uploader.
+    expect(await auditFor(world, change.opId)).toEqual([
+      expect.objectContaining({ user_id: world.attendant.userId, uploaded_by: null }),
+    ]);
+    expect(await journal(world)).toEqual([
+      expect.objectContaining({ op_id: change.opId, status: 'applied', user_id: null }),
+    ]);
+    // DEV-S3, DEV-10: the web shows the device synced, with what it reported.
+    const web = await signIn(baseUrl, world.owner.email, world.tenantId);
+    const devices = (await (await web.get('/devices')).json()) as Record<string, unknown>[];
+    const row = devices.find((d) => d.id === world.device.id)!;
+    expect(Date.parse(row.lastSyncedAt as string)).toBeGreaterThanOrEqual(before - 1000);
+    expect([row.pendingUploads, row.appVersion, row.batteryPercent]).toEqual([0, '0.1.0', 40]);
+  });
+
+  it('DEV-06 a signed-in session that also sends the credential uploads as the person signed in', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-signed-in-and-credential' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const change = entry(world);
+    const response = await device.request(
+      'POST',
+      '/sync/upload',
+      { entries: [change] },
+      { 'x-device-credential': world.device.credential },
+    );
+    expect(response.status).toBe(200);
+    expect(await auditFor(world, change.opId)).toEqual([
+      expect.objectContaining({
+        user_id: world.attendant.userId,
+        uploaded_by: world.attendant.userId,
+      }),
+    ]);
+    expect(await journal(world)).toEqual([
+      expect.objectContaining({ op_id: change.opId, user_id: world.attendant.userId }),
+    ]);
+  });
+
+  it('DEV-06 the credential alone opens only the upload', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-signed-out-routes' });
+    const device = credentialClient(world);
+    expect((await device.post('/sync/token', {})).status).toBe(401);
+    expect((await device.post('/sync/decisions', { opIds: ['op-1'] })).status).toBe(401);
+    expect((await device.post('/notifications/push', { kind: 'app', token: 'x' })).status).toBe(
+      401,
+    );
+  });
+
+  it('DEV-06 DEV-03 a signed-out upload refuses anyone who never signed in on this device', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-signed-out-creator' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const known = entry(world);
+    const owner = entry(world, { createdBy: world.owner.userId });
+    const response = await credentialClient(world).post('/sync/upload', {
+      entries: [known, owner],
+    });
+    expect((await response.json()).results).toEqual([
+      { opId: known.opId, status: 'applied' },
+      expect.objectContaining({ opId: owner.opId, status: 'rejected', code: 'UNKNOWN_CREATOR' }),
+    ]);
+  });
+
+  it('DEV-06 DEV-09 a lost answer to a signed-out upload is given again: the change was refused', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-signed-out-lost-refused' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const change = entry(world, { data: { reject: true } });
+    const first = await credentialClient(world).post('/sync/upload', { entries: [change] });
+    const refusal = {
+      opId: change.opId,
+      status: 'rejected',
+      code: 'CLOSING_BELOW_OPENING',
+      reason: 'Closing is below opening',
+    };
+    expect((await first.json()).results).toEqual([refusal]);
+    // The answer never reached the phone; it sends the change again.
+    const again = await credentialClient(world).post('/sync/upload', { entries: [change] });
+    expect((await again.json()).results).toEqual([refusal]);
+    expect(applied.filter((opId) => opId === change.opId)).toHaveLength(1);
+    expect(await journal(world)).toHaveLength(1);
+  });
+
+  it('DEV-06 DEV-09 a lost answer to a signed-out upload is given again: the change was held', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-signed-out-lost-held' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const change = entry(world, { createdAt: new Date(Date.now() - 3600_000).toISOString() });
+    await adminQuery('UPDATE memberships SET deactivated_at = now() WHERE id = $1', [
+      world.attendant.membershipId,
+    ]);
+    const first = await credentialClient(world).post('/sync/upload', { entries: [change] });
+    const held = (await first.json()).results;
+    expect(held).toEqual([
+      expect.objectContaining({ opId: change.opId, status: 'held', code: CREATOR_CHANGED }),
+    ]);
+    const again = await credentialClient(world).post('/sync/upload', { entries: [change] });
+    expect((await again.json()).results).toEqual(held);
+    expect(applied).not.toContain(change.opId);
+    expect(await journal(world)).toHaveLength(1);
+  });
+
+  it('DEV-05 a signed-in device still hears "duplicate", and asks for the first outcome itself', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-signed-in-duplicate' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const change = entry(world, { data: { reject: true } });
+    await upload(device, [change]);
+    expect((await upload(device, [change])).body.results).toEqual([
+      { opId: change.opId, status: 'duplicate' },
+    ]);
   });
 });
 

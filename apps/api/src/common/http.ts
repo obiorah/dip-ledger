@@ -23,12 +23,22 @@ export interface TenantAuth extends RequestAuth {
   membershipId: string;
 }
 
-/** DEV-02: a removed device calling a route marked @AllowsRevokedDevice, with its credential proved. */
+/** DEV-02: a removed device calling a route marked @AllowsDeviceCredential, with its credential proved. */
 export interface RevokedDevice {
   tenantId: string;
   deviceId: string;
   stationId: string;
   revokedAt: Date;
+}
+
+/**
+ * DEV-06 (ADR 0010): a live device calling a route marked @AllowsDeviceCredential with its credential
+ * proved and no session: nobody is signed in on it.
+ */
+export interface CredentialDevice {
+  tenantId: string;
+  deviceId: string;
+  stationId: string;
 }
 
 export interface ApiRequest extends IncomingMessage {
@@ -38,6 +48,7 @@ export interface ApiRequest extends IncomingMessage {
   params: Record<string, string>;
   auth?: RequestAuth;
   revokedDevice?: RevokedDevice;
+  credentialDevice?: CredentialDevice;
 }
 
 export type ApiResponse = ServerResponse;

@@ -43,13 +43,25 @@ import {
 
 export type Outcome = Omit<SyncUploadResult, 'opId'>;
 
-/** The live device an upload comes from, and who is signed in on it now. */
+/** The live device an upload comes from, and who is signed in on it now: nobody, for an upload with only the credential. */
 interface Uploader {
   tenantId: string;
   deviceId: string;
   stationId: string;
-  userId: string;
-  assignments: RoleAssignment[];
+  userId: string | null;
+  /** The signed-in session's roles; null when nobody is signed in. */
+  assignments: RoleAssignment[] | null;
+}
+
+/**
+ * Who sends a live device's upload: a signed-in session on it, or (DEV-06, ADR 0010) the device
+ * itself with only its credential, when userId and assignments are null.
+ */
+export interface UploadSender {
+  tenantId: string;
+  deviceId: string | null;
+  userId: string | null;
+  assignments: RoleAssignment[] | null;
 }
 
 /** Where an upload came from; nobody is signed in on a removed device. */
@@ -82,7 +94,7 @@ export class SyncUploadService {
    * before anything is journaled, so its changes stay queued on the device until it is updated.
    */
   async fromDevice(
-    auth: TenantAuth,
+    auth: TenantAuth | UploadSender,
     input: SyncUploadInput,
     appVersion: string | null,
   ): Promise<SyncUploadResponse> {
@@ -123,7 +135,13 @@ export class SyncUploadService {
       // the device's retry sees it as a duplicate.
       const outcome = await this.db.withTenant(scope, async (tx) => {
         const uploadId = await this.claim(tx, uploader, entry, false);
-        if (!uploadId) return { status: 'duplicate' } as const;
+        // DEV-06 (ADR 0010): a device with nobody signed in cannot ask what became of a change
+        // whose answer it lost, so the answer to its write says it: the first outcome.
+        if (!uploadId) {
+          return uploader.userId === null
+            ? this.firstOutcome(tx, deviceId, entry.opId)
+            : ({ status: 'duplicate' } as const);
+        }
         const result = await this.apply(tx, uploader, entry, features);
         if (result.status === 'held') await this.askToDecide(tx, uploader, entry, uploadId, told);
         if (result.status !== 'applied' || result.code)
@@ -141,6 +159,24 @@ export class SyncUploadService {
     }
     this.notifications.announce(auth.tenantId);
     return { results, deviceRevoked: false };
+  }
+
+  /**
+   * DEV-06 / DEV-09 (ADR 0010): what this device's change with this opId came to, as its journal row
+   * says now: refused, held, or applied (a held change a manager approved since). "duplicate" when
+   * this device never sent that opId: the record was created by another change (DEV-05).
+   */
+  private async firstOutcome(tx: TenantTx, deviceId: string, opId: string): Promise<Outcome> {
+    const [row] = await tx
+      .select({ status: syncUploads.status, code: syncUploads.code, reason: syncUploads.reason })
+      .from(syncUploads)
+      .where(and(eq(syncUploads.deviceId, deviceId), eq(syncUploads.opId, opId)));
+    if (!row) return { status: 'duplicate' };
+    return {
+      status: row.status as Outcome['status'],
+      ...(row.code ? { code: row.code } : {}),
+      ...(row.reason ? { reason: row.reason } : {}),
+    };
   }
 
   /**
@@ -318,7 +354,8 @@ export class SyncUploadService {
     madeAt: Date,
     sessionRoles: RoleAssignment[] | null,
   ): Promise<Creator | null> {
-    const self = userId === uploader.userId;
+    // Nobody signed in (DEV-06, ADR 0010): every creator must have used this device.
+    const self = uploader.userId !== null && userId === uploader.userId;
     if (!self && !(await hasUsedDevice(tx, userId, uploader.deviceId))) return null;
     const roles = await rolesAt(tx, userId, madeAt);
     if (!roles) return self ? null : { userId, then: [], now: [] };

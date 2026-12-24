@@ -22,6 +22,7 @@ import { TENANT_DATABASE } from '../database/database.module.js';
 import {
   toHeaders,
   type ApiRequest,
+  type CredentialDevice,
   type RequestAuth,
   type RevokedDevice,
 } from '../common/http.js';
@@ -33,7 +34,12 @@ import {
 } from '../device/device.service.js';
 import { AUTH } from './auth.tokens.js';
 import type { Auth } from './auth.config.js';
-import { DEVICE_PIN_CHANGE, IS_PUBLIC, REVOKED_DEVICE_ALLOWED, USER_SCOPED } from './decorators.js';
+import {
+  DEVICE_CREDENTIAL_ALLOWED,
+  DEVICE_PIN_CHANGE,
+  IS_PUBLIC,
+  USER_SCOPED,
+} from './decorators.js';
 
 /** The session fields we read. Better Auth returns the plugin's name for the active tenant. */
 interface SessionFields {
@@ -65,17 +71,23 @@ export class AuthGuard implements CanActivate {
     if (flag(IS_PUBLIC)) return true;
 
     const request = context.switchToHttp().getRequest<ApiRequest>();
-    if (flag(REVOKED_DEVICE_ALLOWED)) {
-      const revoked = await this.revokedDevice(request);
-      if (revoked) {
-        request.revokedDevice = revoked;
-        return true;
-      }
+    const device = flag(DEVICE_CREDENTIAL_ALLOWED) ? await this.credentialDevice(request) : null;
+    if (device && isRevoked(device)) {
+      request.revokedDevice = device;
+      return true;
     }
     const found = await this.db.withUser(null, () =>
       this.auth.api.getSession({ headers: toHeaders(request.headers) }),
     );
-    if (!found) throw new UnauthorizedException('Sign in first');
+    if (!found) {
+      // DEV-06 (ADR 0010): a live device's credential stands in only while nobody is signed in; a
+      // signed-in phone also sends it, and then uploads as that person.
+      if (device) {
+        request.credentialDevice = device;
+        return true;
+      }
+      throw new UnauthorizedException('Sign in first');
+    }
 
     const session = found.session as unknown as SessionFields;
     const userId = found.user.id;
@@ -123,20 +135,26 @@ export class AuthGuard implements CanActivate {
     return true;
   }
 
-  /** DEV-02: the removed device the request's credential proves, if it names one. */
-  private async revokedDevice(request: ApiRequest): Promise<RevokedDevice | null> {
+  /**
+   * The device the request's credential proves, if it names one: removed (DEV-02) or live (DEV-06,
+   * ADR 0010). Null without a credential, or when it names no device of its tenant or the secret is
+   * wrong; the request then needs a session like any other.
+   */
+  private async credentialDevice(
+    request: ApiRequest,
+  ): Promise<RevokedDevice | CredentialDevice | null> {
     if (!request.headers[DEVICE_CREDENTIAL_HEADER]) return null;
     const credential = deviceCredentialFrom(request);
     const device = await this.db.withTenant({ tenantId: credential.tenantId, userId: null }, (tx) =>
       findDevice(tx, credential),
     );
-    if (!device?.revokedAt) return null;
-    return {
+    if (!device) return null;
+    const found = {
       tenantId: credential.tenantId,
       deviceId: device.id,
       stationId: device.stationId,
-      revokedAt: device.revokedAt,
     };
+    return device.revokedAt ? { ...found, revokedAt: device.revokedAt } : found;
   }
 
   private loadTenantAccess(tenantId: string, userId: string, deviceId: string | null) {
@@ -177,4 +195,8 @@ export class AuthGuard implements CanActivate {
       return { membershipId: membership.id, assignments, deviceRevoked, mustChangePin };
     });
   }
+}
+
+function isRevoked(device: RevokedDevice | CredentialDevice): device is RevokedDevice {
+  return 'revokedAt' in device;
 }

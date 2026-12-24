@@ -985,7 +985,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /sync/upload': {
     access: 'tenant',
     // A's device journals into A only, and a credential pairing A's tenant with B's device is
-    // refused without writing anything for B.
+    // refused without writing anything for B, live or removed. DEV-06 (ADR 0010): A's device with
+    // only its credential cannot name B's attendant as a creator.
     crossTenant: (env) =>
       unchanged(
         env,
@@ -1000,11 +1001,40 @@ export const ROUTES: Record<string, RouteEntry> = {
             data: {},
             createdAt: new Date().toISOString(),
           };
+          const signedOut = [
+            ...(await refused(
+              await client(env.baseUrl).request(
+                'POST',
+                '/sync/upload',
+                { entries: [{ ...entry, createdBy: env.b.attendant.userId }] },
+                {
+                  'x-device-credential': `${env.a.tenantId}.${env.b.device.id}.${env.b.device.secret}`,
+                },
+              ),
+              env.b,
+              "B's live device under A's tenant",
+            )),
+            ...(await noLeak(
+              await client(env.baseUrl).request(
+                'POST',
+                '/sync/upload',
+                {
+                  entries: [
+                    { ...entry, opId: `${entry.opId}-b`, createdBy: env.b.attendant.userId },
+                  ],
+                },
+                { 'x-device-credential': env.a.device.credential },
+              ),
+              env.b,
+              "A's signed-out device naming B's attendant",
+            )),
+          ];
           await withClient(env.adminUrl, (admin) =>
             admin.query('UPDATE devices SET revoked_at = now() WHERE id = $1', [env.b.device.id]),
           );
           try {
             return [
+              ...signedOut,
               ...(await noLeak(
                 await env.deviceA.post('/sync/upload', { entries: [entry] }),
                 env.b,

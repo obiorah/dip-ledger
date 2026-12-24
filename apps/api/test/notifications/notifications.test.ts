@@ -14,6 +14,7 @@ import { PushService } from '../../src/notifications/push.service.js';
 import { JobsModule } from '../../src/worker.module.js';
 import {
   bootApp,
+  client,
   createWorld,
   deviceClient,
   signIn,
@@ -279,6 +280,26 @@ describe('SHF-14 what a shift raises', () => {
       detail: `${world.attendant.name}’s shift is short by ₦15,000.00.`,
       readAt: null,
     });
+  });
+
+  it('DEV-06 NOT-01 a variance closed on a phone nobody is signed in on still reaches the manager', async () => {
+    // ADR 0010: the attendant signed out before the phone was back online; it uploads with its credential.
+    const signedOut: ApiClient = {
+      ...client(baseUrl),
+      post: (path: string, body: unknown) =>
+        client(baseUrl).request('POST', path, body, {
+          'x-device-credential': world.device.credential,
+        }),
+    };
+    await close(await open(0, '1000', world.attendant, signedOut), 15_000, { from: signedOut });
+    expect(await told()).toEqual([
+      'approval_requested owner',
+      'variance_above_tier2 manager',
+      'variance_above_tier2 owner',
+    ]);
+    const { items, unread } = await inbox(managerWeb);
+    expect(unread).toBe(1);
+    expect(items[0]).toMatchObject({ title: 'Large cash variance' });
   });
 
   it('SHF-11 a variance a manager may decide asks the managers and the owner', async () => {
