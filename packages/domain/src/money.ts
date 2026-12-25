@@ -86,3 +86,17 @@ export function meterReadingToMl(reading: string): bigint | null {
   const hundredths = parseDecimal(reading, METER_DECIMALS);
   return hundredths === null ? null : hundredths * 10n;
 }
+
+/**
+ * Web redesign (README section 11): a quantity with at least one decimal, "1,480.0", never hiding a digit
+ * that is not zero ("19.55"). Thousandths of the unit, as stored.
+ */
+export function formatVolume(thousandths: bigint): string {
+  return formatDecimal(thousandths, QUANTITY_DECIMALS, 1);
+}
+
+/** A meter reading as read ("184220.00") with at least one decimal: "184,220.0"; "1040.55" stays. */
+export function formatMeter(reading: string): string {
+  const ml = meterReadingToMl(reading);
+  return ml === null ? reading : formatVolume(ml);
+}

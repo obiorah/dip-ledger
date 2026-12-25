@@ -5,6 +5,8 @@ import type {
   NotificationInbox,
   NotificationPreference,
   NotificationPreferenceInput,
+  Overview,
+  OverviewShiftDetail,
   PushSettings,
   PushTokenInput,
   ShiftApproval,
@@ -316,6 +318,11 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     shiftApprovals: () => json<ShiftApproval[]>('GET', '/shifts/approvals'),
     decideVariance: (declarationId: string, input: VarianceDecisionInput) =>
       json<void>('POST', `/shifts/approvals/${declarationId}/decision`, input),
+    // RPT-01, RPT-14: the day across the caller's stations, and one shift for the panel.
+    overview: (tradingDay?: string) =>
+      json<Overview>('GET', `/overview${tradingDay ? `?tradingDay=${tradingDay}` : ''}`),
+    overviewShift: (shiftId: string) =>
+      json<OverviewShiftDetail>('GET', `/overview/shifts/${shiftId}`),
     // SHF-13, SHF-15.
     shiftReports: (stationId: string, tradingDay: string) =>
       json<ShiftDay>(

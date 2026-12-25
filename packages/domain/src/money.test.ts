@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatNaira,
+  formatMeter,
   formatQuantity,
+  formatVolume,
   lineAmountKobo,
   meterReadingToMl,
   parseNaira,
@@ -76,5 +78,16 @@ describe('money and quantities (BR-NUM)', () => {
   it('BR-NUM-03 refuses a reading finer than the meter shows', () => {
     expect(meterReadingToMl('1234567.891')).toBeNull();
     expect(meterReadingToMl('abc')).toBeNull();
+  });
+});
+
+describe('litres and meters on the redesigned screens', () => {
+  it('BR-NUM-03 NFR-25 shows litres and meters to one decimal, never hiding a digit', () => {
+    expect(formatVolume(1_480_000n)).toBe('1,480.0');
+    expect(formatVolume(19_550n)).toBe('19.55');
+    expect(formatVolume(0n)).toBe('0.0');
+    expect(formatMeter('184220.00')).toBe('184,220.0');
+    expect(formatMeter('1040.55')).toBe('1,040.55');
+    expect(formatMeter('2000')).toBe('2,000.0');
   });
 });
