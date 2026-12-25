@@ -712,6 +712,12 @@ export const ROUTES: Record<string, RouteEntry> = {
         'audit by B station',
       )),
       ...(await clean(await env.ownerA.get('/audit-log?format=csv'), env.b, 'audit CSV')),
+      // PLT-13: an older page, from a cursor past every entry, still reads A's entries only.
+      ...(await clean(
+        await env.ownerA.get('/audit-log?before=2999-01-01T00:00:00.000000Z~9223372036854775807'),
+        env.b,
+        'audit older page',
+      )),
     ],
   },
 
