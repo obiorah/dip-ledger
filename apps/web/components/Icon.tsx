@@ -17,6 +17,9 @@ const PATHS: Record<IconName, string> = {
   bell: 'M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20h4',
   menu: 'M4 7h16M4 12h16M4 17h16',
   close: 'M6 6l12 12M18 6L6 18',
+  cash: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
+  gauge: 'M4 18a9 9 0 1 1 16 0M12 14l4-5',
+  card: 'M3 5h18v14H3zM3 10h18M7 15h3',
 };
 
 export function Icon({ name, size = 19 }: { name: IconName; size?: number }) {
