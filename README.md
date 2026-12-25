@@ -83,6 +83,15 @@ To give a rehearsal or a demo its own clean business, seed one under a new name:
 station with tanks, pumps, nozzles and prices, but no shifts and no device. It prints the logins. The emails follow
 the name, for example `owner.rehearsal-fuels@example.com`. Other demo data is left as it is.
 
+To give Home and Shifts a full day to show, run `pnpm db:seed --today` while the API is running (`pnpm dev` or
+`pnpm demo:start`). On its own, never with the normal or `--demo` seed, it adds shifts to Sunrise Ikeja's current
+trading day the way the phone does: each attendant signs in on the Ikeja tablet and their records go up through
+`POST /sync/upload`. You get one shift closed with no difference, one short within the manager's limit that opened
+12.5 L above the last closing meter, one short above it for the owner, two still open (one since the day before),
+and a card terminal total ₦12,000 below the card sales. Every time has already passed. Running it again on the same
+trading day adds nothing, and it changes nothing that is already there; when earlier shifts still hold the
+nozzles, it adds a pump. It refuses a database or API that is not on this machine.
+
 ## Commands
 
 | Command                          | What it does                                                                                                                |

@@ -15,6 +15,8 @@ export interface Person {
   /** PLT-10: has left, so devices must refuse their offline sign-in. */
   deactivated?: boolean;
   roles: { role: string; station: string | null }[];
+  /** When their roles began, when not at seeding: a demo day's records are dated before it ran. */
+  since?: string;
 }
 
 export interface Business {

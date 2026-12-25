@@ -453,6 +453,12 @@ importers:
       '@dip-ledger/config':
         specifier: workspace:*
         version: link:../config
+      '@dip-ledger/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@dip-ledger/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5
