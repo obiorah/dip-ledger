@@ -99,6 +99,14 @@ describe('shared table', () => {
     expect(hide).toContain('display: none !important;');
   });
 
+  it('SHF-15 each printed shift starts a page of its own, on white paper to the foot of the page', () => {
+    const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+    const print = css.slice(css.indexOf('@media print'));
+    // The first report too, after the station's card terminals: a long one cannot leave a near-blank page.
+    expect(print).toMatch(/\.panel \+ \.report \{\s*break-before: page;/);
+    expect(print).toMatch(/:root,\s*body \{\s*background: var\(--dl-surface\);/);
+  });
+
   it('NFR-18 the stacked row has class names of its own, apart from the old form row (.row)', () => {
     const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
     const rules = [...css.matchAll(/(^|\})\s*([^{}@]+)\{/g)].map((m) => m[2]!.trim());

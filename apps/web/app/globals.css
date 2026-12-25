@@ -1239,6 +1239,8 @@ html:has(dialog[open]) {
 
 /* SHF-15: a shift report on paper or as a PDF: one shift to a page, without what only works on screen. */
 @media print {
+  /* The page itself too: the root's paper tint otherwise fills the foot of the last page. */
+  :root,
   body {
     background: var(--dl-surface);
   }
@@ -1319,7 +1321,9 @@ html:has(dialog[open]) {
     padding: 0;
   }
 
-  .report + .report {
+  /* One shift to a page: a report after the station's card terminals or another report starts a new one, so a long
+     first report never leaves a sliver on a page of its own. */
+  .panel + .report {
     break-before: page;
   }
 }

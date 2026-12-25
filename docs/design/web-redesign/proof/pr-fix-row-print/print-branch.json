@@ -1,0 +1,20 @@
+{
+  "screen": {
+    "reports": 2,
+    "forms": 5,
+    "formsShown": [
+      "row: Save total To correct a total, enter the same terminal again.",
+      "row: Save total To correct a total, enter the same terminal again.",
+      "row: Reopen to correct This version stays in the history.",
+      "row: Save total To correct a total, enter the same terminal again.",
+      "row: Reopen to correct This version stays in the history."
+    ],
+    "words": ["Terminal, such as POS 1", "End-of-day total", "Save total"]
+  },
+  "print": {
+    "reports": 2,
+    "forms": 5,
+    "formsShown": [],
+    "words": []
+  }
+}
