@@ -1,8 +1,8 @@
 // RPT-01, RPT-14 (web redesign part A, README section 10): the day's overview for Home and Shifts.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
-import type { Overview, ShiftDay } from '@dip-ledger/contracts';
+import type { Overview, OverviewShiftDetail, ShiftApproval, ShiftDay } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { tradingDayOf, uuidv7 } from '@dip-ledger/domain';
 import {
@@ -123,6 +123,7 @@ const dayOf = async (shiftId: string) =>
       shiftId,
     ])
   )[0]!.day;
+const panel = (client: ApiClient, shiftId: string) => client.get(`/overview/shifts/${shiftId}`);
 const overview = (client: ApiClient, tradingDay?: string) =>
   client.get(`/overview${tradingDay ? `?tradingDay=${tradingDay}` : ''}`);
 
@@ -312,5 +313,141 @@ describe('RPT-14 whose stations', () => {
     const response = await attendant.get('/overview');
     expect(response.status).toBe(403);
     expect(await response.text()).toContain('PERMISSION_DENIED');
+  });
+});
+
+describe('RPT-01 the shift panel', () => {
+  it('RPT-01 an open shift brings its meters at opening, what it has rung up so far at the price in force, and a meter that opened at another reading', async () => {
+    const shiftId = await put('shifts', 0, {
+      attendant_id: world.attendant.userId,
+      mode: 'per_transaction',
+      nozzles: JSON.stringify([
+        {
+          nozzle_id: nozzleA,
+          opening_meter: '1005',
+          previous_meter: '1000.50',
+          reason: 'pump_repaired',
+          note: 'New pulser',
+        },
+        { nozzle_id: nozzleB, opening_meter: '2000', previous_meter: '2000' },
+      ]),
+    });
+    await sale(1, shiftId, 'cash');
+    await sale(2, shiftId, 'card');
+    const voided = await sale(3, shiftId, 'transfer');
+    await put('fuel_sale_voids', 4, { sale_id: voided, reason: 'wrong_amount' });
+
+    const response = await panel(managerWeb, shiftId);
+    expect(response.status).toBe(200);
+    const detail = await read<OverviewShiftDetail>(response);
+    expect(detail).toEqual({
+      shift: expect.objectContaining({
+        shiftId,
+        stationName: 'Main',
+        attendantName: world.attendant.name,
+        pumps: ['Pump 1'],
+        status: 'open',
+        closedAt: null,
+        salesKobo: '1900000',
+        varianceKobo: null,
+        tradingDay: await dayOf(shiftId),
+      }),
+      report: null,
+      open: {
+        nozzles: [
+          {
+            nozzleId: nozzleA,
+            label: 'Pump 1 A',
+            productName: expect.any(String),
+            unit: 'litre',
+            openingMeter: '1005.00',
+            soldMilli: '20000',
+            valueKobo: '1900000',
+            priceKobo: '95000',
+          },
+          expect.objectContaining({
+            nozzleId: nozzleB,
+            label: 'Pump 1 B',
+            openingMeter: '2000.00',
+            soldMilli: '0',
+            valueKobo: '0',
+          }),
+        ],
+        salesKobo: '1900000',
+        cardKobo: '950000',
+        transferKobo: '0',
+        cashExpectedKobo: '950000',
+      },
+      mismatches: [
+        {
+          nozzleId: nozzleA,
+          label: 'Pump 1 A',
+          previousMeter: '1000.50',
+          openingMeter: '1005.00',
+          reason: 'pump_repaired',
+          note: 'New pulser',
+        },
+      ],
+    });
+  });
+
+  it('RPT-01 SHF-13 a counted shift brings its own shift report, the same as Shift reports shows it', async () => {
+    const shiftId = await open(0, 'per_transaction', ['1000.50', '2000']);
+    await sale(1, shiftId, 'card');
+    await put('shift_closings', 20, {
+      shift_id: shiftId,
+      nozzles: JSON.stringify([
+        { nozzle_id: nozzleA, closing_meter: '1100.50' },
+        { nozzle_id: nozzleB, closing_meter: '2000' },
+      ]),
+      declared_cash_kobo: '8000000',
+      expected_cash_kobo: '8550000',
+    });
+    const tradingDay = await dayOf(shiftId);
+    const day = await read<ShiftDay>(
+      await owner.get(`/shifts/reports?stationId=${world.stationId}&tradingDay=${tradingDay}`),
+    );
+    const detail = await read<OverviewShiftDetail>(await panel(owner, shiftId));
+    expect(detail.report).toEqual(day.shifts[0]);
+    expect(detail.open).toBeNull();
+    expect(detail.mismatches).toEqual([]);
+    expect(detail.shift).toMatchObject({
+      shiftId,
+      status: 'pending_approval',
+      salesKobo: '9500000',
+      varianceKobo: '-550000',
+      tradingDay,
+    });
+
+    // The approvals list names the pumps, the day and who must decide (README section 7).
+    const approvals = await read<ShiftApproval[]>(await managerWeb.get('/shifts/approvals'));
+    expect(approvals).toEqual([
+      expect.objectContaining({ shiftId, pumps: ['Pump 1'], tradingDay, band: 'manager' }),
+    ]);
+  });
+
+  it("RPT-14 another station's shift, a storekeeper and a shift that does not exist are all no such shift", async () => {
+    const shiftId = await open(0, 'per_transaction', ['1000.50', '2000']);
+    await rows('UPDATE role_assignments SET station_id = $1 WHERE id = $2', [
+      world.otherStationId,
+      world.manager.assignmentIds[0],
+    ]);
+    let response = await panel(managerWeb, shiftId);
+    expect(response.status).toBe(404);
+    let text = await response.text();
+    for (const secret of ['Main', 'Pump 1', 'Kobo']) expect(text).not.toContain(secret);
+
+    await rows(`UPDATE role_assignments SET role = 'storekeeper', station_id = $1 WHERE id = $2`, [
+      world.stationId,
+      world.manager.assignmentIds[0],
+    ]);
+    response = await panel(managerWeb, shiftId);
+    expect(response.status).toBe(404);
+    text = await response.text();
+    expect(text).not.toMatch(/Kobo|Main/);
+
+    expect((await panel(owner, randomUUID())).status).toBe(404);
+    expect((await panel(owner, 'not-a-shift')).status).toBe(400);
+    expect((await attendant.get(`/overview/shifts/${shiftId}`)).status).toBe(403);
   });
 });

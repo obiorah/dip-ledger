@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { dayTotals, isLateSync, LATE_SYNC_MS, litresSplit, type ShiftFigures } from './overview.js';
+import {
+  dayTotals,
+  isLateSync,
+  LATE_SYNC_MS,
+  litresSplit,
+  rungUp,
+  type ShiftFigures,
+} from './overview.js';
 
 const shift = (figures: Partial<ShiftFigures>): ShiftFigures => ({
   status: 'closed',
@@ -101,5 +108,52 @@ describe('RPT-01 the litres card', () => {
     ]);
     expect(split.otherFuels).toEqual([]);
     expect(split.otherUnits).toEqual([]);
+  });
+});
+
+describe('rung up so far', () => {
+  it('RPT-01 adds an open shift’s sales by nozzle and by product, and the cash it should hold so far', () => {
+    const sale = (
+      nozzleId: string,
+      productId: string,
+      litres: bigint,
+      kobo: bigint,
+      method: string,
+    ) => ({
+      nozzleId,
+      productId,
+      quantityMilli: litres * 1000n,
+      amountKobo: kobo,
+      method,
+    });
+    const so = rungUp([
+      sale('1A', 'pms', 10n, 950000n, 'cash'),
+      sale('1A', 'pms', 5n, 475000n, 'card'),
+      sale('1B', 'pms', 2n, 190000n, 'transfer'),
+      sale('2A', 'ago', 4n, 472000n, 'cash'),
+    ]);
+    expect(so).toEqual({
+      salesKobo: 2087000n,
+      cardKobo: 475000n,
+      transferKobo: 190000n,
+      cashExpectedKobo: 1422000n,
+      byNozzle: [
+        { nozzleId: '1A', soldMilli: 15000n, valueKobo: 1425000n },
+        { nozzleId: '1B', soldMilli: 2000n, valueKobo: 190000n },
+        { nozzleId: '2A', soldMilli: 4000n, valueKobo: 472000n },
+      ],
+      byProduct: [
+        { productId: 'pms', soldMilli: 17000n, valueKobo: 1615000n },
+        { productId: 'ago', soldMilli: 4000n, valueKobo: 472000n },
+      ],
+    });
+    expect(rungUp([])).toEqual({
+      salesKobo: 0n,
+      cardKobo: 0n,
+      transferKobo: 0n,
+      cashExpectedKobo: 0n,
+      byNozzle: [],
+      byProduct: [],
+    });
   });
 });

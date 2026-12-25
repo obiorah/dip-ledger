@@ -13,10 +13,13 @@ import {
   desc,
   eq,
   inArray,
+  nozzles,
+  pumps,
   shiftClosings,
   shiftClosingSegments,
   shiftDecisions,
   shiftDeclarations,
+  shiftNozzles,
   shifts,
   sql,
   stations,
@@ -127,6 +130,17 @@ export class ShiftApprovalService implements OnModuleInit {
       const byShift = new Map<string, typeof rows>();
       for (const row of rows)
         byShift.set(row.shift.id, [...(byShift.get(row.shift.id) ?? []), row]);
+      // README section 7: the Shifts page names each shift's pumps.
+      const held =
+        byShift.size === 0
+          ? []
+          : await tx
+              .selectDistinct({ shiftId: shiftNozzles.shiftId, pump: pumps.name })
+              .from(shiftNozzles)
+              .innerJoin(nozzles, eq(nozzles.id, shiftNozzles.nozzleId))
+              .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
+              .where(inArray(shiftNozzles.shiftId, [...byShift.keys()]))
+              .orderBy(asc(pumps.name));
       const approvals: ShiftApproval[] = [];
       for (const parts of byShift.values()) {
         const last = parts[parts.length - 1]!;
@@ -139,9 +153,12 @@ export class ShiftApprovalService implements OnModuleInit {
           stationId: shift.stationId,
           stationName,
           attendantName: name(shift.attendantId),
+          tradingDay: shift.tradingDay,
+          pumps: held.filter((each) => each.shiftId === shift.id).map((each) => each.pump),
           openedAt: shift.openedAt.toISOString(),
           closedAt: closedAt.toISOString(),
           mode: shift.mode as ShiftApproval['mode'],
+          band: declaration.band as ShiftApproval['band'],
           latePriceReading: last.latePriceReading,
           testedMilli: last.testedMilli,
           canDecide: refusal === null,

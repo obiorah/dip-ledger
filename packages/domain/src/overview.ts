@@ -1,6 +1,8 @@
 // RPT-01 (web redesign part A, README sections 7 and 10): a trading day's figures across the caller's stations.
 // Closed shifts bring the figures of their shift report, so the overview always equals the reports.
 
+import { nonCashFromSales } from './shifts.js';
+
 /** RPT-01: a station with no sync for this long is marked, and its figures are incomplete. */
 export const LATE_SYNC_MS = 6 * 3_600_000;
 
@@ -133,4 +135,49 @@ export function litresSplit(fuels: readonly FuelLine[]): LitresSplit {
     }
   }
   return split;
+}
+
+/** A sale an open shift has rung up, voided ones left out. Kobo and thousandths of the product's unit. */
+export interface RungUpSale {
+  nozzleId: string;
+  productId: string;
+  quantityMilli: bigint;
+  amountKobo: bigint;
+  method: string;
+}
+
+/** What an open shift has rung up so far (README section 7, shift panel). */
+export interface RungUp {
+  salesKobo: bigint;
+  cardKobo: bigint;
+  transferKobo: bigint;
+  /** BR-SHF-06 so far: the sales less card and transfer. */
+  cashExpectedKobo: bigint;
+  /** In the order each first appears. */
+  byNozzle: { nozzleId: string; soldMilli: bigint; valueKobo: bigint }[];
+  byProduct: { productId: string; soldMilli: bigint; valueKobo: bigint }[];
+}
+
+/** RPT-01: an open shift that records each sale, added up so far. */
+export function rungUp(sales: readonly RungUpSale[]): RungUp {
+  const { cardKobo, transferKobo } = nonCashFromSales(sales);
+  const salesKobo = sales.reduce((sum, sale) => sum + sale.amountKobo, 0n);
+  const addUp = (keyOf: (sale: RungUpSale) => string) => {
+    const lines = new Map<string, { soldMilli: bigint; valueKobo: bigint }>();
+    for (const sale of sales) {
+      const line = lines.get(keyOf(sale)) ?? { soldMilli: 0n, valueKobo: 0n };
+      line.soldMilli += sale.quantityMilli;
+      line.valueKobo += sale.amountKobo;
+      lines.set(keyOf(sale), line);
+    }
+    return [...lines];
+  };
+  return {
+    salesKobo,
+    cardKobo,
+    transferKobo,
+    cashExpectedKobo: salesKobo - cardKobo - transferKobo,
+    byNozzle: addUp((sale) => sale.nozzleId).map(([nozzleId, line]) => ({ nozzleId, ...line })),
+    byProduct: addUp((sale) => sale.productId).map(([productId, line]) => ({ productId, ...line })),
+  };
 }

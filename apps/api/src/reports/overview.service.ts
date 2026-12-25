@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   and,
   asc,
@@ -21,14 +21,19 @@ import {
   dayTotals,
   effectiveGrant,
   isLateSync,
-  nonCashFromSales,
+  meterReadingToMl,
+  priceInForce,
+  rungUp,
   stationsWithPermission,
   type DayTotals,
   type ShiftFigures,
 } from '@dip-ledger/domain';
 import type {
+  MeterMismatch,
+  OpenShiftFigures,
   Overview,
   OverviewShift,
+  OverviewShiftDetail,
   OverviewTotals,
   ShiftDay,
   ShiftReport,
@@ -36,7 +41,7 @@ import type {
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { ShiftReportsService } from '../forecourt/shifts/shift-reports.service.js';
-import { namesOf, tradingDayAt } from '../forecourt/shifts/shift-records.js';
+import { namesOf, pricesAt, tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import { tenantContext } from '../staff/staff-access.js';
 
 /**
@@ -130,6 +135,7 @@ export class OverviewService {
             : await tx
                 .select({
                   shiftId: fuelSales.shiftId,
+                  nozzleId: fuelSales.nozzleId,
                   productId: fuelSales.productId,
                   quantityMilli: fuelSales.quantityMilli,
                   amountKobo: fuelSales.amountKobo,
@@ -176,25 +182,10 @@ export class OverviewService {
         listed.push(closedShift(report, station, pumpsOf(report.shiftId), productOf));
       }
       for (const shift of open.filter((each) => each.stationId === station.id)) {
-        const mineSales = sales.filter((sale) => sale.shiftId === shift.id);
-        const salesKobo =
+        const so =
           shift.mode === 'totals'
             ? null
-            : mineSales.reduce((sum, sale) => sum + sale.amountKobo, 0n);
-        const fuels = new Map<
-          string,
-          { productId: string; soldMilli: bigint; valueKobo: bigint }
-        >();
-        for (const sale of mineSales) {
-          const line = fuels.get(sale.productId) ?? {
-            productId: sale.productId,
-            soldMilli: 0n,
-            valueKobo: 0n,
-          };
-          line.soldMilli += sale.quantityMilli;
-          line.valueKobo += sale.amountKobo;
-          fuels.set(sale.productId, line);
-        }
+            : rungUp(sales.filter((sale) => sale.shiftId === shift.id));
         listed.push({
           shift: {
             shiftId: shift.id,
@@ -206,15 +197,16 @@ export class OverviewService {
             closedAt: null,
             mode: shift.mode as OverviewShift['mode'],
             status: 'open',
-            salesKobo: salesKobo?.toString() ?? null,
+            salesKobo: so?.salesKobo.toString() ?? null,
             varianceKobo: null,
           },
           figures: {
             status: 'open',
-            salesKobo,
+            salesKobo: so?.salesKobo ?? null,
             varianceKobo: null,
-            ...nonCashFromSales(mineSales),
-            fuels: [...fuels.values()],
+            cardKobo: so?.cardKobo ?? 0n,
+            transferKobo: so?.transferKobo ?? 0n,
+            fuels: so?.byProduct ?? [],
           },
         });
       }
@@ -245,6 +237,137 @@ export class OverviewService {
       totals: totalsOf(listed.map((each) => each.figures)),
       shifts: listed.map((each) => each.shift),
     };
+  }
+  /**
+   * RPT-01, the shift panel (README section 7): one shift, of a station whose cash reports the caller may read.
+   * Any other shift is "No such shift", so a caller can't learn that it exists (RPT-14).
+   */
+  async shift(auth: TenantAuth, shiftId: string, now = new Date()): Promise<OverviewShiftDetail> {
+    const found = await this.db.withTenant(tenantContext(auth), async (tx) => {
+      const [row] = await tx
+        .select({ shift: shifts, stationName: stations.name })
+        .from(shifts)
+        .innerJoin(stations, eq(stations.id, shifts.stationId))
+        .where(eq(shifts.id, shiftId));
+      return row ?? null;
+    });
+    const grant =
+      found && effectiveGrant(auth.assignments, 'reports.station.view', found.shift.stationId);
+    if (!found || !grant || grant.qualifier === 'stock_only') {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'No such shift.' });
+    }
+    const { shift, stationName } = found;
+    const station = { id: shift.stationId, name: stationName };
+    const report =
+      shift.status === 'open'
+        ? null
+        : ((await this.reports.day(auth, shift.stationId, shift.tradingDay)).shifts.find(
+            (each) => each.shiftId === shift.id,
+          ) ?? null);
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const held = await tx
+        .select({
+          nozzleId: shiftNozzles.nozzleId,
+          productId: shiftNozzles.productId,
+          pump: pumps.name,
+          nozzle: nozzles.name,
+          productName: products.name,
+          unit: products.unit,
+          openingMeter: shiftNozzles.openingMeter,
+          previousMeter: shiftNozzles.previousMeter,
+          mismatchReason: shiftNozzles.mismatchReason,
+          mismatchNote: shiftNozzles.mismatchNote,
+        })
+        .from(shiftNozzles)
+        .innerJoin(nozzles, eq(nozzles.id, shiftNozzles.nozzleId))
+        .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
+        .innerJoin(products, eq(products.id, shiftNozzles.productId))
+        .where(eq(shiftNozzles.shiftId, shift.id))
+        .orderBy(asc(pumps.name), asc(nozzles.name));
+      const label = (each: (typeof held)[number]) => `${each.pump} ${each.nozzle}`;
+      const pumpNames = [...new Set(held.map((each) => each.pump))];
+      const mismatches: MeterMismatch[] = held
+        .filter(
+          (each) => meterReadingToMl(each.openingMeter) !== meterReadingToMl(each.previousMeter),
+        )
+        .map((each) => ({
+          nozzleId: each.nozzleId,
+          label: label(each),
+          previousMeter: each.previousMeter,
+          openingMeter: each.openingMeter,
+          reason: each.mismatchReason as MeterMismatch['reason'],
+          note: each.mismatchNote,
+        }));
+      if (report) {
+        const productOf = (_: string, nozzleId: string) =>
+          held.find((each) => each.nozzleId === nozzleId)!.productId;
+        const listed = closedShift(report, station, pumpNames, productOf);
+        return {
+          shift: { ...listed.shift, tradingDay: shift.tradingDay },
+          report,
+          open: null,
+          mismatches,
+        };
+      }
+      // Still open (or closed between the two reads, which a reload shows): what it has rung up so far.
+      const totals = shift.mode === 'totals';
+      const sales = totals
+        ? []
+        : await tx
+            .select({
+              nozzleId: fuelSales.nozzleId,
+              productId: fuelSales.productId,
+              quantityMilli: fuelSales.quantityMilli,
+              amountKobo: fuelSales.amountKobo,
+              method: fuelSales.method,
+            })
+            .from(fuelSales)
+            .leftJoin(fuelSaleVoids, eq(fuelSaleVoids.saleId, fuelSales.id))
+            .where(and(eq(fuelSales.shiftId, shift.id), isNull(fuelSaleVoids.id)));
+      const so = totals ? null : rungUp(sales);
+      const productIds = [...new Set(held.map((each) => each.productId))];
+      const prices = productIds.length === 0 ? [] : await pricesAt(tx, productIds, shift.stationId);
+      const name = await namesOf(tx, [shift.attendantId]);
+      const text = (kobo: bigint | undefined) => (kobo === undefined ? null : kobo.toString());
+      const open: OpenShiftFigures = {
+        nozzles: held.map((each) => {
+          const line = so?.byNozzle.find((sold) => sold.nozzleId === each.nozzleId);
+          return {
+            nozzleId: each.nozzleId,
+            label: label(each),
+            productName: each.productName,
+            unit: each.unit,
+            openingMeter: each.openingMeter,
+            soldMilli: so ? (line?.soldMilli ?? 0n).toString() : null,
+            valueKobo: so ? (line?.valueKobo ?? 0n).toString() : null,
+            priceKobo: text(priceInForce(prices, each.productId, shift.stationId, now)?.priceKobo),
+          };
+        }),
+        salesKobo: text(so?.salesKobo),
+        cardKobo: text(so?.cardKobo),
+        transferKobo: text(so?.transferKobo),
+        cashExpectedKobo: text(so?.cashExpectedKobo),
+      };
+      return {
+        shift: {
+          shiftId: shift.id,
+          stationId: station.id,
+          stationName: station.name,
+          attendantName: name(shift.attendantId),
+          pumps: pumpNames,
+          openedAt: shift.openedAt.toISOString(),
+          closedAt: null,
+          mode: shift.mode as OverviewShift['mode'],
+          status: 'open',
+          salesKobo: text(so?.salesKobo),
+          varianceKobo: null,
+          tradingDay: shift.tradingDay,
+        },
+        report: null,
+        open,
+        mismatches,
+      };
+    });
   }
 }
 

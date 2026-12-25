@@ -271,9 +271,15 @@ export interface ShiftApproval {
   stationId: string;
   stationName: string;
   attendantName: string | null;
+  /** The trading day it belongs to: a shift of an earlier day can still wait (README section 7). */
+  tradingDay: string;
+  /** The pumps of the nozzles it held, by name. */
+  pumps: string[];
   openedAt: string;
   closedAt: string;
   mode: (typeof RECORDING_MODES)[number];
+  /** BR-SHF-08: who must accept the latest count, by the limits in force when it was counted. */
+  band: 'manager' | 'owner';
   /** BR-SHF-05: the meter at a price change was entered late, so the split between prices is an estimate. */
   latePriceReading: boolean;
   /** SHF-08: pumped for tests and poured back, left out of the sales. Thousandths of a litre. */
