@@ -32,6 +32,7 @@ import { homeRows, ShiftPhoneRow, type ShiftRow } from '../components/shift-pane
 import { shiftHref } from '../components/useShiftParam';
 import { REFRESH_MS, watchVisible, type VisibleDocument } from '../components/useData';
 import type { Device, Me } from '../lib/api';
+import { Mark } from '../components/ui';
 
 const nothing = () => undefined;
 const me = (permissions: Me['permissions']): Me => ({
@@ -201,6 +202,14 @@ describe('RPT-01 NOT-01 Needs you', () => {
     expect(needsOf(owner, data({ approvals: [approval()] }), [], NOW, true)[0]!.text).toBe(
       'Ikeja, Pump 3, closed 19 Dec, 2:00 pm.',
     );
+  });
+
+  it('RPT-01 SHF-12 the owner’s Needs you also lists a shortage a station manager may approve', () => {
+    // Product owner, 25 Dec 2026. The server's canDecide is the one place the rule lives.
+    const within = approval({ band: 'manager', canDecide: true });
+    expect(needsOf(owner, data({ approvals: [within] }), [], NOW, false)).toMatchObject([
+      { kind: 'decide', title: 'Approve Musa Ibrahim’s shortage of ₦4,500', action: 'Review' },
+    ]);
   });
 
   it('RPT-01 SHF-12 a count someone else decides, or one sent back, is not under Needs you', () => {
@@ -384,7 +393,7 @@ describe('RPT-01 RPT-14 Home figures', () => {
     );
     expect(short).toContain('₦126,778,895<span class="big-kobo">.50</span>');
     expect(short).toContain(
-      '<div class="big diff short" style="--fit:19.92"><span aria-hidden="true">▼ </span>Short ₦1,234,567<span class="big-kobo">.89</span></div>',
+      `<div class="big diff short" style="--fit:19.36">${renderToStaticMarkup(<Mark>▼</Mark>)}Short ₦1,234,567<span class="big-kobo">.89</span></div>`,
     );
     // --fit is the width in characters, the kobo counted at its smaller size; globals.css sizes by it.
     expect(renderToStaticMarkup(<BigFigure text="₦126,778,895.50" />)).toBe(

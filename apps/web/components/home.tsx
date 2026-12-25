@@ -72,6 +72,8 @@ export function NeedsCard({
 
 /** The kobo of a big figure, as a share of its font size (16 px of 25 in the mockup). */
 const KOBO_EM = 0.64;
+/** The drawn mark and its gap (.mark, 0.82 em) in figures characters of 0.57 em. */
+const MARK_CHARS = 1.44;
 
 /**
  * A card's big figure, whole and never rounded: "₦1,234,567" with ".89" smaller, as in the mockup. A long one
@@ -89,7 +91,7 @@ export function BigFigure({
 }) {
   const kobo = /₦[\d,]+\.\d\d$/.test(text) ? text.slice(text.lastIndexOf('.')) : '';
   const whole = text.slice(0, text.length - kobo.length);
-  const chars = (mark ? mark.length + 1 : 0) + whole.length + kobo.length * KOBO_EM;
+  const chars = (mark ? MARK_CHARS : 0) + whole.length + kobo.length * KOBO_EM;
   return (
     <div
       className={tone ? `big diff ${tone}` : 'big'}

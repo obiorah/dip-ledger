@@ -1,0 +1,10 @@
+--- 1401
+[{"text":"₦126,778,895.50","fits":true,"scroll":219,"client":219},{"text":"123,457,139.0 L","fits":true,"scroll":219,"client":219},{"text":"Short ₦1,234,567.89","fits":true,"scroll":219,"client":219},{"text":"12","fits":true,"scroll":219,"client":219}]
+--- 1400
+[{"text":"₦126,778,895.50","fits":true,"scroll":496,"client":496},{"text":"123,457,139.0 L","fits":true,"scroll":496,"client":496},{"text":"Short ₦1,234,567.89","fits":true,"scroll":496,"client":496},{"text":"12","fits":true,"scroll":496,"client":496}]
+--- 1131
+[{"text":"₦126,778,895.50","fits":true,"scroll":362,"client":362},{"text":"123,457,139.0 L","fits":true,"scroll":362,"client":362},{"text":"Short ₦1,234,567.89","fits":true,"scroll":362,"client":362},{"text":"12","fits":true,"scroll":362,"client":362}]
+--- 561
+[{"text":"₦126,778,895.50","fits":true,"scroll":225,"client":225},{"text":"123,457,139.0 L","fits":true,"scroll":225,"client":225},{"text":"Short ₦1,234,567.89","fits":true,"scroll":225,"client":225},{"text":"12","fits":true,"scroll":225,"client":225}]
+--- 360
+[{"text":"₦126,778,895.50","fits":true,"scroll":294,"client":294},{"text":"123,457,139.0 L","fits":true,"scroll":294,"client":294},{"text":"Short ₦1,234,567.89","fits":true,"scroll":294,"client":294},{"text":"12","fits":true,"scroll":294,"client":294}]

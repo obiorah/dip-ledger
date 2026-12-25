@@ -297,9 +297,41 @@ export function LoadError({ children, onRetry }: { children: ReactNode; onRetry:
   );
 }
 
+/**
+ * ▼ ▲ ✓ ● drawn, not typed: no font has to have them, so they look the same in every font and on every system,
+ * sized to the text and sitting on its line (globals.css .mark).
+ */
+const MARK_SHAPES: Record<string, ReactNode> = {
+  '▼': <path d="M0 1.5h12L6 11.5z" />,
+  '▲': <path d="M0 10.5h12L6 0.5z" />,
+  '✓': (
+    <path
+      d="M1.5 6.5l3 3.25L10.5 2.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  ),
+  '●': <circle cx="6" cy="6" r="4" />,
+};
+
 /** A mark that goes with words (▼ ▲ ✓ ●); the words say it, so a screen reader skips the mark. */
 export function Mark({ children }: { children: string }) {
-  return <span aria-hidden="true">{children} </span>;
+  const shape = MARK_SHAPES[children];
+  if (!shape) return <span aria-hidden="true">{children} </span>;
+  return (
+    <svg
+      className="mark"
+      viewBox="0 0 12 12"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {shape}
+    </svg>
+  );
 }
 
 export type DifferenceTone = 'short' | 'over' | 'balanced' | 'none';

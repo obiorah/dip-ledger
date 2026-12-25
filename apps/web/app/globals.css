@@ -656,6 +656,16 @@ fieldset {
   white-space: nowrap;
 }
 
+/* ▼ ▲ ✓ ● (ui.tsx Mark): drawn at the height of a capital, on the line, in the colour of the words. */
+.mark {
+  display: inline-block;
+  width: 0.62em;
+  height: 0.62em;
+  margin-right: 0.2em;
+  vertical-align: 0;
+  flex: none;
+}
+
 .field {
   min-height: 42px;
   padding: 0 12px;
@@ -1041,11 +1051,11 @@ fieldset {
 
 /*
  * RPT-01: 25 px, or smaller for a long figure so it fits the card whole; never cut off. --fit is its width in
- * characters (home.tsx); a figures character is 0.6 em, with room for the ▼ mark's font.
+ * characters (home.tsx); a figures character is 0.6 em less the letter spacing, with a little room.
  */
 .big {
   font-family: var(--dl-font-figures);
-  font-size: min(25px, calc(100cqi / (var(--fit, 1) * 0.62)));
+  font-size: min(25px, calc(100cqi / (var(--fit, 1) * 0.58)));
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.03em;
