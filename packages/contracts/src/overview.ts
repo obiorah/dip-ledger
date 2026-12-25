@@ -1,0 +1,73 @@
+import { z } from 'zod';
+import type { RECORDING_MODES } from './shifts.js';
+
+// RPT-01, RPT-14 (web redesign part A, README section 10): a trading day across the caller's stations, for
+// Home and Shifts. Amounts are strings of kobo, quantities thousandths of the product's unit.
+
+/** Without a day, the trading day now (BR-NUM-04). */
+export const overviewQuery = z.object({ tradingDay: z.iso.date('Choose a day').optional() });
+
+/** One product's sales. */
+export interface OverviewFuel {
+  productId: string;
+  name: string;
+  /** SET-02: PMS, AGO, DPK or LPG for a preset, null for a product the business added. */
+  presetKey: string | null;
+  /** litre, kg or scm. */
+  unit: string;
+  soldMilli: string;
+  valueKobo: string;
+}
+
+export interface OverviewTotals {
+  /** Closed shifts by their reports, plus what open shifts that record each sale have rung up so far. */
+  salesKobo: string;
+  fuels: OverviewFuel[];
+  /** BR-SHF-07: counted shifts only, short netted against over, as the shift reports do. */
+  cashDifferenceKobo: string;
+  countedShifts: number;
+  waitingShifts: number;
+  openShifts: number;
+  /** Open shifts recorded as totals: in no sales figure until they close. */
+  reportAtClose: number;
+  /** How customers paid; cash is what the sales leave after card and transfer. */
+  paid: { cashKobo: string; cardKobo: string; transferKobo: string };
+}
+
+export interface OverviewStation {
+  stationId: string;
+  name: string;
+  /** The latest sync of any of the station's devices, or null when none has synced. */
+  lastSyncedAt: string | null;
+  /** RPT-01: no sync for six hours, so the station's figures are incomplete. */
+  lateSync: boolean;
+  totals: OverviewTotals;
+}
+
+/** One shift of the day, as Home and Shifts list it. */
+export interface OverviewShift {
+  shiftId: string;
+  stationId: string;
+  stationName: string;
+  attendantName: string | null;
+  /** The pumps whose nozzles the shift holds, by name. */
+  pumps: string[];
+  openedAt: string;
+  closedAt: string | null;
+  mode: (typeof RECORDING_MODES)[number];
+  status: 'open' | 'pending_approval' | 'closed' | 'reopened';
+  /** null for an open shift recorded as totals: it reports at close. */
+  salesKobo: string | null;
+  /** The latest count's difference, null until the cash is counted ("Not counted yet", never ₦0.00). */
+  varianceKobo: string | null;
+}
+
+export interface Overview {
+  tradingDay: string;
+  /** Every station the caller may read cash reports of, by name. */
+  stations: OverviewStation[];
+  /** All of them added up. */
+  totals: OverviewTotals;
+  /** Oldest first. */
+  shifts: OverviewShift[];
+}

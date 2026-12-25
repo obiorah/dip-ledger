@@ -25,5 +25,7 @@ import { TerminalTotalsService } from './terminal-totals.service.js';
     ShiftReportsService,
     ShiftReopeningService,
   ],
+  // RPT-01: the overview reads closed shifts through the shift reports, so the two agree.
+  exports: [ShiftReportsService],
 })
 export class ShiftsModule {}

@@ -1,0 +1,316 @@
+// RPT-01, RPT-14 (web redesign part A, README section 10): the day's overview for Home and Shifts.
+import { randomBytes } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import type { Overview, ShiftDay } from '@dip-ledger/contracts';
+import { withClient } from '@dip-ledger/db/testing';
+import { tradingDayOf, uuidv7 } from '@dip-ledger/domain';
+import {
+  bootApp,
+  createWorld,
+  deviceClient,
+  signIn,
+  type ApiClient,
+  type World,
+} from '../support/world.js';
+
+let app: INestApplication;
+let baseUrl: string;
+let adminUrl: string;
+let world: World;
+let owner: ApiClient;
+let managerWeb: ApiClient;
+let attendant: ApiClient;
+let nozzleA: string;
+let nozzleB: string;
+let pms: string;
+
+const MINUTE = 60_000;
+const start = Date.now() - 60 * MINUTE;
+const at = (minutes: number) => new Date(start + minutes * MINUTE);
+
+beforeAll(async () => {
+  ({ app, baseUrl } = await bootApp());
+  adminUrl = inject('testDatabase').adminUrl;
+});
+afterAll(() => app?.close());
+
+beforeEach(async () => {
+  world = await createWorld(adminUrl);
+  owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+  managerWeb = await signIn(baseUrl, world.manager.email, world.tenantId);
+  attendant = await deviceClient(baseUrl, world, world.attendant);
+  const { products } = await read<{ products: { id: string; presetKey: string }[] }>(
+    await owner.get('/products'),
+  );
+  pms = products.find((product) => product.presetKey === 'PMS')!.id;
+  const tankId = await made(`/stations/${world.stationId}/tanks`, {
+    name: 'Tank 1',
+    productId: pms,
+    capacityMilli: '33000000',
+  });
+  await made(`/stations/${world.stationId}/pumps`, {
+    name: 'Pump 1',
+    nozzles: [
+      { name: 'A', tankId, startingMeter: '1000.50' },
+      { name: 'B', tankId, startingMeter: '2000' },
+    ],
+  });
+  const station = await read<{ pumps: { nozzles: { id: string; name: string }[] }[] }>(
+    await owner.get(`/stations/${world.stationId}`),
+  );
+  nozzleA = station.pumps[0]!.nozzles.find((nozzle) => nozzle.name === 'A')!.id;
+  nozzleB = station.pumps[0]!.nozzles.find((nozzle) => nozzle.name === 'B')!.id;
+  await rows(
+    `INSERT INTO prices (tenant_id, product_id, price_kobo, effective_at, set_by)
+     VALUES ($1, $2, 95000, $3, $4)`,
+    [world.tenantId, pms, new Date(start - 86_400_000), world.owner.userId],
+  );
+});
+
+const read = async <T>(response: Response) => (await response.json()) as T;
+async function made(path: string, body: object) {
+  const response = await owner.post(path, body);
+  if (response.status !== 201) throw new Error(`${response.status} ${await response.text()}`);
+  return (await read<{ id: string }>(response)).id;
+}
+const rows = <T extends object>(text: string, values: unknown[] = [world.tenantId]) =>
+  withClient(adminUrl, async (admin) => (await admin.query<T>(text, values)).rows);
+
+/** Uploads one record as if the attendant made it on the station's device at that minute. */
+async function put(table: string, minute: number, data: object) {
+  const id = uuidv7(at(minute).getTime(), randomBytes(10));
+  const response = await attendant.post('/sync/upload', {
+    entries: [
+      {
+        opId: randomBytes(8).toString('hex'),
+        op: 'PUT',
+        table,
+        id,
+        data,
+        createdAt: at(minute).toISOString(),
+        createdBy: world.attendant.userId,
+      },
+    ],
+  });
+  const body = await read<{ results: { status: string; code?: string }[] }>(response);
+  expect(body.results[0]).toMatchObject({ status: 'applied' });
+  return id;
+}
+const open = (minute: number, mode: string, meters: [string, string]) =>
+  put('shifts', minute, {
+    attendant_id: world.attendant.userId,
+    mode,
+    nozzles: JSON.stringify([
+      { nozzle_id: nozzleA, opening_meter: meters[0], previous_meter: meters[0] },
+      { nozzle_id: nozzleB, opening_meter: meters[1], previous_meter: meters[1] },
+    ]),
+  });
+/** 10 litres at ₦950. */
+const sale = (minute: number, shiftId: string, method: string) =>
+  put('fuel_sales', minute, {
+    shift_id: shiftId,
+    nozzle_id: nozzleA,
+    entered_as: 'litres',
+    quantity_milli: '10000',
+    unit_price_kobo: '95000',
+    amount_kobo: '950000',
+    method,
+  });
+const dayOf = async (shiftId: string) =>
+  (
+    await rows<{ day: string }>('SELECT trading_day::text AS day FROM shifts WHERE id = $1', [
+      shiftId,
+    ])
+  )[0]!.day;
+const overview = (client: ApiClient, tradingDay?: string) =>
+  client.get(`/overview${tradingDay ? `?tradingDay=${tradingDay}` : ''}`);
+
+describe('RPT-01 the day across the stations', () => {
+  it('RPT-01 SHF-15 the totals equal the shift reports; an open shift adds what it has rung up so far', async () => {
+    // Closed and waiting: 100 l on A and 20.5 on B at ₦950 = ₦114,475, ₦9,500 by card and ₦9,500 by
+    // transfer, counted ₦5,000 short.
+    const first = await open(0, 'per_transaction', ['1000.50', '2000']);
+    await sale(1, first, 'card');
+    await sale(2, first, 'transfer');
+    await put('shift_closings', 20, {
+      shift_id: first,
+      nozzles: JSON.stringify([
+        { nozzle_id: nozzleA, closing_meter: '1100.50' },
+        { nozzle_id: nozzleB, closing_meter: '2020.50' },
+      ]),
+      declared_cash_kobo: '9047500',
+      expected_cash_kobo: '9547500',
+    });
+    // Open: one cash sale of ₦9,500 stands; a card sale was voided.
+    const second = await open(21, 'per_transaction', ['1100.50', '2020.50']);
+    await sale(22, second, 'cash');
+    const wrong = await sale(23, second, 'card');
+    await put('fuel_sale_voids', 24, { sale_id: wrong, reason: 'wrong_amount' });
+
+    const tradingDay = await dayOf(first);
+    const report = await read<ShiftDay>(
+      await owner.get(`/shifts/reports?stationId=${world.stationId}&tradingDay=${tradingDay}`),
+    );
+    const response = await overview(owner, tradingDay);
+    expect(response.status).toBe(200);
+    const day = await read<Overview>(response);
+
+    // The closed figures, straight from the report.
+    const nozzles = report.shifts.flatMap((shift) => shift.nozzles);
+    const reportSales = nozzles.reduce((sum, nozzle) => sum + BigInt(nozzle.valueKobo), 0n);
+    const reportLitres = nozzles.reduce((sum, nozzle) => sum + BigInt(nozzle.soldMilli), 0n);
+    const counts = report.shifts.map((shift) => shift.declarations.at(-1)!);
+    const reportDifference = counts.reduce((sum, count) => sum + BigInt(count.varianceKobo), 0n);
+    expect(reportSales).toBe(11_447_500n);
+    expect(reportDifference).toBe(-500_000n);
+
+    const totals = {
+      salesKobo: (reportSales + 950_000n).toString(),
+      fuels: [
+        {
+          productId: pms,
+          presetKey: 'PMS',
+          unit: 'litre',
+          soldMilli: (reportLitres + 10_000n).toString(),
+          valueKobo: (reportSales + 950_000n).toString(),
+        },
+      ],
+      cashDifferenceKobo: reportDifference.toString(),
+      countedShifts: 1,
+      waitingShifts: 1,
+      openShifts: 1,
+      reportAtClose: 0,
+      paid: {
+        cardKobo: counts[0]!.cardKobo,
+        transferKobo: counts[0]!.transferKobo,
+        // ₦123,975 sold, less ₦9,500 card and ₦9,500 transfer.
+        cashKobo: '10497500',
+      },
+    };
+    expect(day).toMatchObject({
+      tradingDay,
+      totals,
+      stations: [
+        { stationId: world.stationId, name: 'Main', lateSync: false, totals },
+        {
+          stationId: world.otherStationId,
+          name: 'Other',
+          lastSyncedAt: null,
+          lateSync: false,
+          totals: { salesKobo: '0', cashDifferenceKobo: '0', openShifts: 0, fuels: [] },
+        },
+      ],
+      shifts: [
+        {
+          shiftId: first,
+          stationName: 'Main',
+          attendantName: world.attendant.name,
+          pumps: ['Pump 1'],
+          openedAt: at(0).toISOString(),
+          closedAt: at(20).toISOString(),
+          status: 'pending_approval',
+          salesKobo: reportSales.toString(),
+          varianceKobo: '-500000',
+        },
+        {
+          shiftId: second,
+          attendantName: world.attendant.name,
+          closedAt: null,
+          status: 'open',
+          salesKobo: '950000',
+          varianceKobo: null,
+        },
+      ],
+    });
+    expect(day.stations[0]!.lastSyncedAt).not.toBeNull();
+  });
+
+  it('RPT-01 an open shift recorded as totals is in no sales figure and reports at close; not counted is null, never 0', async () => {
+    const shiftId = await open(0, 'totals', ['1000.50', '2000']);
+    const day = await read<Overview>(await overview(owner, await dayOf(shiftId)));
+    expect(day.totals).toMatchObject({
+      salesKobo: '0',
+      openShifts: 1,
+      reportAtClose: 1,
+      countedShifts: 0,
+    });
+    expect(day.shifts).toEqual([
+      expect.objectContaining({ shiftId, mode: 'totals', salesKobo: null, varianceKobo: null }),
+    ]);
+  });
+
+  it("RPT-01 without a day it is today's trading day, by the business's day start", async () => {
+    const day = await read<Overview>(await overview(owner));
+    expect(day.tradingDay).toBe(tradingDayOf(new Date(), '06:00'));
+    expect((await overview(owner, 'yesterday')).status).toBe(400);
+  });
+
+  it('RPT-01 marks a station whose devices last synced more than six hours ago; a revoked device does not count', async () => {
+    await rows(
+      `UPDATE devices SET last_synced_at = now() - interval '7 hours' WHERE tenant_id = $1`,
+    );
+    let day = await read<Overview>(await overview(owner));
+    expect(day.stations[0]).toMatchObject({ stationId: world.stationId, lateSync: true });
+    await rows(
+      `INSERT INTO devices (tenant_id, station_id, name, secret_hash, last_synced_at, revoked_at)
+       VALUES ($1, $2, 'Old tablet', 'x', now(), now())`,
+      [world.tenantId, world.stationId],
+    );
+    day = await read<Overview>(await overview(owner));
+    expect(day.stations[0]).toMatchObject({ lateSync: true });
+  });
+});
+
+describe('RPT-14 whose stations', () => {
+  it('RPT-14 a manager of one station gets nothing of another; an accountant sees every station', async () => {
+    const shiftId = await open(0, 'per_transaction', ['1000.50', '2000']);
+    await sale(1, shiftId, 'cash');
+    const tradingDay = await dayOf(shiftId);
+
+    let day = await read<Overview>(await overview(managerWeb, tradingDay));
+    expect(day.stations.map((station) => station.stationId)).toEqual([world.stationId]);
+    expect(day.shifts.map((shift) => shift.shiftId)).toEqual([shiftId]);
+
+    // The same manager, now of the other station only.
+    await rows('UPDATE role_assignments SET station_id = $1 WHERE id = $2', [
+      world.otherStationId,
+      world.manager.assignmentIds[0],
+    ]);
+    const response = await overview(managerWeb, tradingDay);
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    day = JSON.parse(text) as Overview;
+    expect(day.stations.map((station) => station.stationId)).toEqual([world.otherStationId]);
+    expect(day.shifts).toEqual([]);
+    expect(day.totals).toMatchObject({ salesKobo: '0', openShifts: 0 });
+    for (const secret of [shiftId, world.stationId, 'Main', 'Pump 1']) {
+      expect(text).not.toContain(secret);
+    }
+
+    await rows(`UPDATE role_assignments SET role = 'accountant', station_id = NULL WHERE id = $1`, [
+      world.manager.assignmentIds[0],
+    ]);
+    day = await read<Overview>(await overview(managerWeb, tradingDay));
+    expect(day.stations.map((station) => station.name)).toEqual(['Main', 'Other']);
+    expect(day.totals.salesKobo).toBe('950000');
+  });
+
+  it('RPT-14 a storekeeper, whose reports are of stock, gets no totals and no cash figures', async () => {
+    await open(0, 'per_transaction', ['1000.50', '2000']);
+    await rows(`UPDATE role_assignments SET role = 'storekeeper' WHERE id = $1`, [
+      world.manager.assignmentIds[0],
+    ]);
+    const response = await overview(managerWeb);
+    expect(response.status).toBe(403);
+    const text = await response.text();
+    expect(text).toContain('PERMISSION_DENIED');
+    expect(text).not.toMatch(/Kobo|Main/);
+  });
+
+  it('RPT-01 an attendant, who reads no reports, is refused', async () => {
+    const response = await attendant.get('/overview');
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain('PERMISSION_DENIED');
+  });
+});

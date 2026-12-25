@@ -36,6 +36,7 @@ export {
   isNull,
   lt,
   lte,
+  max,
   ne,
   notInArray,
   or,
