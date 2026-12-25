@@ -1197,6 +1197,12 @@ a:not([class]):visited {
   white-space: nowrap;
 }
 
+/* An audit action breaks only at the <wbr> after a dot or an underscore, never inside a word. */
+.mono.action-name {
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
 .litre-bar {
   display: flex;
   gap: 2px;
@@ -1859,6 +1865,13 @@ dialog.confirm::backdrop {
 .confirm-text {
   margin: 0 0 20px;
   font-size: 16px;
+}
+
+/* SET-02 SET-14: the one text field of Rename, under the question. */
+.confirm-field {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 20px;
 }
 
 .confirm-actions {

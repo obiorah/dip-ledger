@@ -479,10 +479,12 @@ describe('audit log', () => {
     const html = renderToStaticMarkup(
       <AuditTable entries={entries} userName={() => 'Ada Obi'} stationName={stationName} />,
     );
-    expect(html).toContain('16 Dec 2026, 10:15 am');
+    // The words as read, without the spans that keep the date whole and let an action break.
+    const text = html.replace(/<[^>]+>/g, '');
+    expect(text).toContain('16 Dec 2026, 10:15 am');
     expect(html).toContain('Ada Obi');
     expect(html).toContain('Main');
-    expect(html).toContain('staff.pin_reset');
+    expect(text).toContain('staff.pin_reset');
     expect(html).toContain('membership 0d5c8a1e');
     expect(html).toContain('{&quot;mustChangePin&quot;:true}');
     expect(html).toContain('Forgot PIN');
@@ -512,13 +514,48 @@ describe('audit log, stacked', () => {
     for (const label of ['Who', 'Station', 'Action', 'Record', 'Before', 'After', 'Reason']) {
       expect(mob).toContain(`<dt class="muted">${label}</dt>`);
     }
-    // A long action name wraps (.mono breaks anywhere) rather than push the table out of its card.
-    expect(desk).toContain('<span class="mono">price.set</span>');
+    // An action breaks only after its dot; an empty Reason says None, muted, on a phone.
+    expect(desk).toContain(
+      '<span class="mono action-name"><span>price.<wbr/></span><span>set</span></span>',
+    );
+    expect(mob).toContain('<dt class="muted">Reason</dt><dd><span class="muted">None</span></dd>');
     expect(
       renderToStaticMarkup(
         <AuditTable entries={[]} userName={() => ''} stationName={stationName} />,
       ),
     ).toContain('No entries match.');
+  });
+});
+
+describe('audit columns', () => {
+  it('PLT-13 NFR-16 the date takes two lines at most and an action breaks only after a dot or an underscore', () => {
+    const entry: AuditEntry = {
+      seq: '9',
+      serverAt: '2026-12-22T18:38:00Z',
+      deviceAt: null,
+      userId: null,
+      deviceId: null,
+      stationId: null,
+      action: 'device.registration_code.issued',
+      entityType: 'device',
+      entityId: 'd-1',
+      before: null,
+      after: { code: 'issued' },
+      reason: null,
+    };
+    const html = renderToStaticMarkup(
+      <AuditTable entries={[entry]} userName={() => ''} stationName={stationName} />,
+    );
+    const { desk, mob } = layouts(html);
+    expect(desk).toMatch(
+      /<span class="nowrap">22 Dec 2026,<\/span> <span class="nowrap">7:38\Wpm<\/span>/,
+    );
+    expect(desk).toContain(
+      '<span class="mono action-name"><span>device.<wbr/></span><span>registration_<wbr/></span><span>code.<wbr/></span><span>issued</span></span>',
+    );
+    expect(mob).toContain('<dt class="muted">Before</dt><dd><span class="muted">None</span></dd>');
+    const css = readFileSync(join(__dirname, '../app/globals.css'), 'utf8');
+    expect(css).toMatch(/\.mono\.action-name \{\s*word-break: normal;/);
   });
 });
 

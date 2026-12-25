@@ -167,7 +167,9 @@ it('NFR-16 a link in words is ink and underlined, never the browser blue', () =>
   const files = ['components', 'app'].flatMap((dir) => tsxFiles(join(__dirname, '..', dir)));
   const classes = new Set<string>();
   for (const file of files) {
-    for (const match of readFileSync(file, 'utf8').matchAll(/<(?:Link|a)\b[^>]*?className=["{]`?([^"`}]+)/g))
+    for (const match of readFileSync(file, 'utf8').matchAll(
+      /<(?:Link|a)\b[^>]*?className=["{]`?([^"`}]+)/g,
+    ))
       classes.add(match[1]!.trim());
   }
   for (const name of classes)
