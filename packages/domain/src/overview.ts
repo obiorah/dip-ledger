@@ -1,6 +1,7 @@
 // RPT-01 (web redesign part A, README sections 7 and 10): a trading day's figures across the caller's stations.
 // Closed shifts bring the figures of their shift report, so the overview always equals the reports.
 
+import { meterReadingToMl } from './money.js';
 import { nonCashFromSales } from './shifts.js';
 
 /** RPT-01: a station with no sync for this long is marked, and its figures are incomplete. */
@@ -135,6 +136,16 @@ export function litresSplit(fuels: readonly FuelLine[]): LitresSplit {
     }
   }
   return split;
+}
+
+/**
+ * BR-SHF-03, RPT-01 Needs you: how far a nozzle opened from its last closing meter, in ml; above zero is above
+ * it. Null when either reading is not a meter reading.
+ */
+export function meterGapMl(openingMeter: string, previousMeter: string): bigint | null {
+  const opening = meterReadingToMl(openingMeter);
+  const previous = meterReadingToMl(previousMeter);
+  return opening === null || previous === null ? null : opening - previous;
 }
 
 /** A sale an open shift has rung up, voided ones left out. Kobo and thousandths of the product's unit. */

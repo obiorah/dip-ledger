@@ -29,6 +29,7 @@ import {
   type ShiftFigures,
 } from '@dip-ledger/domain';
 import type {
+  CardCheckItem,
   MeterMismatch,
   OpenShiftFigures,
   Overview,
@@ -199,6 +200,7 @@ export class OverviewService {
             status: 'open',
             salesKobo: so?.salesKobo.toString() ?? null,
             varianceKobo: null,
+            cardAlertKobo: null,
           },
           figures: {
             status: 'open',
@@ -227,6 +229,7 @@ export class OverviewService {
           name: station.name,
           lastSyncedAt: at?.toISOString() ?? null,
           lateSync: isLateSync(at, now),
+          cardAlertKobo: alertOf(days.get(station.id)!.card),
           totals: totalsOf(
             listed
               .filter((each) => each.shift.stationId === station.id)
@@ -361,6 +364,7 @@ export class OverviewService {
           status: 'open',
           salesKobo: text(so?.salesKobo),
           varianceKobo: null,
+          cardAlertKobo: null,
           tradingDay: shift.tradingDay,
         },
         report: null,
@@ -397,6 +401,7 @@ function closedShift(
       status: report.status,
       salesKobo: salesKobo.toString(),
       varianceKobo: varianceKobo?.toString() ?? null,
+      cardAlertKobo: alertOf(report.card),
     },
     figures: {
       status: report.status,
@@ -411,6 +416,11 @@ function closedShift(
       })),
     },
   };
+}
+
+/** BR-SHF-09: a card difference that is an alert, or null. */
+function alertOf(card: CardCheckItem): string | null {
+  return card.alert ? card.differenceKobo : null;
 }
 
 function wire(

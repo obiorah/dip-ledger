@@ -41,6 +41,11 @@ export interface OverviewStation {
   lastSyncedAt: string | null;
   /** RPT-01: no sync for six hours, so the station's figures are incomplete. */
   lateSync: boolean;
+  /**
+   * BR-SHF-09: the day's terminal totals less the card sales they cover, when that is more than ₦500 either
+   * way (an alert); otherwise null. Shift reports shows it for the station and day.
+   */
+  cardAlertKobo: string | null;
   totals: OverviewTotals;
 }
 
@@ -60,6 +65,8 @@ export interface OverviewShift {
   salesKobo: string | null;
   /** The latest count's difference, null until the cash is counted ("Not counted yet", never ₦0.00). */
   varianceKobo: string | null;
+  /** BR-SHF-09: the shift's own terminal totals less its card sales, when that is an alert; otherwise null. */
+  cardAlertKobo: string | null;
 }
 
 export interface Overview {
