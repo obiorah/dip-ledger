@@ -29,15 +29,14 @@ import {
 import { requireEnv } from '../src/env.js';
 import type { TenantDatabase, TenantTx } from '../src/tenant.js';
 import type { Business, Person } from './seed-demo.js';
-import { seedPerson } from './seed-people.js';
+import { DEMO_SINCE, seedPerson } from './seed-people.js';
 
 const id = (n: number) => `5eed0000-0000-4000-8000-${n.toString().padStart(12, '0')}`;
 const TENANT = id(100);
 const IKEJA = id(101);
 const DEVICE_CREDENTIAL = `${TENANT}.${id(110)}.demo-device-secret-sunrise`;
 const MINUTE = 60_000;
-/** When Sunrise's demo data begins: its prices are effective from then too (seed-setup.ts). */
-const SINCE = '2026-12-01T05:00:00Z';
+const SINCE = DEMO_SINCE;
 
 const attendant = (n: number, name: string, pin: string): Person => ({
   id: id(n),

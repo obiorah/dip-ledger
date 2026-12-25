@@ -7,6 +7,13 @@ import type { Business, Person } from './seed-demo.js';
 
 const NO_EMAIL = 'no-email.dipledger.invalid';
 
+/**
+ * When Sunrise's and Harbour's demo people joined, and when their roles began: their prices are effective from
+ * then too (seed-setup.ts). DEV-03: the API checks the roles held when each record was made, and a demo day's
+ * records (seed-today.ts) are dated before it runs, so they must not join at the moment of seeding.
+ */
+export const DEMO_SINCE = '2026-12-01T05:00:00Z';
+
 export async function seedPerson(
   tx: TenantTx,
   business: Pick<Business, 'id' | 'stations' | 'people'>,
@@ -24,8 +31,9 @@ export async function seedPerson(
       WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE user_id = ${person.id} AND provider_id = 'credential')`);
   }
   const membership = await tx.execute<{ id: string }>(sql`
-    INSERT INTO memberships (tenant_id, user_id, staff_number, deactivated_at, deactivated_by)
+    INSERT INTO memberships (tenant_id, user_id, staff_number, created_at, deactivated_at, deactivated_by)
     VALUES (${business.id}, ${person.id}, ${person.staffNumber},
+            coalesce(${person.since ?? null}::timestamptz, now()),
             ${person.deactivated ? sql`now()` : null}, ${person.deactivated ? business.people[0]!.id : null})
     ON CONFLICT (tenant_id, user_id) DO UPDATE SET staff_number = memberships.staff_number
     RETURNING id`);

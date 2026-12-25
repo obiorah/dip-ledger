@@ -10,7 +10,7 @@ import { loadRootEnv, requireEnv } from '../src/env.js';
 import { sha256 } from '../src/secrets.js';
 import { createTenantDatabase, type TenantTx } from '../src/tenant.js';
 import { demoBusiness, type Business, type Person } from './seed-demo.js';
-import { seedPerson } from './seed-people.js';
+import { DEMO_SINCE, seedPerson } from './seed-people.js';
 import { seedMart, seedStationSetup } from './seed-setup.js';
 import { seedToday } from './seed-today.js';
 
@@ -142,7 +142,12 @@ function titleCase(value: string): string {
 /** `--demo "<name>"` seeds only that one clean business; without it, the two standard ones. */
 function chosenBusinesses(args: string[]): Business[] {
   const at = args.indexOf('--demo');
-  if (at === -1) return standard;
+  // The standard businesses' people joined on DEMO_SINCE, so --today can date its records before it runs.
+  if (at === -1)
+    return standard.map((business) => ({
+      ...business,
+      people: business.people.map((person) => ({ since: DEMO_SINCE, ...person })),
+    }));
   const name = args[at + 1];
   if (!name || name.startsWith('--'))
     throw new Error('Usage: pnpm db:seed --demo "<business name>"');
