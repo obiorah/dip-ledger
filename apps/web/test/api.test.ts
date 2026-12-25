@@ -84,6 +84,22 @@ describe('the back office API client', () => {
     expect(csv).toBe('seq,serverAt\r\n');
   });
 
+  it('PLT-13 asks for the older or newer page of the audit log, and for every entry in the CSV', async () => {
+    const at = '2026-12-20T08:00:00.123456Z~42';
+    expect(auditQuery({ action: 'price.set' }, 'json', { before: at })).toBe(
+      `?action=price.set&before=${new URLSearchParams({ x: at }).toString().slice(2)}`,
+    );
+    expect(auditQuery({}, 'json', { after: at })).toBe(
+      `?after=${new URLSearchParams({ x: at }).toString().slice(2)}`,
+    );
+    expect(auditQuery({}, 'csv', { before: at })).toBe('?format=csv');
+    const fetch = fakeFetch(200, { entries: [], total: 0, newer: null, older: null });
+    await createApi('http://api.test', fetch).audit({}, { before: at });
+    expect(fetch.mock.calls[0]![0]).toBe(
+      `http://api.test/audit-log?before=${new URLSearchParams({ x: at }).toString().slice(2)}`,
+    );
+  });
+
   it('DEV-01 asks for a registration code for one station', async () => {
     const fetch = fakeFetch(201, { code: 'ABCD2345' });
     await createApi('http://api.test', fetch).createRegistrationCode('s-1', 'Pump tablet');

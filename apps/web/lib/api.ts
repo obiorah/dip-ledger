@@ -111,6 +111,20 @@ export interface AuditFilters {
   entityId?: string;
 }
 
+/** PLT-13: where a page of the audit log starts, from the newer or older cursor of the page shown. */
+export interface AuditPageAt {
+  before?: string;
+  after?: string;
+}
+
+/** PLT-13: one page of 50, newest first, the total that match, and the cursors of the next pages. */
+export interface AuditPage {
+  entries: AuditEntry[];
+  total: number;
+  newer: string | null;
+  older: string | null;
+}
+
 export interface Device {
   id: string;
   name: string;
@@ -211,7 +225,11 @@ function defaultMessage(status: number): string {
 }
 
 /** Builds the audit query string: only the filters that are set, in a stable order. */
-export function auditQuery(filters: AuditFilters, format: 'json' | 'csv' = 'json'): string {
+export function auditQuery(
+  filters: AuditFilters,
+  format: 'json' | 'csv' = 'json',
+  at: AuditPageAt = {},
+): string {
   const params = new URLSearchParams();
   for (const key of [
     'from',
@@ -226,6 +244,9 @@ export function auditQuery(filters: AuditFilters, format: 'json' | 'csv' = 'json
     if (value) params.set(key, value);
   }
   if (format === 'csv') params.set('format', 'csv');
+  // The CSV holds every entry that matches; only the screen is read a page at a time.
+  else if (at.before) params.set('before', at.before);
+  else if (at.after) params.set('after', at.after);
   const text = params.toString();
   return text ? `?${text}` : '';
 }
@@ -296,8 +317,8 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       json<unknown>('POST', '/invitations/accept', input),
 
     // PLT-13.
-    audit: (filters: AuditFilters) =>
-      json<{ entries: AuditEntry[] }>('GET', `/audit-log${auditQuery(filters)}`),
+    audit: (filters: AuditFilters, at: AuditPageAt = {}) =>
+      json<AuditPage>('GET', `/audit-log${auditQuery(filters, 'json', at)}`),
     auditCsv: async (filters: AuditFilters) =>
       (await call('GET', `/audit-log${auditQuery(filters, 'csv')}`)).text(),
 
