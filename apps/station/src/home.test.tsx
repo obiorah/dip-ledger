@@ -8,7 +8,12 @@ import { LOCKUP_MIN_WIDTH, lockupLayout } from './brand';
 import { HomeScreen } from './screens/HomeScreen';
 import { ReadingsDue } from './screens/PriceReadingsScreen';
 import { EMPTY_SNAPSHOT, type SyncSnapshot } from './sync/local-sync';
-import type { PriceChangeState, ShiftState } from './sync/shifts';
+import type { NeedItem } from './sync/needs-you';
+import type { PriceChangeState, SaleState, ShiftState } from './sync/shifts';
+import type { TodaySoFar } from './sync/today';
+import { barItems } from './bar';
+import { expectTouchTargets } from './testing/touch';
+import { BottomBar, type BarItem } from './ui';
 
 const DEVICE: RegisteredDevice = {
   tenantId: '0193f5d2-0000-4000-8000-000000000001',
@@ -47,18 +52,51 @@ const MANAGER = [
 ];
 
 const noop = () => undefined;
+const OPENED = new Date('2026-12-19T07:00:00.000Z');
+const shift = (over: Partial<ShiftState> = {}): ShiftState => ({
+  id: 'shift-1',
+  status: 'open',
+  attendantId: USER,
+  attendantName: 'Bisi Ade',
+  attendantRole: 'attendant',
+  mode: 'per_transaction',
+  openedAt: OPENED,
+  nozzleIds: ['n-1'],
+  openingMeters: { 'n-1': '1000.00' },
+  counts: [],
+  sales: [],
+  readings: [],
+  tests: [],
+  resets: [],
+  ...over,
+});
+const sale = (amountKobo: bigint, voided: SaleState['voided'] = null): SaleState => ({
+  id: `sale-${amountKobo}`,
+  nozzleId: 'n-1',
+  productId: 'pms',
+  quantityMilli: 1_000n,
+  amountKobo,
+  method: 'cash',
+  reference: null,
+  soldAt: OPENED,
+  voided,
+});
+const NOZZLES = [{ id: 'n-1', label: 'Pump 1 A' }] as unknown as SyncSnapshot['nozzles'];
+
 async function home({
   permissions = MANAGER,
   sync = SYNC,
   notice,
-  unread = 0,
-  mayReports = permissions.includes('shift.variance.approve.tier1'),
+  needs,
+  manages,
+  today,
 }: {
   permissions?: readonly string[];
   sync?: SyncSnapshot;
   notice?: ReactNode;
-  unread?: number;
-  mayReports?: boolean;
+  needs?: readonly NeedItem[];
+  manages?: boolean;
+  today?: TodaySoFar | null;
 } = {}) {
   const calls: string[] = [];
   const call = (name: string) => () => void calls.push(name);
@@ -73,14 +111,17 @@ async function home({
       onSyncNow={async () => 'synced'}
       onPumps={call('pumps')}
       onShifts={call('shifts')}
-      onSell={call('sell')}
       onPumpTests={call('tests')}
-      mayReports={mayReports}
-      onReports={call('reports')}
       onSettings={call('settings')}
-      unread={unread}
-      onNotifications={call('alerts')}
       notice={notice}
+      needs={needs}
+      onNeed={(item) => void calls.push(`need:${item.kind}`)}
+      manages={manages}
+      today={today}
+      onOpenShift={call('open')}
+      onSell={call('sell')}
+      onSales={(each) => void calls.push(`sales:${each.id}`)}
+      onCloseShift={(each) => void calls.push(`close:${each.id}`)}
       now={() => Date.parse('2026-12-19T10:00:00.000Z')}
     />,
   );
@@ -98,7 +139,28 @@ const PRICE_DUE = (
     onEnter={noop}
   />
 );
-const REFUSED = [{ id: 'a1' }, { id: 'a2' }] as unknown as SyncSnapshot['attention'];
+const REFUSED: NeedItem = { kind: 'refused', count: 2 };
+const waiting = shift({
+  id: 'shift-2',
+  status: 'pending_approval',
+  attendantId: 'someone-else',
+  attendantName: 'Musa Bello',
+  counts: [
+    {
+      id: 'count-1',
+      expectedSalesKobo: 1_000_000n,
+      cardKobo: 0n,
+      transferKobo: 0n,
+      expectedCashKobo: 1_000_000n,
+      declaredCashKobo: 985_000n,
+      varianceKobo: -15_000n,
+      band: 'manager',
+      createdBy: 'someone-else',
+      declaredAt: new Date('2026-12-19T09:30:00.000Z'),
+      decision: null,
+    },
+  ],
+});
 
 const tiles = () =>
   screen.queryAllByTestId(/^tile-/).map((tile) => String(tile.props.testID).slice('tile-'.length));
@@ -113,76 +175,237 @@ const amberButtons = () =>
     );
 
 describe('NFR-16 station home', () => {
-  it('NFR-16 greets the person by first name, with the station, device and settings', async () => {
+  it('NFR-16 greets the person by first name, with the station, device and a lock button', async () => {
     const calls = await home();
     expect(screen.getByText('Hello, Bisi')).toBeTruthy();
     expect(screen.getByText('Ikeja · Pump tablet')).toBeTruthy();
-    fireEvent.press(screen.getByRole('button', { name: 'Settings' }));
-    expect(calls).toEqual(['settings']);
+    await fireEvent.press(screen.getByRole('button', { name: 'Lock now' }));
+    expect(calls).toEqual(['lock']);
+    expectTouchTargets();
   });
 
-  it('NFR-16 Do-now is hidden when nothing blocks work', async () => {
+  it('NFR-16 Needs you is hidden when nothing waits, and says so', async () => {
     await home();
-    expect(screen.queryByTestId('do-now')).toBeNull();
-    expect(screen.queryByText('Do now')).toBeNull();
+    expect(screen.queryByTestId('needs-you')).toBeNull();
+    expect(screen.getByText('Nothing needs you now.')).toBeTruthy();
   });
 
-  it('NFR-16 Do-now shows refused work as a card with its count and a secondary button', async () => {
-    const calls = await home({ sync: { ...SYNC, attention: REFUSED } });
-    expect(screen.getByTestId('do-now')).toBeTruthy();
+  it("NFR-16 DEV-09 refused work is under Needs you, with its count and today's button words", async () => {
+    const calls = await home({ needs: [REFUSED] });
+    expect(screen.getByTestId('needs-you')).toBeTruthy();
+    expect(screen.getByLabelText('1 thing needs you')).toBeTruthy();
     expect(
       screen.getByText('2 changes not applied. Nothing is lost: a manager sees them too.'),
     ).toBeTruthy();
-    fireEvent.press(screen.getByRole('button', { name: 'Needs attention (2)' }));
+    const button = screen.getByRole('button', { name: 'Needs attention (2)' });
+    // The first thing that needs you is the one amber button.
+    expect(amberButtons()).toEqual([button]);
+    await fireEvent.press(button);
     expect(calls).toEqual(['attention']);
-    expect(amberButtons()).toHaveLength(0);
+  });
+
+  it('NFR-16 SHF-11 the first need has the full button, the rest are rows that open the same place', async () => {
+    const calls = await home({
+      needs: [{ kind: 'decide', shift: waiting }, REFUSED],
+      manages: true,
+    });
+    expect(screen.getByLabelText('2 things need you')).toBeTruthy();
+    expect(screen.getByText('Decide Musa Bello’s cash difference')).toBeTruthy();
+    expect(amberButtons()).toEqual([screen.getByRole('button', { name: 'Review' })]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Review' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Needs attention (2)' }));
+    expect(calls).toEqual(['need:decide', 'attention']);
+    expectTouchTargets();
   });
 
   it('NFR-16 the price-change card is the only amber primary on the home', async () => {
-    await home({ notice: PRICE_DUE, sync: { ...SYNC, attention: REFUSED }, unread: 3 });
+    await home({ notice: PRICE_DUE, needs: [REFUSED], sync: { ...SYNC, shifts: [shift()] } });
     const amber = amberButtons();
     expect(amber).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Enter meters: Pump 1 A' })).toBe(amber[0]);
+    expect(screen.getByLabelText('2 things need you')).toBeTruthy();
   });
 
-  it('NFR-16 work tiles follow the permissions: an attendant without an open shift sees Shifts and Alerts', async () => {
+  it('NFR-16 More follows the permissions: an attendant sees Settings and Switch user', async () => {
     await home({ permissions: ['shift.open', 'shift.close'] });
-    expect(tiles()).toEqual(['shifts', 'alerts']);
+    expect(tiles()).toEqual(['settings', 'switch']);
   });
 
-  it('NFR-16 work tiles follow the permissions: a manager sees every tile but Sell', async () => {
-    await home();
-    expect(tiles()).toEqual(['shifts', 'pumps', 'tests', 'reports', 'alerts']);
+  it('NFR-16 More follows the permissions: a manager sees Pumps, Pump tests, Settings and Switch user', async () => {
+    const calls = await home({ manages: true });
+    expect(tiles()).toEqual(['pumps', 'tests', 'settings', 'switch']);
+    for (const name of ['Pumps', 'Pump tests', 'Settings', 'Switch user'])
+      await fireEvent.press(screen.getByRole('button', { name }));
+    expect(calls).toEqual(['pumps', 'tests', 'settings', 'switch']);
   });
 
-  it('NFR-16 the Sell tile shows only while this person has a shift open for sales', async () => {
-    const shift = {
-      id: 'shift-1',
-      status: 'open',
-      attendantId: USER,
-      mode: 'per_transaction',
-    } as ShiftState;
+  it('NFR-16 SHF-08 a storekeeper sees Pump tests, Settings and Switch user, and no shift', async () => {
+    await home({ permissions: ['pump.test.record'] });
+    expect(tiles()).toEqual(['tests', 'settings', 'switch']);
+    expect(screen.queryByText('You have no open shift')).toBeNull();
+  });
+
+  it('NFR-16 Pump tests waits for the first sync', async () => {
+    await home({ sync: null as unknown as SyncSnapshot, manages: true });
+    expect(tiles()).toEqual(['pumps', 'settings', 'switch']);
+  });
+
+  it("NFR-16 SHF-02 an attendant's own open shift: what it took, Record a sale, See sales, Close shift", async () => {
+    const own = shift({ sales: [sale(500_000n), sale(250_000n), sale(100_000n, 'wrong_amount')] });
     const calls = await home({
-      permissions: ['shift.open'],
-      sync: { ...SYNC, shifts: [shift] },
+      permissions: ['shift.open', 'shift.close'],
+      sync: { ...SYNC, shifts: [own], nozzles: NOZZLES },
     });
-    expect(tiles()).toEqual(['shifts', 'sell', 'alerts']);
-    fireEvent.press(screen.getByRole('button', { name: 'Sell' }));
-    expect(calls).toEqual(['sell']);
+    expect(screen.getByText('Your shift')).toBeTruthy();
+    expect(screen.getByText('Pump 1 A')).toBeTruthy();
+    expect(screen.getByText('2 sales · ₦7,500.00')).toBeTruthy();
+    expect(screen.getByText('₦7,500.00')).toBeTruthy();
+    expect(amberButtons()).toEqual([screen.getByRole('button', { name: 'Record a sale' })]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Record a sale' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'See sales' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Close shift' }));
+    expect(calls).toEqual(['sell', 'sales:shift-1', 'close:shift-1']);
+    expectTouchTargets();
   });
 
-  it('NFR-16 the Alerts tile names how many are new', async () => {
-    await home({ unread: 2 });
-    expect(screen.getByRole('button', { name: 'Alerts (2 new)' })).toBeTruthy();
+  it('NFR-16 SHF-07 a totals shift has no Record a sale and no See sales', async () => {
+    await home({
+      permissions: ['shift.open', 'shift.close'],
+      sync: { ...SYNC, shifts: [shift({ mode: 'totals' })], nozzles: NOZZLES },
+    });
+    expect(screen.queryByRole('button', { name: 'Record a sale' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'See sales' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Close shift' })).toBeTruthy();
   });
 
-  it('NFR-16 locking and switching user are text buttons in the footer, with the lock time', async () => {
-    const calls = await home();
-    fireEvent.press(screen.getByRole('button', { name: 'Lock now' }));
-    fireEvent.press(screen.getByRole('button', { name: 'Switch user' }));
-    expect(calls).toEqual(['lock', 'switch']);
-    expect(screen.getByText('Your staff number is 0003.')).toBeTruthy();
-    expect(screen.getByText('This device locks after 5 minutes without a touch.')).toBeTruthy();
+  it('NFR-16 SHF-01 without an open shift an attendant is offered Open a shift, and told about the last one', async () => {
+    const mine = { ...waiting, attendantId: USER };
+    const calls = await home({
+      permissions: ['shift.open', 'shift.close'],
+      sync: { ...SYNC, shifts: [mine] },
+    });
+    expect(screen.getByText('You have no open shift')).toBeTruthy();
+    expect(
+      screen.getByText('Your last shift is closed and waits for a manager’s approval.'),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Open a shift' }));
+    expect(calls).toEqual(['open']);
+  });
+
+  it('NFR-16 NFR-03 a manager sees the day so far and the open shifts, not a shift of their own', async () => {
+    const today: TodaySoFar = {
+      salesKobo: 4_250_000n,
+      fuels: [],
+      cashDifferenceKobo: -15_000n,
+      countedShifts: 1,
+      waitingShifts: 1,
+      openShifts: 1,
+      reportAtClose: 0,
+      paid: { cashKobo: 0n, cardKobo: 0n, transferKobo: 0n },
+      litresMilli: 400_000n,
+    };
+    const other = shift({ id: 'shift-3', attendantId: 'x', attendantName: 'Musa Bello' });
+    const calls = await home({
+      manages: true,
+      today,
+      sync: { ...SYNC, connected: false, shifts: [other], nozzles: NOZZLES },
+    });
+    expect(screen.getByTestId('today')).toBeTruthy();
+    expect(screen.getByLabelText('Sales value ₦42,500.00')).toBeTruthy();
+    expect(screen.getByLabelText('Litres sold 400.0 L')).toBeTruthy();
+    expect(screen.getByLabelText('Open shifts 1')).toBeTruthy();
+    expect(screen.getByText('1 counted shift, 1 waiting for a decision.')).toBeTruthy();
+    expect(screen.getByText(/^As of the last sync, /)).toBeTruthy();
+    expect(screen.queryByText('You have no open shift')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Musa Bello' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Open a shift' }));
+    expect(calls).toEqual(['shifts', 'open']);
+    expectTouchTargets();
+  });
+
+  it('NFR-16 the cash difference says Not counted yet before any count', async () => {
+    const today: TodaySoFar = {
+      salesKobo: 0n,
+      fuels: [],
+      cashDifferenceKobo: 0n,
+      countedShifts: 0,
+      waitingShifts: 0,
+      openShifts: 0,
+      reportAtClose: 2,
+      paid: { cashKobo: 0n, cardKobo: 0n, transferKobo: 0n },
+      litresMilli: 0n,
+    };
+    await home({ manages: true, today });
+    expect(screen.getByText('Not counted yet')).toBeTruthy();
+    expect(screen.getByText('2 open shifts report at close.')).toBeTruthy();
+  });
+
+  it('NFR-16 S005 the staff number and lock time moved off Home to Settings', async () => {
+    await home();
+    expect(screen.queryByText(/Your staff number is/)).toBeNull();
+    expect(screen.queryByText(/This device locks after/)).toBeNull();
+  });
+});
+
+describe('NFR-16 bottom bar', () => {
+  const keys = (items: BarItem[]) => items.map((item) => item.key);
+  const base = {
+    synced: true,
+    sells: false,
+    mayShifts: true,
+    mayReports: false,
+    deciding: 0,
+    unread: 0,
+    go: noop,
+  };
+
+  it('NFR-16 an attendant: Home, Shifts, Alerts, and Sell only with a selling shift', () => {
+    expect(keys(barItems(base))).toEqual(['home', 'shifts', 'alerts']);
+    expect(keys(barItems({ ...base, sells: true }))).toEqual(['home', 'sell', 'shifts', 'alerts']);
+  });
+
+  it('NFR-16 SHF-15 a manager: Home, Shifts, Reports, Alerts', () => {
+    expect(keys(barItems({ ...base, mayReports: true }))).toEqual([
+      'home',
+      'shifts',
+      'reports',
+      'alerts',
+    ]);
+  });
+
+  it('NFR-16 without shift.open: Home and Alerts; before the first sync: Home only', () => {
+    expect(keys(barItems({ ...base, mayShifts: false }))).toEqual(['home', 'alerts']);
+    expect(keys(barItems({ ...base, synced: false, sells: true }))).toEqual(['home']);
+  });
+
+  it('NFR-16 NOT-01 Shifts counts the differences waiting for you, Alerts the new ones', () => {
+    const items = barItems({ ...base, deciding: 2, unread: 3 });
+    expect(items.find((item) => item.key === 'shifts')?.count).toBe(2);
+    const alerts = items.find((item) => item.key === 'alerts')!;
+    expect(alerts.count).toBe(3);
+    expect(alerts.label).toBe('Alerts (3 new)');
+  });
+
+  it('NFR-16 the bar marks where you are, is 48 dp a control, and each item goes to its place', async () => {
+    const went: string[] = [];
+    const items = barItems({
+      ...base,
+      sells: true,
+      mayReports: true,
+      unread: 2,
+      go: (key) => void went.push(key),
+    });
+    await render(<BottomBar items={items} current="shifts" onHome={noop} />);
+    expectTouchTargets();
+    expect(screen.getByRole('button', { name: 'Shifts' }).props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+    expect(screen.getByRole('button', { name: 'Home' }).props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+    for (const name of ['Home', 'Sell', 'Shifts', 'Shift reports', 'Alerts (2 new)'])
+      await fireEvent.press(screen.getByRole('button', { name }));
+    expect(went).toEqual(['home', 'sell', 'shifts', 'reports', 'alerts']);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, View } from 'react-native';
 import { DEVICE_REVOKED, type RegisteredDevice } from '@dip-ledger/contracts';
 import {
@@ -57,7 +57,10 @@ import type { InboxItem } from './sync/notifications';
 import { shiftCard } from './sync/reports';
 import { priceChanges, sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
-import { MessageHost, pressBack, Screen } from './ui';
+import { BottomBar, BarBelowProvider, MessageHost, pressBack, Screen, useKeyboardOpen } from './ui';
+import { barItems, type BarKey } from './bar';
+import { needsYou, type NeedItem } from './sync/needs-you';
+import { todaySoFar } from './sync/today';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -105,8 +108,21 @@ type Phase =
   | { kind: 'shifts'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'open-shift'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'sell'; device: RegisteredDevice; session: StaffSession }
-  | { kind: 'sales'; device: RegisteredDevice; session: StaffSession; shiftId: string }
-  | { kind: 'close-shift'; device: RegisteredDevice; session: StaffSession; shiftId: string }
+  | {
+      kind: 'sales';
+      device: RegisteredDevice;
+      session: StaffSession;
+      shiftId: string;
+      /** Opened from Home's shift card, so Back goes home rather than to the shifts. */
+      from?: 'home';
+    }
+  | {
+      kind: 'close-shift';
+      device: RegisteredDevice;
+      session: StaffSession;
+      shiftId: string;
+      from?: 'home';
+    }
   | {
       kind: 'variance';
       device: RegisteredDevice;
@@ -130,7 +146,7 @@ type Phase =
       device: RegisteredDevice;
       session: StaffSession;
       day?: string;
-      /** Where Back leads: the home's tile, or Shifts. */
+      /** The bottom bar's Reports (a screen of the bar), or Shifts' link (Back leads there). */
       from?: 'home';
     }
   | {
@@ -325,6 +341,7 @@ export function StationApp({
 
   /** NOT-01: the notification of a tapped push message, until its screen can open. */
   const [tapped, setTapped] = useState<string | null>(null);
+  const keyboardOpen = useKeyboardOpen();
   useEffect(() => push?.onTapped(setTapped), [push]);
 
   // DEV-07: signed in offline. Repeat the sign-in with the server until it answers, so sync can start.
@@ -640,6 +657,58 @@ export function StationApp({
     <Screen onBack={back} title={title} subtitle={t(why)}></Screen>
   );
 
+  /** The trading day now, by server-corrected time (BR-NUM-04). */
+  const tradingToday = () =>
+    tradingDayOf(new Date(correctedTime(now(), data.clockOffsetMs)), data.tradingDayStart);
+
+  /** SHF-09: Close shift, from Shifts or Home: meters due at a price change are entered first. */
+  const closeShift = (
+    current: { device: RegisteredDevice; session: StaffSession },
+    shift: ShiftState,
+    from?: 'home',
+  ) =>
+    setPhase(
+      shift.status === 'open' && isDue(shift)
+        ? { ...current, kind: 'price-readings', shiftId: shift.id, from: 'close-shift' }
+        : { ...current, kind: 'close-shift', shiftId: shift.id, ...(from ? { from } : {}) },
+    );
+
+  /** NFR-16: where a row under Home's Needs you leads. */
+  const openNeed = (
+    current: { device: RegisteredDevice; session: StaffSession },
+    item: NeedItem,
+  ) => {
+    const { device, session } = current;
+    switch (item.kind) {
+      case 'recount':
+        return setPhase({
+          kind: 'close-shift',
+          device,
+          session,
+          shiftId: item.shift.id,
+          from: 'home',
+        });
+      case 'decide':
+        return setPhase({
+          kind: 'variance',
+          device,
+          session,
+          shiftId: item.shift.id,
+          from: 'home',
+        });
+      case 'refused':
+        return setPhase({ kind: 'attention', device, session });
+      case 'meter':
+        return setPhase({ kind: 'notifications', device, session });
+      case 'card':
+        return setPhase(
+          item.shiftId
+            ? { kind: 'report', device, session, day: tradingToday(), shiftId: item.shiftId }
+            : { kind: 'reports', device, session, from: 'home' },
+        );
+    }
+  };
+
   const screen = (() => {
     switch (phase.kind) {
       case 'loading':
@@ -708,19 +777,41 @@ export function StationApp({
             onShifts={() => setPhase({ ...phase, kind: 'shifts' })}
             onSell={() => setPhase({ ...phase, kind: 'sell' })}
             onPumpTests={() => setPhase({ ...phase, kind: 'pump-tests' })}
-            mayReports={may(phase.session, MANAGES_SHIFTS)}
-            onReports={() =>
-              setPhase({
-                kind: 'reports',
-                device: phase.device,
-                session: phase.session,
-                from: 'home',
-              })
-            }
             onSettings={() => setPhase({ ...phase, kind: 'settings' })}
-            unread={inboxOf(phase.session).filter((item) => !item.read).length}
-            onNotifications={() => setPhase({ ...phase, kind: 'notifications' })}
             notice={readingsNotice(phase, 'home')}
+            needs={
+              local
+                ? needsYou({
+                    userId: phase.session.userId,
+                    manages: may(phase.session, MANAGES_SHIFTS),
+                    isOwner: may(phase.session, 'shift.variance.approve.tier2'),
+                    shifts: data.shifts,
+                    attention: data.attention.length,
+                    inbox: inboxOf(phase.session),
+                    reports: data.reports,
+                    terminals: data.terminals,
+                    today: tradingToday(),
+                  })
+                : []
+            }
+            onNeed={(item) => openNeed(phase, item)}
+            manages={may(phase.session, MANAGES_SHIFTS)}
+            today={
+              local && may(phase.session, MANAGES_SHIFTS)
+                ? todaySoFar({
+                    day: tradingToday(),
+                    dayStart: data.tradingDayStart,
+                    shifts: data.shifts,
+                    reports: data.reports,
+                    nozzles: data.nozzles,
+                  })
+                : null
+            }
+            onOpenShift={() => setPhase({ ...phase, kind: 'open-shift' })}
+            onSales={(shift) =>
+              setPhase({ ...phase, kind: 'sales', shiftId: shift.id, from: 'home' })
+            }
+            onCloseShift={(shift) => closeShift(phase, shift, 'home')}
             now={now}
           />
         );
@@ -781,13 +872,7 @@ export function StationApp({
             onOpen={() => setPhase({ ...phase, kind: 'open-shift' })}
             onSales={(shift) => setPhase({ ...phase, kind: 'sales', shiftId: shift.id })}
             mayClose={may(phase.session, 'shift.close')}
-            onClose={(shift) =>
-              setPhase(
-                shift.status === 'open' && isDue(shift)
-                  ? { ...phase, kind: 'price-readings', shiftId: shift.id, from: 'close-shift' }
-                  : { ...phase, kind: 'close-shift', shiftId: shift.id },
-              )
-            }
+            onClose={(shift) => closeShift(phase, shift)}
             repriced={
               new Set(
                 data.shifts
@@ -866,7 +951,8 @@ export function StationApp({
         );
       case 'sales': {
         const shift = data.shifts.find((each) => each.id === phase.shiftId);
-        const back = () => setPhase({ ...phase, kind: 'shifts' });
+        const back = () =>
+          setPhase({ kind: phase.from ?? 'shifts', device: phase.device, session: phase.session });
         if (shift?.status !== 'open') return shiftGone(t('sales.title'), back);
         return (
           <SalesScreen
@@ -900,7 +986,8 @@ export function StationApp({
       }
       case 'close-shift': {
         const shift = data.shifts.find((each) => each.id === phase.shiftId);
-        const back = () => setPhase({ ...phase, kind: 'shifts' });
+        const back = () =>
+          setPhase({ kind: phase.from ?? 'shifts', device: phase.device, session: phase.session });
         if (!shift) return shiftGone(t('close.title'), back);
         return (
           <CloseShiftScreen
@@ -1104,6 +1191,59 @@ export function StationApp({
     }
   })();
 
+  // NFR-16: the bottom bar, under the screens a person moves between; hidden on inner screens, PIN screens
+  // and while the keyboard is open.
+  const barAt: BarKey | null =
+    phase.kind === 'home'
+      ? 'home'
+      : phase.kind === 'shifts'
+        ? 'shifts'
+        : phase.kind === 'notifications'
+          ? 'alerts'
+          : phase.kind === 'reports' && phase.from === 'home'
+            ? 'reports'
+            : null;
+  let bar: ReactNode = null;
+  if (barAt && isOpen(phase) && !keyboardOpen) {
+    const { device, session } = phase;
+    const manages = may(session, MANAGES_SHIFTS);
+    const items = barItems({
+      synced: Boolean(local),
+      sells: sellingShifts(data.shifts, session.userId).length > 0,
+      mayShifts: may(session, 'shift.open'),
+      mayReports: manages,
+      deciding: manages
+        ? data.shifts.filter(
+            (shift) =>
+              shift.status === 'pending_approval' &&
+              varianceStep(shift, session.userId, may(session, 'shift.variance.approve.tier2')) ===
+                'decide',
+          ).length
+        : 0,
+      unread: inboxOf(session).filter((item) => !item.read).length,
+      go: (key) =>
+        setPhase(
+          key === 'home'
+            ? { kind: 'home', device, session }
+            : key === 'sell'
+              ? { kind: 'sell', device, session }
+              : key === 'shifts'
+                ? { kind: 'shifts', device, session }
+                : key === 'reports'
+                  ? { kind: 'reports', device, session, from: 'home' }
+                  : { kind: 'notifications', device, session },
+        ),
+    });
+    if (items.length > 1)
+      bar = (
+        <BottomBar
+          items={items}
+          current={barAt}
+          onHome={() => setPhase({ kind: 'home', device, session })}
+        />
+      );
+  }
+
   return (
     <View
       style={{ flex: 1 }}
@@ -1113,7 +1253,10 @@ export function StationApp({
         return false;
       }}
     >
-      {screen}
+      <BarBelowProvider value={bar !== null}>
+        <View style={{ flex: 1 }}>{screen}</View>
+      </BarBelowProvider>
+      {bar}
       <MessageHost />
     </View>
   );

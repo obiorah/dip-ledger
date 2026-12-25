@@ -1,27 +1,60 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { touchTarget } from '@dip-ledger/ui';
+import { formatNaira, formatVolume } from '@dip-ledger/domain';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession } from '../api';
 import { BrandMark } from '../brand';
 import { FuelPriceBoard } from '../FuelPriceBoard';
 import { t } from '../i18n';
 import type { SyncSnapshot } from '../sync/local-sync';
+import type { NeedItem } from '../sync/needs-you';
 import type { SyncResult } from '../sync/sync-now';
-import { sellingShifts } from '../sync/shifts';
+import { takings, type NozzleState, type ShiftState } from '../sync/shifts';
+import type { TodaySoFar } from '../sync/today';
 import { SyncIndicator } from '../SyncIndicator';
-import { Button, Card, colors, styles } from '../ui';
-import { body, heading } from '../type';
+import {
+  Button,
+  Card,
+  Chip,
+  Difference,
+  IconButton,
+  SectionHeading,
+  colors,
+  differenceOf,
+  styles,
+  useBarBelow,
+} from '../ui';
+import { body, figures } from '../type';
+import { formatLagos } from './NeedsAttentionScreen';
 
 type Icon = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 /** The first word of a name, for the greeting. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
+const nameOf = (name: string | null) => name ?? t('home.someone');
+
+/** "Pump 1 A, Pump 1 B": the nozzles a shift works. */
+function nozzlesOf(shift: ShiftState, nozzles: readonly NozzleState[]): string {
+  return shift.nozzleIds
+    .map((id) => nozzles.find((nozzle) => nozzle.id === id)?.label)
+    .filter((label): label is string => Boolean(label))
+    .join(', ');
+}
+
+/** "3 sales · ₦12,000.00", or that a totals shift enters its sales at close. */
+function takingsText(shift: ShiftState): string {
+  if (shift.mode !== 'per_transaction') return t('shifts.totalsMode');
+  const { count, amountKobo } = takings(shift);
+  const amount = formatNaira(amountKobo);
+  return count === 1 ? t('shifts.oneSale', { amount }) : t('shifts.sales', { count, amount });
+}
+
 /**
- * NFR-16: the station home, top to bottom: who and where, what has to be done now (only when
- * something blocks work), the sync state, fuel prices, the work this person may do, and locking.
+ * NFR-16 (station redesign, Home): who and where with the lock; the sync bar; what needs this person; then an
+ * attendant's own shift, or a manager's day so far and open shifts; fuel prices; and More. Sell, Shifts,
+ * Reports and Alerts are on the bottom bar.
  */
 export function HomeScreen({
   device,
@@ -33,14 +66,17 @@ export function HomeScreen({
   onSyncNow,
   onPumps,
   onShifts,
-  onSell,
   onPumpTests,
-  mayReports = false,
-  onReports,
   onSettings,
-  unread,
-  onNotifications,
   notice,
+  needs = [],
+  onNeed,
+  manages = false,
+  today = null,
+  onOpenShift,
+  onSell,
+  onSales,
+  onCloseShift,
   now,
 }: {
   device: RegisteredDevice;
@@ -51,73 +87,67 @@ export function HomeScreen({
   onNeedsAttention: () => void;
   onSyncNow: () => Promise<SyncResult>;
   onPumps: () => void;
+  /** An open shift's card: the shifts, where it is managed. */
   onShifts: () => void;
-  onSell: () => void;
   onPumpTests: () => void;
-  /** SHF-15: the station's shift reports, for whoever sees every shift. */
-  mayReports?: boolean;
-  onReports?: () => void;
   onSettings?: () => void;
-  /** NOT-01: how many of this person's notifications are new. */
-  unread: number;
-  onNotifications: () => void;
-  /** What blocks work and has to be done first, such as meters at a price change. */
+  /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
   notice?: ReactNode;
+  needs?: readonly NeedItem[];
+  onNeed?: (item: NeedItem) => void;
+  /** Sees every shift here: the day so far and the open shifts instead of their own shift. */
+  manages?: boolean;
+  /** NFR-03: what this phone holds for the trading day, for whoever manages the station. */
+  today?: TodaySoFar | null;
+  onOpenShift?: () => void;
+  onSell?: () => void;
+  onSales?: (shift: ShiftState) => void;
+  onCloseShift?: (shift: ShiftState) => void;
   now?: () => number;
 }) {
+  const barBelow = useBarBelow();
   const allowed = (permission: string) => session.permissions?.includes(permission) ?? false;
-  const attention = sync?.attention.length ?? 0;
-  const tiles: {
-    key: string;
-    title: string;
-    label?: string;
-    icon: Icon;
-    badge?: number;
-    onPress: () => void;
-  }[] = [];
-  if (sync && allowed('shift.open'))
-    tiles.push({
-      key: 'shifts',
-      title: t('home.shifts'),
-      icon: 'clipboard-text-outline',
-      onPress: onShifts,
-    });
-  if (sync && sellingShifts(sync.shifts, session.userId).length > 0)
-    tiles.push({
-      key: 'sell',
-      title: t('home.sell'),
-      icon: 'gas-station-outline',
-      onPress: onSell,
-    });
+  const count = needs.length + (notice ? 1 : 0);
+  // Only one amber main button at a time: the meters due, or else the first thing that needs you.
+  const mainFree = !notice;
+
+  const more: { key: string; title: string; icon: Icon; onPress: () => void }[] = [];
   if (allowed('pump.service.set'))
-    tiles.push({ key: 'pumps', title: t('home.pumps'), icon: 'fuel', onPress: onPumps });
+    more.push({ key: 'pumps', title: t('home.pumps'), icon: 'fuel', onPress: onPumps });
   if (sync && allowed('pump.test.record'))
-    tiles.push({
+    more.push({
       key: 'tests',
       title: t('home.pumpTests'),
       icon: 'beaker-outline',
       onPress: onPumpTests,
     });
-  if (sync && mayReports && onReports)
-    tiles.push({
-      key: 'reports',
-      title: t('home.reports'),
-      icon: 'file-chart-outline',
-      onPress: onReports,
+  if (onSettings)
+    more.push({
+      key: 'settings',
+      title: t('home.settings'),
+      icon: 'cog-outline',
+      onPress: onSettings,
     });
-  if (sync)
-    tiles.push({
-      key: 'alerts',
-      title: t('home.alerts'),
-      label: unread ? t('home.alertsNew', { count: unread }) : t('home.alerts'),
-      icon: 'bell-outline',
-      badge: unread,
-      onPress: onNotifications,
-    });
+  more.push({
+    key: 'switch',
+    title: t('home.switchUser'),
+    icon: 'swap-horizontal',
+    onPress: onSwitchUser,
+  });
 
-  const doNow = Boolean(notice) || attention > 0;
+  const shifts = sync?.shifts ?? [];
+  const nozzles = sync?.nozzles ?? [];
+  const mine = shifts.filter((shift) => shift.attendantId === session.userId);
+  const ownOpen = mine.filter((shift) => shift.status === 'open');
+  const lastWaiting = mine.find((shift) => shift.status === 'pending_approval');
+  const openHere = shifts.filter((shift) => shift.status === 'open');
+  const showOwn = Boolean(sync) && !manages && allowed('shift.open');
+
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+    <ScrollView
+      style={styles.scroll}
+      contentContainerStyle={[styles.scrollContent, barBelow && styles.aboveBar]}
+    >
       <View style={home.header}>
         <BrandMark size={40} />
         <View style={{ flex: 1 }}>
@@ -128,50 +158,107 @@ export function HomeScreen({
             {sync?.stationName ?? device.stationName} · {device.deviceName}
           </Text>
         </View>
-        {onSettings ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('home.settings')}
-            onPress={onSettings}
-            hitSlop={4}
-            style={home.gear}
-          >
-            <MaterialCommunityIcons name="cog-outline" size={28} color={colors.ink} />
-          </Pressable>
-        ) : null}
+        <IconButton label={t('home.lock')} onPress={onLock}>
+          <MaterialCommunityIcons name="lock-outline" size={26} color={colors.ink} />
+        </IconButton>
       </View>
       <View style={styles.body}>
-        {doNow ? (
-          <View testID="do-now" style={{ gap: 12 }}>
-            <Text accessibilityRole="header" style={home.section}>
-              {t('home.doNow')}
-            </Text>
+        {sync ? <SyncIndicator sync={sync} onSyncNow={onSyncNow} /> : null}
+
+        {count > 0 ? (
+          <View testID="needs-you" style={{ gap: 12 }}>
+            <View style={home.row}>
+              <SectionHeading>{t('home.needsYou')}</SectionHeading>
+              <View
+                accessible
+                accessibilityLabel={t(count === 1 ? 'home.needsCountOne' : 'home.needsCountMany', {
+                  count,
+                })}
+                style={home.count}
+              >
+                <Text style={home.countText}>{count}</Text>
+              </View>
+            </View>
             {notice}
-            {attention > 0 ? (
-              <Card>
-                <View style={home.row}>
-                  <Text style={[styles.label, { flex: 1 }]}>{t('attention.title')}</Text>
-                  <Badge count={attention} />
-                </View>
-                <Text style={styles.note}>
-                  {t(attention === 1 ? 'attention.countOne' : 'attention.countMany', {
-                    count: attention,
-                  })}
-                </Text>
-                <Button
-                  title={t('home.needsAttention', { count: attention })}
-                  variant="secondary"
-                  onPress={onNeedsAttention}
-                />
-              </Card>
-            ) : null}
+            {needs.map((item, index) => (
+              <Need
+                key={needKey(item)}
+                item={item}
+                main={mainFree && index === 0}
+                onPress={() => (item.kind === 'refused' ? onNeedsAttention() : onNeed?.(item))}
+              />
+            ))}
+          </View>
+        ) : sync ? (
+          <View style={home.ok}>
+            <MaterialCommunityIcons name="check" size={20} color={colors.balanced} />
+            <Text style={home.okText}>{t('home.nothing')}</Text>
           </View>
         ) : null}
-        {sync ? (
-          <Card>
-            <SyncIndicator sync={sync} onSyncNow={onSyncNow} />
-          </Card>
+
+        {showOwn ? (
+          <OwnShifts
+            open={ownOpen}
+            lastWaiting={lastWaiting}
+            nozzles={nozzles}
+            mayClose={allowed('shift.close')}
+            primary={mainFree && needs.length === 0}
+            onOpenShift={onOpenShift}
+            onSell={onSell}
+            onSales={onSales}
+            onCloseShift={onCloseShift}
+          />
         ) : null}
+
+        {sync && manages ? (
+          <>
+            {today ? <Today today={today} sync={sync} /> : null}
+            <View style={home.row}>
+              <SectionHeading>{t('home.openShifts')}</SectionHeading>
+              {allowed('shift.open') && onOpenShift ? (
+                <Button
+                  title={`+ ${t('shifts.open')}`}
+                  label={t('shifts.open')}
+                  variant="secondary"
+                  slim
+                  onPress={onOpenShift}
+                />
+              ) : null}
+            </View>
+            {openHere.length === 0 ? (
+              <Text style={styles.note}>{t('shifts.noneHere')}</Text>
+            ) : (
+              openHere.map((shift) => (
+                <Pressable
+                  key={shift.id}
+                  testID={`open-shift-${shift.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={nameOf(shift.attendantName)}
+                  onPress={onShifts}
+                  style={({ pressed }) => [styles.card, home.openCard, pressed && styles.pressed]}
+                >
+                  <View>
+                    <View style={home.row}>
+                      <Text style={home.cardTitle}>{nameOf(shift.attendantName)}</Text>
+                      <Chip tone="open">{t('shifts.chipOpen')}</Chip>
+                    </View>
+                    <Text style={styles.note}>
+                      {t('home.toNow', {
+                        nozzles: nozzlesOf(shift, nozzles),
+                        time: formatLagos(shift.openedAt.toISOString()),
+                      })}
+                    </Text>
+                  </View>
+                  <View style={home.row}>
+                    <Text style={home.money}>{takingsText(shift)}</Text>
+                    <Difference varianceKobo={null} />
+                  </View>
+                </Pressable>
+              ))
+            )}
+          </>
+        ) : null}
+
         {sync ? (
           <FuelPriceBoard
             fuel={sync.fuel}
@@ -180,71 +267,325 @@ export function HomeScreen({
             now={now}
           />
         ) : null}
-        {tiles.length > 0 ? (
-          <View style={home.grid}>
-            {tiles.map((tile) => (
-              <Pressable
-                key={tile.key}
-                testID={`tile-${tile.key}`}
-                accessibilityRole="button"
-                accessibilityLabel={tile.label ?? tile.title}
-                onPress={tile.onPress}
-                style={({ pressed }) => [styles.card, home.tile, pressed && styles.pressed]}
-              >
-                <View style={home.row}>
-                  <MaterialCommunityIcons name={tile.icon} size={32} color={colors.ink} />
-                  {tile.badge ? <Badge count={tile.badge} /> : null}
-                </View>
-                <Text style={home.tileTitle}>{tile.title}</Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
-        <View style={home.footer}>
-          <Button title={t('home.lock')} variant="text" onPress={onLock} />
-          <Button title={t('home.switchUser')} variant="text" onPress={onSwitchUser} />
+
+        <SectionHeading>{t('home.more')}</SectionHeading>
+        <View style={home.grid}>
+          {more.map((tile) => (
+            <Pressable
+              key={tile.key}
+              testID={`tile-${tile.key}`}
+              accessibilityRole="button"
+              accessibilityLabel={tile.title}
+              onPress={tile.onPress}
+              style={({ pressed }) => [styles.card, home.tile, pressed && styles.pressed]}
+            >
+              <MaterialCommunityIcons name={tile.icon} size={28} color={colors.ink} />
+              <Text style={home.tileTitle}>{tile.title}</Text>
+            </Pressable>
+          ))}
         </View>
-        <Text style={styles.note}>{t('home.staffNumber', { number: session.staffNumber })}</Text>
-        <Text style={styles.note}>
-          {t(session.idleMinutes === 1 ? 'home.locksOne' : 'home.locksMany', {
-            minutes: session.idleMinutes,
-          })}
-        </Text>
       </View>
     </ScrollView>
   );
 }
 
-function Badge({ count }: { count: number }) {
+function needKey(item: NeedItem): string {
+  switch (item.kind) {
+    case 'recount':
+    case 'decide':
+      return `${item.kind}-${item.shift.id}`;
+    case 'refused':
+      return 'refused';
+    case 'meter':
+      return `meter-${item.alert.id}`;
+    case 'card':
+      return `card-${item.shiftId ?? 'day'}`;
+  }
+}
+
+/** What a need says: its title, the line under it, its button's words and its icon. */
+function needText(item: NeedItem): { title: string; note: string; action: string; icon: Icon } {
+  switch (item.kind) {
+    case 'recount': {
+      const last = item.shift.counts.at(-1);
+      return {
+        title: t('home.recount', { name: nameOf(item.shift.attendantName) }),
+        note: t('variance.rejected', { comment: last?.decision?.comment ?? '' }),
+        action: t('variance.recount'),
+        icon: 'cash-refund',
+      };
+    }
+    case 'decide': {
+      const last = item.shift.counts.at(-1);
+      return {
+        title: t('home.decide', { name: nameOf(item.shift.attendantName) }),
+        note: t('home.closedAt', {
+          difference: differenceOf(last?.varianceKobo ?? null).words,
+          time: last ? formatLagos(last.declaredAt.toISOString()) : '',
+        }),
+        action: t('home.review'),
+        icon: 'cash',
+      };
+    }
+    case 'refused':
+      return {
+        title: t('attention.title'),
+        note: t(item.count === 1 ? 'attention.countOne' : 'attention.countMany', {
+          count: item.count,
+        }),
+        action: t('home.needsAttention', { count: item.count }),
+        icon: 'alert-circle-outline',
+      };
+    case 'meter':
+      return {
+        title: item.alert.title,
+        note: item.alert.detail || item.alert.body,
+        action: t('home.meterAlert'),
+        icon: 'gauge',
+      };
+    case 'card': {
+      const amount = formatNaira(
+        item.differenceKobo < 0n ? -item.differenceKobo : item.differenceKobo,
+      );
+      return {
+        title: t(item.differenceKobo < 0n ? 'card.under' : 'card.over', { amount }),
+        note: item.shiftId ? t('home.cardShift', { name: nameOf(item.name) }) : t('home.cardDay'),
+        action: t('card.title'),
+        icon: 'credit-card-outline',
+      };
+    }
+  }
+}
+
+/** One thing that needs this person: the first has a full-width button, the rest are one-tap rows. */
+function Need({ item, main, onPress }: { item: NeedItem; main: boolean; onPress: () => void }) {
+  const { title, note, action, icon } = needText(item);
+  // A refused change keeps the words of today's button, "Needs attention (2)".
+  const label = item.kind === 'refused' ? action : title;
+  if (main)
+    return (
+      <Card tone="needs">
+        <View style={[home.row, { alignItems: 'flex-start' }]}>
+          <MaterialCommunityIcons name={icon} size={26} color={colors.ink} />
+          <View style={{ flex: 1 }}>
+            <Text style={home.needTitle}>{title}</Text>
+            <Text style={styles.note}>{note}</Text>
+          </View>
+        </View>
+        <Button title={action} onPress={onPress} />
+      </Card>
+    );
   return (
-    <View style={home.badge}>
-      <Text style={home.badgeText}>{count}</Text>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.card,
+        styles.cardNeeds,
+        home.needRow,
+        pressed && styles.pressed,
+      ]}
+    >
+      <MaterialCommunityIcons name={icon} size={26} color={colors.ink} />
+      <View style={{ flex: 1 }}>
+        <Text style={home.needTitle}>{title}</Text>
+        <Text style={styles.note}>{note}</Text>
+      </View>
+      <MaterialCommunityIcons name="chevron-right" size={26} color={colors.ink} />
+    </Pressable>
+  );
+}
+
+/** An attendant's own open shifts, each with its card, or that they have none. */
+function OwnShifts({
+  open,
+  lastWaiting,
+  nozzles,
+  mayClose,
+  primary,
+  onOpenShift,
+  onSell,
+  onSales,
+  onCloseShift,
+}: {
+  open: readonly ShiftState[];
+  lastWaiting: ShiftState | undefined;
+  nozzles: readonly NozzleState[];
+  mayClose: boolean;
+  primary: boolean;
+  onOpenShift?: () => void;
+  onSell?: () => void;
+  onSales?: (shift: ShiftState) => void;
+  onCloseShift?: (shift: ShiftState) => void;
+}) {
+  if (open.length === 0) {
+    const sentBack = lastWaiting?.counts.at(-1)?.decision;
+    return (
+      <View style={{ gap: 12 }}>
+        {lastWaiting ? (
+          <Text style={home.waiting}>
+            {sentBack ? t('home.lastSentBack') : t('home.lastWaiting')}
+          </Text>
+        ) : null}
+        <Card>
+          <Text accessibilityRole="header" style={styles.sectionHeading}>
+            {t('home.noShift')}
+          </Text>
+          <Text style={styles.note}>{t('home.noShiftNote')}</Text>
+          {onOpenShift ? (
+            <Button
+              title={t('shifts.open')}
+              variant={primary ? 'primary' : 'secondary'}
+              onPress={onOpenShift}
+            />
+          ) : null}
+        </Card>
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 12 }}>
+      <SectionHeading>{t('home.yourShift')}</SectionHeading>
+      {open.map((shift) => {
+        const sells = shift.mode === 'per_transaction';
+        const { amountKobo } = takings(shift);
+        return (
+          <Card key={shift.id}>
+            <View style={[home.row, { alignItems: 'flex-start' }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={home.cardTitle}>{nozzlesOf(shift, nozzles)}</Text>
+                <Text style={styles.note}>
+                  {t('shifts.since', { time: formatLagos(shift.openedAt.toISOString()) })}
+                </Text>
+              </View>
+              <Chip tone="open">{t('shifts.chipOpen')}</Chip>
+            </View>
+            <View>
+              <Text style={styles.note}>{takingsText(shift)}</Text>
+              {sells ? <Text style={home.big}>₦{formatNaira(amountKobo)}</Text> : null}
+            </View>
+            {sells && onSell ? (
+              <Button
+                title={t('home.recordSale')}
+                variant={primary ? 'primary' : 'secondary'}
+                onPress={onSell}
+              />
+            ) : null}
+            <View style={home.pair}>
+              {sells && onSales ? (
+                <View style={{ flex: 1 }}>
+                  <Button
+                    title={t('home.seeSales')}
+                    variant="secondary"
+                    onPress={() => onSales(shift)}
+                  />
+                </View>
+              ) : null}
+              {mayClose && onCloseShift ? (
+                <View style={{ flex: 1 }}>
+                  <Button
+                    title={t('home.closeShift')}
+                    variant="secondary"
+                    onPress={() => onCloseShift(shift)}
+                  />
+                </View>
+              ) : null}
+            </View>
+          </Card>
+        );
+      })}
+    </View>
+  );
+}
+
+/** NFR-03: the day so far on this phone, in four figures, with what they leave out. */
+function Today({ today, sync }: { today: TodaySoFar; sync: SyncSnapshot }) {
+  const counted = today.countedShifts;
+  return (
+    <View testID="today" style={{ gap: 12 }}>
+      <SectionHeading>{t('home.today')}</SectionHeading>
+      <View style={home.grid}>
+        <Card
+          style={home.figure}
+          label={`${t('home.salesValue')} ₦${formatNaira(today.salesKobo)}`}
+        >
+          <Text style={styles.note}>{t('home.salesValue')}</Text>
+          <Text style={home.figureText}>₦{formatNaira(today.salesKobo)}</Text>
+        </Card>
+        <Card
+          style={home.figure}
+          label={`${t('home.litres')} ${formatVolume(today.litresMilli)} L`}
+        >
+          <Text style={styles.note}>{t('home.litres')}</Text>
+          <Text style={home.figureText}>{formatVolume(today.litresMilli)} L</Text>
+        </Card>
+        <View style={[styles.card, home.figure]}>
+          <Text style={styles.note}>{t('home.cashDifference')}</Text>
+          {counted > 0 ? (
+            <Difference varianceKobo={today.cashDifferenceKobo} />
+          ) : (
+            <Text style={home.figureNone}>{t('cash.notCounted')}</Text>
+          )}
+        </View>
+        <Card style={home.figure} label={`${t('home.openShifts')} ${today.openShifts}`}>
+          <Text style={styles.note}>{t('home.openShifts')}</Text>
+          <Text style={home.figureText}>{today.openShifts}</Text>
+        </Card>
+      </View>
+      {counted > 0 || today.waitingShifts > 0 ? (
+        <Text style={styles.note}>
+          {t(counted === 1 ? 'home.countedOne' : 'home.countedMany', {
+            count: counted,
+            waiting: today.waitingShifts,
+          })}
+        </Text>
+      ) : null}
+      {today.reportAtClose > 0 ? (
+        <Text style={styles.note}>
+          {today.reportAtClose === 1
+            ? t('home.reportAtCloseOne')
+            : t('home.reportAtCloseMany', { count: today.reportAtClose })}
+        </Text>
+      ) : null}
+      {!sync.connected ? (
+        <Text style={styles.note}>
+          {sync.lastSyncedAt
+            ? t('home.asOf', { at: formatLagos(sync.lastSyncedAt) })
+            : t('home.notSynced')}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 const home = {
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  gear: {
-    width: touchTarget.stationMinDp,
-    height: touchTarget.stationMinDp,
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  count: {
+    minWidth: 24,
+    height: 24,
+    borderRadius: 12,
+    paddingHorizontal: 7,
+    backgroundColor: colors.amber,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  section: { ...heading(), fontSize: 18, color: colors.ink },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  countText: { ...body(600), fontSize: 14, lineHeight: 24, color: colors.ink },
+  ok: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  okText: { ...body(500), fontSize: 15, color: colors.balanced },
+  needRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 },
+  openCard: { gap: 12, minHeight: 64 },
+  needTitle: { ...body(600), fontSize: 16, color: colors.ink },
+  cardTitle: { ...body(600), fontSize: 17, color: colors.ink, flexShrink: 1 },
+  waiting: { ...body(500), fontSize: 15, color: colors.amberText },
+  money: { ...figures(500), fontSize: 16, color: colors.ink, flexShrink: 1 },
+  big: { ...figures(600), fontSize: 24, lineHeight: 31, color: colors.ink },
+  pair: { flexDirection: 'row', gap: 10 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  tile: { flexBasis: '47%', flexGrow: 1, minHeight: 96, justifyContent: 'space-between' },
+  figure: { flexBasis: '45%', flexGrow: 1, gap: 4 },
+  figureText: { ...figures(600), fontSize: 19, lineHeight: 25, color: colors.ink },
+  figureNone: { ...body(600), fontSize: 16, color: colors.slate },
+  tile: { flexBasis: '45%', flexGrow: 1, minHeight: 93, padding: 14, gap: 12 },
   tileTitle: { ...body(600), fontSize: 16, color: colors.ink },
-  badge: {
-    minWidth: 28,
-    height: 28,
-    borderRadius: 14,
-    paddingHorizontal: 8,
-    backgroundColor: colors.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeText: { ...body(600), fontSize: 14, color: colors.white },
-  footer: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
 } as const;
