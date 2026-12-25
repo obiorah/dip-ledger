@@ -29,6 +29,7 @@ const item = (more: Partial<NotificationItem> = {}): NotificationItem => ({
   stationId: 'st',
   entityType: 'shift',
   entityId: 's',
+  tradingDay: null,
   meterGapMl: null,
   meterNozzle: null,
   createdAt: '2026-12-20T08:00:00Z',
@@ -126,6 +127,73 @@ describe('notifications', () => {
     expect(pageFor(owner, held)).toBeNull();
     const elsewhere = me({ 'shift.variance.approve.tier1': ['other'] });
     expect(pageFor(elsewhere, item())).toBeNull();
+  });
+
+  it('NOT-01 a notification about a shift of an earlier day opens Shift reports on that day, for the accountant', () => {
+    const accountant = me({ 'reports.station.view': 'all' });
+    const earlier = item({ type: 'shift_closed', tradingDay: '2026-12-18' });
+    expect(pageFor(accountant, earlier)).toBe('/shift-reports?station=st&day=2026-12-18#shift-s');
+    const page = list(accountant, [earlier]);
+    expect(page).toContain('href="/shift-reports?station=st&amp;day=2026-12-18#shift-s"');
+    // Not about a shift: no day.
+    expect(
+      pageFor(accountant, item({ type: 'shift_closed', entityType: 'price', tradingDay: null })),
+    ).toBe('/shift-reports?station=st');
+  });
+
+  it('NOT-01 only a request to decide takes the words of a decision; a large variance keeps its own', () => {
+    const now = new Date('2026-12-20T15:00:00Z');
+    const approval = {
+      shiftId: 's',
+      stationId: 'st',
+      stationName: 'Ikeja',
+      attendantName: 'Chidi Okeke',
+      tradingDay: '2026-12-20',
+      pumps: ['Pump 1'],
+      openedAt: '2026-12-20T05:00:00Z',
+      closedAt: '2026-12-20T13:00:00Z',
+      mode: 'per_transaction',
+      band: 'owner',
+      latePriceReading: false,
+      testedMilli: '0',
+      canDecide: true,
+      waitingFor: 'decision',
+      declarations: [
+        {
+          id: 'd1',
+          expectedSalesKobo: '9500000',
+          cardKobo: '0',
+          transferKobo: '0',
+          expectedCashKobo: '9500000',
+          declaredCashKobo: '8000000',
+          varianceKobo: '-1500000',
+          declaredAt: '2026-12-20T13:00:00Z',
+          declaredByName: 'Chidi Okeke',
+          decision: null,
+        },
+      ],
+    } satisfies ShiftApproval;
+    const page = renderToStaticMarkup(
+      <InboxList
+        me={owner}
+        items={[
+          item({ id: 'a' }),
+          item({
+            id: 'b',
+            type: 'variance_above_tier2',
+            title: 'Large cash variance',
+            body: 'A shift at Ikeja is short by more than the manager may approve.',
+            detail: '',
+          }),
+        ]}
+        approvals={[approval]}
+        now={now}
+        onRead={nothing}
+      />,
+    );
+    expect(page.split('Approve Chidi Okeke’s shortage of ₦15,000')).toHaveLength(2);
+    expect(page).toContain('Large cash variance');
+    expect(page).toContain('short by more than the manager may approve');
   });
 
   const preferences: NotificationPreference[] = [

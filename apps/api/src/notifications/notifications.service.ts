@@ -14,6 +14,7 @@ import {
   notifications,
   pushTokens,
   roleAssignments,
+  shifts,
   stations,
   users,
   type TenantDatabase,
@@ -201,9 +202,23 @@ export class NotificationsService {
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       const mine = and(eq(notifications.userId, auth.userId), eq(notifications.inApp, true));
       const rows = await tx
-        .select({ notification: notifications, readAt: notificationReads.readAt })
+        .select({
+          notification: notifications,
+          readAt: notificationReads.readAt,
+          tradingDay: shifts.tradingDay,
+        })
         .from(notifications)
         .leftJoin(notificationReads, eq(notificationReads.notificationId, notifications.id))
+        // NOT-01: a notification about a shift opens that shift's trading day; the shift is read in the
+        // same tenant, never another's.
+        .leftJoin(
+          shifts,
+          and(
+            eq(notifications.entityType, 'shift'),
+            eq(shifts.id, notifications.entityId),
+            eq(shifts.tenantId, notifications.tenantId),
+          ),
+        )
         .where(mine)
         .orderBy(desc(notifications.createdAt), desc(notifications.id))
         .limit(INBOX_LIMIT);
@@ -214,13 +229,14 @@ export class NotificationsService {
         .where(and(mine, isNull(notificationReads.id)));
       return {
         unread: unread!.count,
-        items: rows.map(({ notification, readAt }) => ({
+        items: rows.map(({ notification, readAt, tradingDay }) => ({
           id: notification.id,
           type: notification.type,
           ...notificationText(notification.type as NotificationType, notification.params),
           stationId: notification.stationId,
           entityType: notification.entityType,
           entityId: notification.entityId,
+          tradingDay: tradingDay ?? null,
           meterGapMl: meterGapOf(notification.type, notification.params),
           meterNozzle:
             notification.type === 'meter_anomaly' ? (notification.params.nozzle ?? null) : null,
