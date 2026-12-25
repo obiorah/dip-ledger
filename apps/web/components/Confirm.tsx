@@ -11,11 +11,20 @@ export interface Question {
   text: string;
   /** The button that goes ahead: "Archive", "Revoke", "Deactivate", "Cancel the price". */
   yes: string;
+  /** The button that keeps things as they are; "Not now" unless today's words differ. */
+  no?: string;
+  /** What else it does, such as the scheduled prices it cancels. */
+  detail?: ReactNode;
 }
 
 /** SET-14: nothing is deleted, but archiving still asks first. */
 export function archiveQuestion(name: string): Question {
   return { text: `Archive ${name}? Its records are kept.`, yes: 'Archive' };
+}
+
+/** SET-02: a fuel product is deactivated, never deleted, and can be activated again. */
+export function deactivateQuestion(name: string): Question {
+  return { text: `Deactivate ${name}? You can activate it again.`, yes: 'Deactivate' };
 }
 
 export function ConfirmDialog({
@@ -71,9 +80,10 @@ export function ConfirmDialog({
           <p id={textId} className="confirm-text">
             {question.text}
           </p>
+          {question.detail ? <div className="confirm-detail">{question.detail}</div> : null}
           <div className="confirm-actions">
             <button type="button" className="btn alt" autoFocus onClick={() => answer(false)}>
-              Not now
+              {question.no ?? 'Not now'}
             </button>
             <button type="button" className="btn danger" onClick={() => answer(true)}>
               {question.yes}
