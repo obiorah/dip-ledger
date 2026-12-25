@@ -8,29 +8,18 @@ import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { LimitsForm, limitsOf } from '../../../components/shifts';
 import {
-  SalesValue,
   emptyText,
   limitsText,
+  shiftColumns,
   shiftRows,
   sortRows,
   ShiftPanel,
   ShiftPhoneRow,
-  StateChip,
-  pumpText,
-  shiftState,
-  timeText,
   type ShiftRow,
 } from '../../../components/shift-panel';
-import {
-  Card,
-  DataTable,
-  Difference,
-  Loading,
-  LoadError,
-  Switch,
-  Toast,
-  type Column,
-} from '../../../components/ui';
+import { Card, DataTable, Loading, LoadError, Switch, Toast } from '../../../components/ui';
+import { useOpenShift, useShiftParam } from '../../../components/useShiftParam';
+import { unseenOf } from '../../../components/needs';
 import { Outcome, useData } from '../../../components/useData';
 import { ApiError } from '../../../lib/api';
 import { can } from '../../../lib/session';
@@ -88,13 +77,15 @@ export default function ShiftsPage() {
 }
 
 function Shifts() {
-  const { me, stations, tradingDayStart, reloadWaiting } = useOffice();
+  const { me, stations, tradingDayStart, reloadWaiting, inbox, markSeen } = useOffice();
   const params = useSearchParams();
   const router = useRouter();
   const path = usePathname();
   // `load` is defined once, outside the page, so it keeps its identity between renders.
   const { data, act, message, loadFailed, reload } = useData(load);
-  const [open, setOpen] = useState<ShiftRow | null>(null);
+  // README section 7: the open shift is in the address, so a notification can open it and Back closes it.
+  const { shiftId, close } = useShiftParam();
+  const openShift = useOpenShift();
   const [pending, setPending] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; seq: number } | null>(null);
 
@@ -124,22 +115,8 @@ function Shifts() {
   const rows = sortRows(found.filter(SHOWN[show]), owner);
   const filtered = Boolean(q.trim()) || Boolean(station);
 
-  const columns: Column<ShiftRow>[] = [
-    {
-      label: 'Attendant',
-      title: true,
-      cell: (row) => (
-        <button type="button" className="name-button" onClick={() => setOpen(row)}>
-          {row.attendantName ?? 'Unknown'}
-        </button>
-      ),
-    },
-    { label: 'Pump', cell: (row) => pumpText(row, several) },
-    { label: 'Time', cell: (row) => <span className="muted">{timeText(row, today)}</span> },
-    { label: 'Sales value', figure: true, cell: (row) => <SalesValue row={row} /> },
-    { label: 'Cash difference', cell: (row) => <Difference varianceKobo={row.varianceKobo} /> },
-    { label: 'Status', cell: (row) => <StateChip state={shiftState(row, owner)} /> },
-  ];
+  const open = (row: ShiftRow) => openShift(row.shiftId);
+  const columns = shiftColumns({ open, several, today, owner });
 
   return (
     <>
@@ -192,7 +169,7 @@ function Shifts() {
               rowKey={(row) => row.shiftId}
               empty={emptyText(show, filtered)}
               phoneRow={(row) => (
-                <ShiftPhoneRow row={row} owner={owner} today={today} onOpen={setOpen} />
+                <ShiftPhoneRow row={row} owner={owner} today={today} onOpen={open} />
               )}
             />
             <p className="sm muted limits-text">
@@ -217,20 +194,23 @@ function Shifts() {
         />
       ) : null}
       <ShiftPanel
-        row={open}
+        shiftId={shiftId}
+        row={all.find((row) => row.shiftId === shiftId)}
         owner={owner}
         tier2Kobo={data?.settings.varianceTier2Kobo ?? null}
         today={today}
         mayReport={mayReport}
+        unseen={shiftId ? unseenOf(inbox?.items ?? [], shiftId) : []}
+        onSeen={markSeen}
         onClose={() => {
-          setOpen(null);
+          close();
           // Section 8: the message shows once the panel has gone, so the dialog never covers it.
           if (pending) setToast({ text: pending, seq: Date.now() });
           setPending(null);
         }}
         onDecided={(text) => {
           setPending(text);
-          setOpen(null);
+          close();
           reload();
           reloadWaiting();
         }}
