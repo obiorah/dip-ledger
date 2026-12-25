@@ -1,18 +1,26 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, AuditEntry, Device, Invitation, StaffMember } from '../lib/api';
 import { AttentionTable, DecisionForm } from '../components/attention';
 import { auditFilters, AuditTable, EMPTY_AUDIT_FORM } from '../components/audit';
 import { BusinessChooser } from '../components/BusinessChooser';
-import { clockText, DeviceTable } from '../components/devices';
+import { clockText, DeviceTable, revokeDeviceQuestion } from '../components/devices';
 import {
+  deactivatePersonQuestion,
   InvitationTable,
   parseRoleChoice,
+  revokeInvitationQuestion,
   roleChoices,
   roleLabel,
   StaffTable,
   StatusForm,
 } from '../components/staff';
+import { countInBoth, layouts } from './layouts';
+
+const page = (...path: string[]) =>
+  readFileSync(join(__dirname, '..', 'app', '(office)', ...path, 'page.tsx'), 'utf8');
 
 const stations = [
   { id: 's-1', name: 'Main' },
@@ -115,7 +123,52 @@ describe('staff', () => {
     );
     expect(html).toContain('Pending');
     expect(html).toContain('Accepted');
-    expect(html.match(/Revoke/g)).toHaveLength(1);
+    expect(countInBoth(html, />Revoke<\/button>/g)).toBe(1);
+    expect(html).toContain('aria-label="Revoke the invitation for Chidi"');
+  });
+
+  it('ROLE-01 W113 a person stacked on a phone shows every column, and Manage says who', () => {
+    const html = renderToStaticMarkup(
+      <StaffTable staff={staff} stationName={stationName} selectedId="m-2" onSelect={nothing} />,
+    );
+    const { mob } = layouts(html);
+    for (const label of ['Staff no.', 'Email', 'Roles', 'Status']) {
+      expect(mob.match(new RegExp(`<dt class="muted">${label}</dt>`, 'g'))).toHaveLength(2);
+    }
+    expect(mob).toContain('ada@example.com');
+    expect(mob).toContain('Pump attendant at Airport Road');
+    expect(countInBoth(html, /aria-label="Manage Musa Bello" aria-expanded="true"/g)).toBe(1);
+    expect(countInBoth(html, /aria-expanded="false"/g)).toBe(1);
+  });
+
+  it('PLT-10 W117 deactivating someone asks first, in the shared dialog; reactivating does not', () => {
+    expect(deactivatePersonQuestion('Musa Bello')).toEqual({
+      text: 'Deactivate Musa Bello? They are signed out everywhere now.',
+      yes: 'Deactivate',
+    });
+    const source = page('staff');
+    expect(source).not.toContain('window.confirm');
+    expect(source).toContain('if (!(await ask(deactivatePersonQuestion(person.name)))) return;');
+    expect(source.match(/ask\(/g)).toHaveLength(2);
+  });
+
+  it('PLT-04 W120 revoking an invitation asks first', () => {
+    expect(revokeInvitationQuestion('Chidi')).toEqual({
+      text: 'Revoke the invitation for Chidi? Its code or link stops working.',
+      yes: 'Revoke',
+    });
+    expect(page('staff')).toContain('void ask(revokeInvitationQuestion(invitation.name)).then(');
+  });
+
+  it('PLT-04 DEV-01 W119 W122 a code shown once stays, with its QR code, until Done', () => {
+    // The invite code replaces the form until Done; nothing else clears it.
+    const staffPage = page('staff');
+    expect(staffPage.match(/setCreated\(null\)/g)).toHaveLength(1);
+    expect(staffPage).toContain('<QrCode value={created.code}');
+    const devicesPage = page('devices');
+    expect(devicesPage.match(/setCode\(null\)/g)).toHaveLength(1);
+    expect(devicesPage).toContain('<QrCode value={code.qrPayload}');
+    expect(devicesPage).not.toContain('window.confirm');
   });
 });
 
@@ -182,7 +235,8 @@ describe('devices', () => {
     );
     expect(html).toContain('Pump tablet');
     expect(html).toContain('Revoked 10 Dec 2026, 9:00 am');
-    expect(html.match(/>Revoke</g)).toHaveLength(1);
+    expect(countInBoth(html, />Revoke<\/button>/g)).toBe(1);
+    expect(html).toContain('aria-label="Revoke Pump tablet"');
   });
 
   it('DEV-S3 shows when each device last synced', () => {
@@ -202,7 +256,51 @@ describe('devices', () => {
     const html = renderToStaticMarkup(
       <DeviceTable devices={devices} mayRevoke={() => false} onRevoke={nothing} />,
     );
-    expect(html).toContain('<td class="error">7 min behind: set the time on the device</td>');
+    expect(
+      countInBoth(
+        html,
+        /<strong class="error-text">7 min behind: set the time on the device<\/strong>/g,
+      ),
+    ).toBe(1);
+  });
+
+  it('DEV-01 W121 W123 the Register card offers a station and Get code, or says there is no station', () => {
+    const source = page('devices');
+    expect(source).toContain('<Card title="Register a device">');
+    expect(source).toContain('There is no station you can register a device at.');
+    expect(source).toContain("can(me, 'device.register', station.id)");
+  });
+
+  it('DEV-S4 W125 revoking a device asks first, with its name', () => {
+    expect(revokeDeviceQuestion('Pump tablet')).toEqual({
+      text: 'Revoke Pump tablet? Anyone signed in on it is signed out now.',
+      yes: 'Revoke',
+    });
+    expect(page('devices')).toContain(
+      'if (!(await ask(revokeDeviceQuestion(device.name)))) return;',
+    );
+  });
+
+  it('NFR-18 DEV-10 W124 a device stacked on a phone shows every column', () => {
+    const html = renderToStaticMarkup(
+      <DeviceTable devices={devices} mayRevoke={() => true} onRevoke={nothing} />,
+    );
+    const { mob } = layouts(html);
+    for (const label of [
+      'Station',
+      'Registered',
+      'Last synced',
+      'Waiting to upload',
+      'App version',
+      'Battery',
+      'Clock',
+      'Status',
+    ]) {
+      expect(mob.match(new RegExp(`<dt class="muted">${label}</dt>`, 'g'))).toHaveLength(3);
+    }
+    expect(mob).toContain('<dd>12</dd>');
+    expect(mob).toContain('<dd>64%</dd>');
+    expect(mob).toContain('Not checked yet');
   });
 });
 

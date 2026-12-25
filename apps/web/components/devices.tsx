@@ -2,9 +2,16 @@
 import { clockOffsetExceeds } from '@dip-ledger/domain';
 import type { Device, RegistrationCode } from '../lib/api';
 import { formatLagos } from '../lib/time';
+import type { Question } from './Confirm';
+import { Chip, DataTable, type Column } from './ui';
 
 /** DEV-10: the device has not reported it, or cannot tell. */
 const UNKNOWN = 'Not known';
+
+/** DEV-S4: revoking a device asks first, with today's words. */
+export function revokeDeviceQuestion(name: string): Question {
+  return { text: `Revoke ${name}? Anyone signed in on it is signed out now.`, yes: 'Revoke' };
+}
 
 export function DeviceTable({
   devices,
@@ -15,48 +22,62 @@ export function DeviceTable({
   mayRevoke: (device: Device) => boolean;
   onRevoke: (device: Device) => void;
 }) {
-  if (devices.length === 0) return <p>No devices registered yet.</p>;
+  const columns: Column<Device>[] = [
+    { label: 'Device', title: true, cell: (device) => device.name },
+    { label: 'Station', cell: (device) => device.stationName },
+    { label: 'Registered', cell: (device) => formatLagos(device.createdAt) },
+    {
+      label: 'Last synced',
+      cell: (device) => (device.lastSyncedAt ? formatLagos(device.lastSyncedAt) : 'Never'),
+    },
+    { label: 'Waiting to upload', cell: (device) => device.pendingUploads ?? UNKNOWN },
+    { label: 'App version', cell: (device) => device.appVersion ?? UNKNOWN },
+    {
+      label: 'Battery',
+      cell: (device) => (device.batteryPercent === null ? UNKNOWN : `${device.batteryPercent}%`),
+    },
+    {
+      label: 'Clock',
+      cell: (device) =>
+        clockOffsetExceeds(device.clockOffsetMs) ? (
+          <strong className="error-text">{clockText(device.clockOffsetMs)}</strong>
+        ) : (
+          clockText(device.clockOffsetMs)
+        ),
+    },
+    {
+      label: 'Status',
+      cell: (device) =>
+        device.revokedAt ? (
+          <Chip tone="plain">Revoked {formatLagos(device.revokedAt)}</Chip>
+        ) : (
+          'Active'
+        ),
+    },
+    {
+      label: 'Revoke',
+      action: true,
+      cell: (device) =>
+        !device.revokedAt && mayRevoke(device) ? (
+          <button
+            type="button"
+            className="btn alt danger-text"
+            aria-label={`Revoke ${device.name}`}
+            onClick={() => onRevoke(device)}
+          >
+            Revoke
+          </button>
+        ) : null,
+    },
+  ];
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Device</th>
-          <th>Station</th>
-          <th>Registered</th>
-          <th>Last synced</th>
-          <th>Waiting to upload</th>
-          <th>App version</th>
-          <th>Battery</th>
-          <th>Clock</th>
-          <th>Status</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {devices.map((device) => (
-          <tr key={device.id}>
-            <td>{device.name}</td>
-            <td>{device.stationName}</td>
-            <td>{formatLagos(device.createdAt)}</td>
-            <td>{device.lastSyncedAt ? formatLagos(device.lastSyncedAt) : 'Never'}</td>
-            <td>{device.pendingUploads ?? UNKNOWN}</td>
-            <td>{device.appVersion ?? UNKNOWN}</td>
-            <td>{device.batteryPercent === null ? UNKNOWN : `${device.batteryPercent}%`}</td>
-            <td className={clockOffsetExceeds(device.clockOffsetMs) ? 'error' : undefined}>
-              {clockText(device.clockOffsetMs)}
-            </td>
-            <td>{device.revokedAt ? `Revoked ${formatLagos(device.revokedAt)}` : 'Active'}</td>
-            <td>
-              {!device.revokedAt && mayRevoke(device) ? (
-                <button type="button" className="danger" onClick={() => onRevoke(device)}>
-                  Revoke
-                </button>
-              ) : null}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      columns={columns}
+      rows={devices}
+      rowKey={(device) => device.id}
+      caption="Registered devices"
+      empty="No devices registered yet."
+    />
   );
 }
 

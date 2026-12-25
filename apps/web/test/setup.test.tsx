@@ -30,6 +30,7 @@ import { StationForm } from '../components/StationForm';
 import { PumpTable, StationTable, TankTable } from '../components/stations';
 import { archiveQuestion, ConfirmDialog, deactivateQuestion } from '../components/Confirm';
 import { tabHref, tabOf } from '../components/useTabParam';
+import { countInBoth, layouts } from './layouts';
 
 const read = (...path: string[]) => readFileSync(join(__dirname, '..', ...path), 'utf8');
 const page = (...path: string[]) =>
@@ -37,22 +38,6 @@ const page = (...path: string[]) =>
 
 const nothing = () => undefined;
 
-/** NFR-18: the shared table draws each row twice, as a table row and as a stacked row; count in each. */
-function layouts(html: string): { desk: string; mob: string } {
-  const desk = html.indexOf('<div class="desk">');
-  const mob = html.indexOf('<ul class="mob');
-  expect(desk).toBeGreaterThanOrEqual(0);
-  expect(mob).toBeGreaterThan(desk);
-  return { desk: html.slice(desk, mob), mob: html.slice(mob) };
-}
-
-/** How often `pattern` appears in the table, checked to be the same in the stacked rows. */
-function countInBoth(html: string, pattern: RegExp): number {
-  const { desk, mob } = layouts(html);
-  const inDesk = desk.match(pattern)?.length ?? 0;
-  expect(mob.match(pattern)?.length ?? 0).toBe(inDesk);
-  return inDesk;
-}
 const tank: Tank = {
   id: 't-1',
   name: 'Tank 1',

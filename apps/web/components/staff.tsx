@@ -10,6 +10,8 @@ import {
 import type { FormEvent } from 'react';
 import type { Invitation, StaffMember, Station } from '../lib/api';
 import { formatLagos } from '../lib/time';
+import type { Question } from './Confirm';
+import { Chip, DataTable, type Column } from './ui';
 
 export function roleLabel(
   role: RoleAssignment,
@@ -57,41 +59,48 @@ export function StaffTable({
   selectedId: string | null;
   onSelect: (membershipId: string) => void;
 }) {
-  if (staff.length === 0) return <p>No staff yet.</p>;
+  const columns: Column<StaffMember>[] = [
+    { label: 'Name', title: true, cell: (person) => person.name },
+    { label: 'Staff no.', cell: (person) => person.staffNumber ?? '' },
+    { label: 'Email', cell: (person) => person.email ?? '' },
+    {
+      label: 'Roles',
+      cell: (person) => person.roles.map((role) => roleLabel(role, stationName)).join(', '),
+    },
+    {
+      label: 'Status',
+      cell: (person) =>
+        person.deactivatedAt ? (
+          <Chip tone="plain">Deactivated {formatLagos(person.deactivatedAt)}</Chip>
+        ) : (
+          'Active'
+        ),
+    },
+    {
+      label: 'Manage',
+      action: true,
+      cell: (person) => (
+        <button
+          type="button"
+          className="btn alt"
+          aria-label={`Manage ${person.name}`}
+          aria-expanded={person.membershipId === selectedId}
+          onClick={() => onSelect(person.membershipId)}
+        >
+          Manage
+        </button>
+      ),
+    },
+  ];
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Staff no.</th>
-          <th>Email</th>
-          <th>Roles</th>
-          <th>Status</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {staff.map((person) => (
-          <tr
-            key={person.membershipId}
-            className={person.membershipId === selectedId ? 'selected' : undefined}
-          >
-            <td>{person.name}</td>
-            <td>{person.staffNumber ?? ''}</td>
-            <td>{person.email ?? ''}</td>
-            <td>{person.roles.map((role) => roleLabel(role, stationName)).join(', ')}</td>
-            <td>
-              {person.deactivatedAt ? `Deactivated ${formatLagos(person.deactivatedAt)}` : 'Active'}
-            </td>
-            <td>
-              <button type="button" onClick={() => onSelect(person.membershipId)}>
-                Manage
-              </button>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      columns={columns}
+      rows={staff}
+      rowKey={(person) => person.membershipId}
+      selected={(person) => person.membershipId === selectedId}
+      caption="Staff"
+      empty="No staff yet."
+    />
   );
 }
 
@@ -102,6 +111,19 @@ const STATUS_NAMES: Record<Invitation['status'], string> = {
   expired: 'Expired',
 };
 
+/** PLT-04: revoking an invitation asks first; the code or link stops working. */
+export function revokeInvitationQuestion(name: string): Question {
+  return {
+    text: `Revoke the invitation for ${name}? Its code or link stops working.`,
+    yes: 'Revoke',
+  };
+}
+
+/** PLT-10: deactivating someone asks first, with today's words. */
+export function deactivatePersonQuestion(name: string): Question {
+  return { text: `Deactivate ${name}? They are signed out everywhere now.`, yes: 'Deactivate' };
+}
+
 export function InvitationTable({
   invitations,
   stationName,
@@ -109,40 +131,49 @@ export function InvitationTable({
 }: {
   invitations: Invitation[];
   stationName: (id: string | null) => string;
-  onRevoke: (id: string) => void;
+  onRevoke: (invitation: Invitation) => void;
 }) {
-  if (invitations.length === 0) return <p>No invitations.</p>;
+  const columns: Column<Invitation>[] = [
+    { label: 'Name', title: true, cell: (invitation) => invitation.name },
+    { label: 'Sent by', cell: (invitation) => invitation.email ?? 'Code' },
+    {
+      label: 'Roles',
+      cell: (invitation) => invitation.roles.map((role) => roleLabel(role, stationName)).join(', '),
+    },
+    {
+      label: 'Status',
+      cell: (invitation) =>
+        invitation.status === 'pending' ? (
+          <Chip tone="wait">{STATUS_NAMES.pending}</Chip>
+        ) : (
+          STATUS_NAMES[invitation.status]
+        ),
+    },
+    { label: 'Expires', cell: (invitation) => formatLagos(invitation.expiresAt) },
+    {
+      label: 'Revoke',
+      action: true,
+      cell: (invitation) =>
+        invitation.status === 'pending' ? (
+          <button
+            type="button"
+            className="btn alt danger-text"
+            aria-label={`Revoke the invitation for ${invitation.name}`}
+            onClick={() => onRevoke(invitation)}
+          >
+            Revoke
+          </button>
+        ) : null,
+    },
+  ];
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Sent by</th>
-          <th>Roles</th>
-          <th>Status</th>
-          <th>Expires</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {invitations.map((invitation) => (
-          <tr key={invitation.id}>
-            <td>{invitation.name}</td>
-            <td>{invitation.email ?? 'Code'}</td>
-            <td>{invitation.roles.map((role) => roleLabel(role, stationName)).join(', ')}</td>
-            <td>{STATUS_NAMES[invitation.status]}</td>
-            <td>{formatLagos(invitation.expiresAt)}</td>
-            <td>
-              {invitation.status === 'pending' ? (
-                <button type="button" onClick={() => onRevoke(invitation.id)}>
-                  Revoke
-                </button>
-              ) : null}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      columns={columns}
+      rows={invitations}
+      rowKey={(invitation) => invitation.id}
+      caption="Invitations"
+      empty="No invitations."
+    />
   );
 }
 
@@ -170,15 +201,16 @@ export function StatusForm({
           choose a new PIN the next time they sign in on a station device.
         </p>
       ) : null}
-      <form onSubmit={onSubmit} className="row">
+      <form onSubmit={onSubmit} className="form-row">
         <input
+          className="field grow"
           aria-label="Reason"
           placeholder="Reason (optional)"
           maxLength={500}
           value={reason}
           onChange={(event) => onReason(event.target.value)}
         />
-        <button type="submit" className={inactive ? undefined : 'danger'}>
+        <button type="submit" className={inactive ? 'btn' : 'btn danger'}>
           {inactive ? 'Reactivate' : 'Deactivate'}
         </button>
       </form>
