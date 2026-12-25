@@ -222,6 +222,8 @@ export class NotificationsService {
           entityType: notification.entityType,
           entityId: notification.entityId,
           meterGapMl: meterGapOf(notification.type, notification.params),
+          meterNozzle:
+            notification.type === 'meter_anomaly' ? (notification.params.nozzle ?? null) : null,
           createdAt: notification.createdAt.toISOString(),
           readAt: readAt?.toISOString() ?? null,
         })),

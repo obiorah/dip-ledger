@@ -66,6 +66,16 @@ export function useData<T>(fetcher: () => Promise<T>) {
     };
   }, [fetcher, fail, attempt]);
 
+  // RPT-01 (CTO review of 25 Dec 2026): loads again in the background. The figures on screen stay until the
+  // new ones arrive, and a failure leaves them and any message as they were.
+  const refresh = useCallback(async () => {
+    try {
+      setData(await fetcher());
+    } catch {
+      // The next refresh, or the person's own reload, tries again.
+    }
+  }, [fetcher]);
+
   const act: Act = async (action, done) => {
     setMessage(null);
     try {
@@ -78,7 +88,38 @@ export function useData<T>(fetcher: () => Promise<T>) {
       return false;
     }
   };
-  return { data, act, fail, message, loadFailed: loadFailed && data === null, reload };
+  return { data, act, fail, message, loadFailed: loadFailed && data === null, reload, refresh };
+}
+
+/** RPT-01: how often a page that shows the day loads again while it is in front of the person. */
+export const REFRESH_MS = 5 * 60 * 1000;
+
+/**
+ * RPT-01 (CTO review of 25 Dec 2026): runs `refresh` when the person comes back to the tab, and every five
+ * minutes while the tab is visible. A hidden tab does not load.
+ */
+export function useRefresh(refresh: () => unknown, every: number = REFRESH_MS) {
+  useEffect(() => watchVisible(document, refresh, every), [refresh, every]);
+}
+
+/** The part of `document` that useRefresh needs, so a test can stand in for it. */
+export interface VisibleDocument {
+  visibilityState: DocumentVisibilityState;
+  addEventListener(type: 'visibilitychange', listener: () => void): void;
+  removeEventListener(type: 'visibilitychange', listener: () => void): void;
+}
+
+/** Calls `refresh` on coming back to the tab and every `every` ms while visible; returns the stop. */
+export function watchVisible(doc: VisibleDocument, refresh: () => unknown, every: number) {
+  const onVisible = () => {
+    if (doc.visibilityState === 'visible') void refresh();
+  };
+  const timer = setInterval(onVisible, every);
+  doc.addEventListener('visibilitychange', onVisible);
+  return () => {
+    clearInterval(timer);
+    doc.removeEventListener('visibilitychange', onVisible);
+  };
 }
 
 /**

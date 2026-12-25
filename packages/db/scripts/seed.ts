@@ -1,22 +1,24 @@
 // pnpm db:seed: two demo businesses for local development (P1.1). pnpm db:seed --demo "<name>": one
-// clean business for a rehearsal or a demo, with no shifts (see seed-demo.ts).
+// clean business for a rehearsal or a demo, with no shifts (see seed-demo.ts). pnpm db:seed --today: on its
+// own, a demo day of shifts at Sunrise Ikeja through the running API (see seed-today.ts).
 // Idempotent: fixed ids, and rows that exist are left alone. Runs as app_user through withTenant,
 // so the seed obeys row-level security like the API does. Local only: never run it against staging
 // or production. All names are made up; addresses use example.com.
 import { hashPassword } from 'better-auth/crypto';
 import { sql } from 'drizzle-orm';
 import { loadRootEnv, requireEnv } from '../src/env.js';
-import { hashPin, sha256 } from '../src/secrets.js';
+import { sha256 } from '../src/secrets.js';
 import { createTenantDatabase, type TenantTx } from '../src/tenant.js';
 import { demoBusiness, type Business, type Person } from './seed-demo.js';
+import { seedPerson } from './seed-people.js';
 import { seedMart, seedStationSetup } from './seed-setup.js';
+import { seedToday } from './seed-today.js';
 
 loadRootEnv();
 const db = createTenantDatabase(requireEnv('DATABASE_URL'), { max: 2 });
 
 const PASSWORD = 'dipledger-demo';
 const GROWTH_V1 = '00000000-0000-4000-8000-000000000102';
-const NO_EMAIL = 'no-email.dipledger.invalid';
 
 const id = (n: number) => `5eed0000-0000-4000-8000-${n.toString().padStart(12, '0')}`;
 
@@ -125,38 +127,7 @@ async function seedBusiness(tx: TenantTx, business: Business, passwordHash: stri
       ON CONFLICT (id) DO NOTHING`);
   }
   for (const person of business.people) {
-    const email = person.email ?? `${person.id}@${NO_EMAIL}`;
-    await tx.execute(sql`
-      INSERT INTO users (id, name, email, email_verified) VALUES (${person.id}, ${person.name}, ${email}, true)
-      ON CONFLICT (id) DO NOTHING`);
-    if (person.email) {
-      await tx.execute(sql`
-        INSERT INTO accounts (account_id, provider_id, user_id, password)
-        SELECT ${person.id}, 'credential', ${person.id}, ${passwordHash}
-        WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE user_id = ${person.id} AND provider_id = 'credential')`);
-    }
-    const membership = await tx.execute<{ id: string }>(sql`
-      INSERT INTO memberships (tenant_id, user_id, staff_number, deactivated_at, deactivated_by)
-      VALUES (${business.id}, ${person.id}, ${person.staffNumber},
-              ${person.deactivated ? sql`now()` : null}, ${person.deactivated ? business.people[0]!.id : null})
-      ON CONFLICT (tenant_id, user_id) DO UPDATE SET staff_number = memberships.staff_number
-      RETURNING id`);
-    const membershipId = membership.rows[0]!.id;
-    for (const role of person.roles) {
-      const stationId = role.station ? business.stations[role.station]! : null;
-      await tx.execute(sql`
-        INSERT INTO role_assignments (tenant_id, membership_id, role, station_id)
-        SELECT ${business.id}, ${membershipId}, ${role.role}, ${stationId}
-        WHERE NOT EXISTS (
-          SELECT 1 FROM role_assignments WHERE membership_id = ${membershipId} AND role = ${role.role}
-             AND station_id IS NOT DISTINCT FROM ${stationId}::uuid AND revoked_at IS NULL)`);
-    }
-    if (person.pin) {
-      await tx.execute(sql`
-        INSERT INTO staff_pins (tenant_id, membership_id, pin_hash)
-        VALUES (${business.id}, ${membershipId}, ${await hashPin(person.pin)})
-        ON CONFLICT (membership_id) DO NOTHING`);
-    }
+    await seedPerson(tx, business, person, passwordHash);
   }
   const owner = business.people[0]!.id;
   await seedStationSetup(tx, business.id, owner, business.setup);
@@ -178,7 +149,19 @@ function chosenBusinesses(args: string[]): Business[] {
   return [demoBusiness(name)];
 }
 
-const businesses = chosenBusinesses(process.argv.slice(2));
+const args = process.argv.slice(2);
+
+if (args.includes('--today')) {
+  // Never together with the normal seed or a --demo one.
+  try {
+    await seedToday(db);
+  } finally {
+    await db.close();
+  }
+  process.exit(0);
+}
+
+const businesses = chosenBusinesses(args);
 
 try {
   const passwordHash = await hashPassword(PASSWORD);

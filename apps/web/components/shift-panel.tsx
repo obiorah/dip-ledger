@@ -33,7 +33,7 @@ import {
 import { errorText, useData } from './useData';
 
 /** A shift as Shifts and Home list it: today's from the overview, an earlier day's from the approvals. */
-export type ShiftRow = OverviewShift & { tradingDay: string; approval?: ShiftApproval };
+export type ShiftRow = OverviewShift & { approval?: ShiftApproval };
 
 /** A shift of an earlier day that still waits: its row from its latest count. */
 export function rowOfApproval(approval: ShiftApproval): ShiftRow {
@@ -51,6 +51,7 @@ export function rowOfApproval(approval: ShiftApproval): ShiftRow {
     salesKobo: last?.expectedSalesKobo ?? null,
     varianceKobo: last?.varianceKobo ?? null,
     cardAlertKobo: null,
+    cardAmounts: null,
     tradingDay: approval.tradingDay,
     approval,
   };
@@ -312,7 +313,9 @@ function MoneyLine({ label, kobo, sum }: { label: string; kobo: ReactNode; sum?:
   );
 }
 
-const minus = (kobo: string) => `−₦${formatNaira(BigInt(kobo))}`;
+/** "−₦9,500.00" taken off; nothing taken off is "₦0.00", never "−₦0.00". */
+export const minus = (kobo: string) =>
+  BigInt(kobo) === 0n ? '₦0.00' : `−₦${formatNaira(BigInt(kobo))}`;
 
 /** "−₦5,000.00", "+₦250.00", "₦0.00": the difference as a figure. */
 export function signedNaira(kobo: string): string {
@@ -780,7 +783,10 @@ export function SeenButton({ onSeen }: { onSeen: () => Promise<void> }) {
   );
 }
 
-/** Today's shifts from the overview, then any shift of an earlier day that still waits (W024). */
+/**
+ * Today's shifts from the overview (with any still open, or reopened, from an earlier day, each with its own
+ * day), then any shift of an earlier day that still waits (W024).
+ */
 export function shiftRows(
   overview: Overview | null,
   approvals: readonly ShiftApproval[],
@@ -788,7 +794,6 @@ export function shiftRows(
   const byShift = new Map(approvals.map((approval) => [approval.shiftId, approval]));
   const today: ShiftRow[] = (overview?.shifts ?? []).map((shift) => ({
     ...shift,
-    tradingDay: overview!.tradingDay,
     approval: byShift.get(shift.shiftId),
   }));
   const seen = new Set(today.map((row) => row.shiftId));

@@ -30,6 +30,8 @@
   },
   "devDependencies": {
     "@dip-ledger/config": "workspace:*",
+    "@dip-ledger/contracts": "workspace:*",
+    "@dip-ledger/domain": "workspace:*",
     "@types/node": "catalog:",
     "@types/pg": "^8.23.1",
     "better-auth": "^1.7.30",

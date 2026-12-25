@@ -23,6 +23,7 @@ import {
 } from '../../components/shift-panel';
 import { Card, DataTable, Loading, LoadError, Toast } from '../../components/ui';
 import { useOpenShift, useShiftParam } from '../../components/useShiftParam';
+import { useRefresh } from '../../components/useData';
 import { useToday } from '../../components/useToday';
 import { can, PAGES } from '../../lib/session';
 
@@ -59,7 +60,8 @@ export default function HomePage() {
 function Today({ title }: { title: string }) {
   const { me, stations, inbox, tradingDayStart, reloadWaiting, openNotifications, markSeen } =
     useOffice();
-  const { data, loadFailed, reload } = useToday(me, inbox);
+  const { data, loadFailed, reload, refresh } = useToday(me, inbox);
+  useRefresh(refresh);
   const { shiftId, close } = useShiftParam();
   const openShift = useOpenShift();
   const [pending, setPending] = useState<string | null>(null);

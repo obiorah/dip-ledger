@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   dayTotals,
+  formatTenthsPercent,
   isLateSync,
   LATE_SYNC_MS,
   litresSplit,
   meterGapMl,
   rungUp,
+  sharesInTenths,
   type ShiftFigures,
 } from './overview.js';
 
@@ -63,6 +65,34 @@ describe('RPT-01 a trading day across the stations', () => {
     });
   });
 
+  it('RPT-01 a shift carried from an earlier day adds nothing to today; only an open one counts as open', () => {
+    // Today: one closed shift, ₦10,000 of PMS, ₦100 short. From yesterday: one still open with ₦9,500 rung up,
+    // one reopened and waiting for its correction with ₦60,000 and a count ₦500 over.
+    const today = shift({
+      salesKobo: 10_000_00n,
+      varianceKobo: -100_00n,
+      fuels: [{ productId: 'pms', soldMilli: 10_526n, valueKobo: 10_000_00n }],
+    });
+    const totals = dayTotals([
+      today,
+      shift({
+        status: 'open',
+        carried: true,
+        salesKobo: 9_500_00n,
+        cardKobo: 9_500_00n,
+        fuels: [{ productId: 'pms', soldMilli: 10_000n, valueKobo: 9_500_00n }],
+      }),
+      shift({
+        status: 'reopened',
+        carried: true,
+        salesKobo: 60_000_00n,
+        varianceKobo: 500_00n,
+        fuels: [{ productId: 'ago', soldMilli: 50_000n, valueKobo: 60_000_00n }],
+      }),
+    ]);
+    expect(totals).toEqual({ ...dayTotals([today]), openShifts: 1 });
+  });
+
   it('RPT-01 a day with no shifts is all zero, not missing', () => {
     expect(dayTotals([])).toMatchObject({
       salesKobo: 0n,
@@ -78,6 +108,34 @@ describe('RPT-01 a trading day across the stations', () => {
     expect(isLateSync(new Date('2026-12-24T06:00:00Z'), now)).toBe(false);
     expect(isLateSync(new Date('2026-12-24T05:59:59Z'), now)).toBe(true);
     expect(isLateSync(null, now)).toBe(false);
+  });
+});
+
+describe('RPT-01 how customers paid', () => {
+  it('RPT-01 shares to one decimal always add up to 100.0%', () => {
+    // A third each: 333.33… tenths; the tenth left over goes to the first.
+    expect(sharesInTenths([1n, 1n, 1n])).toEqual([334, 333, 333]);
+    // ₦570,000 cash, ₦220,000 card, ₦110,000 transfer of ₦900,000: 633.3…, 244.4…, 122.2… tenths; the
+    // tenth left over goes to the largest remainder, card.
+    expect(sharesInTenths([570_000_00n, 220_000_00n, 110_000_00n])).toEqual([633, 245, 122]);
+    // 2/7, 2/7, 3/7: 285.71…, 285.71…, 428.57…: the largest remainders take the tenths left over.
+    expect(sharesInTenths([2n, 2n, 3n])).toEqual([286, 286, 428]);
+    for (const parts of [
+      [1n, 1n, 1n],
+      [7n, 13n, 29n],
+      [126_778_895_50n, 3n, 1n],
+      [0n, 0n, 5n],
+    ]) {
+      expect(sharesInTenths(parts).reduce((sum, share) => sum + share, 0)).toBe(1000);
+    }
+    expect(formatTenthsPercent(634)).toBe('63.4%');
+    expect(formatTenthsPercent(1000)).toBe('100.0%');
+    expect(formatTenthsPercent(0)).toBe('0.0%');
+  });
+
+  it('RPT-01 nothing to share is 0.0% each; a part below zero has no share', () => {
+    expect(sharesInTenths([0n, 0n, 0n])).toEqual([0, 0, 0]);
+    expect(sharesInTenths([-5n, 5n, 5n])).toEqual([0, 500, 500]);
   });
 });
 

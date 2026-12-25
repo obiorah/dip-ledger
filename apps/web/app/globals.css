@@ -1022,15 +1022,30 @@ fieldset {
   max-width: 100%;
 }
 
+/* The station list and the search field. */
+.filters .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
 
+.kpis .card {
+  container-type: inline-size;
+}
+
+/*
+ * RPT-01: 25 px, or smaller for a long figure so it fits the card whole; never cut off. --fit is its width in
+ * characters (home.tsx); a figures character is 0.6 em, with room for the ▼ mark's font.
+ */
 .big {
   font-family: var(--dl-font-figures);
-  font-size: 25px;
+  font-size: min(25px, calc(100cqi / (var(--fit, 1) * 0.62)));
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.03em;
@@ -1099,7 +1114,7 @@ fieldset {
 }
 
 .big-kobo {
-  font-size: 16px;
+  font-size: 0.64em;
 }
 
 .big.diff {
@@ -1147,10 +1162,6 @@ fieldset {
   height: 10px;
   margin-right: 6px;
   border-radius: 3px;
-}
-
-.pay-sub {
-  margin: 4px 0 16px;
 }
 
 .pay {
@@ -1233,7 +1244,7 @@ fieldset {
 
   .pay {
     grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
+    gap: 18px;
   }
 }
 
@@ -1312,6 +1323,17 @@ fieldset {
 .card > h2 + .muted {
   margin: 4px 0 0;
   font-size: inherit;
+}
+
+/* RPT-01: the line under How customers paid, with the mockup's 16 px before the methods. */
+.card > h2 + .pay-sub {
+  margin: 4px 0 16px;
+  font-size: 13px;
+}
+
+/* BR-SHF-08: the mockup's 14 px between the line under Limits and the two limits. */
+.limits-card > .card-head {
+  margin-bottom: 14px;
 }
 
 .settings-card {

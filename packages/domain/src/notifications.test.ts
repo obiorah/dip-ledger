@@ -67,6 +67,11 @@ describe('notifications', () => {
     expect(notificationText('approval_decided', { ...params, decision: 'reject' }).detail).toBe(
       'Musa Ibrahim’s shift is short by ₦6,850.25. Tunde Bakare wrote: Coins were missing',
     );
+    // RPT-01 Needs you: readings as the station reads them, with thousands and one decimal.
+    expect(
+      notificationText('meter_anomaly', { ...params, meter: '1012.50', previousMeter: '1000' })
+        .detail,
+    ).toBe('Pump 1 A opened at 1,012.5; its last reading was 1,000.0.');
   });
 
   it('NOT-02 DEV-09 a held record says it is one', () => {

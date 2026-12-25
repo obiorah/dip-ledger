@@ -17,6 +17,8 @@ export interface NotificationItem {
    * meter, in ml, above zero above it. null for any other notification.
    */
   meterGapMl: string | null;
+  /** The same notification's nozzle, as "Pump 1 A"; null for any other notification. */
+  meterNozzle: string | null;
   createdAt: string;
   readAt: string | null;
 }

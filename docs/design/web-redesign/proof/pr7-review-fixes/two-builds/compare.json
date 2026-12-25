@@ -1,0 +1,410 @@
+{
+  "owner/attention-1440": {
+    "main size": "1440x1245",
+    "branch size": "1440x1245",
+    "changed px": 273,
+    "changed outside the page-head clock": false
+  },
+  "owner/attention-390": {
+    "main size": "390x1905",
+    "branch size": "390x1905",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "owner/audit-1440": {
+    "main size": "1440x21616",
+    "branch size": "1440x21616",
+    "changed px": 642,
+    "changed outside the page-head clock": false
+  },
+  "owner/audit-390": {
+    "main size": "390x44169",
+    "branch size": "390x44169",
+    "changed px": 1554,
+    "changed outside the page-head clock": false
+  },
+  "owner/devices-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x900",
+    "changed px": 273,
+    "changed outside the page-head clock": false
+  },
+  "owner/devices-390": {
+    "main size": "390x1070",
+    "branch size": "390x1070",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "owner/home-1440": {
+    "main size": "1440x1432",
+    "branch size": "1440x1442",
+    "changed px": null,
+    "changed outside the page-head clock": true
+  },
+  "owner/home-390": {
+    "main size": "390x2500",
+    "branch size": "390x2589",
+    "changed px": null,
+    "changed outside the page-head clock": true
+  },
+  "owner/notifications-1440": {
+    "main size": "1440x2185",
+    "branch size": "1440x2185",
+    "changed px": 214,
+    "changed outside the page-head clock": false
+  },
+  "owner/notifications-390": {
+    "main size": "390x2925",
+    "branch size": "390x2925",
+    "changed px": 259,
+    "changed outside the page-head clock": false
+  },
+  "owner/prices--mart-prices-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x900",
+    "changed px": 273,
+    "changed outside the page-head clock": false
+  },
+  "owner/prices--mart-prices-390": {
+    "main size": "390x844",
+    "branch size": "390x844",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "owner/prices-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x900",
+    "changed px": 273,
+    "changed outside the page-head clock": false
+  },
+  "owner/prices-390": {
+    "main size": "390x1080",
+    "branch size": "390x1080",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "owner/products--open-1440": {
+    "main size": "1440x3635",
+    "branch size": "1440x3635",
+    "changed px": 273,
+    "changed outside the page-head clock": false
+  },
+  "owner/products--open-390": {
+    "main size": "390x5909",
+    "branch size": "390x5909",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "owner/products-1440": {
+    "main size": "1440x2444",
+    "branch size": "1440x2444",
+    "changed px": 273,
+    "changed outside the page-head clock": false
+  },
+  "owner/products-390": {
+    "main size": "390x4724",
+    "branch size": "390x4724",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "owner/settings-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x900",
+    "changed px": 0,
+    "changed outside the page-head clock": false
+  },
+  "owner/settings-390": {
+    "main size": "390x1698",
+    "branch size": "390x1698",
+    "changed px": 0,
+    "changed outside the page-head clock": false
+  },
+  "owner/shift-reports-1440": {
+    "main size": "1440x3028",
+    "branch size": "1440x3028",
+    "changed px": 167,
+    "changed outside the page-head clock": false
+  },
+  "owner/shift-reports-390": {
+    "main size": "390x4408",
+    "branch size": "390x4408",
+    "changed px": 235,
+    "changed outside the page-head clock": false
+  },
+  "owner/shifts-1440": {
+    "main size": "1440x992",
+    "branch size": "1440x1195",
+    "changed px": null,
+    "changed outside the page-head clock": true
+  },
+  "owner/shifts-390": {
+    "main size": "390x1490",
+    "branch size": "390x1806",
+    "changed px": null,
+    "changed outside the page-head clock": true
+  },
+  "owner/staff--manage-1440": {
+    "main size": "1440x1648",
+    "branch size": "1440x1648",
+    "changed px": 273,
+    "changed outside the page-head clock": false
+  },
+  "owner/staff--manage-390": {
+    "main size": "390x2093",
+    "branch size": "390x2093",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "owner/staff-1440": {
+    "main size": "1440x1164",
+    "branch size": "1440x1164",
+    "changed px": 273,
+    "changed outside the page-head clock": false
+  },
+  "owner/staff-390": {
+    "main size": "390x1480",
+    "branch size": "390x1480",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "owner/station--change-1440": {
+    "main size": "1440x2687",
+    "branch size": "1440x2687",
+    "changed px": 235,
+    "changed outside the page-head clock": false
+  },
+  "owner/station--change-390": {
+    "main size": "390x3385",
+    "branch size": "390x3385",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "owner/station-1440": {
+    "main size": "1440x1703",
+    "branch size": "1440x1703",
+    "changed px": 235,
+    "changed outside the page-head clock": false
+  },
+  "owner/station-390": {
+    "main size": "390x2364",
+    "branch size": "390x2364",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "owner/stations-1440": {
+    "main size": "1440x1057",
+    "branch size": "1440x1057",
+    "changed px": 167,
+    "changed outside the page-head clock": false
+  },
+  "owner/stations-390": {
+    "main size": "390x1167",
+    "branch size": "390x1167",
+    "changed px": 150,
+    "changed outside the page-head clock": false
+  },
+  "manager/attention-1440": {
+    "main size": "1440x1245",
+    "branch size": "1440x1245",
+    "changed px": 660,
+    "changed outside the page-head clock": true
+  },
+  "manager/attention-390": {
+    "main size": "390x1905",
+    "branch size": "390x1905",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/audit-1440": {
+    "main size": "1440x21527",
+    "branch size": "1440x21527",
+    "changed px": 804,
+    "changed outside the page-head clock": false
+  },
+  "manager/audit-390": {
+    "main size": "390x42817",
+    "branch size": "390x42817",
+    "changed px": 1602,
+    "changed outside the page-head clock": false
+  },
+  "manager/devices-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x900",
+    "changed px": 268,
+    "changed outside the page-head clock": false
+  },
+  "manager/devices-390": {
+    "main size": "390x1070",
+    "branch size": "390x1070",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/home-1440": {
+    "main size": "1440x1361",
+    "branch size": "1440x1372",
+    "changed px": null,
+    "changed outside the page-head clock": true
+  },
+  "manager/home-390": {
+    "main size": "390x2423",
+    "branch size": "390x2467",
+    "changed px": null,
+    "changed outside the page-head clock": true
+  },
+  "manager/notifications-1440": {
+    "main size": "1440x3990",
+    "branch size": "1440x3990",
+    "changed px": 1913,
+    "changed outside the page-head clock": true
+  },
+  "manager/notifications-390": {
+    "main size": "390x5450",
+    "branch size": "390x5450",
+    "changed px": 1870,
+    "changed outside the page-head clock": true
+  },
+  "manager/prices--mart-prices-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x900",
+    "changed px": 268,
+    "changed outside the page-head clock": false
+  },
+  "manager/prices--mart-prices-390": {
+    "main size": "390x844",
+    "branch size": "390x844",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/prices-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x900",
+    "changed px": 268,
+    "changed outside the page-head clock": false
+  },
+  "manager/prices-390": {
+    "main size": "390x844",
+    "branch size": "390x844",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/products--open-1440": {
+    "main size": "1440x3469",
+    "branch size": "1440x3469",
+    "changed px": 268,
+    "changed outside the page-head clock": false
+  },
+  "manager/products--open-390": {
+    "main size": "390x5743",
+    "branch size": "390x5743",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/products-1440": {
+    "main size": "1440x2444",
+    "branch size": "1440x2444",
+    "changed px": 268,
+    "changed outside the page-head clock": false
+  },
+  "manager/products-390": {
+    "main size": "390x4724",
+    "branch size": "390x4724",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/settings-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x900",
+    "changed px": 0,
+    "changed outside the page-head clock": false
+  },
+  "manager/settings-390": {
+    "main size": "390x1698",
+    "branch size": "390x1698",
+    "changed px": 0,
+    "changed outside the page-head clock": false
+  },
+  "manager/shift-reports-1440": {
+    "main size": "1440x2980",
+    "branch size": "1440x2980",
+    "changed px": 276,
+    "changed outside the page-head clock": false
+  },
+  "manager/shift-reports-390": {
+    "main size": "390x4286",
+    "branch size": "390x4286",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/shifts-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x1001",
+    "changed px": null,
+    "changed outside the page-head clock": true
+  },
+  "manager/shifts-390": {
+    "main size": "390x1187",
+    "branch size": "390x1489",
+    "changed px": null,
+    "changed outside the page-head clock": true
+  },
+  "manager/staff--manage-1440": {
+    "main size": "1440x1534",
+    "branch size": "1440x1534",
+    "changed px": 268,
+    "changed outside the page-head clock": false
+  },
+  "manager/staff--manage-390": {
+    "main size": "390x1926",
+    "branch size": "390x1926",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/staff-1440": {
+    "main size": "1440x1050",
+    "branch size": "1440x1050",
+    "changed px": 268,
+    "changed outside the page-head clock": false
+  },
+  "manager/staff-390": {
+    "main size": "390x1314",
+    "branch size": "390x1314",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/station--change-1440": {
+    "main size": "1440x994",
+    "branch size": "1440x994",
+    "changed px": 268,
+    "changed outside the page-head clock": false
+  },
+  "manager/station--change-390": {
+    "main size": "390x1722",
+    "branch size": "390x1722",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/station-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x900",
+    "changed px": 268,
+    "changed outside the page-head clock": false
+  },
+  "manager/station-390": {
+    "main size": "390x1496",
+    "branch size": "390x1496",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  },
+  "manager/stations-1440": {
+    "main size": "1440x900",
+    "branch size": "1440x900",
+    "changed px": 280,
+    "changed outside the page-head clock": false
+  },
+  "manager/stations-390": {
+    "main size": "390x844",
+    "branch size": "390x844",
+    "changed px": 277,
+    "changed outside the page-head clock": false
+  }
+}

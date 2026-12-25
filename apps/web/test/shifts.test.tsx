@@ -8,6 +8,7 @@ import {
   emptyText,
   explainText,
   limitsText,
+  minus,
   placeText,
   rowOfApproval,
   shiftRows,
@@ -80,12 +81,18 @@ const today = (more: Partial<ShiftRow>): ShiftRow => ({
   status: 'open',
   salesKobo: '4500000',
   cardAlertKobo: null,
+  cardAmounts: null,
   varianceKobo: null,
   tradingDay: TODAY,
   ...more,
 });
 
 describe('variance approvals', () => {
+  it('SHF-10 nothing taken off reads ₦0.00, never −₦0.00', () => {
+    expect(minus('0')).toBe('₦0.00');
+    expect(minus('475000')).toBe('−₦4,750.00');
+  });
+
   it('SHF-10 SHF-12 shows how the difference comes about and offers both decisions', () => {
     const page = html(waiting());
     expect(placeText(rowOfApproval(waiting()))).toBe('Ikeja, Pump 2');

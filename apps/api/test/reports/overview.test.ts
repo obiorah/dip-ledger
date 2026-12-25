@@ -24,6 +24,7 @@ let attendant: ApiClient;
 let nozzleA: string;
 let nozzleB: string;
 let pms: string;
+let tankId: string;
 
 const MINUTE = 60_000;
 const start = Date.now() - 60 * MINUTE;
@@ -44,7 +45,7 @@ beforeEach(async () => {
     await owner.get('/products'),
   );
   pms = products.find((product) => product.presetKey === 'PMS')!.id;
-  const tankId = await made(`/stations/${world.stationId}/tanks`, {
+  tankId = await made(`/stations/${world.stationId}/tanks`, {
     name: 'Tank 1',
     productId: pms,
     capacityMilli: '33000000',
@@ -64,7 +65,7 @@ beforeEach(async () => {
   await rows(
     `INSERT INTO prices (tenant_id, product_id, price_kobo, effective_at, set_by)
      VALUES ($1, $2, 95000, $3, $4)`,
-    [world.tenantId, pms, new Date(start - 86_400_000), world.owner.userId],
+    [world.tenantId, pms, new Date(start - 3 * 86_400_000), world.owner.userId],
   );
 });
 
@@ -280,18 +281,148 @@ describe('RPT-01 the day across the stations', () => {
     let day = await read<Overview>(await overview(owner, tradingDay));
     expect(day.stations[0]!.cardAlertKobo).toBe('-60000');
     expect(day.stations[0]!.cardAlertKobo).toBe((await report()).card.differenceKobo);
+    // Both sides of the same check: terminal ₦8,900, recorded card sales ₦9,500.
+    expect(day.stations[0]!.cardAmounts).toEqual({
+      terminalKobo: '890000',
+      recordedKobo: '950000',
+    });
     expect(day.shifts[0]!.cardAlertKobo).toBeNull();
+    expect(day.shifts[0]!.cardAmounts).toBeNull();
     // The shift's own POS 1 total says ₦10,100: ₦600 above its card sales, an alert on the shift.
     await enter('1010000', shiftId);
     day = await read<Overview>(await overview(owner, tradingDay));
     expect(day.shifts[0]!.cardAlertKobo).toBe('60000');
     expect(day.shifts[0]!.cardAlertKobo).toBe((await report()).shifts[0]!.card.differenceKobo);
+    expect(day.shifts[0]!.cardAmounts).toEqual({ terminalKobo: '1010000', recordedKobo: '950000' });
     expect(day.stations[0]!.cardAlertKobo).toBe('-60000');
     // ₦500 below is no alert.
     await enter('900000', null);
     day = await read<Overview>(await overview(owner, tradingDay));
     expect(day.stations[0]!.cardAlertKobo).toBeNull();
+    expect(day.stations[0]!.cardAmounts).toBeNull();
     expect(day.shifts[0]!.cardAlertKobo).toBe('60000');
+  });
+
+  it('RPT-01 today lists a shift still open from an earlier day and one reopened there, with their day; their sales stay in that day', async () => {
+    // Two more pumps, so each shift holds nozzles of its own.
+    await made(`/stations/${world.stationId}/pumps`, {
+      name: 'Pump 2',
+      nozzles: [{ name: 'A', tankId, startingMeter: '500' }],
+    });
+    await made(`/stations/${world.stationId}/pumps`, {
+      name: 'Pump 3',
+      nozzles: [{ name: 'A', tankId, startingMeter: '300' }],
+    });
+    const station = await read<{ pumps: { name: string; nozzles: { id: string }[] }[] }>(
+      await owner.get(`/stations/${world.stationId}`),
+    );
+    const nozzleOf = (pump: string) => station.pumps.find((p) => p.name === pump)!.nozzles[0]!.id;
+    const [two, three] = [nozzleOf('Pump 2'), nozzleOf('Pump 3')];
+    const openOn = (minute: number, nozzle: string, meter: string) =>
+      put('shifts', minute, {
+        attendant_id: world.attendant.userId,
+        mode: 'per_transaction',
+        nozzles: JSON.stringify([
+          { nozzle_id: nozzle, opening_meter: meter, previous_meter: meter },
+        ]),
+      });
+    const close = (minute: number, shiftId: string, nozzles: [string, string][], cash: string) =>
+      put('shift_closings', minute, {
+        shift_id: shiftId,
+        nozzles: JSON.stringify(
+          nozzles.map(([nozzle_id, closing_meter]) => ({ nozzle_id, closing_meter })),
+        ),
+        declared_cash_kobo: cash,
+        expected_cash_kobo: cash,
+      });
+    const cashSale = (minute: number, shiftId: string, nozzle: string) =>
+      put('fuel_sales', minute, {
+        shift_id: shiftId,
+        nozzle_id: nozzle,
+        entered_as: 'litres',
+        quantity_milli: '10000',
+        unit_price_kobo: '95000',
+        amount_kobo: '950000',
+        method: 'cash',
+      });
+
+    // More than a day ago: Pump 1 sold 10 L for ₦9,500, closed with no difference, then reopened.
+    const reopened = await open(-1700, 'per_transaction', ['1000.50', '2000']);
+    await close(
+      -1650,
+      reopened,
+      [
+        [nozzleA, '1010.50'],
+        [nozzleB, '2000'],
+      ],
+      '950000',
+    );
+    expect(
+      (await owner.post(`/shifts/${reopened}/reopen`, { reason: 'Meter A misread' })).status,
+    ).toBe(204);
+    // Opened on Pump 2 then and still open, with ₦9,500 rung up.
+    const carried = await openOn(-1500, two, '500');
+    await cashSale(-1490, carried, two);
+    // Today: Pump 3 sold 20 L for ₦19,000 and closed with no difference.
+    const todays = await openOn(55, three, '300');
+    await close(58, todays, [[three, '320']], '1900000');
+
+    const today = tradingDayOf(new Date(), '06:00');
+    const earlier = await dayOf(carried);
+    expect(await dayOf(reopened)).not.toBe(today);
+    expect(earlier).not.toBe(today);
+    expect(await dayOf(todays)).toBe(today);
+
+    const reportOf = async (tradingDay: string) =>
+      read<ShiftDay>(
+        await owner.get(`/shifts/reports?stationId=${world.stationId}&tradingDay=${tradingDay}`),
+      );
+    const salesOf = (report: ShiftDay) =>
+      report.shifts
+        .flatMap((shift) => shift.nozzles)
+        .reduce((sum, nozzle) => sum + BigInt(nozzle.valueKobo), 0n);
+
+    const day = await read<Overview>(await overview(owner));
+    expect(day.tradingDay).toBe(today);
+    expect(day.shifts).toEqual([
+      expect.objectContaining({
+        shiftId: reopened,
+        tradingDay: await dayOf(reopened),
+        status: 'reopened',
+        pumps: ['Pump 1'],
+        salesKobo: '950000',
+      }),
+      expect.objectContaining({
+        shiftId: carried,
+        tradingDay: earlier,
+        status: 'open',
+        pumps: ['Pump 2'],
+        salesKobo: '950000',
+      }),
+      expect.objectContaining({ shiftId: todays, tradingDay: today, status: 'closed' }),
+    ]);
+    // Only today's shift is in today's figures, which equal today's shift report; the one carried open is
+    // open now, the reopened one is not.
+    const todayReport = await reportOf(today);
+    expect(salesOf(todayReport)).toBe(1_900_000n);
+    expect(day.totals).toMatchObject({
+      salesKobo: salesOf(todayReport).toString(),
+      fuels: [{ productId: pms, soldMilli: '20000', valueKobo: '1900000' }],
+      cashDifferenceKobo: '0',
+      countedShifts: 1,
+      waitingShifts: 0,
+      openShifts: 1,
+      reportAtClose: 0,
+      paid: { cashKobo: '1900000', cardKobo: '0', transferKobo: '0' },
+    });
+    expect(day.stations[0]!.totals).toEqual(day.totals);
+
+    // Their own day still has them, by its report.
+    const back = await read<Overview>(await overview(owner, earlier));
+    expect(back.shifts.map((shift) => shift.shiftId)).toContain(carried);
+    if ((await dayOf(reopened)) === earlier) {
+      expect(back.totals.salesKobo).toBe((salesOf(await reportOf(earlier)) + 950_000n).toString());
+    }
   });
 
   it("RPT-01 without a day it is today's trading day, by the business's day start", async () => {
