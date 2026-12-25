@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { RECORDING_MODES } from './shifts.js';
+import type { MeterMismatchReason, RECORDING_MODES, ShiftReport } from './shifts.js';
 
 // RPT-01, RPT-14 (web redesign part A, README section 10): a trading day across the caller's stations, for
 // Home and Shifts. Amounts are strings of kobo, quantities thousandths of the product's unit.
@@ -70,4 +70,49 @@ export interface Overview {
   totals: OverviewTotals;
   /** Oldest first. */
   shifts: OverviewShift[];
+}
+
+/**
+ * RPT-01, the shift panel (README section 7): one shift with the figures the panel shows. A counted shift
+ * brings its shift report, so the panel, the report and the PDF agree to the kobo.
+ */
+export interface OverviewShiftDetail {
+  shift: OverviewShift & { tradingDay: string };
+  /** A shift that has closed (waiting, closed or reopened), as Shift reports shows it. */
+  report: ShiftReport | null;
+  /** A shift still open: its meters at opening and what it has rung up so far. */
+  open: OpenShiftFigures | null;
+  /** BR-SHF-03, SHF-14: nozzles opened at another reading than their last closing meter. */
+  mismatches: MeterMismatch[];
+}
+
+/** Kobo and thousandths of the product's unit. Meters as read: "1040.50". */
+export interface OpenShiftFigures {
+  nozzles: {
+    nozzleId: string;
+    label: string;
+    productName: string;
+    unit: string;
+    openingMeter: string;
+    /** Rung up on this nozzle so far; null for a shift recorded as totals, which has no sales until it closes. */
+    soldMilli: string | null;
+    valueKobo: string | null;
+    /** The price in force now, or null when the product has none. */
+    priceKobo: string | null;
+  }[];
+  /** null for a shift recorded as totals. */
+  salesKobo: string | null;
+  cardKobo: string | null;
+  transferKobo: string | null;
+  cashExpectedKobo: string | null;
+}
+
+export interface MeterMismatch {
+  nozzleId: string;
+  label: string;
+  /** The nozzle's last closing meter, and the reading the shift opened at. */
+  previousMeter: string;
+  openingMeter: string;
+  reason: MeterMismatchReason | null;
+  note: string | null;
 }

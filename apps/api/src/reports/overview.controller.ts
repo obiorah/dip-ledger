@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { overviewQuery } from '@dip-ledger/contracts';
 import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
@@ -14,5 +14,13 @@ export class OverviewController {
   @RequireEntitlement('forecourt.shifts')
   day(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
     return this.overview.day(auth, parse(overviewQuery, query).tradingDay);
+  }
+
+  /** The shift panel (README section 7). */
+  @Get('shifts/:shiftId')
+  @RequirePermission('reports.station.view')
+  @RequireEntitlement('forecourt.shifts')
+  shift(@TenantCaller() auth: TenantAuth, @Param('shiftId', ParseUUIDPipe) shiftId: string) {
+    return this.overview.shift(auth, shiftId);
   }
 }

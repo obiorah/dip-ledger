@@ -1,0 +1,179 @@
+--- 1440
+Shifts
+
+Thursday 24 December 2026, 2:28 am
+
+Notifications
+11
+All 3
+Waiting 3
+Open 0
+Closed 0
+All stations
+Ikeja
+Lekki
+Shifts on Thursday 24 December
+Shifts
+Attendant	Pump	Time	Sales value	Cash difference	Status
+Musa Ibrahim	Ikeja, Pump 3	19 Dec, 5:10 pm to 8:10 pm	₦589,000.00	▼ Short ₦4,500.00	Waiting for manager
+Musa Ibrahim	Ikeja, Pump 2	20 Dec, 8:42 am to 8:43 am	₦38,400.00	▼ Short ₦2,400.00	Waiting for manager
+Musa Ibrahim	Ikeja, Pump 1	19 Dec, 2:04 pm to 2:54 am	₦86,850.25	▼ Short ₦6,850.25	
+↩
+Sent back for recount
+
+A difference up to ₦1,000 closes by itself. Above that and up to ₦10,000 the station manager approves it. Above ₦10,000 the owner does.
+
+Limits
+
+Shifts that are already closed keep the limits they were closed with.
+
+A shift closes by itself up to (₦)
+A station manager approves up to (₦)
+Save limits
+--- panel 1
+Musa Ibrahim
+
+Ikeja, Pump 3, 19 Dec, 5:10 pm to 8:10 pm
+
+▼ Short ₦4,500.00
+
+The station manager can approve this. You can too.
+
+Waiting for manager
+Meters
+Pump 3 A, PMS (petrol)
+1,000.0 to 1,620.0
+620.0 L
+at ₦950.00
+Money
+Sales by the meters
+₦589,000.00
+Less card sales
+−₦200,000.00
+Less transfer sales
+−₦100,000.00
+Cash expected
+₦289,000.00
+Cash counted
+₦284,500.00
+Difference
+−₦4,500.00
+Counts and decisions
+Count 1, 19 Dec, 8:10 pm by Tunde Bakare: ₦284,500.00 counted. Short ₦4,500.00.
+Waiting for a decision.
+Comment (needed for both choices)
+Approve difference
+Send back for recount
+Open the full shift report
+--- panel 2
+Musa Ibrahim
+
+Ikeja, Pump 2, 20 Dec, 8:42 am to 8:43 am
+
+▼ Short ₦2,400.00
+
+The station manager can approve this. You can too.
+
+Waiting for manager
+Meters
+Pump 2 A, PMS (petrol)
+1,052.5 to 1,092.5
+40.0 L
+at ₦960.00
+Money
+Sales by the meters
+₦38,400.00
+Less card sales
+−₦0.00
+Less transfer sales
+−₦0.00
+Cash expected
+₦38,400.00
+Cash counted
+₦36,000.00
+Difference
+−₦2,400.00
+Counts and decisions
+Count 1, 20 Dec, 8:43 am by Musa Ibrahim: ₦36,000.00 counted. Short ₦2,400.00.
+Waiting for a decision.
+Comment (needed for both choices)
+Approve difference
+Send back for recount
+Open the full shift report
+--- panel 3
+Musa Ibrahim
+
+Ikeja, Pump 1, 19 Dec, 2:04 pm to 2:54 am
+
+▼ Short ₦6,850.25
+
+Sent back by Tunde Bakare: Count the 500 naira notes again
+
+↩
+Sent back for recount
+Meters
+Pump 1 A, PMS (petrol)
+1,000.0 to 1,100.0
+90.0 L
+at ₦950.00, ₦975.50, ₦990.00, ₦985.00 and ₦995.00, split estimated
+
+Late price-change reading. A meter was entered more than 30 minutes after the price changed, so the sales at each price are an estimate.
+
+Pump tests, left out of the sales
+10.0 L
+Money
+Sales by the meters
+₦86,850.25
+Less card sales
+−₦20,000.00
+Less transfer sales
+−₦10,000.00
+Cash expected
+₦56,850.25
+Cash counted
+₦50,000.00
+Difference
+−₦6,850.25
+Counts and decisions
+Count 1, 20 Dec, 2:54 am by Musa Ibrahim: ₦50,000.00 counted. Short ₦6,850.25.
+Sent back by Tunde Bakare, 20 Dec, 8:37 am: Count the 500 naira notes again
+Open the full shift report
+--- 390
+Shifts
+
+Thursday 24 December 2026, 2:28 am
+
+All 3
+Waiting 3
+Open 0
+Closed 0
+All stations
+Ikeja
+Lekki
+Shifts on Thursday 24 December
+Musa Ibrahim
+₦589,000.00
+Ikeja, Pump 3, 19 Dec, 5:10 pm to 8:10 pm
+Waiting for manager
+▼ Short ₦4,500.00
+Musa Ibrahim
+₦38,400.00
+Ikeja, Pump 2, 20 Dec, 8:42 am to 8:43 am
+Waiting for manager
+▼ Short ₦2,400.00
+Musa Ibrahim
+₦86,850.25
+Ikeja, Pump 1, 19 Dec, 2:04 pm to 2:54 am
+↩
+Sent back for recount
+▼ Short ₦6,850.25
+
+A difference up to ₦1,000 closes by itself. Above that and up to ₦10,000 the station manager approves it. Above ₦10,000 the owner does.
+
+Limits
+
+Shifts that are already closed keep the limits they were closed with.
+
+A shift closes by itself up to (₦)
+A station manager approves up to (₦)
+Save limits

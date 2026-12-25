@@ -179,7 +179,7 @@ function Report({
 }) {
   const name = shift.attendantName ?? 'this shift';
   return (
-    <section className="panel report">
+    <section className="panel report" id={`shift-${shift.shiftId}`}>
       {printHeader}
       <h2>{shift.attendantName ?? 'Unknown'}</h2>
       <p className="muted">

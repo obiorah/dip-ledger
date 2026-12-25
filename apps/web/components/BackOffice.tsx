@@ -7,12 +7,14 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { NotificationInbox } from '@dip-ledger/contracts';
 import { ApiError, type Me, type Station } from '../lib/api';
 import { forgetPush, thisBrowser, type PushState } from '../lib/push';
-import { can, scopeText, tenantStep } from '../lib/session';
+import { barredPage, can, scopeText, tenantStep } from '../lib/session';
 import { api } from './api-client';
 import { BusinessChooser } from './BusinessChooser';
 import { Icon } from './Icon';
 import { NotificationsButton } from './NotificationsButton';
+import { PageHead } from './PageHead';
 import { Sheet } from './Sheet';
+import { NoAccess } from './ui';
 import { SideMenu } from './SideMenu';
 import { useInbox } from './useInbox';
 import { usePush } from './usePush';
@@ -152,6 +154,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
   }
 
   const { me, stations, tradingDayStart } = state;
+  const barred = barredPage(me, pathname);
   const names = new Map(stations.map((station) => [station.id, station.name]));
   const office: Office = {
     me,
@@ -217,7 +220,17 @@ export function BackOffice({ children }: { children: ReactNode }) {
           </nav>
         </Sheet>
         <main className="main">
-          <div className="wrap">{children}</div>
+          <div className="wrap">
+            {/* W150: a page opened by its address without its permission. The API refuses its data anyway. */}
+            {barred ? (
+              <>
+                <PageHead title={barred.label} />
+                <NoAccess />
+              </>
+            ) : (
+              children
+            )}
+          </div>
         </main>
       </div>
     </OfficeContext.Provider>

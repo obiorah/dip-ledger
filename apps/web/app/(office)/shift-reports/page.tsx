@@ -14,6 +14,8 @@ import {
 import { errorText, Outcome, useData } from '../../../components/useData';
 import { ApiError, type Station } from '../../../lib/api';
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 /** SHF-13, SHF-15, SHF-17: a station's shift reports for one trading day, and its card terminals' totals. */
 export default function ShiftReportsPage() {
   const [stations, setStations] = useState<Station[] | null>(null);
@@ -23,9 +25,15 @@ export default function ShiftReportsPage() {
   useEffect(() => {
     Promise.all([api.stations(), api.settings()]).then(
       ([list, settings]) => {
+        // W040: a link from Shifts or Home opens at its station and day (?station=, ?day=, #shift-<id>).
+        const asked = new URLSearchParams(window.location.search);
+        const stationAsked = list.find((each) => each.id === asked.get('station'));
+        const dayAsked = asked.get('day') ?? '';
         setStations(list);
-        setStationId(list[0]?.id ?? '');
-        setTradingDay(tradingDayOf(new Date(), settings.tradingDayStart));
+        setStationId(stationAsked?.id ?? list[0]?.id ?? '');
+        setTradingDay(
+          DAY.test(dayAsked) ? dayAsked : tradingDayOf(new Date(), settings.tradingDayStart),
+        );
       },
       (error: unknown) => setProblem(errorText(error)),
     );
@@ -83,6 +91,12 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
   );
   const { data, act, message } = useData(load);
   const { me } = useOffice();
+  const loaded = data !== null;
+  // W040: once the day has loaded, the shift the link names comes into view.
+  useEffect(() => {
+    if (!loaded || !window.location.hash.startsWith('#shift-')) return;
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+  }, [loaded]);
   const business = me.businesses.find((each) => each.id === me.activeTenantId);
   return (
     <>
