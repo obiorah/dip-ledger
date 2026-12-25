@@ -6,13 +6,17 @@ import { tradingDayOf } from '@dip-ledger/domain';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import {
+  askedReport,
   correctionInput,
   DayReport,
   PrintHeader,
+  reportAddress,
   terminalKobo,
 } from '../../../components/shift-reports';
 import { errorText, Outcome, useData } from '../../../components/useData';
 import { ApiError, type Station } from '../../../lib/api';
+import { formatDay } from '../../../lib/time';
+import { Card, ErrorNote, Loading } from '../../../components/ui';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -26,49 +30,77 @@ export default function ShiftReportsPage() {
     Promise.all([api.stations(), api.settings()]).then(
       ([list, settings]) => {
         // W040: a link from Shifts or Home opens at its station and day (?station=, ?day=, #shift-<id>).
-        const asked = new URLSearchParams(window.location.search);
-        const stationAsked = list.find((each) => each.id === asked.get('station'));
-        const dayAsked = asked.get('day') ?? '';
-        setStations(list);
-        setStationId(stationAsked?.id ?? list[0]?.id ?? '');
-        setTradingDay(
-          DAY.test(dayAsked) ? dayAsked : tradingDayOf(new Date(), settings.tradingDayStart),
+        const asked = askedReport(
+          window.location.search,
+          list.map((each) => each.id),
+          tradingDayOf(new Date(), settings.tradingDayStart),
         );
+        setStations(list);
+        setStationId(asked.stationId);
+        setTradingDay(asked.tradingDay);
       },
       (error: unknown) => setProblem(errorText(error)),
     );
   }, []);
   const station = stations?.find((each) => each.id === stationId);
+  // W040: the address follows the station and day picked, so a reload or a shared link opens the same report.
+  useEffect(() => {
+    if (!stationId || !DAY.test(tradingDay)) return;
+    window.history.replaceState(
+      window.history.state,
+      '',
+      reportAddress(window.location.href, stationId, tradingDay),
+    );
+  }, [stationId, tradingDay]);
   return (
     <>
-      <PageHead title="Shift reports" />
-      {problem ? <p className="error">{problem}</p> : null}
+      <PageHead
+        title="Shift reports"
+        actions={
+          stations ? (
+            <button type="button" className="btn alt" onClick={() => window.print()}>
+              Print or save as PDF
+            </button>
+          ) : null
+        }
+      />
+      {problem ? (
+        <ErrorNote>
+          <p>{problem}</p>
+        </ErrorNote>
+      ) : null}
       {stations ? (
-        <div className="filters no-print">
-          <label>
-            Station
-            <select value={stationId} onChange={(event) => setStationId(event.target.value)}>
-              {stations.map((each) => (
-                <option key={each.id} value={each.id}>
-                  {each.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Trading day
-            <input
-              type="date"
-              value={tradingDay}
-              onChange={(event) => setTradingDay(event.target.value)}
-            />
-          </label>
-          <button type="button" onClick={() => window.print()}>
-            Print or save as PDF
-          </button>
+        <div className="head filters no-print">
+          <div className="actions">
+            <label className="filter-field">
+              <span>Station</span>
+              <select
+                className="field"
+                value={stationId}
+                onChange={(event) => setStationId(event.target.value)}
+              >
+                {stations.map((each) => (
+                  <option key={each.id} value={each.id}>
+                    {each.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="filter-field">
+              <span>Trading day</span>
+              <input
+                className="field"
+                type="date"
+                value={tradingDay}
+                onChange={(event) => setTradingDay(event.target.value)}
+              />
+            </label>
+          </div>
         </div>
       ) : problem ? null : (
-        <p>Loading…</p>
+        <Card>
+          <Loading lines={4} label="Loading the stations" />
+        </Card>
       )}
       {station && tradingDay ? (
         // A new station or day starts afresh, so a report never shows under another day's name.
@@ -100,15 +132,11 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
   const business = me.businesses.find((each) => each.id === me.activeTenantId);
   return (
     <>
-      <p className="no-print">
-        <strong>
-          {station.name}, {tradingDay}
-        </strong>
-      </p>
       <Outcome message={message} />
       {data ? (
         <DayReport
           day={data}
+          dayName={`${station.name}, ${DAY.test(tradingDay) ? formatDay(tradingDay) : tradingDay}`}
           printHeader={
             <PrintHeader
               businessName={business?.name ?? ''}
@@ -140,7 +168,9 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
           }}
         />
       ) : message ? null : (
-        <p>Loading…</p>
+        <Card>
+          <Loading lines={6} label="Loading the shift reports" />
+        </Card>
       )}
     </>
   );

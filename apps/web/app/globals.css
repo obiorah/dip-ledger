@@ -773,6 +773,132 @@ fieldset {
   border-top: 1px solid var(--dl-line-soft);
 }
 
+/* The page's own buttons beside Notifications in the page head (Shift reports: Print or save as PDF). */
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A filter with its label above it (Shift reports: Station, Trading day). */
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* SHF-13, SHF-15, SHF-17: Shift reports. The day's card, then one card for each shift. */
+.report-day,
+.report {
+  margin-bottom: 16px;
+}
+
+.report h3,
+.report-day h3 {
+  margin: 20px 0 6px;
+  font-size: 16px;
+}
+
+.report .desk,
+.report .mob {
+  margin-bottom: 4px;
+}
+
+.lines {
+  margin: 4px 0 8px;
+}
+
+.lines .line > .r {
+  text-align: right;
+}
+
+.warn-box {
+  margin: 0 0 12px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--dl-amber-tint);
+}
+
+.report-none {
+  margin: 12px 0 0;
+}
+
+.error-text {
+  color: var(--danger);
+}
+
+.counts {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.counts li + li {
+  margin-top: 6px;
+}
+
+.report-form {
+  margin-top: 12px;
+}
+
+.report-form p {
+  margin: 6px 0 0;
+}
+
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.form-row .grow {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+/* README section 8: a long form is one column at most 640 px wide; a nozzle's two meters share a line. */
+.correct-form {
+  max-width: 640px;
+}
+
+.form-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.form-field .field {
+  color: var(--dl-ink);
+}
+
+.version {
+  margin-top: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--dl-line-soft);
+  border-radius: 10px;
+}
+
+.version summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.version[open] summary {
+  margin-bottom: 8px;
+}
+
 /* NOT-01, the Notifications page (mockup: Inbox card, 860 px; a row is the title, New, the text and its buttons). */
 .inbox-card {
   max-width: 860px;
@@ -1733,7 +1859,7 @@ html:has(dialog[open]) {
 
   /* One shift to a page: a report after the station's card terminals or another report starts a new one, so a long
      first report never leaves a sliver on a page of its own. */
-  .panel + .report {
+  .report-day ~ .report {
     break-before: page;
   }
 }
