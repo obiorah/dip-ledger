@@ -884,6 +884,23 @@ export const ROUTES: Record<string, RouteEntry> = {
     },
   },
 
+  'GET /overview': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      // RPT-01, RPT-14: the day of B's waiting shift, asked by A's owner (every station of A) and manager.
+      await pendingShiftOfB(env);
+      const failures: string[] = [];
+      const today = new Date().toISOString().slice(0, 10);
+      for (const caller of [env.ownerA, env.managerA]) {
+        const what = 'GET /overview';
+        const response = await caller.get(`/overview?tradingDay=${today}`);
+        if (response.status !== 200) failures.push(`${what}: expected 200, got ${response.status}`);
+        failures.push(...leaks(await response.text(), env.b).map((leak) => `${what}: ${leak}`));
+      }
+      return failures;
+    },
+  },
+
   'POST /shifts/terminal-totals': {
     access: 'tenant',
     crossTenant: async (env) => {
