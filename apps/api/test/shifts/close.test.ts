@@ -514,6 +514,14 @@ describe('approving a variance', () => {
     ).toMatchObject({ status: 'applied' });
   });
 
+  it('SHF-12 RPT-01 the owner may also decide a shortage within the manager’s limit', async () => {
+    // Product owner, 25 Dec 2026: the owner's Needs you also lists the shortages a station manager may approve.
+    const { shiftId } = await short();
+    expect(await waiting(owner)).toMatchObject([
+      { shiftId, band: 'manager', canDecide: true, waitingFor: 'decision' },
+    ]);
+  });
+
   it('SHF-12 a manager approves in the back office, with a comment, and the shift closes', async () => {
     const { shiftId, declarationId } = await short();
     expect(await waiting(managerWeb)).toMatchObject([
