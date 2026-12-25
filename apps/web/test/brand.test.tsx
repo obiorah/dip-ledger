@@ -97,8 +97,10 @@ it('NFR-16 sets money, litres and meter readings in Plex Mono with tabular figur
   for (const page of ['shift-panel', 'shift-reports', 'prices', 'stations']) {
     const source = read('components', `${page}.tsx`);
     expect(source).not.toMatch(/<td>\{(naira|amount|quantity|formatQuantity|formatNaira)\(/);
-    expect(source).toContain('className="num"');
+    // A page on the shared table marks its figure columns, and DataTable gives their cells the num class.
+    expect(source).toMatch(/className="num"|figure: true/);
   }
+  expect(read('components', 'ui.tsx')).toContain("column.figure ? 'r num' : undefined");
 });
 
 it('NFR-16 gives a variance its status colour beside its words', async () => {

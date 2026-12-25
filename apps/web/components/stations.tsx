@@ -3,36 +3,38 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { lowLevelText, quantity, type Pump, type StationDetails, type Tank } from '../lib/setup';
 import { formatLagos } from '../lib/time';
+import { Chip, DataTable, type Column } from './ui';
+
+/** Active is the usual state, so it is plain words; Archived is a chip. */
+function Status({ archived }: { archived: boolean }) {
+  return archived ? <Chip tone="plain">Archived</Chip> : <>Active</>;
+}
+
+const stationColumns: Column<StationDetails>[] = [
+  {
+    label: 'Station',
+    title: true,
+    cell: (station) => <Link href={`/stations/${station.id}`}>{station.name}</Link>,
+  },
+  { label: 'Code', cell: (station) => station.code },
+  { label: 'Address', cell: (station) => station.address ?? 'Not filled in' },
+  {
+    label: 'LGA, state',
+    cell: (station) => [station.lga, station.state].filter(Boolean).join(', '),
+  },
+  { label: 'NMDPRA licence', cell: (station) => station.nmdpraLicenceNo ?? '' },
+  { label: 'Status', cell: (station) => <Status archived={station.archived} /> },
+];
 
 export function StationTable({ stations }: { stations: StationDetails[] }) {
-  if (stations.length === 0) return <p>No stations yet.</p>;
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Code</th>
-          <th>Station</th>
-          <th>Address</th>
-          <th>LGA, state</th>
-          <th>NMDPRA licence</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {stations.map((station) => (
-          <tr key={station.id}>
-            <td>{station.code}</td>
-            <td>
-              <Link href={`/stations/${station.id}`}>{station.name}</Link>
-            </td>
-            <td>{station.address ?? 'Not filled in'}</td>
-            <td>{[station.lga, station.state].filter(Boolean).join(', ')}</td>
-            <td>{station.nmdpraLicenceNo ?? ''}</td>
-            <td>{station.archived ? 'Archived' : 'Active'}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      columns={stationColumns}
+      rows={stations}
+      rowKey={(station) => station.id}
+      caption="Stations"
+      empty="No stations yet. Each station you add appears here."
+    />
   );
 }
 
@@ -45,48 +47,48 @@ export function TankTable({
   selectedId: string | null;
   onSelect: ((id: string) => void) | null;
 }) {
-  if (tanks.length === 0) return <p>No tanks yet.</p>;
+  const columns: Column<Tank>[] = [
+    { label: 'Tank', title: true, cell: (tank) => tank.name },
+    { label: 'Product', cell: (tank) => tank.productName },
+    { label: 'Capacity', figure: true, cell: (tank) => quantity(tank.capacityMilli, tank.unit) },
+    { label: 'Low-level alert', cell: (tank) => lowLevelText(tank) },
+    { label: 'Dead stock', figure: true, cell: (tank) => quantity(tank.deadStockMilli, tank.unit) },
+    {
+      label: 'Dip chart',
+      cell: (tank) =>
+        tank.calibration.length > 0 ? `${tank.calibration.length} rows` : 'No chart yet',
+    },
+    { label: 'Status', cell: (tank) => <Status archived={tank.archived} /> },
+  ];
+  if (onSelect)
+    columns.push({
+      label: 'Change a tank',
+      action: true,
+      cell: (tank) => (
+        <button
+          type="button"
+          className="btn alt"
+          aria-label={`Change ${tank.name}`}
+          aria-expanded={tank.id === selectedId}
+          onClick={() => onSelect(tank.id)}
+        >
+          Change
+        </button>
+      ),
+    });
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Tank</th>
-          <th>Product</th>
-          <th className="num">Capacity</th>
-          <th>Low-level alert</th>
-          <th className="num">Dead stock</th>
-          <th>Dip chart</th>
-          <th>Status</th>
-          {onSelect ? <th /> : null}
-        </tr>
-      </thead>
-      <tbody>
-        {tanks.map((tank) => (
-          <tr key={tank.id} className={tank.id === selectedId ? 'selected' : undefined}>
-            <td>{tank.name}</td>
-            <td>{tank.productName}</td>
-            <td className="num">{quantity(tank.capacityMilli, tank.unit)}</td>
-            <td>{lowLevelText(tank)}</td>
-            <td className="num">{quantity(tank.deadStockMilli, tank.unit)}</td>
-            <td>
-              {tank.calibration.length > 0 ? `${tank.calibration.length} rows` : 'No chart yet'}
-            </td>
-            <td>{tank.archived ? 'Archived' : 'Active'}</td>
-            {onSelect ? (
-              <td>
-                <button type="button" className="link" onClick={() => onSelect(tank.id)}>
-                  Change
-                </button>
-              </td>
-            ) : null}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      columns={columns}
+      rows={tanks}
+      rowKey={(tank) => tank.id}
+      caption="Tanks"
+      selected={(tank) => tank.id === selectedId}
+      empty="No tanks yet. Each tank you add appears here."
+    />
   );
 }
 
-/** One row per nozzle, the pump's own cells on its first. `actions` is what the person may do. */
+/** One row per pump, each nozzle a line in the nozzle columns. `actions` is what the person may do. */
 export function PumpTable({
   pumps,
   tanks,
@@ -98,61 +100,71 @@ export function PumpTable({
   selectedId: string | null;
   actions?: (pump: Pump) => ReactNode;
 }) {
-  if (pumps.length === 0) return <p>No pumps yet.</p>;
   const tank = (id: string) => tanks.find((one) => one.id === id);
+  const lines = (pump: Pump, line: (nozzle: Pump['nozzles'][number]) => ReactNode) =>
+    pump.nozzles.length === 0 ? (
+      <span className="muted">No nozzles</span>
+    ) : (
+      <span className="cell-lines">
+        {pump.nozzles.map((nozzle) => (
+          <span key={nozzle.id}>{line(nozzle)}</span>
+        ))}
+      </span>
+    );
+  const columns: Column<Pump>[] = [
+    { label: 'Pump', title: true, cell: (pump) => pump.name },
+    {
+      label: 'Status',
+      cell: (pump) =>
+        pump.outOfServiceAt && !pump.archived ? (
+          <span className="error-text">{pumpStatus(pump)}</span>
+        ) : pump.archived ? (
+          <Chip tone="plain">Archived</Chip>
+        ) : (
+          pumpStatus(pump)
+        ),
+    },
+    {
+      label: 'Nozzle',
+      cell: (pump) =>
+        lines(pump, (nozzle) => (
+          <>
+            {nozzle.name}
+            {nozzle.archived ? <span className="muted"> (archived)</span> : null}
+          </>
+        )),
+    },
+    {
+      label: 'Draws from',
+      cell: (pump) =>
+        lines(pump, (nozzle) => (
+          <>
+            {tank(nozzle.tankId)?.name ?? '?'}{' '}
+            <span className="muted">{tank(nozzle.tankId)?.productName}</span>
+          </>
+        )),
+    },
+    {
+      label: 'Starting meter',
+      figure: true,
+      cell: (pump) => lines(pump, (nozzle) => nozzle.startingMeter),
+    },
+    {
+      label: 'Meter now',
+      figure: true,
+      cell: (pump) => lines(pump, (nozzle) => nozzle.meterReading),
+    },
+  ];
+  if (actions) columns.push({ label: 'Change a pump', action: true, cell: actions });
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Pump</th>
-          <th>Status</th>
-          <th>Nozzle</th>
-          <th>Draws from</th>
-          <th className="num">Starting meter</th>
-          <th className="num">Meter now</th>
-          {actions ? <th /> : null}
-        </tr>
-      </thead>
-      {pumps.map((pump) => {
-        const rows = pump.nozzles.length || 1;
-        return (
-          <tbody key={pump.id}>
-            {(pump.nozzles.length > 0 ? pump.nozzles : [null]).map((nozzle, i) => (
-              <tr
-                key={nozzle?.id ?? pump.id}
-                className={pump.id === selectedId ? 'selected' : undefined}
-              >
-                {i === 0 ? (
-                  <>
-                    <td rowSpan={rows}>{pump.name}</td>
-                    <td rowSpan={rows} className={pump.outOfServiceAt ? 'error' : undefined}>
-                      {pumpStatus(pump)}
-                    </td>
-                  </>
-                ) : null}
-                {nozzle ? (
-                  <>
-                    <td>
-                      {nozzle.name}
-                      {nozzle.archived ? ' (archived)' : ''}
-                    </td>
-                    <td>
-                      {tank(nozzle.tankId)?.name ?? '?'}{' '}
-                      <span className="muted">{tank(nozzle.tankId)?.productName}</span>
-                    </td>
-                    <td className="num">{nozzle.startingMeter}</td>
-                    <td className="num">{nozzle.meterReading}</td>
-                  </>
-                ) : (
-                  <td colSpan={4}>No nozzles</td>
-                )}
-                {actions && i === 0 ? <td rowSpan={rows}>{actions(pump)}</td> : null}
-              </tr>
-            ))}
-          </tbody>
-        );
-      })}
-    </table>
+    <DataTable
+      columns={columns}
+      rows={pumps}
+      rowKey={(pump) => pump.id}
+      caption="Pumps and nozzles"
+      selected={(pump) => pump.id === selectedId}
+      empty="No pumps yet. Each pump you add appears here, with its nozzles."
+    />
   );
 }
 
