@@ -1,6 +1,6 @@
 import localFont from 'next/font/local';
 
-// NFR-16, NFR-25: the brand faces (docs/brand/tokens.json `font`), from files in this repo (app/fonts,
+// NFR-25: the brand faces (docs/brand/tokens.json `font`), from files in this repo (app/fonts,
 // see its README). next/font's Google loader fetched them at build and dev time: when that fetch
 // failed, `next dev` quietly served Arial-based fallback faces (the 21 Dec screenshots) and
 // `next build` stopped. Local files need no network, and are still served from this app only.

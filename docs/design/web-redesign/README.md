@@ -68,12 +68,12 @@ Every colour comes from `--dl-*` (NFR-25). The mockup already uses the token nam
 `docs/brand/tokens.json`, `packages/ui/src/tokens.ts` and both `tokens.css` files, and to the existing
 equality and contrast tests:
 
-| New token          | Value     | Used for                                 | Contrast                   |
-| ------------------ | --------- | ---------------------------------------- | -------------------------- |
-| `--dl-ink-tint`    | `#E6EAF4` | "Open" chip                              | ink on it 13.7             |
-| `--dl-over-tint`   | `#FBE6E3` | Late sync mark                           | status-over on it 5.5      |
-| `--dl-line-soft`   | `#EBE8DF` | Row lines, switch background, bar tracks | decoration only            |
-| `--dl-line-strong` | `#8D8A7D` | Borders of buttons and fields            | 3.5 on white, 3.2 on paper |
+| New token          | Value     | Used for                                 | Contrast                    |
+| ------------------ | --------- | ---------------------------------------- | --------------------------- |
+| `--dl-ink-tint`    | `#E6EAF4` | "Open" chip                              | ink on it 13.7              |
+| `--dl-over-tint`   | `#FBE6E3` | Late sync mark                           | status-over on it 5.5       |
+| `--dl-line-soft`   | `#EBE8DF` | Row lines, switch background, bar tracks | decoration only             |
+| `--dl-line-strong` | `#8D8A7D` | Borders of buttons and fields            | 3.5 on white, 3.15 on paper |
 
 Shade behind panels: `color-mix(in srgb, var(--dl-ink) 50%, transparent)`.
 

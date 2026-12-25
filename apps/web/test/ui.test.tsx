@@ -55,11 +55,11 @@ describe('shared table', () => {
     expect(html).toContain('<div class="desk"><table class="t">');
     expect(html).toContain('<th scope="col" class="r">Sales</th>');
     expect(html).toContain('<td class="r num">₦95,000.00</td>');
-    expect(html).toContain('<ul class="mob rows" aria-label="Shifts">');
+    expect(html).toContain('<ul class="mob stack-rows" aria-label="Shifts">');
     // Each stacked row: the title line, then every other column with its label. None is left out.
-    const rows = html.split('<li class="row">').slice(1);
+    const rows = html.split('<li class="stack-row">').slice(1);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toContain('<div class="row-title">Musa Bello</div>');
+    expect(rows[0]).toContain('<div class="stack-row-title">Musa Bello</div>');
     expect(rows[0]).toContain('<dt class="muted">Pump</dt><dd>Pump 1</dd>');
     expect(rows[0]).toContain('<dt class="muted">Sales</dt><dd class="num">₦95,000.00</dd>');
   });
@@ -67,7 +67,9 @@ describe('shared table', () => {
   it('NFR-18 stacks a totals row too, under an ink rule', () => {
     const html = table({ footer: ['Total', '', '₦135,500.00'] });
     expect(html).toContain('<tfoot><tr><td>Total</td><td></td><td class="r num">₦135,500.00</td>');
-    expect(html).toContain('<li class="row row-sum"><div class="row-title">Total</div><dl>');
+    expect(html).toContain(
+      '<li class="stack-row stack-row-sum"><div class="stack-row-title">Total</div><dl>',
+    );
     expect(html).not.toContain('<dt class="muted">Attendant</dt><dd>Total</dd>');
     expect(html).toContain('<dt class="muted">Sales</dt><dd class="num">₦135,500.00</dd>');
   });
@@ -85,6 +87,45 @@ describe('shared table', () => {
     for (const hidden of ['.page-head', '.toast', '.note-error', '.btn', 'dialog', '.side']) {
       expect(print.slice(0, print.indexOf('display: none'))).toContain(hidden);
     }
+  });
+
+  it('SHF-15 NFR-18 an entry form is never printed, even one laid out as a row (form.row)', () => {
+    const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+    const print = css.slice(css.indexOf('@media print'));
+    const start = print.indexOf('  form {');
+    expect(start).toBeGreaterThan(0);
+    const hide = print.slice(start, print.indexOf('}', start));
+    // A class (`.row { display: flex }`) outranks `form`; only !important keeps the form off paper.
+    expect(hide).toContain('display: none !important;');
+  });
+
+  it('SHF-15 each printed shift starts a page of its own, on white paper to the foot of the page', () => {
+    const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+    const print = css.slice(css.indexOf('@media print'));
+    // The first report too, after the station's card terminals: a long one cannot leave a near-blank page.
+    expect(print).toMatch(/\.panel \+ \.report \{\s*break-before: page;/);
+    expect(print).toMatch(/:root,\s*body \{\s*background: var\(--dl-surface\);/);
+  });
+
+  it('NFR-18 the stacked row has class names of its own, apart from the old form row (.row)', () => {
+    const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+    const rules = [...css.matchAll(/(^|\})\s*([^{}@]+)\{/g)].map((m) => m[2]!.trim());
+    const withRow = rules.filter((selector) => /(^|[\s,>+~])\.rows?(?![\w-])/.test(selector));
+    // The only rule for `.row` is the old one: a form laid out in a line, next to `.filters`.
+    expect(withRow).toEqual(['.row,\n.filters']);
+    const html = renderToStaticMarkup(
+      <DataTable
+        columns={[{ label: 'Name', cell: (r: { n: string }) => r.n, title: true }]}
+        rows={[{ n: 'Musa' }]}
+        rowKey={(r) => r.n}
+        empty="None."
+        footer={['Total']}
+      />,
+    );
+    const tokens = [...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1]!.split(' '));
+    expect(tokens).toContain('stack-row');
+    expect(tokens).not.toContain('row');
+    expect(tokens).not.toContain('rows');
   });
 });
 

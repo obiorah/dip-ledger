@@ -332,7 +332,7 @@ fieldset {
 }
 
 /*
- * NFR-16, NFR-18: the shell of the web redesign (docs/design/web-redesign, sections 5 and 6). Values are
+ * NFR-25, NFR-18: the shell of the web redesign (docs/design/web-redesign, sections 5 and 6). Values are
  * the mockup's; measurements.json has them per part. From 1131 px the menu is a fixed side column; at
  * 1130 px and below it is a drawer opened from the top bar.
  */
@@ -820,13 +820,13 @@ fieldset {
 }
 
 /* NFR-18: a table row stacked on a phone, every column a line. */
-.rows {
+.stack-rows {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.row {
+.stack-row {
   display: block;
   width: 100%;
   padding: 13px 0;
@@ -837,19 +837,19 @@ fieldset {
   text-align: left;
 }
 
-.rows > .row:first-child {
+.stack-rows > .stack-row:first-child {
   border-top: 0;
 }
 
-.row-title {
+.stack-row-title {
   font-weight: 600;
 }
 
-.row dl {
+.stack-row dl {
   margin: 4px 0 0;
 }
 
-.row-line {
+.stack-row-line {
   display: flex;
   justify-content: space-between;
   gap: 10px;
@@ -857,12 +857,12 @@ fieldset {
   font-size: 14px;
 }
 
-.row-line dd {
+.stack-row-line dd {
   margin: 0;
   text-align: right;
 }
 
-.row-sum {
+.stack-row-sum {
   border-top: 1px solid var(--dl-ink);
   font-weight: 600;
 }
@@ -1239,6 +1239,8 @@ html:has(dialog[open]) {
 
 /* SHF-15: a shift report on paper or as a PDF: one shift to a page, without what only works on screen. */
 @media print {
+  /* The page itself too: the root's paper tint otherwise fills the foot of the last page. */
+  :root,
   body {
     background: var(--dl-surface);
   }
@@ -1254,7 +1256,8 @@ html:has(dialog[open]) {
   .seg,
   .btn,
   form {
-    display: none;
+    /* README section 8: these never reach paper, whatever layout class they also carry (`form.row`). */
+    display: none !important;
   }
 
   /* NFR-18: tables print as tables, whatever the paper width. */
@@ -1318,7 +1321,9 @@ html:has(dialog[open]) {
     padding: 0;
   }
 
-  .report + .report {
+  /* One shift to a page: a report after the station's card terminals or another report starts a new one, so a long
+     first report never leaves a sliver on a page of its own. */
+  .panel + .report {
     break-before: page;
   }
 }
