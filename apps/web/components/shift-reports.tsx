@@ -11,8 +11,8 @@ import type {
   ShiftReport,
   ShiftVersion,
 } from '@dip-ledger/contracts';
-import { formatNaira, formatQuantity, parseNaira } from '@dip-ledger/domain';
-import { naira } from '../lib/setup';
+import { formatMeter, formatNaira, formatVolume, parseNaira } from '@dip-ledger/domain';
+import { naira, unitLabel } from '../lib/setup';
 import { formatLagos } from '../lib/time';
 import { varianceText } from './shifts';
 import { Card, Chip, DataTable, type ChipTone, type Column } from './ui';
@@ -311,7 +311,7 @@ const PRICE_CORRECTED: readonly Column<PriceCorrectedSale>[] = [
   {
     label: 'Quantity',
     figure: true,
-    cell: (sale) => formatQuantity(BigInt(sale.quantityMilli)),
+    cell: (sale) => formatVolume(BigInt(sale.quantityMilli)),
   },
   { label: 'Charged price', figure: true, cell: (sale) => naira(sale.chargedPriceKobo) },
   { label: 'Price in force', figure: true, cell: (sale) => naira(sale.priceInForceKobo) },
@@ -344,7 +344,7 @@ function PriceCorrected({ sales }: { sales: PriceCorrectedSale[] }) {
 
 function meterColumns(): readonly Column<ShiftReportNozzle>[] {
   const amount = (nozzle: ShiftReportNozzle, milli: string) =>
-    `${formatQuantity(BigInt(milli))} ${nozzle.unit === 'litre' ? 'l' : nozzle.unit}`;
+    `${formatVolume(BigInt(milli))} ${unitLabel(nozzle.unit)}`;
   return [
     {
       label: 'Nozzle',
@@ -356,8 +356,9 @@ function meterColumns(): readonly Column<ShiftReportNozzle>[] {
         </>
       ),
     },
-    { label: 'Opening', figure: true, cell: (nozzle) => nozzle.openingMeter },
-    { label: 'Closing', figure: true, cell: (nozzle) => nozzle.closingMeter },
+    // README section 11: "1,412.5"; only the way it is written changes, a reading's other decimals stay.
+    { label: 'Opening', figure: true, cell: (nozzle) => formatMeter(nozzle.openingMeter) },
+    { label: 'Closing', figure: true, cell: (nozzle) => formatMeter(nozzle.closingMeter) },
     { label: 'Pump tests', figure: true, cell: (nozzle) => amount(nozzle, nozzle.testedMilli) },
     { label: 'Sold', figure: true, cell: (nozzle) => amount(nozzle, nozzle.soldMilli) },
     {

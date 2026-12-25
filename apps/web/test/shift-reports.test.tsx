@@ -148,16 +148,31 @@ describe('shift reports', () => {
     expect(html()).not.toContain('Price corrected');
   });
 
+  it('SHF-15 writes meters and litres the README way; a reading with more decimals keeps them', () => {
+    const page = html();
+    expect(page).not.toMatch(/\d l\b/);
+    expect(page).not.toContain('1000.00');
+    const nozzle = report().nozzles[0]!;
+    const finer = html({
+      shifts: [
+        report({ nozzles: [{ ...nozzle, openingMeter: '1412.55', closingMeter: '1532.55' }] }),
+      ],
+    });
+    expect(finer).toContain('1,412.55');
+    expect(finer).toContain('1,532.55');
+  });
+
   it('SHF-15 shows meters, pump tests, litres, prices, payments, cash, variance and approvals', () => {
     const page = html();
     for (const text of [
       'Pump 1 A',
-      '1000.00',
-      '1120.00',
-      '20 l',
-      '100 l',
-      '60 l at ₦950.00 (estimate)',
-      '40 l at ₦960.00',
+      // README section 11: meters as "1,000.0" and litres as "100.0 L", on screen and on paper.
+      '<td class="r num">1,000.0</td>',
+      '<td class="r num">1,120.0</td>',
+      '20.0 L',
+      '100.0 L',
+      '60.0 L at ₦950.00 (estimate)',
+      '40.0 L at ₦960.00',
       '₦95,400.00',
       '₦4,750.00',
       '₦90,650.00',

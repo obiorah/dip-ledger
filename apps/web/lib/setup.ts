@@ -246,6 +246,10 @@ export function quantity(milli: string, unit?: string): string {
   return unit ? `${formatQuantity(BigInt(milli))} ${unit}` : formatQuantity(BigInt(milli));
 }
 
+/** README section 11: a fuel's unit after a quantity, "400.0 L", "12.5 kg". */
+const UNIT: Record<string, string> = { litre: 'L', kg: 'kg', scm: 'scm' };
+export const unitLabel = (unit: string): string => UNIT[unit] ?? unit;
+
 export function naira(kobo: string): string {
   return `₦${formatNaira(BigInt(kobo))}`;
 }
