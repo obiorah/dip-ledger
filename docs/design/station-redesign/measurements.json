@@ -1,0 +1,542 @@
+{
+  "attendant home": [
+    {
+      "label": "screen body",
+      "size": "390x805",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "16px 16px 24px",
+      "gap": "16px"
+    },
+    {
+      "label": "greeting",
+      "size": "250x29",
+      "font": "700 24px/28.8px Plus Jakarta Sans",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "lock button",
+      "size": "48x48",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "12px",
+      "padding": "0px"
+    },
+    {
+      "label": "sync bar",
+      "size": "358x60",
+      "font": "400 15px/21.75px Inter",
+      "colour": "#0f1e3d",
+      "background": "#eef7f3",
+      "border": "none",
+      "radius": "12px",
+      "padding": "8px 14px",
+      "gap": "10px"
+    },
+    {
+      "label": "section heading",
+      "size": "358x23",
+      "font": "700 18px/22.5px Plus Jakarta Sans",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "card",
+      "size": "358x276",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "14px",
+      "padding": "16px",
+      "gap": "12px"
+    },
+    {
+      "label": "note",
+      "size": "250x22",
+      "font": "400 15px/21.75px Inter",
+      "colour": "#4a5468",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "large figure",
+      "size": "187x31",
+      "font": "600 24px/31.2px IBM Plex Mono",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "main button",
+      "size": "324x56",
+      "font": "600 18px/26.1px Inter",
+      "colour": "#0f1e3d",
+      "background": "#f5a300",
+      "border": "2px solid #f5a300",
+      "radius": "12px",
+      "padding": "8px 16px",
+      "gap": "10px"
+    },
+    {
+      "label": "second button",
+      "size": "156x52",
+      "font": "600 17px/24.65px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "2px solid #0f1e3d",
+      "radius": "12px",
+      "padding": "8px 16px",
+      "gap": "10px"
+    },
+    {
+      "label": "price card",
+      "size": "173x106",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "14px",
+      "padding": "14px",
+      "gap": "4px"
+    },
+    {
+      "label": "tile",
+      "size": "173x93",
+      "font": "600 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "14px",
+      "padding": "14px",
+      "gap": "12px"
+    },
+    {
+      "label": "bottom bar",
+      "size": "390x79",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "0px",
+      "padding": "6px 6px 8px"
+    },
+    {
+      "label": "bottom bar item",
+      "size": "95x64",
+      "font": "600 14px/20.3px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "4px 0px",
+      "gap": "2px"
+    },
+    {
+      "label": "icon pill, current",
+      "size": "60x32",
+      "font": "600 14px/20.3px Inter",
+      "colour": "#ffffff",
+      "background": "#0f1e3d",
+      "border": "none",
+      "radius": "16px",
+      "padding": "0px"
+    },
+    {
+      "label": "count badge",
+      "size": "20x20",
+      "font": "600 12px/20px Inter",
+      "colour": "#0f1e3d",
+      "background": "#f5a300",
+      "border": "none",
+      "radius": "12px",
+      "padding": "0px 5px"
+    }
+  ],
+  "manager home": [
+    {
+      "label": "needs-you card",
+      "size": "358x167",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#fff4e0",
+      "border": "1px solid #f5a300",
+      "radius": "14px",
+      "padding": "16px",
+      "gap": "12px"
+    },
+    {
+      "label": "needs-you row",
+      "size": "358x104",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#fff4e0",
+      "border": "1px solid #f5a300",
+      "radius": "14px",
+      "padding": "16px",
+      "gap": "12px"
+    },
+    {
+      "label": "count",
+      "size": "24x24",
+      "font": "600 14px/24px Inter",
+      "colour": "#0f1e3d",
+      "background": "#f5a300",
+      "border": "none",
+      "radius": "12px",
+      "padding": "0px 7px"
+    },
+    {
+      "label": "figure",
+      "size": "143x25",
+      "font": "600 19px/24.7px IBM Plex Mono",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "difference",
+      "size": "143x23",
+      "font": "600 16px/23.2px Inter",
+      "colour": "#9a5b00",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "shift card",
+      "size": "358x121",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "14px",
+      "padding": "16px",
+      "gap": "12px"
+    },
+    {
+      "label": "chip, open",
+      "size": "73x28",
+      "font": "600 14px/20.3px Inter",
+      "colour": "#0f1e3d",
+      "background": "#e6eaf4",
+      "border": "none",
+      "radius": "8px",
+      "padding": "4px 10px",
+      "gap": "6px"
+    },
+    {
+      "label": "money",
+      "size": "125x23",
+      "font": "500 16px/23.2px IBM Plex Mono",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    }
+  ],
+  "record a sale": [
+    {
+      "label": "back button",
+      "size": "48x48",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "12px",
+      "padding": "0px"
+    },
+    {
+      "label": "choice, picked",
+      "size": "173x67",
+      "font": "600 17px/24.65px Inter",
+      "colour": "#ffffff",
+      "background": "#0f1e3d",
+      "border": "2px solid #0f1e3d",
+      "radius": "12px",
+      "padding": "8px",
+      "gap": "2px"
+    },
+    {
+      "label": "choice",
+      "size": "173x67",
+      "font": "600 17px/24.65px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "2px solid #8d8a7d",
+      "radius": "12px",
+      "padding": "8px",
+      "gap": "2px"
+    },
+    {
+      "label": "switch",
+      "size": "190x56",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ebe8df",
+      "border": "none",
+      "radius": "12px",
+      "padding": "4px",
+      "gap": "3px"
+    },
+    {
+      "label": "switch button, on",
+      "size": "90x48",
+      "font": "600 15px/21.75px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "none",
+      "radius": "9px",
+      "padding": "0px 6px"
+    },
+    {
+      "label": "amount field",
+      "size": "358x68",
+      "font": "600 30px/43.5px IBM Plex Mono",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #4a5468",
+      "radius": "12px",
+      "padding": "0px 14px"
+    },
+    {
+      "label": "fixed footer",
+      "size": "390x85",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #dcd9cf",
+      "radius": "0px",
+      "padding": "12px 16px 16px",
+      "gap": "10px"
+    },
+    {
+      "label": "main button",
+      "size": "358x56",
+      "font": "600 18px/26.1px Inter",
+      "colour": "#0f1e3d",
+      "background": "#f5a300",
+      "border": "2px solid #f5a300",
+      "radius": "12px",
+      "padding": "8px 16px",
+      "gap": "10px"
+    }
+  ],
+  "review": [
+    {
+      "label": "difference",
+      "size": "225x30",
+      "font": "600 24px/30px Inter",
+      "colour": "#9a5b00",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "chip, waiting",
+      "size": "122x28",
+      "font": "600 14px/20.3px Inter",
+      "colour": "#8a5200",
+      "background": "#fff4e0",
+      "border": "none",
+      "radius": "8px",
+      "padding": "4px 10px",
+      "gap": "6px"
+    },
+    {
+      "label": "line",
+      "size": "358x89",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "1px solid #ebe8df",
+      "radius": "0px",
+      "padding": "9px 0px",
+      "gap": "12px"
+    },
+    {
+      "label": "total line",
+      "size": "358x43",
+      "font": "600 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "2px solid #0f1e3d",
+      "radius": "0px",
+      "padding": "9px 0px",
+      "gap": "12px"
+    },
+    {
+      "label": "comment field",
+      "size": "358x56",
+      "font": "400 18px/26.1px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #4a5468",
+      "radius": "12px",
+      "padding": "0px 14px"
+    },
+    {
+      "label": "button, disabled",
+      "size": "174x56",
+      "font": "600 18px/26.1px Inter",
+      "colour": "#4a5468",
+      "background": "#dcd9cf",
+      "border": "2px solid #dcd9cf",
+      "radius": "12px",
+      "padding": "8px 16px",
+      "gap": "10px"
+    }
+  ],
+  "sales": [
+    {
+      "label": "hour heading",
+      "size": "358x39",
+      "font": "600 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "10px 0px 6px"
+    },
+    {
+      "label": "sale row",
+      "size": "358x63",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "1px solid #ebe8df",
+      "radius": "0px",
+      "padding": "8px 0px",
+      "gap": "12px"
+    },
+    {
+      "label": "amount",
+      "size": "86x20",
+      "font": "500 16px/23.2px IBM Plex Mono",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    },
+    {
+      "label": "void button, disabled",
+      "size": "324x52",
+      "font": "600 17px/24.65px Inter",
+      "colour": "#4a5468",
+      "background": "#dcd9cf",
+      "border": "2px solid #dcd9cf",
+      "radius": "12px",
+      "padding": "8px 16px",
+      "gap": "10px"
+    }
+  ],
+  "pick a day": [
+    {
+      "label": "sheet",
+      "size": "390x458",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "none",
+      "radius": "20px",
+      "padding": "12px 10px 20px",
+      "gap": "12px"
+    },
+    {
+      "label": "weekday",
+      "size": "53x28",
+      "font": "500 14px/20.3px Inter",
+      "colour": "#4a5468",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "4px 0px"
+    },
+    {
+      "label": "day",
+      "size": "53x48",
+      "font": "500 17px/24.65px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "12px",
+      "padding": "0px"
+    },
+    {
+      "label": "day, picked",
+      "size": "53x48",
+      "font": "600 17px/24.65px Inter",
+      "colour": "#ffffff",
+      "background": "#0f1e3d",
+      "border": "none",
+      "radius": "12px",
+      "padding": "0px"
+    }
+  ],
+  "close shift": [
+    {
+      "label": "step bar",
+      "size": "115x6",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "#0f1e3d",
+      "border": "none",
+      "radius": "3px",
+      "padding": "0px"
+    },
+    {
+      "label": "field label",
+      "size": "358x97",
+      "font": "600 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "none",
+      "radius": "0px",
+      "padding": "0px"
+    }
+  ],
+  "locked": [
+    {
+      "label": "key",
+      "size": "113x64",
+      "font": "600 26px/normal Inter",
+      "colour": "#0f1e3d",
+      "background": "#ffffff",
+      "border": "1px solid #8d8a7d",
+      "radius": "14px",
+      "padding": "1px 6px"
+    },
+    {
+      "label": "PIN dot",
+      "size": "18x18",
+      "font": "400 16px/23.2px Inter",
+      "colour": "#0f1e3d",
+      "background": "none",
+      "border": "2px solid #0f1e3d",
+      "radius": "50%",
+      "padding": "0px"
+    }
+  ]
+}
