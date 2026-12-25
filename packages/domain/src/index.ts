@@ -15,3 +15,4 @@ export * from './setup-rules.js';
 export * from './catalogue-import.js';
 export * from './shifts.js';
 export * from './notifications.js';
+export * from './overview.js';
