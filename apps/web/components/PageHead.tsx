@@ -27,7 +27,7 @@ function useNow(): Date {
  * line, as on Settings), and the Notifications button. It shows at once, before the page's data loads.
  */
 export function PageHead({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
-  const { inbox, tradingDayStart } = useOffice();
+  const { inbox, tradingDayStart, openNotifications } = useOffice();
   const now = useNow();
   return (
     <div className="head page-head no-print">
@@ -35,7 +35,7 @@ export function PageHead({ title, sub }: { title: ReactNode; sub?: ReactNode }) 
         <h1>{title}</h1>
         <p className="muted">{sub ?? nowText(now, tradingDayStart)}</p>
       </div>
-      <NotificationsButton unread={inbox?.unread ?? 0} />
+      <NotificationsButton unread={inbox?.unread ?? 0} onOpen={openNotifications} />
     </div>
   );
 }

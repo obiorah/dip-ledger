@@ -241,6 +241,59 @@ describe('RPT-01 the day across the stations', () => {
     ]);
   });
 
+  it('RPT-01 BR-SHF-09 a card difference above ₦500 is on the station and the shift, as Shift reports has it', async () => {
+    // ₦9,500 by card; nothing alerts before a terminal total is entered.
+    const shiftId = await open(0, 'per_transaction', ['1000.50', '2000']);
+    await sale(1, shiftId, 'card');
+    await put('shift_closings', 20, {
+      shift_id: shiftId,
+      nozzles: JSON.stringify([
+        { nozzle_id: nozzleA, closing_meter: '1010.50' },
+        { nozzle_id: nozzleB, closing_meter: '2000' },
+      ]),
+      declared_cash_kobo: '0',
+      expected_cash_kobo: '0',
+    });
+    const tradingDay = await dayOf(shiftId);
+    const before = await read<Overview>(await overview(owner, tradingDay));
+    expect(before.stations[0]!.cardAlertKobo).toBeNull();
+    expect(before.shifts[0]!.cardAlertKobo).toBeNull();
+    const enter = async (totalKobo: string, forShift: string | null) =>
+      expect(
+        (
+          await managerWeb.post('/shifts/terminal-totals', {
+            stationId: world.stationId,
+            shiftId: forShift,
+            tradingDay,
+            label: 'POS 1',
+            totalKobo,
+          })
+        ).status,
+      ).toBe(204);
+    // The day's POS 1 says ₦8,900: ₦600 below the card sales, an alert on the station. The shift has no
+    // total of its own, so the day's checks it.
+    await enter('890000', null);
+    const report = async () =>
+      read<ShiftDay>(
+        await owner.get(`/shifts/reports?stationId=${world.stationId}&tradingDay=${tradingDay}`),
+      );
+    let day = await read<Overview>(await overview(owner, tradingDay));
+    expect(day.stations[0]!.cardAlertKobo).toBe('-60000');
+    expect(day.stations[0]!.cardAlertKobo).toBe((await report()).card.differenceKobo);
+    expect(day.shifts[0]!.cardAlertKobo).toBeNull();
+    // The shift's own POS 1 total says ₦10,100: ₦600 above its card sales, an alert on the shift.
+    await enter('1010000', shiftId);
+    day = await read<Overview>(await overview(owner, tradingDay));
+    expect(day.shifts[0]!.cardAlertKobo).toBe('60000');
+    expect(day.shifts[0]!.cardAlertKobo).toBe((await report()).shifts[0]!.card.differenceKobo);
+    expect(day.stations[0]!.cardAlertKobo).toBe('-60000');
+    // ₦500 below is no alert.
+    await enter('900000', null);
+    day = await read<Overview>(await overview(owner, tradingDay));
+    expect(day.stations[0]!.cardAlertKobo).toBeNull();
+    expect(day.shifts[0]!.cardAlertKobo).toBe('60000');
+  });
+
   it("RPT-01 without a day it is today's trading day, by the business's day start", async () => {
     const day = await read<Overview>(await overview(owner));
     expect(day.tradingDay).toBe(tradingDayOf(new Date(), '06:00'));

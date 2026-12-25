@@ -3,7 +3,7 @@
 // SHF-10 to SHF-12, RPT-01 (web redesign part A, README section 7): a shift's row on Shifts and Home, and
 // the panel over the right edge with its meters, money, counts and the decision.
 import Link from 'next/link';
-import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type {
   MeterMismatch,
   Overview,
@@ -28,6 +28,7 @@ import {
   Panel,
   differenceOf,
   type ChipTone,
+  type Column,
 } from './ui';
 import { errorText, useData } from './useData';
 
@@ -49,6 +50,7 @@ export function rowOfApproval(approval: ShiftApproval): ShiftRow {
     status: 'pending_approval',
     salesKobo: last?.expectedSalesKobo ?? null,
     varianceKobo: last?.varianceKobo ?? null,
+    cardAlertKobo: null,
     tradingDay: approval.tradingDay,
     approval,
   };
@@ -147,10 +149,11 @@ export function ShiftPhoneRow({
   row: ShiftRow;
   owner: boolean;
   today: string;
-  onOpen: (row: ShiftRow) => void;
+  /** null: the row goes to the shift's report instead (someone who reads reports but does not decide). */
+  onOpen: ((row: ShiftRow) => void) | null;
 }) {
-  return (
-    <button type="button" className="tap-row" onClick={() => onOpen(row)}>
+  const lines = (
+    <>
       <span className="tap-row-line">
         <b>{row.attendantName ?? 'Unknown'}</b>
         <SalesValue row={row} />
@@ -162,7 +165,16 @@ export function ShiftPhoneRow({
         <StateChip state={shiftState(row, owner)} />
         <Difference varianceKobo={row.varianceKobo} />
       </span>
+    </>
+  );
+  return onOpen ? (
+    <button type="button" className="tap-row" onClick={() => onOpen(row)}>
+      {lines}
     </button>
+  ) : (
+    <Link className="tap-row" href={reportHref(row)}>
+      {lines}
+    </Link>
   );
 }
 
@@ -347,7 +359,7 @@ function OpenMoney({ open }: { open: NonNullable<OverviewShiftDetail['open']> })
   );
 }
 
-function clockOrDate(at: string, tradingDay: string, today: string): string {
+export function clockOrDate(at: string, tradingDay: string, today: string): string {
   const time = formatClock(new Date(at));
   return tradingDay === today ? time : `${shortDate.format(new Date(at))}, ${time}`;
 }
@@ -510,6 +522,7 @@ export function ShiftDetails({
   today,
   mayReport,
   error,
+  seen,
   onDecide,
 }: {
   row: ShiftRow;
@@ -519,6 +532,8 @@ export function ShiftDetails({
   today: string;
   mayReport: boolean;
   error?: ReactNode;
+  /** "Mark as seen" under the mismatches, while the person has not seen them. */
+  seen?: ReactNode;
   onDecide: (
     declarationId: string,
     decision: VarianceDecisionInput['decision'],
@@ -558,6 +573,7 @@ export function ShiftDetails({
       {detail?.mismatches.map((mismatch) => (
         <MismatchNote key={mismatch.nozzleId} mismatch={mismatch} name={firstName} />
       ))}
+      {seen}
       {detail ? (
         <div>
           <h3>Meters</h3>
@@ -598,10 +614,7 @@ export function ShiftDetails({
         />
       ) : null}
       {counted && mayReport ? (
-        <Link
-          className="btn alt"
-          href={`/shift-reports?station=${row.stationId}&day=${row.tradingDay}#shift-${row.shiftId}`}
-        >
+        <Link className="btn alt" href={reportHref(row)}>
           Open the full shift report
         </Link>
       ) : null}
@@ -614,38 +627,53 @@ export function ShiftDetails({
  * hands the message to the page (which shows it once the panel is gone); one that fails stays inside.
  */
 export function ShiftPanel({
+  shiftId,
   row,
   owner,
   tier2Kobo,
   today,
   mayReport,
+  unseen = [],
+  onSeen,
   onClose,
   onDecided,
 }: {
-  row: ShiftRow | null;
+  /** The shift in the address (`?shift=`), or null while the panel is closed. */
+  shiftId: string | null;
+  /** Its row, when the page lists it; otherwise the panel builds it from the shift once loaded. */
+  row?: ShiftRow;
   owner: boolean;
   tier2Kobo: string | null;
   today: string;
   mayReport: boolean;
+  /** BR-SHF-03: the person's unread notifications of a meter mismatch on this shift. */
+  unseen?: readonly string[];
+  onSeen?: (ids: string[]) => Promise<void>;
   onClose: () => void;
   /** After a decision that worked, with the message for the toast. */
   onDecided: (message: string) => void;
 }) {
+  const [loaded, setLoaded] = useState<ShiftRow | null>(null);
+  const shown = row ?? (loaded?.shiftId === shiftId ? loaded : null);
   return (
     <Panel
-      open={row !== null}
+      open={shiftId !== null}
       onClose={onClose}
-      title={row?.attendantName ?? 'Unknown'}
-      sub={row ? `${placeText(row)}, ${timeText(row, today)}` : undefined}
+      title={shown ? (shown.attendantName ?? 'Unknown') : 'Shift'}
+      sub={shown ? `${placeText(shown)}, ${timeText(shown, today)}` : undefined}
     >
-      {row ? (
+      {shiftId ? (
         <LoadedShift
-          key={row.shiftId}
+          key={shiftId}
+          shiftId={shiftId}
           row={row}
           owner={owner}
           tier2Kobo={tier2Kobo}
           today={today}
           mayReport={mayReport}
+          unseen={unseen}
+          onSeen={onSeen}
+          onLoaded={setLoaded}
           onDecided={onDecided}
         />
       ) : null}
@@ -654,32 +682,43 @@ export function ShiftPanel({
 }
 
 function LoadedShift({
+  shiftId,
   row,
   owner,
   tier2Kobo,
   today,
   mayReport,
+  unseen,
+  onSeen,
+  onLoaded,
   onDecided,
 }: {
-  row: ShiftRow;
+  shiftId: string;
+  row: ShiftRow | undefined;
   owner: boolean;
   tier2Kobo: string | null;
   today: string;
   mayReport: boolean;
+  unseen: readonly string[];
+  onSeen?: (ids: string[]) => Promise<void>;
+  onLoaded: (row: ShiftRow) => void;
   onDecided: (message: string) => void;
 }) {
-  const fetcher = useCallback(() => api.overviewShift(row.shiftId), [row.shiftId]);
+  const fetcher = useCallback(() => api.overviewShift(shiftId), [shiftId]);
   const { data, loadFailed, reload } = useData(fetcher);
   const [error, setError] = useState<string | null>(null);
+  const shown: ShiftRow | null = data ? { ...data.shift, approval: row?.approval } : (row ?? null);
+  useEffect(() => {
+    if (data) onLoaded({ ...data.shift, approval: row?.approval });
+  }, [data, row, onLoaded]);
   // Someone who may decide but not read reports still decides, from the counts the approvals carry.
-  if (!data && !(loadFailed && row.approval)) {
+  if (!shown || (!data && !(loadFailed && row?.approval))) {
     return loadFailed ? (
       <LoadError onRetry={reload}>This shift could not be loaded.</LoadError>
     ) : (
       <Loading lines={6} label="Loading the shift" />
     );
   }
-  const shown: ShiftRow = data ? { ...row, ...data.shift, approval: row.approval } : row;
   return (
     <ShiftDetails
       row={shown}
@@ -689,6 +728,20 @@ function LoadedShift({
       today={today}
       mayReport={mayReport}
       error={error ? <ErrorNote>{<p>{error}</p>}</ErrorNote> : null}
+      seen={
+        unseen.length > 0 && onSeen ? (
+          <SeenButton
+            onSeen={async () => {
+              setError(null);
+              try {
+                await onSeen([...unseen]);
+              } catch (failure) {
+                setError(errorText(failure));
+              }
+            }}
+          />
+        ) : null
+      }
       onDecide={async (declarationId, decision, comment) => {
         setError(null);
         try {
@@ -703,6 +756,27 @@ function LoadedShift({
         );
       }}
     />
+  );
+}
+
+/** BR-SHF-03, CTO answer of 25 Dec 2026: the mismatch stays under Needs you until the person marks it seen. */
+export function SeenButton({ onSeen }: { onSeen: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="seen">
+      <p className="sm muted">It stays under Needs you until you mark it as seen.</p>
+      <button
+        type="button"
+        className="btn alt"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void onSeen().finally(() => setBusy(false));
+        }}
+      >
+        Mark as seen
+      </button>
+    </div>
   );
 }
 
@@ -733,6 +807,66 @@ export function sortRows(rows: readonly ShiftRow[], owner: boolean): ShiftRow[] 
     const [x, y] = [variance(a), variance(b)];
     return x < y ? -1 : x > y ? 1 : 0;
   });
+}
+
+/** Home, README section 7: up to six, waiting first (largest shortage first), then open, then closed, newest first. */
+export const SHIFTS_ON_HOME = 6;
+export function homeRows(rows: readonly ShiftRow[], owner: boolean): ShiftRow[] {
+  const variance = (row: ShiftRow) => (row.varianceKobo === null ? 0n : BigInt(row.varianceKobo));
+  return [...rows]
+    .sort((a, b) => {
+      const [first, second] = [shiftState(a, owner).rank, shiftState(b, owner).rank];
+      if (first !== second) return first - second;
+      if (first < 2) {
+        const [x, y] = [variance(a), variance(b)];
+        if (x !== y) return x < y ? -1 : 1;
+      }
+      return a.openedAt < b.openedAt ? 1 : a.openedAt > b.openedAt ? -1 : 0;
+    })
+    .slice(0, SHIFTS_ON_HOME);
+}
+
+/**
+ * The shift table on Shifts and Home. `open` opens the panel; without it (someone who reads reports but does
+ * not decide) the name goes to the shift's report.
+ */
+export function shiftColumns({
+  open,
+  several,
+  today,
+  owner,
+}: {
+  open: ((row: ShiftRow) => void) | null;
+  several: boolean;
+  today: string;
+  owner: boolean;
+}): Column<ShiftRow>[] {
+  return [
+    {
+      label: 'Attendant',
+      title: true,
+      cell: (row) =>
+        open ? (
+          <button type="button" className="name-button" onClick={() => open(row)}>
+            {row.attendantName ?? 'Unknown'}
+          </button>
+        ) : (
+          <Link className="name-button" href={reportHref(row)}>
+            {row.attendantName ?? 'Unknown'}
+          </Link>
+        ),
+    },
+    { label: 'Pump', cell: (row) => pumpText(row, several) },
+    { label: 'Time', cell: (row) => <span className="muted">{timeText(row, today)}</span> },
+    { label: 'Sales value', figure: true, cell: (row) => <SalesValue row={row} /> },
+    { label: 'Cash difference', cell: (row) => <Difference varianceKobo={row.varianceKobo} /> },
+    { label: 'Status', cell: (row) => <StateChip state={shiftState(row, owner)} /> },
+  ];
+}
+
+/** W040: the shift's report on Shift reports, at its station and day. */
+export function reportHref(row: Pick<ShiftRow, 'stationId' | 'tradingDay' | 'shiftId'>): string {
+  return `/shift-reports?station=${row.stationId}&day=${row.tradingDay}#shift-${row.shiftId}`;
 }
 
 /** BR-SHF-08 in a sentence, from the limits in force. */

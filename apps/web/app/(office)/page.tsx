@@ -1,27 +1,148 @@
 'use client';
 
 import Link from 'next/link';
+import { Suspense, useState } from 'react';
+import { tradingDayOf } from '@dip-ledger/domain';
 import { useOffice } from '../../components/BackOffice';
+import {
+  homeTitle,
+  NeedsCard,
+  NOTHING_FOR_YOU,
+  PaidCard,
+  TodayFigures,
+} from '../../components/home';
+import { needsOf, unseenOf } from '../../components/needs';
 import { PageHead } from '../../components/PageHead';
+import {
+  homeRows,
+  shiftColumns,
+  shiftRows,
+  ShiftPanel,
+  ShiftPhoneRow,
+  type ShiftRow,
+} from '../../components/shift-panel';
+import { Card, DataTable, Loading, LoadError, Toast } from '../../components/ui';
+import { useOpenShift, useShiftParam } from '../../components/useShiftParam';
+import { useToday } from '../../components/useToday';
 import { can, PAGES } from '../../lib/session';
 
+/** RPT-01, RPT-14, NOT-01 (web redesign part A, README section 7): what needs the person, and today. */
 export default function HomePage() {
-  const { me } = useOffice();
-  const pages = PAGES.filter((page) => can(me, page.permission));
+  const { me, stations } = useOffice();
+  const title = homeTitle(stations);
+  if (!PAGES.some((page) => can(me, page.permission))) {
+    return (
+      <>
+        <PageHead title="Home" />
+        <Card>
+          <p>{NOTHING_FOR_YOU}</p>
+        </Card>
+      </>
+    );
+  }
+  return (
+    <Suspense
+      fallback={
+        <>
+          <PageHead title={title} />
+          <Card>
+            <Loading lines={4} label="Loading today" />
+          </Card>
+        </>
+      }
+    >
+      <Today title={title} />
+    </Suspense>
+  );
+}
+
+function Today({ title }: { title: string }) {
+  const { me, stations, inbox, tradingDayStart, reloadWaiting, openNotifications, markSeen } =
+    useOffice();
+  const { data, loadFailed, reload } = useToday(me, inbox);
+  const { shiftId, close } = useShiftParam();
+  const openShift = useOpenShift();
+  const [pending, setPending] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; seq: number } | null>(null);
+
+  const several = stations.length > 1;
+  const owner = can(me, 'shift.variance.approve.tier2');
+  const decides = can(me, 'shift.variance.approve.tier1');
+  const mayReport = can(me, 'reports.station.view');
+  const overview = data?.overview ?? null;
+  const today =
+    overview?.tradingDay ?? (tradingDayStart ? tradingDayOf(new Date(), tradingDayStart) : '');
+  const needs = data ? needsOf(me, data, inbox?.items ?? [], new Date(), several) : [];
+  const all = data ? shiftRows(overview, data.approvals) : [];
+  const rows = homeRows(overview ? all : [], owner);
+  // An accountant's rows and See all go to Shift reports (README section 7).
+  const open = decides ? (row: ShiftRow) => openShift(row.shiftId) : null;
+
   return (
     <>
-      <PageHead title={`Welcome, ${me.user?.name ?? ''}`} />
-      {pages.length === 0 ? (
-        <p>There is nothing for you in the back office yet.</p>
+      <PageHead title={title} />
+      {toast ? <Toast key={toast.seq}>{toast.text}</Toast> : null}
+      {data ? (
+        <NeedsCard needs={needs} onShift={openShift} onSeeAll={openNotifications} />
       ) : (
-        <ul className="choices">
-          {pages.map((page) => (
-            <li key={page.href}>
-              <Link href={page.href}>{page.label}</Link>
-            </li>
-          ))}
-        </ul>
+        <Card title="Needs you">
+          {loadFailed ? (
+            <LoadError onRetry={reload}>Today could not be loaded.</LoadError>
+          ) : (
+            <Loading lines={3} label="Loading what needs you" />
+          )}
+        </Card>
       )}
+      {/* CTO answer of 25 Dec 2026: without cash reports (none, or stock only), Needs you only. */}
+      {overview ? (
+        <>
+          <TodayFigures overview={overview} several={several} />
+          <PaidCard paid={overview.totals.paid} />
+          <Card
+            title="Today’s shifts"
+            actions={
+              <Link className="btn alt" href={decides ? '/shifts' : '/shift-reports'}>
+                See all shifts
+              </Link>
+            }
+          >
+            <DataTable
+              caption="Today’s shifts"
+              columns={shiftColumns({ open, several, today, owner })}
+              rows={rows}
+              rowKey={(row) => row.shiftId}
+              empty="No shift today yet."
+              phoneRow={(row) => (
+                <ShiftPhoneRow row={row} owner={owner} today={today} onOpen={open} />
+              )}
+            />
+          </Card>
+        </>
+      ) : null}
+      {decides ? (
+        <ShiftPanel
+          shiftId={shiftId}
+          row={all.find((row) => row.shiftId === shiftId)}
+          owner={owner}
+          tier2Kobo={data?.tier2Kobo ?? null}
+          today={today}
+          mayReport={mayReport}
+          unseen={shiftId ? unseenOf(inbox?.items ?? [], shiftId) : []}
+          onSeen={markSeen}
+          onClose={() => {
+            close();
+            // Section 8: the message shows once the panel has gone, so the dialog never covers it.
+            if (pending) setToast({ text: pending, seq: Date.now() });
+            setPending(null);
+          }}
+          onDecided={(text) => {
+            setPending(text);
+            close();
+            reload();
+            reloadWaiting();
+          }}
+        />
+      ) : null}
     </>
   );
 }

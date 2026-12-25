@@ -1,0 +1,126 @@
+--- home 1440
+All stations today
+
+Thursday 24 December 2026, 4:56 am
+
+Notifications
+Needs you
+All done
+
+Nothing needs you now.
+
+Sales value today
+₦0.00
+
+Ikeja has not synced for six hours, so the total is incomplete.
+
+Litres sold today
+0.0 L
+
+PMS 0.0 L AGO 0.0 L
+
+Ikeja has not synced for six hours, so the total is incomplete.
+
+Cash difference today
+No shift counted yet
+
+0 counted shifts, 0 waiting for a decision.
+
+Open shifts now
+0
+
+No shift is open now.
+
+How customers paid today
+
+Closed and open shifts
+
+Cash
+0%
+₦0.00
+Card
+0%
+₦0.00
+Transfer
+0%
+₦0.00
+Today’s shifts
+See all shifts
+
+No shift today yet.
+
+--- notifications panel 1440
+Notifications
+Needs you
+
+Nothing needs you now.
+
+For information
+
+Nothing else yet.
+
+All notifications
+How to tell me
+
+--- home 390
+All stations today
+
+Thursday 24 December 2026, 4:56 am
+
+Needs you
+All done
+
+Nothing needs you now.
+
+Sales value today
+₦0.00
+
+Ikeja has not synced for six hours, so the total is incomplete.
+
+Litres sold today
+0.0 L
+
+PMS 0.0 L AGO 0.0 L
+
+Ikeja has not synced for six hours, so the total is incomplete.
+
+Cash difference today
+No shift counted yet
+
+0 counted shifts, 0 waiting for a decision.
+
+Open shifts now
+0
+
+No shift is open now.
+
+How customers paid today
+
+Closed and open shifts
+
+Cash
+0%
+₦0.00
+Card
+0%
+₦0.00
+Transfer
+0%
+₦0.00
+Today’s shifts
+See all shifts
+
+No shift today yet.
+
+--- notifications panel 390
+Notifications
+Needs you
+
+Nothing needs you now.
+
+For information
+
+Nothing else yet.
+
+All notifications
+How to tell me

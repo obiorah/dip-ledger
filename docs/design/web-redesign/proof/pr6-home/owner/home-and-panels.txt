@@ -1,0 +1,386 @@
+--- home 1440
+All stations today
+
+Thursday 24 December 2026, 4:53 am
+
+Notifications
+11
+Needs you
+3 things to do
+Approve Musa’s shortage of ₦4,500
+Ikeja, Pump 3, closed 19 Dec, 8:10 pm.
+Review
+Approve Musa’s shortage of ₦2,400
+Ikeja, Pump 2, closed 20 Dec, 8:43 am.
+Review
+Ikeja has not synced since 23 Dec, 8:56 pm
+Its figures are incomplete. Ask the station to connect its phone.
+See devices
+Sales value today
+₦0.00
+
+Ikeja has not synced for six hours, so the total is incomplete.
+
+Litres sold today
+0.0 L
+
+PMS 0.0 L AGO 0.0 L
+
+Ikeja has not synced for six hours, so the total is incomplete.
+
+Cash difference today
+No shift counted yet
+
+0 counted shifts, 0 waiting for a decision.
+
+Open shifts now
+0
+
+No shift is open now.
+
+How customers paid today
+
+Closed and open shifts
+
+Cash
+0%
+₦0.00
+Card
+0%
+₦0.00
+Transfer
+0%
+₦0.00
+Today’s shifts
+See all shifts
+Today’s shifts
+Attendant	Pump	Time	Sales value	Cash difference	Status
+Musa Ibrahim	Ikeja, Pump 3	19 Dec, 5:10 pm to 8:10 pm	₦589,000.00	▼ Short ₦4,500.00	Waiting for manager
+Musa Ibrahim	Ikeja, Pump 2	20 Dec, 8:42 am to 8:43 am	₦38,400.00	▼ Short ₦2,400.00	Waiting for manager
+Musa Ibrahim	Ikeja, Pump 1	19 Dec, 2:04 pm to 2:54 am	₦86,850.25	▼ Short ₦6,850.25	
+↩
+Sent back for recount
+
+--- notifications panel 1440
+Notifications
+Needs you
+Approve Musa’s shortage of ₦4,500
+Ikeja, Pump 3, closed 19 Dec, 8:10 pm.
+Approve Musa’s shortage of ₦2,400
+Ikeja, Pump 2, closed 20 Dec, 8:43 am.
+Ikeja has not synced since 23 Dec, 8:56 pm
+Its figures are incomplete. Ask the station to connect its phone.
+For information
+Repeated shortages
+It is Musa Ibrahim.
+(new)
+23 Dec, 8:25 pm
+Cash variance to approve
+Musa Ibrahim’s shift is short by ₦2,000.00.
+(new)
+23 Dec, 8:25 pm
+Repeated shortages
+It is Musa Ibrahim.
+(new)
+22 Dec, 9:14 pm
+Cash variance to approve
+Musa Ibrahim’s shift is short by ₦2,000.00.
+(new)
+22 Dec, 9:14 pm
+Cash variance to approve
+Musa Ibrahim’s shift is short by ₦2,400.00.
+(new)
+20 Dec, 10:34 am
+Cash variance to approve
+Musa Ibrahim’s shift is short by ₦2,400.00.
+(new)
+20 Dec, 10:33 am
+Cash variance to approve
+Musa Ibrahim’s shift is short by ₦2,000.00.
+(new)
+20 Dec, 9:01 am
+Repeated shortages
+It is Musa Ibrahim.
+(new)
+20 Dec, 9:01 am
+Repeated shortages
+It is Musa Ibrahim.
+(new)
+20 Dec, 8:43 am
+Shift open over 16 hours
+It is Tunde Bakare’s shift.
+(new)
+20 Dec, 8:04 am
+All notifications
+How to tell me
+
+--- after choosing a need 1440: /?shift=01a28fc8-c6e5-74c4-9793-f85075acd868
+Musa Ibrahim
+
+Ikeja, Pump 3, 19 Dec, 5:10 pm to 8:10 pm
+
+▼ Short ₦4,500.00
+
+The station manager can approve this. You can too.
+
+Waiting for manager
+Meters
+Pump 3 A, PMS (petrol)
+1,000.0 to 1,620.0
+620.0 L
+at ₦950.00
+Money
+Sales by the meters
+₦589,000.00
+Less card sales
+−₦200,000.00
+Less transfer sales
+−₦100,000.00
+Cash expected
+₦289,000.00
+Cash counted
+₦284,500.00
+Difference
+−₦4,500.00
+Counts and decisions
+Count 1, 19 Dec, 8:10 pm by Tunde Bakare: ₦284,500.00 counted. Short ₦4,500.00.
+Waiting for a decision.
+Comment (needed for both choices)
+Approve difference
+Send back for recount
+Open the full shift report
+
+--- after closing 1440: /
+
+--- shift panel from Home 1440: /?shift=01a28fc8-c6e5-74c4-9793-f85075acd868
+Musa Ibrahim
+
+Ikeja, Pump 3, 19 Dec, 5:10 pm to 8:10 pm
+
+▼ Short ₦4,500.00
+
+The station manager can approve this. You can too.
+
+Waiting for manager
+Meters
+Pump 3 A, PMS (petrol)
+1,000.0 to 1,620.0
+620.0 L
+at ₦950.00
+Money
+Sales by the meters
+₦589,000.00
+Less card sales
+−₦200,000.00
+Less transfer sales
+−₦100,000.00
+Cash expected
+₦289,000.00
+Cash counted
+₦284,500.00
+Difference
+−₦4,500.00
+Counts and decisions
+Count 1, 19 Dec, 8:10 pm by Tunde Bakare: ₦284,500.00 counted. Short ₦4,500.00.
+Waiting for a decision.
+Comment (needed for both choices)
+Approve difference
+Send back for recount
+Open the full shift report
+
+--- home 390
+All stations today
+
+Thursday 24 December 2026, 4:53 am
+
+Needs you
+3 things to do
+Approve Musa’s shortage of ₦4,500
+Ikeja, Pump 3, closed 19 Dec, 8:10 pm.
+Review
+Approve Musa’s shortage of ₦2,400
+Ikeja, Pump 2, closed 20 Dec, 8:43 am.
+Review
+Ikeja has not synced since 23 Dec, 8:56 pm
+Its figures are incomplete. Ask the station to connect its phone.
+See devices
+Sales value today
+₦0.00
+
+Ikeja has not synced for six hours, so the total is incomplete.
+
+Litres sold today
+0.0 L
+
+PMS 0.0 L AGO 0.0 L
+
+Ikeja has not synced for six hours, so the total is incomplete.
+
+Cash difference today
+No shift counted yet
+
+0 counted shifts, 0 waiting for a decision.
+
+Open shifts now
+0
+
+No shift is open now.
+
+How customers paid today
+
+Closed and open shifts
+
+Cash
+0%
+₦0.00
+Card
+0%
+₦0.00
+Transfer
+0%
+₦0.00
+Today’s shifts
+See all shifts
+Musa Ibrahim
+₦589,000.00
+Ikeja, Pump 3, 19 Dec, 5:10 pm to 8:10 pm
+Waiting for manager
+▼ Short ₦4,500.00
+Musa Ibrahim
+₦38,400.00
+Ikeja, Pump 2, 20 Dec, 8:42 am to 8:43 am
+Waiting for manager
+▼ Short ₦2,400.00
+Musa Ibrahim
+₦86,850.25
+Ikeja, Pump 1, 19 Dec, 2:04 pm to 2:54 am
+↩
+Sent back for recount
+▼ Short ₦6,850.25
+
+--- notifications panel 390
+Notifications
+Needs you
+Approve Musa’s shortage of ₦4,500
+Ikeja, Pump 3, closed 19 Dec, 8:10 pm.
+Approve Musa’s shortage of ₦2,400
+Ikeja, Pump 2, closed 20 Dec, 8:43 am.
+Ikeja has not synced since 23 Dec, 8:56 pm
+Its figures are incomplete. Ask the station to connect its phone.
+For information
+Repeated shortages
+It is Musa Ibrahim.
+(new)
+23 Dec, 8:25 pm
+Cash variance to approve
+Musa Ibrahim’s shift is short by ₦2,000.00.
+(new)
+23 Dec, 8:25 pm
+Repeated shortages
+It is Musa Ibrahim.
+(new)
+22 Dec, 9:14 pm
+Cash variance to approve
+Musa Ibrahim’s shift is short by ₦2,000.00.
+(new)
+22 Dec, 9:14 pm
+Cash variance to approve
+Musa Ibrahim’s shift is short by ₦2,400.00.
+(new)
+20 Dec, 10:34 am
+Cash variance to approve
+Musa Ibrahim’s shift is short by ₦2,400.00.
+(new)
+20 Dec, 10:33 am
+Cash variance to approve
+Musa Ibrahim’s shift is short by ₦2,000.00.
+(new)
+20 Dec, 9:01 am
+Repeated shortages
+It is Musa Ibrahim.
+(new)
+20 Dec, 9:01 am
+Repeated shortages
+It is Musa Ibrahim.
+(new)
+20 Dec, 8:43 am
+Shift open over 16 hours
+It is Tunde Bakare’s shift.
+(new)
+20 Dec, 8:04 am
+All notifications
+How to tell me
+
+--- after choosing a need 390: /?shift=01a28fc8-c6e5-74c4-9793-f85075acd868
+Musa Ibrahim
+
+Ikeja, Pump 3, 19 Dec, 5:10 pm to 8:10 pm
+
+▼ Short ₦4,500.00
+
+The station manager can approve this. You can too.
+
+Waiting for manager
+Meters
+Pump 3 A, PMS (petrol)
+1,000.0 to 1,620.0
+620.0 L
+at ₦950.00
+Money
+Sales by the meters
+₦589,000.00
+Less card sales
+−₦200,000.00
+Less transfer sales
+−₦100,000.00
+Cash expected
+₦289,000.00
+Cash counted
+₦284,500.00
+Difference
+−₦4,500.00
+Counts and decisions
+Count 1, 19 Dec, 8:10 pm by Tunde Bakare: ₦284,500.00 counted. Short ₦4,500.00.
+Waiting for a decision.
+Comment (needed for both choices)
+Approve difference
+Send back for recount
+Open the full shift report
+
+--- after closing 390: /
+
+--- shift panel from Home 390: /?shift=01a28fc8-c6e5-74c4-9793-f85075acd868
+Musa Ibrahim
+
+Ikeja, Pump 3, 19 Dec, 5:10 pm to 8:10 pm
+
+▼ Short ₦4,500.00
+
+The station manager can approve this. You can too.
+
+Waiting for manager
+Meters
+Pump 3 A, PMS (petrol)
+1,000.0 to 1,620.0
+620.0 L
+at ₦950.00
+Money
+Sales by the meters
+₦589,000.00
+Less card sales
+−₦200,000.00
+Less transfer sales
+−₦100,000.00
+Cash expected
+₦289,000.00
+Cash counted
+₦284,500.00
+Difference
+−₦4,500.00
+Counts and decisions
+Count 1, 19 Dec, 8:10 pm by Tunde Bakare: ₦284,500.00 counted. Short ₦4,500.00.
+Waiting for a decision.
+Comment (needed for both choices)
+Approve difference
+Send back for recount
+Open the full shift report

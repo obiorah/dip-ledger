@@ -4,6 +4,7 @@ import {
   isLateSync,
   LATE_SYNC_MS,
   litresSplit,
+  meterGapMl,
   rungUp,
   type ShiftFigures,
 } from './overview.js';
@@ -108,6 +109,15 @@ describe('RPT-01 the litres card', () => {
     ]);
     expect(split.otherFuels).toEqual([]);
     expect(split.otherUnits).toEqual([]);
+  });
+});
+
+describe('RPT-01 a meter that does not follow the last one', () => {
+  it('RPT-01 BR-SHF-03 gives the gap in ml, above zero above the last closing meter', () => {
+    expect(meterGapMl('1040.50', '1028.00')).toBe(12_500n);
+    expect(meterGapMl('1000.00', '1000.25')).toBe(-250n);
+    expect(meterGapMl('1000', '1000.00')).toBe(0n);
+    expect(meterGapMl('abc', '1000.00')).toBeNull();
   });
 });
 

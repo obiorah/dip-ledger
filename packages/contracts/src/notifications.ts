@@ -12,6 +12,11 @@ export interface NotificationItem {
   stationId: string | null;
   entityType: string;
   entityId: string;
+  /**
+   * BR-SHF-03, for a meter that does not follow the last one: how far the nozzle opened from its last closing
+   * meter, in ml, above zero above it. null for any other notification.
+   */
+  meterGapMl: string | null;
   createdAt: string;
   readAt: string | null;
 }

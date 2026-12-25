@@ -24,6 +24,7 @@ import {
   channelsFor,
   effectiveGrant,
   isNotificationType,
+  meterGapMl,
   NOTIFICATION_CHANNELS,
   NOTIFICATION_RULES,
   NOTIFICATION_TYPES,
@@ -46,6 +47,12 @@ import { tenantContext } from '../staff/staff-access.js';
 import { JobQueue } from './job-queue.js';
 import { LiveBus } from './live-bus.js';
 import { dropBrowser, keepPushToken } from './push-tokens.js';
+
+/** BR-SHF-03: how far a meter_anomaly's nozzle opened from its last closing meter, in ml. */
+function meterGapOf(type: string, params: NotificationParams): string | null {
+  if (type !== 'meter_anomaly' || !params.meter || !params.previousMeter) return null;
+  return meterGapMl(params.meter, params.previousMeter)?.toString() ?? null;
+}
 
 /** The newest ones an inbox shows. */
 const INBOX_LIMIT = 100;
@@ -214,6 +221,7 @@ export class NotificationsService {
           stationId: notification.stationId,
           entityType: notification.entityType,
           entityId: notification.entityId,
+          meterGapMl: meterGapOf(notification.type, notification.params),
           createdAt: notification.createdAt.toISOString(),
           readAt: readAt?.toISOString() ?? null,
         })),

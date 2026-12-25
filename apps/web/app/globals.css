@@ -1043,6 +1043,200 @@ fieldset {
   gap: 16px;
 }
 
+/* RPT-01, NOT-01 (web redesign step 6): Home's Needs you, figures and how customers paid. */
+.needs {
+  padding-bottom: 8px;
+}
+
+.needs-head {
+  padding-bottom: 12px;
+}
+
+.need {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 13px 0;
+  border-top: 1px solid var(--dl-line-soft);
+}
+
+.need-empty {
+  margin: 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--dl-line-soft);
+}
+
+.need-title {
+  font-weight: 600;
+}
+
+.need-text {
+  font-size: 14px;
+}
+
+.need-more {
+  padding: 12px 0 6px;
+  border-top: 1px solid var(--dl-line-soft);
+}
+
+.ic {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--dl-amber-tint);
+  color: var(--dl-amber-text);
+}
+
+.kpi-label {
+  font-size: inherit;
+}
+
+.kpis .card > p {
+  margin: 6px 0 0;
+}
+
+.big-kobo {
+  font-size: 16px;
+}
+
+.big.diff {
+  font-weight: 600;
+}
+
+/* A big figure that has no value yet: words, so the text font and the muted colour. */
+.big-none {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--dl-slate);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.litre-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin: 8px 0 7px;
+}
+
+.litre-part {
+  border-radius: 4px;
+}
+
+.fuel-pms {
+  background: var(--dl-ink);
+}
+
+.fuel-ago {
+  background: var(--dl-amber);
+}
+
+.fuel-other {
+  background: var(--dl-slate);
+}
+
+.sw {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+}
+
+.pay-sub {
+  margin: 4px 0 16px;
+}
+
+.pay {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.pay-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pay-name {
+  font-weight: 500;
+}
+
+.pay-track {
+  height: 10px;
+  margin: 6px 0;
+  border-radius: 5px;
+  background: var(--dl-line-soft);
+}
+
+.pay-fill {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--dl-ink);
+}
+
+/* The notifications panel: rows that open what they are about, then its two buttons. */
+.panel-empty {
+  margin: 0;
+  font-size: inherit;
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.info-new {
+  font-weight: 600;
+}
+
+.info-at {
+  flex: none;
+  white-space: nowrap;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.seen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.seen p {
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .need {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+
+  .need .btn {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .pay {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

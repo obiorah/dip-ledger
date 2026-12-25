@@ -49,7 +49,10 @@ export type IconName =
   | 'cog'
   | 'bell'
   | 'menu'
-  | 'close';
+  | 'close'
+  | 'cash'
+  | 'gauge'
+  | 'card';
 
 export interface Page {
   href: string;
