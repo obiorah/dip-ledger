@@ -42,37 +42,46 @@ export default function AcceptInvitationPage() {
 
   if (accepted) {
     return (
-      <main className="narrow">
-        <h1>You have joined</h1>
-        <p>
-          <Link href="/sign-in">Sign in</Link> to start.
-        </p>
+      <main className="auth">
+        <div className="card auth-card">
+          <h1>You have joined</h1>
+          <p>
+            <Link href="/sign-in">Sign in</Link> to start.
+          </p>
+        </div>
       </main>
     );
   }
 
   return (
-    <main className="narrow">
-      <h1>Accept your invitation</h1>
-      <form onSubmit={(event) => void submit(event)} className="stack">
-        {needsPassword ? (
-          <label>
-            Choose a password (at least 8 characters)
-            <input
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>
-        ) : null}
-        {message ? <p className="error">{message}</p> : null}
-        <button type="submit" disabled={busy}>
-          {needsPassword ? 'Set password and join' : 'Accept invitation'}
-        </button>
-      </form>
+    <main className="auth">
+      <div className="card auth-card">
+        <h1>Accept your invitation</h1>
+        <form onSubmit={(event) => void submit(event)} className="setup-form">
+          {needsPassword ? (
+            <label className="form-field">
+              Choose a password (at least 8 characters)
+              <input
+                className="field"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+          ) : null}
+          {message ? (
+            <p className="error-text" role="alert">
+              {message}
+            </p>
+          ) : null}
+          <button type="submit" className="btn" disabled={busy}>
+            {needsPassword ? 'Set password and join' : 'Accept invitation'}
+          </button>
+        </form>
+      </div>
     </main>
   );
 }

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import type { AttentionItem } from '../lib/api';
 import { formatLagos } from '../lib/time';
+import { Card, DataTable, type Column } from './ui';
 
 /** What the server did with it, in words. */
 export function attentionStatus(item: AttentionItem): string {
@@ -21,9 +22,9 @@ export function inWords(name: string): string {
 
 function RecordData({ data }: { data: AttentionItem['data'] }) {
   const fields = Object.entries(data);
-  if (fields.length === 0) return <span className="muted">No details</span>;
+  if (fields.length === 0) return <div className="muted">No details</div>;
   return (
-    <details>
+    <details className="record-data">
       <summary>Details</summary>
       {fields.map(([name, value]) => (
         <div key={name}>
@@ -55,18 +56,19 @@ export function DecisionForm({
     onSubmit(reason.trim());
   };
   return (
-    <section className="panel">
-      <h3>
-        {refuse ? 'Refuse' : 'Approve'}: {inWords(item.table)} by {item.createdByName ?? 'Unknown'},{' '}
-        {formatLagos(item.createdAt)}
-      </h3>
-      <p>
-        {refuse
+    <Card
+      className="change-card"
+      focus
+      title={`${refuse ? 'Refuse' : 'Approve'}: ${inWords(item.table)} by ${item.createdByName ?? 'Unknown'}, ${formatLagos(item.createdAt)}`}
+      sub={
+        refuse
           ? 'It will not be applied. It stays on this list with your reason, and the device shows the reason too.'
-          : `It is applied now, as made by ${item.createdByName ?? 'the person who made it'}.`}
-      </p>
-      <form onSubmit={submit} className="row">
+          : `It is applied now, as made by ${item.createdByName ?? 'the person who made it'}.`
+      }
+    >
+      <form onSubmit={submit} className="form-row">
         <input
+          className="field grow"
           aria-label="Reason"
           placeholder={refuse ? 'Reason' : 'Note (optional)'}
           required={refuse}
@@ -75,14 +77,14 @@ export function DecisionForm({
           value={reason}
           onChange={(event) => setReason(event.target.value)}
         />
-        <button type="submit" className={refuse ? 'danger' : undefined} disabled={busy}>
+        <button type="submit" className={refuse ? 'btn danger' : 'btn'} disabled={busy}>
           {refuse ? 'Refuse' : 'Approve'}
         </button>
-        <button type="button" className="link" onClick={onCancel}>
+        <button type="button" className="btn alt" onClick={onCancel}>
           Cancel
         </button>
       </form>
-    </section>
+    </Card>
   );
 }
 
@@ -96,53 +98,58 @@ export function AttentionTable({
   mayDecide: (item: AttentionItem) => boolean;
   onDecide: (item: AttentionItem, decision: 'approve' | 'refuse') => void;
 }) {
-  if (items.length === 0) return <p>Nothing needs attention. Every upload went through.</p>;
+  const columns: Column<AttentionItem>[] = [
+    { label: 'Received', title: true, cell: (item) => formatLagos(item.receivedAt) },
+    { label: 'Station', cell: (item) => item.stationName },
+    { label: 'Device', cell: (item) => item.deviceName },
+    { label: 'Made by', cell: (item) => item.createdByName ?? 'Unknown' },
+    { label: 'Made at', cell: (item) => formatLagos(item.createdAt) },
+    {
+      label: 'Record',
+      cell: (item) => (
+        <>
+          {inWords(item.table)}
+          <RecordData data={item.data} />
+        </>
+      ),
+    },
+    {
+      label: 'What happened',
+      cell: (item) =>
+        item.status === 'rejected' ? (
+          <strong className="error-text">{attentionStatus(item)}</strong>
+        ) : (
+          attentionStatus(item)
+        ),
+    },
+    { label: 'Reason', cell: (item) => item.reason ?? item.code ?? '' },
+    {
+      label: 'Decide',
+      action: true,
+      cell: (item) =>
+        item.status === 'held' && mayDecide(item) ? (
+          <div className="row-actions">
+            <button type="button" className="btn" onClick={() => onDecide(item, 'approve')}>
+              Approve
+            </button>
+            <button
+              type="button"
+              className="btn alt danger-text"
+              onClick={() => onDecide(item, 'refuse')}
+            >
+              Refuse
+            </button>
+          </div>
+        ) : null,
+    },
+  ];
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Received</th>
-          <th>Station</th>
-          <th>Device</th>
-          <th>Made by</th>
-          <th>Made at</th>
-          <th>Record</th>
-          <th>What happened</th>
-          <th>Reason</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {items.map((item) => (
-          <tr key={item.id}>
-            <td>{formatLagos(item.receivedAt)}</td>
-            <td>{item.stationName}</td>
-            <td>{item.deviceName}</td>
-            <td>{item.createdByName ?? 'Unknown'}</td>
-            <td>{formatLagos(item.createdAt)}</td>
-            <td>
-              {inWords(item.table)}
-              <RecordData data={item.data} />
-            </td>
-            <td className={item.status === 'rejected' ? 'error' : undefined}>
-              {attentionStatus(item)}
-            </td>
-            <td>{item.reason ?? item.code ?? ''}</td>
-            <td>
-              {item.status === 'held' && mayDecide(item) ? (
-                <div className="row">
-                  <button type="button" onClick={() => onDecide(item, 'approve')}>
-                    Approve
-                  </button>
-                  <button type="button" className="danger" onClick={() => onDecide(item, 'refuse')}>
-                    Refuse
-                  </button>
-                </div>
-              ) : null}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      columns={columns}
+      rows={items}
+      rowKey={(item) => item.id}
+      caption="Needs attention"
+      empty="Nothing needs attention. Every upload went through."
+    />
   );
 }

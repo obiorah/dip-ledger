@@ -7,6 +7,7 @@ import { can } from '../../../lib/session';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { AttentionTable, DecisionForm } from '../../../components/attention';
+import { Card, ErrorNote, LoadError, Loading, Toast } from '../../../components/ui';
 
 /**
  * DEV-09 (CTO decision, 18 Dec 2026): uploads from station devices that the server held for a
@@ -23,6 +24,9 @@ export default function AttentionPage() {
     decision: 'approve' | 'refuse';
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  // Section 9: Try again loads the list again; each success shows its message anew.
+  const [attempt, setAttempt] = useState(0);
+  const [seq, setSeq] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -37,7 +41,7 @@ export default function AttentionPage() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
 
   const decide = async (reason: string) => {
     if (!deciding) return;
@@ -48,6 +52,7 @@ export default function AttentionPage() {
       await (decision === 'approve'
         ? api.approveHeld(item.id, reason)
         : api.refuseHeld(item.id, reason));
+      setSeq((n) => n + 1);
       setMessage({
         kind: 'ok',
         text: decision === 'approve' ? 'Approved and applied.' : 'Refused. The reason is saved.',
@@ -68,34 +73,47 @@ export default function AttentionPage() {
   return (
     <>
       <PageHead title="Needs attention" />
-      <p>
-        Records from station devices that were held for a manager or refused. Held records wait for
-        you to approve or refuse them.
-      </p>
-      {message ? (
-        <p className={message.kind} role="status">
-          {message.text}
-        </p>
+      {message?.kind === 'ok' ? <Toast key={message.text + seq}>{message.text}</Toast> : null}
+      {message?.kind === 'error' && items ? (
+        <ErrorNote>
+          <p>{message.text}</p>
+        </ErrorNote>
       ) : null}
-      {deciding ? (
-        <DecisionForm
-          key={`${deciding.item.id}-${deciding.decision}`}
-          item={deciding.item}
-          decision={deciding.decision}
-          busy={busy}
-          onSubmit={(reason) => void decide(reason)}
-          onCancel={() => setDeciding(null)}
-        />
-      ) : null}
-      {items ? (
-        <AttentionTable
-          items={items}
-          mayDecide={(item) => can(me, 'sync.attention.decide', item.stationId)}
-          onDecide={(item, decision) => setDeciding({ item, decision })}
-        />
-      ) : message ? null : (
-        <p>Loading…</p>
-      )}
+      <div className="cards">
+        {deciding ? (
+          <DecisionForm
+            key={`${deciding.item.id}-${deciding.decision}`}
+            item={deciding.item}
+            decision={deciding.decision}
+            busy={busy}
+            onSubmit={(reason) => void decide(reason)}
+            onCancel={() => setDeciding(null)}
+          />
+        ) : null}
+        <Card
+          title="Uploads from station devices"
+          sub="Records from station devices that were held for a manager or refused. Held records wait for you to approve or refuse them."
+        >
+          {items ? (
+            <AttentionTable
+              items={items}
+              mayDecide={(item) => can(me, 'sync.attention.decide', item.stationId)}
+              onDecide={(item, decision) => setDeciding({ item, decision })}
+            />
+          ) : message ? (
+            <LoadError
+              onRetry={() => {
+                setMessage(null);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {message.text}
+            </LoadError>
+          ) : (
+            <Loading lines={3} label="Loading the list" />
+          )}
+        </Card>
+      </div>
     </>
   );
 }

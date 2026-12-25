@@ -11,18 +11,20 @@ export function BusinessChooser({
   message?: string | null;
 }) {
   return (
-    <main className="narrow">
-      <h1>Choose a business</h1>
-      {message ? <p className="error">{message}</p> : null}
-      <ul className="choices">
-        {businesses.map((business) => (
-          <li key={business.id}>
-            <button type="button" onClick={() => onChoose(business.id)}>
-              {business.name}
-            </button>
-          </li>
-        ))}
-      </ul>
+    <main className="auth">
+      <div className="card auth-card">
+        <h1>Choose a business</h1>
+        {message ? <p className="error-text">{message}</p> : null}
+        <ul className="choices">
+          {businesses.map((business) => (
+            <li key={business.id}>
+              <button type="button" className="btn alt" onClick={() => onChoose(business.id)}>
+                {business.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
     </main>
   );
 }
