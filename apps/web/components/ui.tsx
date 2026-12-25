@@ -3,18 +3,22 @@
 // NFR-25, NFR-18: the shared parts of the web redesign (docs/design/web-redesign, sections 5, 8 and 9).
 // Every page builds from these, so a card, a table or a message looks and behaves the same everywhere.
 import Link from 'next/link';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { formatNaira } from '@dip-ledger/domain';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
-/** A white card: a head with its title and actions, then its content. */
+/**
+ * A white card: a head with its title and actions, then its content. With `focus`, it takes the focus when it
+ * opens (README section 8: Change and Manage open their card under the table and move focus to it).
+ */
 export function Card({
   title,
   sub,
   actions,
   id,
   className,
+  focus,
   children,
 }: {
   title?: ReactNode;
@@ -22,13 +26,20 @@ export function Card({
   actions?: ReactNode;
   id?: string;
   className?: string;
+  focus?: boolean;
   children?: ReactNode;
 }) {
   const titleId = useId();
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focus) ref.current?.focus();
+  }, [focus]);
   return (
     <section
+      ref={ref}
       className={className ? `card ${className}` : 'card'}
       id={id}
+      tabIndex={focus ? -1 : undefined}
       aria-labelledby={title ? titleId : undefined}
     >
       {title || actions ? (
@@ -53,6 +64,8 @@ export interface Column<T> {
   figure?: boolean;
   /** The stacked row's title line instead of a labelled line (one column at most). */
   title?: boolean;
+  /** Buttons such as Change: the heading is for screen readers only, and a stacked row shows them unlabelled. */
+  action?: boolean;
 }
 
 /**
@@ -67,6 +80,7 @@ export function DataTable<T>({
   caption,
   footer,
   phoneRow,
+  selected,
 }: {
   columns: readonly Column<T>[];
   rows: readonly T[];
@@ -81,6 +95,8 @@ export function DataTable<T>({
    * value; pump and time; status and difference). It must still show every column.
    */
   phoneRow?: (row: T) => ReactNode;
+  /** The row whose card is open under the table (Change, Manage). */
+  selected?: (row: T) => boolean;
 }) {
   if (rows.length === 0) return <Empty>{empty}</Empty>;
   const lead = columns.find((column) => column.title);
@@ -93,14 +109,14 @@ export function DataTable<T>({
             <tr>
               {columns.map((column) => (
                 <th key={column.label} scope="col" className={column.figure ? 'r' : undefined}>
-                  {column.label}
+                  {column.action ? <span className="sr-only">{column.label}</span> : column.label}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={rowKey(row)}>
+              <tr key={rowKey(row)} className={selected?.(row) ? 'selected' : undefined}>
                 {columns.map((column) => (
                   <td key={column.label} className={column.figure ? 'r num' : undefined}>
                     {column.cell(row)}
@@ -129,11 +145,11 @@ export function DataTable<T>({
               {phoneRow(row)}
             </li>
           ) : (
-            <li key={rowKey(row)} className="stack-row">
+            <li key={rowKey(row)} className={selected?.(row) ? 'stack-row selected' : 'stack-row'}>
               {lead ? <div className="stack-row-title">{lead.cell(row)}</div> : null}
               <dl>
                 {columns
-                  .filter((column) => column !== lead)
+                  .filter((column) => column !== lead && !column.action)
                   .map((column) => (
                     <div key={column.label} className="stack-row-line">
                       <dt className="muted">{column.label}</dt>
@@ -141,6 +157,13 @@ export function DataTable<T>({
                     </div>
                   ))}
               </dl>
+              {columns
+                .filter((column) => column.action)
+                .map((column) => (
+                  <div key={column.label} className="stack-row-actions">
+                    {column.cell(row)}
+                  </div>
+                ))}
             </li>
           ),
         )}

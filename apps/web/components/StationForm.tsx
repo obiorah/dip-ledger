@@ -27,9 +27,10 @@ export function StationForm({
     station?.recordingMode ?? 'per_transaction',
   );
   const field = (key: keyof typeof form, label: string, required: boolean, maxLength: number) => (
-    <label>
+    <label className="form-field">
       {label}
       <input
+        className="field"
         value={form[key]}
         required={required}
         maxLength={maxLength}
@@ -49,7 +50,7 @@ export function StationForm({
     });
   };
   return (
-    <form onSubmit={submit} className="stack">
+    <form onSubmit={submit} className="setup-form">
       {field('name', 'Name', true, 80)}
       {field('code', 'Code (short, e.g. IKJ; used in imports)', true, 10)}
       {field('address', 'Address', true, 500)}
@@ -58,18 +59,23 @@ export function StationForm({
       {field('latitude', 'GPS latitude (optional)', false, 12)}
       {field('longitude', 'GPS longitude (optional)', false, 12)}
       {field('nmdpraLicenceNo', 'NMDPRA licence number (optional)', false, 60)}
-      <label>
+      <label className="form-field">
         How sales are recorded
         <select
+          className="field"
           value={recordingMode}
           onChange={(event) => setRecordingMode(event.target.value as RecordingMode)}
         >
           <option value="per_transaction">Each sale, as it happens</option>
           <option value="totals">Totals only, when the shift closes</option>
         </select>
-        <span className="muted">A change applies to shifts opened after it.</span>
+        <span className="muted sm">A change applies to shifts opened after it.</span>
       </label>
-      <button type="submit">{submitLabel}</button>
+      <div className="form-row">
+        <button type="submit" className="btn">
+          {submitLabel}
+        </button>
+      </div>
     </form>
   );
 }

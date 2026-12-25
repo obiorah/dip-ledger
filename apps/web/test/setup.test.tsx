@@ -20,6 +20,7 @@ import { ItemForm } from '../components/ItemForm';
 import { PriceHistoryTable, PriceTable, ReturnDialog, ScheduledPrices } from '../components/prices';
 import { StationForm } from '../components/StationForm';
 import { PumpTable, StationTable, TankTable } from '../components/stations';
+import { archiveQuestion, ConfirmDialog } from '../components/Confirm';
 
 const nothing = () => undefined;
 const tank: Tank = {
@@ -135,6 +136,55 @@ describe('stations, tanks and pumps', () => {
     );
     for (const text of ['Tank 1', '1000.00', '1250.50', 'Leaking hose', '19 Dec 2026, 9:00 am'])
       expect(html).toContain(text);
+  });
+
+  it('SET-04 NFR-18 a pump is one row, and its stacked row on a phone shows every column', () => {
+    const two: Pump = {
+      ...pump,
+      nozzles: [
+        ...pump.nozzles,
+        { ...pump.nozzles[0]!, id: 'n-2', name: 'B', startingMeter: '2000.00', archived: true },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      <PumpTable pumps={[two]} tanks={[tank]} selectedId="pu-1" actions={() => 'Change'} />,
+    );
+    // One table row for the pump, selected because its card is open.
+    expect(html.match(/<tr class="selected">/g)).toHaveLength(1);
+    const phone = html.slice(html.indexOf('<ul class="mob'));
+    for (const label of ['Status', 'Nozzle', 'Draws from', 'Starting meter', 'Meter now'])
+      expect(phone).toContain(`<dt class="muted">${label}</dt>`);
+    for (const text of ['Pump 1', 'B', '(archived)', '2000.00', 'Leaking hose', 'Change'])
+      expect(phone).toContain(text);
+  });
+
+  it('SET-03 a tank’s Change says which tank, and its row is marked while its card is open', () => {
+    const html = renderToStaticMarkup(
+      <TankTable tanks={[tank]} selectedId="t-1" onSelect={nothing} />,
+    );
+    expect(html).toContain('aria-label="Change Tank 1"');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('<tr class="selected">');
+  });
+
+  it('SET-14 archive asks first, in one shared dialog with today’s words', () => {
+    expect(archiveQuestion('Ikeja')).toEqual({
+      text: 'Archive Ikeja? Its records are kept.',
+      yes: 'Archive',
+    });
+    const html = renderToStaticMarkup(
+      <ConfirmDialog question={archiveQuestion('nozzle A')} onAnswer={nothing} />,
+    );
+    expect(html).toContain('role="alertdialog"');
+    expect(html).toContain('Archive nozzle A? Its records are kept.');
+    // The safe answer comes first and has the focus; going ahead is the second, red button.
+    expect(html.indexOf('Not now')).toBeLessThan(html.indexOf('>Archive<'));
+    expect(html).toMatch(/<button type="button" class="btn alt" autofocus="">Not now<\/button>/);
+    expect(html).toContain('class="btn danger">Archive</button>');
+    // Nothing is asked until there is a question.
+    expect(
+      renderToStaticMarkup(<ConfirmDialog question={null} onAnswer={nothing} />),
+    ).not.toContain('Not now');
   });
 });
 

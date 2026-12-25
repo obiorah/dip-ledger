@@ -21,7 +21,9 @@ import { formatLagos } from '../../../../lib/time';
 import { api } from '../../../../components/api-client';
 import { PageHead } from '../../../../components/PageHead';
 import { StationForm } from '../../../../components/StationForm';
-import { PumpTable, TankTable } from '../../../../components/stations';
+import { archiveQuestion, useConfirm, type Question } from '../../../../components/Confirm';
+import { pumpStatus, PumpTable, TankTable } from '../../../../components/stations';
+import { Card, Chip, LoadError, Loading } from '../../../../components/ui';
 import {
   errorText,
   Outcome,
@@ -37,146 +39,194 @@ export default function StationPage({ params }: { params: Promise<{ id: string }
     const [setup, fuel] = await Promise.all([api.stationSetup(id), api.fuelProducts()]);
     return { ...setup, fuel: fuel.products.filter((product) => !product.archived) };
   }, [id]);
-  const { data, act, message } = useData(fetcher);
+  const { data, act, message, loadFailed, reload } = useData(fetcher);
   const [tankId, setTankId] = useState<string | null>(null);
   const [pumpId, setPumpId] = useState<string | null>(null);
+  const [ask, confirmDialog] = useConfirm();
+  const allStations = (
+    <Link href="/stations" className="btn alt">
+      All stations
+    </Link>
+  );
 
   if (!data)
     return (
       <>
-        <PageHead title="Station" />
-        <Outcome message={message} />
+        <PageHead title="Station" actions={allStations} />
+        <Card>
+          {loadFailed ? (
+            <LoadError onRetry={reload}>{message?.text ?? 'The station did not load.'}</LoadError>
+          ) : (
+            <Loading lines={5} label="Loading the station" />
+          )}
+        </Card>
       </>
     );
   const { station, tanks, pumps, mayEdit, maySetPumpService, fuel } = data;
   const tank = tanks.find((one) => one.id === tankId);
   const pump = pumps.find((one) => one.id === pumpId);
   const activeTanks = tanks.filter((one) => !one.archived);
+  const place = [
+    [station.address, station.lga, station.state].filter(Boolean).join(', '),
+    station.nmdpraLicenceNo ? `NMDPRA licence ${station.nmdpraLicenceNo}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <>
-      <p>
-        <Link href="/stations">All stations</Link>
-      </p>
       <PageHead
-        title={`${station.name} (${station.code})${station.archived ? ' · archived' : ''}`}
+        title={
+          <>
+            {station.name} ({station.code})
+            {station.archived ? (
+              <>
+                {' '}
+                <Chip tone="plain">Archived</Chip>
+              </>
+            ) : null}
+          </>
+        }
+        // Someone who may not edit reads the address here; an editor has it in Station details too.
+        sub={mayEdit ? undefined : place}
+        actions={allStations}
       />
       <Outcome message={message} />
+      {confirmDialog}
+      <div className="cards">
+        <Card title="Tanks">
+          <TankTable tanks={tanks} selectedId={tankId} onSelect={mayEdit ? setTankId : null} />
+          {mayEdit ? (
+            <details className="add-form">
+              <summary>Add a tank</summary>
+              <NewTankForm stationId={id} products={fuel} act={act} />
+            </details>
+          ) : null}
+        </Card>
+        {tank && mayEdit ? (
+          <Card
+            key={tank.id}
+            focus
+            className="change-card"
+            title={`Change ${tank.name}`}
+            sub={`${tank.productName} · alert now: ${lowLevelText(tank)}`}
+            actions={<CloseButton onClose={() => setTankId(null)} />}
+          >
+            <TankForm tank={tank} act={act} />
+            <ChartForm tank={tank} act={act} />
+            <ArchiveButton
+              what={tank}
+              ask={ask}
+              onToggle={(archived) =>
+                act(
+                  () => api.updateTank(tank.id, { archived }),
+                  archived ? 'Tank archived.' : 'Tank is active again.',
+                )
+              }
+            />
+          </Card>
+        ) : null}
 
-      <h2>Tanks</h2>
-      <TankTable tanks={tanks} selectedId={tankId} onSelect={mayEdit ? setTankId : null} />
-      {tank && mayEdit ? (
-        <section key={tank.id} className="panel" aria-label={`Change ${tank.name}`}>
-          <PanelTitle name={tank.name} onClose={() => setTankId(null)} />
-          <TankForm tank={tank} act={act} />
-          <ChartForm tank={tank} act={act} />
-          <ArchiveButton
-            what={tank}
-            onToggle={(archived) =>
-              act(
-                () => api.updateTank(tank.id, { archived }),
-                archived ? 'Tank archived.' : 'Tank is active again.',
-              )
+        <Card title="Pumps and nozzles">
+          <PumpTable
+            pumps={pumps}
+            tanks={tanks}
+            selectedId={pumpId}
+            actions={
+              mayEdit || maySetPumpService
+                ? (one) => (
+                    <button
+                      type="button"
+                      className="btn alt"
+                      aria-label={`Change ${one.name}`}
+                      aria-expanded={one.id === pumpId}
+                      onClick={() => setPumpId(one.id)}
+                    >
+                      Change
+                    </button>
+                  )
+                : undefined
             }
           />
-        </section>
-      ) : null}
-      {mayEdit ? (
-        <details>
-          <summary>Add a tank</summary>
-          <NewTankForm stationId={id} products={fuel} act={act} />
-        </details>
-      ) : null}
+          {mayEdit ? (
+            <details className="add-form">
+              <summary>Add a pump</summary>
+              {activeTanks.length === 0 ? (
+                <p>Add a tank first: every nozzle draws from one.</p>
+              ) : (
+                <NewPumpForm stationId={id} tanks={activeTanks} act={act} />
+              )}
+            </details>
+          ) : null}
+        </Card>
+        {pump ? (
+          <Card
+            key={pump.id}
+            focus
+            className="change-card"
+            title={`Change ${pump.name}`}
+            sub={pumpStatus(pump)}
+            actions={<CloseButton onClose={() => setPumpId(null)} />}
+          >
+            {maySetPumpService ? <ServiceForm pump={pump} act={act} /> : null}
+            {mayEdit ? <PumpForms pump={pump} tanks={activeTanks} act={act} ask={ask} /> : null}
+          </Card>
+        ) : null}
 
-      <h2>Pumps and nozzles</h2>
-      <PumpTable
-        pumps={pumps}
-        tanks={tanks}
-        selectedId={pumpId}
-        actions={
-          mayEdit || maySetPumpService
-            ? (one) => (
-                <button type="button" className="link" onClick={() => setPumpId(one.id)}>
-                  Change
-                </button>
-              )
-            : undefined
-        }
-      />
-      {pump ? (
-        <section key={pump.id} className="panel" aria-label={`Change ${pump.name}`}>
-          <PanelTitle name={pump.name} onClose={() => setPumpId(null)} />
-          {maySetPumpService ? <ServiceForm pump={pump} act={act} /> : null}
-          {mayEdit ? <PumpForms pump={pump} tanks={activeTanks} act={act} /> : null}
-        </section>
-      ) : null}
-      {mayEdit ? (
-        <details>
-          <summary>Add a pump</summary>
-          {activeTanks.length === 0 ? (
-            <p>Add a tank first: every nozzle draws from one.</p>
-          ) : (
-            <NewPumpForm stationId={id} tanks={activeTanks} act={act} />
-          )}
-        </details>
-      ) : null}
-
-      {mayEdit ? (
-        <>
-          <h2>Station details</h2>
-          <StationForm
-            station={station}
-            submitLabel="Save details"
-            onSubmit={(input) => void act(() => api.updateStation(id, input), 'Details saved.')}
-          />
-          <ArchiveButton
-            what={station}
-            onToggle={(archived) =>
-              act(
-                () => api.updateStation(id, { archived }),
-                archived ? 'Station archived. Its records are kept.' : 'Station is active again.',
-              )
-            }
-          />
-        </>
-      ) : (
-        <p>
-          {[station.address, station.lga, station.state].filter(Boolean).join(', ')}
-          {station.nmdpraLicenceNo ? ` · NMDPRA licence ${station.nmdpraLicenceNo}` : ''}
-        </p>
-      )}
+        {mayEdit ? (
+          <Card title="Station details">
+            <StationForm
+              station={station}
+              submitLabel="Save details"
+              onSubmit={(input) => void act(() => api.updateStation(id, input), 'Details saved.')}
+            />
+            <ArchiveButton
+              what={station}
+              ask={ask}
+              onToggle={(archived) =>
+                act(
+                  () => api.updateStation(id, { archived }),
+                  archived ? 'Station archived. Its records are kept.' : 'Station is active again.',
+                )
+              }
+            />
+          </Card>
+        ) : null}
+      </div>
     </>
   );
 }
 
-function PanelTitle({ name, onClose }: { name: string; onClose: () => void }) {
+function CloseButton({ onClose }: { onClose: () => void }) {
   return (
-    <h2>
-      {name}
-      <button type="button" className="link" onClick={onClose}>
-        Close
-      </button>
-    </h2>
+    <button type="button" className="btn alt" onClick={onClose}>
+      Close
+    </button>
   );
 }
 
-/** SET-14: nothing is deleted. */
+type Ask = (question: Question) => Promise<boolean>;
+
+/** SET-14: nothing is deleted, and archiving asks first, in the shared dialog. Using again does not ask. */
 function ArchiveButton({
   what,
+  ask,
   onToggle,
 }: {
   what: { name: string; archived: boolean };
+  ask: Ask;
   onToggle: (archived: boolean) => void;
 }) {
   return (
-    <div className="row">
+    <div className="form-row archive-row">
       <button
         type="button"
-        className={what.archived ? undefined : 'danger'}
-        onClick={() => {
-          if (what.archived || window.confirm(`Archive ${what.name}? Its records are kept.`))
-            onToggle(!what.archived);
-        }}
+        className={what.archived ? 'btn alt' : 'btn danger'}
+        onClick={() =>
+          void (async () => {
+            if (what.archived || (await ask(archiveQuestion(what.name)))) onToggle(!what.archived);
+          })()
+        }
       >
         {what.archived ? `Use ${what.name} again` : `Archive ${what.name}`}
       </button>
@@ -203,9 +253,10 @@ function TankFields({
   onChange: (form: TankText) => void;
 }) {
   const field = (key: keyof TankText, label: string, required: boolean) => (
-    <label>
+    <label className="form-field">
       {label}
       <input
+        className="field"
         value={form[key]}
         required={required}
         onChange={(event) => onChange({ ...form, [key]: event.target.value })}
@@ -250,10 +301,15 @@ function NewTankForm({
     ).then((ok) => ok && setForm(empty));
   };
   return (
-    <form onSubmit={submit} className="stack">
-      <label>
+    <form onSubmit={submit} className="setup-form">
+      <label className="form-field">
         Product
-        <select required value={productId} onChange={(event) => setProductId(event.target.value)}>
+        <select
+          className="field"
+          required
+          value={productId}
+          onChange={(event) => setProductId(event.target.value)}
+        >
           <option value="">Choose a product…</option>
           {products.map((one) => (
             <option key={one.id} value={one.id}>
@@ -263,7 +319,11 @@ function NewTankForm({
         </select>
       </label>
       <TankFields form={form} unit={product?.unit ?? 'litre'} onChange={setForm} />
-      <button type="submit">Add tank</button>
+      <div className="form-row">
+        <button type="submit" className="btn">
+          Add tank
+        </button>
+      </div>
     </form>
   );
 }
@@ -285,12 +345,13 @@ function TankForm({ tank, act }: { tank: Tank; act: Act }) {
     void act(async () => api.updateTank(tank.id, tankInput(form)), 'Tank saved.');
   };
   return (
-    <form onSubmit={submit} className="stack">
-      <p className="muted">
-        {tank.productName} · alert now: {lowLevelText(tank)}
-      </p>
+    <form onSubmit={submit} className="setup-form">
       <TankFields form={form} unit={tank.unit} onChange={setForm} />
-      <button type="submit">Save tank</button>
+      <div className="form-row">
+        <button type="submit" className="btn">
+          Save tank
+        </button>
+      </div>
     </form>
   );
 }
@@ -307,19 +368,19 @@ function ChartForm({ tank, act }: { tank: Tank; act: Act }) {
     void act(() => api.setCalibration(tank.id, chartInput(chart.rows)), 'Dip chart saved.');
   };
   return (
-    <form onSubmit={submit} className="stack" aria-label="Dip chart">
+    <form onSubmit={submit} className="setup-form" aria-label="Dip chart">
       <h3>Dip chart</h3>
-      <label>
+      <label className="form-field">
         One row per line: dip in mm, then {tank.unit}. Both must go up on every row.
         <textarea
           rows={8}
-          className="mono"
+          className="field mono"
           placeholder={'0,0\n100,1250\n200,2900'}
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
       </label>
-      <label>
+      <label className="form-field">
         Or choose a CSV file with the same two columns
         <input
           type="file"
@@ -331,7 +392,11 @@ function ChartForm({ tank, act }: { tank: Tank; act: Act }) {
         />
       </label>
       <ProblemTable problems={problems} />
-      <button type="submit">Save dip chart</button>
+      <div className="form-row">
+        <button type="submit" className="btn">
+          Save dip chart
+        </button>
+      </div>
     </form>
   );
 }
@@ -348,8 +413,9 @@ function NozzleFields({
   onChange: (value: NozzleInput) => void;
 }) {
   return (
-    <div className="row">
+    <div className="form-pair">
       <input
+        className="field"
         aria-label="Nozzle name"
         placeholder="Nozzle, e.g. A"
         required
@@ -357,6 +423,7 @@ function NozzleFields({
         onChange={(event) => onChange({ ...value, name: event.target.value })}
       />
       <select
+        className="field"
         aria-label="Tank"
         required
         value={value.tankId}
@@ -370,6 +437,7 @@ function NozzleFields({
         ))}
       </select>
       <input
+        className="field"
         aria-label="Starting meter"
         placeholder="Starting meter"
         inputMode="decimal"
@@ -395,14 +463,17 @@ function NewPumpForm({ stationId, tanks, act }: { stationId: string; tanks: Tank
     });
   };
   return (
-    <form onSubmit={submit}>
-      <div className="stack">
-        <label>
-          Pump name
-          <input required value={name} onChange={(event) => setName(event.target.value)} />
-        </label>
-      </div>
-      <p className="muted">
+    <form onSubmit={submit} className="setup-form">
+      <label className="form-field">
+        Pump name
+        <input
+          className="field"
+          required
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+      <p className="muted sm">
         The starting meter is set once. After that only a meter reset changes it.
       </p>
       {nozzles.map((nozzle, i) => (
@@ -413,11 +484,17 @@ function NewPumpForm({ stationId, tanks, act }: { stationId: string; tanks: Tank
           onChange={(next) => setNozzles(nozzles.map((one, j) => (i === j ? next : one)))}
         />
       ))}
-      <div className="row">
-        <button type="button" className="link" onClick={() => setNozzles([...nozzles, NO_NOZZLE])}>
+      <div className="form-row">
+        <button
+          type="button"
+          className="btn alt"
+          onClick={() => setNozzles([...nozzles, NO_NOZZLE])}
+        >
           Another nozzle
         </button>
-        <button type="submit">Add pump</button>
+        <button type="submit" className="btn">
+          Add pump
+        </button>
       </div>
     </form>
   );
@@ -435,9 +512,10 @@ function ServiceForm({ pump, act }: { pump: Pump; act: Act }) {
     ).then((ok) => ok && setReason(''));
   };
   return (
-    <form onSubmit={submit} className="row">
+    <form onSubmit={submit} className="form-row setup-form">
       {out ? null : (
         <input
+          className="field grow"
           aria-label="Reason"
           placeholder="Reason, e.g. leaking hose"
           required
@@ -446,38 +524,43 @@ function ServiceForm({ pump, act }: { pump: Pump; act: Act }) {
           onChange={(event) => setReason(event.target.value)}
         />
       )}
-      <button type="submit" className={out ? undefined : 'danger'}>
+      <button type="submit" className={out ? 'btn' : 'btn danger'}>
         {out ? 'Put back in service' : 'Take out of service'}
       </button>
     </form>
   );
 }
 
-function PumpForms({ pump, tanks, act }: { pump: Pump; tanks: Tank[]; act: Act }) {
+function PumpForms({ pump, tanks, act, ask }: { pump: Pump; tanks: Tank[]; act: Act; ask: Ask }) {
   const [name, setName] = useState(pump.name);
   const [added, setAdded] = useState<NozzleInput>(NO_NOZZLE);
   return (
     <>
+      <h3>Pump name</h3>
       <form
-        className="row"
+        className="form-row setup-form"
         onSubmit={(event) => {
           event.preventDefault();
           void act(() => api.updatePump(pump.id, { name }), 'Pump saved.');
         }}
       >
         <input
+          className="field grow"
           aria-label="Pump name"
           required
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <button type="submit">Save name</button>
+        <button type="submit" className="btn">
+          Save name
+        </button>
       </form>
       {pump.nozzles.map((nozzle) => (
-        <NozzleForms key={nozzle.id} nozzle={nozzle} tanks={tanks} act={act} />
+        <NozzleForms key={nozzle.id} nozzle={nozzle} tanks={tanks} act={act} ask={ask} />
       ))}
       <h3>Add a nozzle</h3>
       <form
+        className="setup-form"
         onSubmit={(event) => {
           event.preventDefault();
           void act(() => api.addNozzle(pump.id, added), 'Nozzle added.').then(
@@ -486,10 +569,15 @@ function PumpForms({ pump, tanks, act }: { pump: Pump; tanks: Tank[]; act: Act }
         }}
       >
         <NozzleFields value={added} tanks={tanks} onChange={setAdded} />
-        <button type="submit">Add nozzle</button>
+        <div className="form-row">
+          <button type="submit" className="btn">
+            Add nozzle
+          </button>
+        </div>
       </form>
       <ArchiveButton
         what={pump}
+        ask={ask}
         onToggle={(archived) =>
           act(
             () => api.updatePump(pump.id, { archived }),
@@ -501,26 +589,46 @@ function PumpForms({ pump, tanks, act }: { pump: Pump; tanks: Tank[]; act: Act }
   );
 }
 
-function NozzleForms({ nozzle, tanks, act }: { nozzle: Nozzle; tanks: Tank[]; act: Act }) {
+function NozzleForms({
+  nozzle,
+  tanks,
+  act,
+  ask,
+}: {
+  nozzle: Nozzle;
+  tanks: Tank[];
+  act: Act;
+  ask: Ask;
+}) {
   const [name, setName] = useState(nozzle.name);
   const [tankId, setTankId] = useState(nozzle.tankId);
   return (
     <>
-      <h3>Nozzle {nozzle.name}</h3>
+      <h3>
+        Nozzle {nozzle.name}
+        {nozzle.archived ? (
+          <>
+            {' '}
+            <Chip tone="plain">Archived</Chip>
+          </>
+        ) : null}
+      </h3>
       <form
-        className="row"
+        className="form-row setup-form"
         onSubmit={(event) => {
           event.preventDefault();
           void act(() => api.updateNozzle(nozzle.id, { name, tankId }), 'Nozzle saved.');
         }}
       >
         <input
+          className="field"
           aria-label="Nozzle name"
           required
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
         <select
+          className="field grow"
           aria-label="Draws from"
           value={tankId}
           onChange={(event) => setTankId(event.target.value)}
@@ -531,15 +639,25 @@ function NozzleForms({ nozzle, tanks, act }: { nozzle: Nozzle; tanks: Tank[]; ac
             </option>
           ))}
         </select>
-        <button type="submit">Save nozzle</button>
+        <button type="submit" className="btn">
+          Save nozzle
+        </button>
         <button
           type="button"
-          className="link"
+          className={nozzle.archived ? 'btn alt' : 'btn alt danger-text'}
+          aria-label={
+            nozzle.archived ? `Use nozzle ${nozzle.name} again` : `Archive nozzle ${nozzle.name}`
+          }
           onClick={() =>
-            void act(
-              () => api.updateNozzle(nozzle.id, { archived: !nozzle.archived }),
-              nozzle.archived ? 'Nozzle is active again.' : 'Nozzle archived.',
-            )
+            void (async () => {
+              // SET-14: archiving a nozzle asks first, as a tank, pump or station does.
+              if (!nozzle.archived && !(await ask(archiveQuestion(`nozzle ${nozzle.name}`))))
+                return;
+              await act(
+                () => api.updateNozzle(nozzle.id, { archived: !nozzle.archived }),
+                nozzle.archived ? 'Nozzle is active again.' : 'Nozzle archived.',
+              );
+            })()
           }
         >
           {nozzle.archived ? 'Use again' : 'Archive'}
@@ -557,9 +675,10 @@ function MeterResetForm({ nozzle, act }: { nozzle: Nozzle; act: Act }) {
   const [photo, setPhoto] = useState<File | null>(null);
   const [past, setPast] = useState<MeterReset[] | string | null>(null);
   const field = (key: keyof typeof empty, label: string) => (
-    <label>
+    <label className="form-field">
       {label}
       <input
+        className="field"
         required
         value={form[key]}
         onChange={(event) => setForm({ ...form, [key]: event.target.value })}
@@ -580,13 +699,13 @@ function MeterResetForm({ nozzle, act }: { nozzle: Nozzle; act: Act }) {
   const showPast = () =>
     api.meterResets(nozzle.id).then(setPast, (error: unknown) => setPast(errorText(error)));
   return (
-    <details>
+    <details className="add-form">
       <summary>Meter reset (now {nozzle.meterReading})</summary>
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="setup-form">
         {field('oldFinal', 'Final reading on the old meter')}
         {field('newStart', 'Starting reading on the new meter')}
         {field('reason', 'Reason')}
-        <label>
+        <label className="form-field">
           Photo of the meter (optional)
           <input
             type="file"
@@ -594,17 +713,21 @@ function MeterResetForm({ nozzle, act }: { nozzle: Nozzle; act: Act }) {
             onChange={(event) => setPhoto(event.target.files?.[0] ?? null)}
           />
         </label>
-        <button type="submit">Record meter reset</button>
+        <div className="form-row">
+          <button type="submit" className="btn">
+            Record meter reset
+          </button>
+          <button type="button" className="btn alt" onClick={() => void showPast()}>
+            Show earlier resets
+          </button>
+        </div>
       </form>
-      <button type="button" className="link" onClick={() => void showPast()}>
-        Show earlier resets
-      </button>
-      {typeof past === 'string' ? <p className="error">{past}</p> : null}
+      {typeof past === 'string' ? <p className="error-text">{past}</p> : null}
       {Array.isArray(past) ? (
         past.length === 0 ? (
           <p>No resets yet.</p>
         ) : (
-          <ul>
+          <ul className="counts resets">
             {past.map((reset) => (
               <li key={reset.id}>
                 {formatLagos(reset.at)}: {reset.oldFinal} to {reset.newStart}, {reset.reason} (
