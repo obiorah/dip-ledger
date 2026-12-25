@@ -118,6 +118,17 @@ export const PAGES: readonly Page[] = [
   },
 ];
 
+/**
+ * W150: the back-office page at `pathname` when the person lacks its permission, so the shell shows one
+ * no-access state that never names the permission. The API refuses the page's data either way.
+ */
+export function barredPage(me: Me, pathname: string): Page | undefined {
+  return PAGES.find(
+    (page) =>
+      (pathname === page.href || pathname.startsWith(`${page.href}/`)) && !can(me, page.permission),
+  );
+}
+
 const GROUP_TITLES: readonly [MenuGroup, string][] = [
   ['operations', 'Operations'],
   ['setup', 'Setup'],

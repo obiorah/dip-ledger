@@ -27,7 +27,6 @@ import {
   Difference,
   Loading,
   LoadError,
-  NoAccess,
   Switch,
   Toast,
   type Column,
@@ -71,14 +70,7 @@ const dayTitle = (day: string) => formatDay(day).replace(/ \d{4}$/, '');
 
 /** SHF-10 to SHF-12, BR-SHF-08, RPT-01: the day's shifts, the ones that wait, their panel and the limits. */
 export default function ShiftsPage() {
-  const { me } = useOffice();
-  if (!can(me, 'shift.variance.approve.tier1'))
-    return (
-      <>
-        <PageHead title="Shifts" />
-        <NoAccess />
-      </>
-    );
+  // W150: without the permission, the back office shows its no-access state instead of this page.
   return (
     <Suspense
       fallback={

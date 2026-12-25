@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Me } from '../lib/api';
-import { can, PAGES, tenantStep } from '../lib/session';
+import { barredPage, can, PAGES, tenantStep } from '../lib/session';
 import { formatLagos, lagosDayEnd, lagosDayStart } from '../lib/time';
 
 const kano = { id: 't-kano', name: 'Kano Fuels', logo: null };
@@ -82,6 +82,17 @@ describe('ROLE-06 showing only what the user may do', () => {
     expect(PAGES.filter((page) => can(accountant, page.permission)).map((p) => p.href)).toEqual([
       '/shift-reports',
     ]);
+  });
+
+  it('W150 ROLE-06 bars a page opened by its address without its permission, and nothing else', () => {
+    const accountant = me({ permissions: { 'reports.station.view': 'all' } });
+    expect(barredPage(accountant, '/shifts')?.label).toBe('Shifts');
+    expect(barredPage(accountant, '/staff')?.label).toBe('Staff');
+    expect(barredPage(accountant, '/shift-reports')).toBeUndefined();
+    // Home, Settings and Notifications have no permission of their own here.
+    expect(barredPage(accountant, '/')).toBeUndefined();
+    expect(barredPage(accountant, '/notifications')).toBeUndefined();
+    expect(barredPage(manager, '/attention')).toBeUndefined();
   });
 
   it('ROLE-06 limits station actions to the stations where the permission is held', () => {
