@@ -1,9 +1,12 @@
 import Link from 'next/link';
-import type { NotificationItem } from '@dip-ledger/contracts';
+import type { NotificationItem, ShiftApproval } from '@dip-ledger/contracts';
+import { tradingDayOf } from '@dip-ledger/domain';
 import type { Me } from '../lib/api';
 import type { PushState } from '../lib/push';
 import { can } from '../lib/session';
-import { formatLagos } from '../lib/time';
+import { formatClock, formatLagos } from '../lib/time';
+import { decideText, decideTitle, meterTitle } from './needs';
+import { Card, Chip, Empty } from './ui';
 
 /**
  * The page a notification is about, for someone who may open it. A shift's opens its panel on Shifts
@@ -24,57 +27,111 @@ export function pageFor(
   )
     return `/shifts?shift=${entityId}`;
   if (toDecide) return null;
-  return reports ? '/shift-reports' : null;
+  if (!reports) return null;
+  // README section 7: a report opens at its station. TODO(PRD-GAP): a notification carries no trading day, so
+  // Shift reports opens at the station's current day; should notifications carry the shift's day?
+  const at = stationId ? `?station=${stationId}` : '';
+  return `/shift-reports${at}${entityType === 'shift' ? `#shift-${entityId}` : ''}`;
 }
 
+/**
+ * NOT-01: the words of an inbox row, as Needs you and the panel write them (#86): full names, the pump, and
+ * figures written out. A count the person may decide reads "Approve Musa Ibrahim’s shortage of ₦6,500";
+ * a meter gap names the nozzle and the litres. Everything else keeps the server's title, text and detail.
+ */
+export function inboxWords(
+  item: NotificationItem,
+  approvals: readonly ShiftApproval[],
+  now: Date,
+  several: boolean,
+): { title: string; text: string } {
+  const plain = { title: item.title, text: [item.body, item.detail].filter(Boolean).join(' ') };
+  if (item.type === 'meter_anomaly')
+    return { title: meterTitle(item), text: item.detail || item.body };
+  const toDecide = item.type === 'approval_requested' || item.type === 'variance_above_tier2';
+  if (!toDecide || item.entityType !== 'shift') return plain;
+  const approval = approvals.find((one) => one.shiftId === item.entityId);
+  const last = approval?.declarations.at(-1);
+  if (!approval || !approval.canDecide || !last || last.decision) return plain;
+  return { title: decideTitle(approval), text: decideText(approval, now, several) };
+}
+
+/** "2:04 pm" today, "20 Dec 2026, 9:00 am" on another day, in Lagos. */
+export function inboxWhen(at: string, now: Date): string {
+  const then = new Date(at);
+  return tradingDayOf(then, '00:00') === tradingDayOf(now, '00:00')
+    ? formatClock(then)
+    : formatLagos(at);
+}
+
+/** NOT-01: the inbox in one card, with Mark all as read, Open and Mark as read as they work now. */
 export function InboxList({
   me,
   items,
+  approvals = [],
+  several = false,
+  now = new Date(),
   onRead,
 }: {
   me: Me;
   items: NotificationItem[];
+  approvals?: readonly ShiftApproval[];
+  several?: boolean;
+  now?: Date;
   onRead: (ids: string[]) => void;
 }) {
-  if (items.length === 0) return <p className="muted">Nothing yet.</p>;
   const unread = items.filter((item) => !item.readAt).map((item) => item.id);
   return (
-    <>
-      {unread.length > 0 ? (
-        <button type="button" className="link" onClick={() => onRead(unread)}>
-          Mark all as read
-        </button>
-      ) : null}
-      <ul className="inbox">
-        {items.map((item) => {
-          const href = pageFor(me, item);
-          return (
-            <li key={item.id} className={item.readAt ? undefined : 'unread'}>
-              <p>
-                <strong>{item.title}</strong>{' '}
-                <span className="muted">
-                  {formatLagos(item.createdAt)}
-                  {item.readAt ? '' : ' · New'}
-                </span>
-              </p>
-              <p>
-                {item.body} {item.detail}
-              </p>
-              {href ? (
-                <Link href={href} onClick={() => !item.readAt && onRead([item.id])}>
-                  Open
-                </Link>
-              ) : null}{' '}
-              {item.readAt ? null : (
-                <button type="button" className="link" onClick={() => onRead([item.id])}>
-                  Mark as read
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </>
+    <Card
+      title="Inbox"
+      className="inbox-card"
+      actions={
+        unread.length > 0 ? (
+          <button type="button" className="btn alt" onClick={() => onRead(unread)}>
+            Mark all as read
+          </button>
+        ) : null
+      }
+    >
+      {items.length === 0 ? (
+        <Empty>Nothing yet.</Empty>
+      ) : (
+        <ul className="inbox">
+          {items.map((item) => {
+            const href = pageFor(me, item);
+            const { title, text } = inboxWords(item, approvals, now, several);
+            return (
+              <li key={item.id} className="note">
+                <div>
+                  <span className="note-title">{title}</span>
+                  {item.readAt ? null : <Chip tone="wait">New</Chip>}
+                  {text ? <p className="muted note-text">{text}</p> : null}
+                  {href || !item.readAt ? (
+                    <div className="note-actions">
+                      {href ? (
+                        <Link
+                          className="btn alt"
+                          href={href}
+                          onClick={() => !item.readAt && onRead([item.id])}
+                        >
+                          Open
+                        </Link>
+                      ) : null}
+                      {item.readAt ? null : (
+                        <button type="button" className="btn alt" onClick={() => onRead([item.id])}>
+                          Mark as read
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+                <span className="muted sm note-at">{inboxWhen(item.createdAt, now)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
   );
 }
 

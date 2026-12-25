@@ -74,28 +74,6 @@ h3 {
   margin-bottom: 0.4rem;
 }
 
-.inbox {
-  list-style: none;
-  padding: 0;
-}
-
-.inbox li {
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--line);
-  border-left-width: 4px;
-  border-radius: 6px;
-  background: var(--dl-surface);
-  margin-bottom: 0.5rem;
-}
-
-.inbox li.unread {
-  border-left-color: var(--highlight);
-}
-
-.inbox p {
-  margin: 0 0 0.35rem;
-}
-
 .spacer {
   flex: 1;
 }
@@ -793,6 +771,57 @@ fieldset {
   gap: 4px 16px;
   padding: 13px 0;
   border-top: 1px solid var(--dl-line-soft);
+}
+
+/* NOT-01, the Notifications page (mockup: Inbox card, 860 px; a row is the title, New, the text and its buttons). */
+.inbox-card {
+  max-width: 860px;
+  padding-bottom: 8px;
+}
+
+.inbox-card > .card-head {
+  padding-bottom: 12px;
+}
+
+.inbox {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-title {
+  font-weight: 600;
+}
+
+.note-title + .chip {
+  margin-left: 8px;
+}
+
+.note-text {
+  margin: 2px 0 0;
+  font-size: 14px;
+}
+
+.note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.note-at {
+  white-space: nowrap;
+}
+
+/* On a phone the time goes on its own line above the title, so the text and buttons keep the width. */
+@media (max-width: 600px) {
+  .note {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .note-at {
+    order: -1;
+  }
 }
 
 /* Section 9: loading blocks at the final height, one sentence when empty, Try again when it failed. */
