@@ -255,7 +255,6 @@ export function PaidCard({ paid }: { paid: OverviewTotals['paid'] }) {
     { name: 'Card', kobo: paid.cardKobo },
     { name: 'Transfer', kobo: paid.transferKobo },
   ];
-  const whole = methods.reduce((sum, method) => sum + BigInt(method.kobo), 0n);
   const shares = sharesInTenths(methods.map((method) => BigInt(method.kobo)));
   return (
     <section className="card" aria-labelledby="how-paid">
@@ -263,7 +262,6 @@ export function PaidCard({ paid }: { paid: OverviewTotals['paid'] }) {
       <p className="sm muted pay-sub">Closed and open shifts</p>
       <div className="pay">
         {methods.map((method, index) => {
-          const part = BigInt(method.kobo);
           return (
             <div key={method.name} className="pay-method">
               <div className="pay-line">
