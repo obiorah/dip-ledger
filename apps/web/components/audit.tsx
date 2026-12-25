@@ -1,6 +1,7 @@
 // Presentational parts of the Audit log page (PLT-13).
 import type { AuditEntry, AuditFilters } from '../lib/api';
 import { formatLagos, lagosDayEnd, lagosDayStart } from '../lib/time';
+import { DataTable, type Column } from './ui';
 
 /** What the filter form holds: calendar days in Lagos time rather than instants. */
 export interface AuditForm {
@@ -51,38 +52,28 @@ export function AuditTable({
   userName: (id: string | null) => string;
   stationName: (id: string | null) => string;
 }) {
-  if (entries.length === 0) return <p>No entries match.</p>;
+  const columns: Column<AuditEntry>[] = [
+    { label: 'When (Lagos)', title: true, cell: (entry) => formatLagos(entry.serverAt) },
+    { label: 'Who', cell: (entry) => userName(entry.userId) },
+    { label: 'Station', cell: (entry) => (entry.stationId ? stationName(entry.stationId) : '') },
+    { label: 'Action', cell: (entry) => entry.action },
+    {
+      label: 'Record',
+      cell: (entry) =>
+        `${entry.entityType}${entry.entityId ? ` ${entry.entityId.slice(0, 8)}` : ''}`,
+    },
+    // README section 8: before and after wrap rather than widen the page.
+    { label: 'Before', cell: (entry) => <span className="mono">{summary(entry.before)}</span> },
+    { label: 'After', cell: (entry) => <span className="mono">{summary(entry.after)}</span> },
+    { label: 'Reason', cell: (entry) => entry.reason ?? '' },
+  ];
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>When (Lagos)</th>
-          <th>Who</th>
-          <th>Station</th>
-          <th>Action</th>
-          <th>Record</th>
-          <th>Before</th>
-          <th>After</th>
-          <th>Reason</th>
-        </tr>
-      </thead>
-      <tbody>
-        {entries.map((entry) => (
-          <tr key={entry.seq}>
-            <td>{formatLagos(entry.serverAt)}</td>
-            <td>{userName(entry.userId)}</td>
-            <td>{entry.stationId ? stationName(entry.stationId) : ''}</td>
-            <td>{entry.action}</td>
-            <td>
-              {entry.entityType}
-              {entry.entityId ? ` ${entry.entityId.slice(0, 8)}` : ''}
-            </td>
-            <td className="mono">{summary(entry.before)}</td>
-            <td className="mono">{summary(entry.after)}</td>
-            <td>{entry.reason ?? ''}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      columns={columns}
+      rows={entries}
+      rowKey={(entry) => entry.seq}
+      caption="Audit log"
+      empty="No entries match."
+    />
   );
 }

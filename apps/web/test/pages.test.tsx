@@ -398,6 +398,40 @@ describe('needs attention (DEV-09)', () => {
     expect(html('approve')).toContain('as made by Musa Bello');
   });
 
+  it('DEV-09 W126 an upload stacked on a phone shows every column, with its decision buttons', () => {
+    const html = renderToStaticMarkup(
+      <AttentionTable
+        items={[base, { ...base, id: 'a-2', status: 'held', code: 'CREATOR_CHANGED' }]}
+        mayDecide={() => true}
+        onDecide={nothing}
+      />,
+    );
+    const { mob } = layouts(html);
+    for (const label of [
+      'Station',
+      'Device',
+      'Made by',
+      'Made at',
+      'Record',
+      'What happened',
+      'Reason',
+    ]) {
+      expect(mob.match(new RegExp(`<dt class="muted">${label}</dt>`, 'g'))).toHaveLength(2);
+    }
+    expect(countInBoth(html, />Approve<\/button>/g)).toBe(1);
+    expect(countInBoth(html, />Refuse<\/button>/g)).toBe(1);
+  });
+
+  it('DEV-09 W128 W129 the decision is a card that names the record, with its reason box and Cancel', () => {
+    const html = renderToStaticMarkup(
+      <DecisionForm item={base} decision="refuse" onSubmit={nothing} onCancel={nothing} />,
+    );
+    expect(html).toContain('change-card');
+    expect(html).toMatch(/<h2[^>]*>Refuse: .*Musa Bello/);
+    expect(html).toContain('class="btn danger"');
+    expect(html).toContain('>Cancel</button>');
+  });
+
   it('DEV-09 says so when nothing needs attention', () => {
     expect(
       renderToStaticMarkup(<AttentionTable items={[]} mayDecide={() => true} onDecide={nothing} />),
@@ -452,6 +486,37 @@ describe('audit log', () => {
     expect(html).toContain('membership 0d5c8a1e');
     expect(html).toContain('{&quot;mustChangePin&quot;:true}');
     expect(html).toContain('Forgot PIN');
+  });
+});
+
+describe('audit log, stacked', () => {
+  it('PLT-13 W134 an entry stacked on a phone shows every column; no match says so', () => {
+    const entry: AuditEntry = {
+      seq: '8',
+      serverAt: '2026-12-16T09:15:00Z',
+      deviceAt: null,
+      userId: 'u-1',
+      deviceId: null,
+      stationId: 's-1',
+      action: 'price.set',
+      entityType: 'price',
+      entityId: 'p-1',
+      before: { price_kobo: '95000' },
+      after: { price_kobo: '96000' },
+      reason: null,
+    };
+    const html = renderToStaticMarkup(
+      <AuditTable entries={[entry]} userName={() => 'Ada Obi'} stationName={stationName} />,
+    );
+    const { mob } = layouts(html);
+    for (const label of ['Who', 'Station', 'Action', 'Record', 'Before', 'After', 'Reason']) {
+      expect(mob).toContain(`<dt class="muted">${label}</dt>`);
+    }
+    expect(
+      renderToStaticMarkup(
+        <AuditTable entries={[]} userName={() => ''} stationName={stationName} />,
+      ),
+    ).toContain('No entries match.');
   });
 });
 

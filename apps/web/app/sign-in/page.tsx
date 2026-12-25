@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { api } from '../../components/api-client';
+import { Switch } from '../../components/ui';
 
 type Mode = 'password' | 'code';
 
@@ -59,77 +60,77 @@ export default function SignInPage() {
   };
 
   return (
-    <main className="narrow">
-      {/* NFR-16: the "by Brunze" lockup, 240 px wide (never under 200). */}
-      <Image
-        className="lockup"
-        src="/brand/dipledger-lockup.svg"
-        alt="Dip Ledger by Brunze"
-        width={240}
-        height={71}
-        priority
-        unoptimized
-      />
-      <h1>Sign in to Dip Ledger</h1>
-      <div className="tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'password'}
-          onClick={() => switchMode('password')}
-        >
-          Password
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'code'}
-          onClick={() => switchMode('code')}
-        >
-          Email me a code
-        </button>
+    <main className="auth">
+      <div className="card auth-card">
+        {/* NFR-16: the "by Brunze" lockup, 240 px wide (never under 200). */}
+        <Image
+          className="lockup"
+          src="/brand/dipledger-lockup.svg"
+          alt="Dip Ledger by Brunze"
+          width={240}
+          height={71}
+          priority
+          unoptimized
+        />
+        <h1>Sign in to Dip Ledger</h1>
+        <Switch
+          label="How to sign in"
+          options={[
+            { value: 'password', label: 'Password' },
+            { value: 'code', label: 'Email me a code' },
+          ]}
+          value={mode}
+          onChange={switchMode}
+        />
+        <form onSubmit={submit} className="setup-form">
+          <label className="form-field">
+            Email
+            <input
+              className="field"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </label>
+          {mode === 'password' ? (
+            <label className="form-field">
+              Password
+              <input
+                className="field"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+          ) : null}
+          {mode === 'code' && codeSent ? (
+            <label className="form-field">
+              6-digit code from your email
+              <input
+                className="field"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="\d{6}"
+                required
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+              />
+            </label>
+          ) : null}
+          {message ? (
+            <p className="error-text" role="alert">
+              {message}
+            </p>
+          ) : null}
+          <button type="submit" className="btn" disabled={busy}>
+            {mode === 'code' && !codeSent ? 'Send code' : 'Sign in'}
+          </button>
+        </form>
       </div>
-      <form onSubmit={submit} className="stack">
-        <label>
-          Email
-          <input
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </label>
-        {mode === 'password' ? (
-          <label>
-            Password
-            <input
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>
-        ) : null}
-        {mode === 'code' && codeSent ? (
-          <label>
-            6-digit code from your email
-            <input
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="\d{6}"
-              required
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-            />
-          </label>
-        ) : null}
-        {message ? <p className="error">{message}</p> : null}
-        <button type="submit" disabled={busy}>
-          {mode === 'code' && !codeSent ? 'Send code' : 'Sign in'}
-        </button>
-      </form>
     </main>
   );
 }
