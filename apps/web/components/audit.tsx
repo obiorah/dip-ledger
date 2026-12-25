@@ -43,6 +43,39 @@ function summary(value: unknown): string {
   return text.length > 160 ? `${text.slice(0, 157)}…` : text;
 }
 
+/** "22 Dec 2026," then "7:38 pm": each part kept whole, so the date takes two lines at most. */
+function When({ at }: { at: string }) {
+  const text = formatLagos(at);
+  const cut = text.lastIndexOf(', ');
+  return (
+    <>
+      <span className="nowrap">{text.slice(0, cut + 1)}</span>{' '}
+      <span className="nowrap">{text.slice(cut + 2)}</span>
+    </>
+  );
+}
+
+/** "shift.close", breakable only after its dots and underscores, never inside a word. */
+export function ActionName({ action }: { action: string }) {
+  const parts = action.split(/(?<=[._])/);
+  return (
+    <span className="mono action-name">
+      {parts.map((part, index) => (
+        <span key={index}>
+          {part}
+          {index < parts.length - 1 ? <wbr /> : null}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Before and After: empty when there is nothing, so a phone row says None. They give up the width. */
+function json(value: unknown) {
+  const text = summary(value);
+  return text ? <span className="mono">{text}</span> : '';
+}
+
 export function AuditTable({
   entries,
   userName,
@@ -53,19 +86,20 @@ export function AuditTable({
   stationName: (id: string | null) => string;
 }) {
   const columns: Column<AuditEntry>[] = [
-    { label: 'When (Lagos)', title: true, cell: (entry) => formatLagos(entry.serverAt) },
+    // Two lines at most: the date, then the time.
+    { label: 'When (Lagos)', title: true, cell: (entry) => <When at={entry.serverAt} /> },
     { label: 'Who', cell: (entry) => userName(entry.userId) },
     { label: 'Station', cell: (entry) => (entry.stationId ? stationName(entry.stationId) : '') },
-    // An action name such as device.registration_code.issued wraps rather than push the table out of its card.
-    { label: 'Action', cell: (entry) => <span className="mono">{entry.action}</span> },
+    // An action name such as device.registration_code.issued wraps only after a dot or an underscore.
+    { label: 'Action', cell: (entry) => <ActionName action={entry.action} /> },
     {
       label: 'Record',
       cell: (entry) =>
         `${entry.entityType}${entry.entityId ? ` ${entry.entityId.slice(0, 8)}` : ''}`,
     },
     // README section 8: before and after wrap rather than widen the page.
-    { label: 'Before', cell: (entry) => <span className="mono">{summary(entry.before)}</span> },
-    { label: 'After', cell: (entry) => <span className="mono">{summary(entry.after)}</span> },
+    { label: 'Before', cell: (entry) => json(entry.before) },
+    { label: 'After', cell: (entry) => json(entry.after) },
     { label: 'Reason', cell: (entry) => entry.reason ?? '' },
   ];
   return (

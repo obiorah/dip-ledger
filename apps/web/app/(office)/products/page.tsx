@@ -7,7 +7,12 @@ import type { CatalogueOptions, ImportCheck, Item, Named } from '../../../lib/se
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { FuelProductTable, ImportResult, ItemTable } from '../../../components/catalogue';
-import { archiveQuestion, deactivateQuestion, useConfirm } from '../../../components/Confirm';
+import {
+  archiveQuestion,
+  deactivateQuestion,
+  renameQuestion,
+  useConfirm,
+} from '../../../components/Confirm';
 import { ItemForm } from '../../../components/ItemForm';
 import { Card, Chip, Loading, LoadError, Switch } from '../../../components/ui';
 import { Outcome, saveFile, useData, type Act } from '../../../components/useData';
@@ -288,7 +293,7 @@ function Items() {
 
 function Fuel() {
   const { data, act, message, loadFailed, reload } = useData(api.fuelProducts);
-  const [ask, dialog] = useConfirm();
+  const [ask, dialog, askText] = useConfirm();
   const [name, setName] = useState('');
   const [unit, setUnit] = useState<string>(FUEL_UNITS[0]);
   const submit = (event: FormEvent) => {
@@ -310,14 +315,15 @@ function Fuel() {
               products={data.products}
               onRename={
                 data.mayEdit
-                  ? (product) => {
-                      const next = window.prompt('New name', product.name)?.trim();
-                      if (next)
-                        void act(
-                          () => api.updateFuelProduct(product.id, { name: next }),
-                          'Renamed.',
-                        );
-                    }
+                  ? (product) =>
+                      void (async () => {
+                        const next = await askText(renameQuestion(product.name));
+                        if (next && next !== product.name)
+                          await act(
+                            () => api.updateFuelProduct(product.id, { name: next }),
+                            'Renamed.',
+                          );
+                      })()
                   : undefined
               }
               onToggle={
@@ -465,7 +471,7 @@ function NamedList({
   onUpdate: (id: string, input: { name?: string; archived?: boolean }) => Promise<boolean>;
 }) {
   const [name, setName] = useState('');
-  const [ask, dialog] = useConfirm();
+  const [ask, dialog, askText] = useConfirm();
   const toggle = async (row: Named) => {
     // README section 8: archiving asks first; using it again does not.
     if (!row.archived && !(await ask(archiveQuestion(`${what} ${row.name}`)))) return;
@@ -489,10 +495,12 @@ function NamedList({
                     type="button"
                     className="btn alt"
                     aria-label={`Rename ${what} ${row.name}`}
-                    onClick={() => {
-                      const next = window.prompt('New name', row.name)?.trim();
-                      if (next) void onUpdate(row.id, { name: next });
-                    }}
+                    onClick={() =>
+                      void (async () => {
+                        const next = await askText(renameQuestion(row.name, what));
+                        if (next && next !== row.name) await onUpdate(row.id, { name: next });
+                      })()
+                    }
                   >
                     Rename
                   </button>

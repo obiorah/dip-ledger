@@ -150,12 +150,18 @@ export function DataTable<T>({
               <dl>
                 {columns
                   .filter((column) => column !== lead && !column.action)
-                  .map((column) => (
-                    <div key={column.label} className="stack-row-line">
-                      <dt className="muted">{column.label}</dt>
-                      <dd className={column.figure ? 'num' : undefined}>{column.cell(row)}</dd>
-                    </div>
-                  ))}
+                  .map((column) => {
+                    const value = column.cell(row);
+                    return (
+                      <div key={column.label} className="stack-row-line">
+                        <dt className="muted">{column.label}</dt>
+                        {/* A label with nothing beside it reads as missing: say there is none. */}
+                        <dd className={column.figure ? 'num' : undefined}>
+                          {isBlank(value) ? <span className="muted">None</span> : value}
+                        </dd>
+                      </div>
+                    );
+                  })}
               </dl>
               {columns
                 .filter((column) => column.action)

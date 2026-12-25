@@ -800,8 +800,8 @@ fieldset {
   padding-bottom: 8px;
 }
 
-.inbox-card > .card-head {
-  padding-bottom: 12px;
+.card.inbox-card > .card-head {
+  margin-bottom: 12px;
 }
 
 .inbox {
@@ -965,6 +965,16 @@ fieldset {
 
 .tap-row-foot {
   margin-top: 6px;
+}
+
+/* NFR-16: a link in words (a station's name, Go to Home, Sign in) is ink and underlined, as the attendants'
+   names on Shifts, never the browser's blue. Links with a class (buttons, the menu, rows) style themselves. */
+a:not([class]),
+a:not([class]):visited {
+  color: var(--dl-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* The attendant in a shift table: a button that reads as a link. */
@@ -1187,6 +1197,12 @@ fieldset {
   white-space: nowrap;
 }
 
+/* An audit action breaks only at the <wbr> after a dot or an underscore, never inside a word. */
+.mono.action-name {
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
 .litre-bar {
   display: flex;
   gap: 2px;
@@ -1373,15 +1389,13 @@ fieldset {
   font-size: inherit;
 }
 
-/* RPT-01: the line under How customers paid, with the mockup's 16 px before the methods. */
-.card > h2 + .pay-sub {
-  margin: 4px 0 16px;
-  font-size: 13px;
+/* NFR-16: the mockup's 16 px between a card's title, or the line under it, and what the card holds. */
+.card > .card-head {
+  margin-bottom: 16px;
 }
 
-/* BR-SHF-08: the mockup's 14 px between the line under Limits and the two limits. */
-.limits-card > .card-head {
-  margin-bottom: 14px;
+.card > .card-head:last-child {
+  margin-bottom: 0;
 }
 
 .settings-card {
@@ -1851,6 +1865,13 @@ dialog.confirm::backdrop {
 .confirm-text {
   margin: 0 0 20px;
   font-size: 16px;
+}
+
+/* SET-02 SET-14: the one text field of Rename, under the question. */
+.confirm-field {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 20px;
 }
 
 .confirm-actions {

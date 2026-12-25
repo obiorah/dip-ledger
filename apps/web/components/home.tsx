@@ -6,7 +6,7 @@ import { formatTenthsPercent, formatVolume, litresSplit, sharesInTenths } from '
 import { naira } from '../lib/setup';
 import { Icon } from './Icon';
 import { NEEDS_ON_HOME, needText, NOTHING_NEEDS_YOU, type Need } from './needs';
-import { differenceOf, Mark } from './ui';
+import { Card, differenceOf, Mark } from './ui';
 
 /** "{station} today" for one station, "All stations today" for several. */
 export function homeTitle(stations: readonly { name: string }[]): string {
@@ -259,9 +259,7 @@ export function PaidCard({ paid }: { paid: OverviewTotals['paid'] }) {
   ];
   const shares = sharesInTenths(methods.map((method) => BigInt(method.kobo)));
   return (
-    <section className="card" aria-labelledby="how-paid">
-      <h2 id="how-paid">How customers paid today</h2>
-      <p className="sm muted pay-sub">Closed and open shifts</p>
+    <Card title="How customers paid today" sub="Closed and open shifts">
       <div className="pay">
         {methods.map((method, index) => {
           return (
@@ -278,6 +276,6 @@ export function PaidCard({ paid }: { paid: OverviewTotals['paid'] }) {
           );
         })}
       </div>
-    </section>
+    </Card>
   );
 }

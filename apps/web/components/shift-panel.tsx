@@ -15,7 +15,7 @@ import type {
   VarianceDecisionInput,
 } from '@dip-ledger/contracts';
 import { formatMeter, formatNaira, formatVolume } from '@dip-ledger/domain';
-import { naira } from '../lib/setup';
+import { naira, unitLabel } from '../lib/setup';
 import { formatClock } from '../lib/time';
 import { api } from './api-client';
 import {
@@ -208,9 +208,6 @@ function MismatchNote({ mismatch, name }: { mismatch: MeterMismatch; name: strin
   );
 }
 
-const UNIT: Record<string, string> = { litre: 'L', kg: 'kg', scm: 'scm' };
-const unitOf = (unit: string) => UNIT[unit] ?? unit;
-
 function MeterLine({
   name,
   meters,
@@ -268,7 +265,7 @@ function Meters({ detail }: { detail: OverviewShiftDetail }) {
         }
         amount={
           <span className="num">
-            {formatVolume(BigInt(nozzle.soldMilli))} {unitOf(nozzle.unit)}
+            {formatVolume(BigInt(nozzle.soldMilli))} {unitLabel(nozzle.unit)}
           </span>
         }
         price={<PricesText prices={nozzle.prices} />}
@@ -289,7 +286,7 @@ function Meters({ detail }: { detail: OverviewShiftDetail }) {
           <span className="muted">Shown at close</span>
         ) : (
           <span className="num">
-            {formatVolume(BigInt(nozzle.soldMilli))} {unitOf(nozzle.unit)}
+            {formatVolume(BigInt(nozzle.soldMilli))} {unitLabel(nozzle.unit)}
           </span>
         )
       }

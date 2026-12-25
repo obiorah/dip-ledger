@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { brotliDecompressSync } from 'node:zlib';
 import { expect, it } from 'vitest';
@@ -148,3 +148,40 @@ it('NFR-16 NFR-18 a card with a list keeps its 8 px foot, and a wide table stays
   // A table that must scroll does so inside its card; its hidden column labels stay inside it too.
   expect(css).toMatch(/\n\.desk \{\s*position: relative;\s*overflow-x: auto;/);
 });
+
+it('NFR-16 a card holds its content 16 px under its title, with one rule for every card', () => {
+  expect(css).toMatch(/\n\.card > \.card-head \{\s*margin-bottom: 16px;\s*\}/);
+  expect(css).toMatch(/\n\.card > \.card-head:last-child \{\s*margin-bottom: 0;\s*\}/);
+  // The two special rules of Limits and How customers paid are gone; How customers paid is a shared Card.
+  expect(css).not.toMatch(/\.limits-card > \.card-head|\.pay-sub/);
+  expect(read('components', 'home.tsx')).toContain(
+    '<Card title="How customers paid today" sub="Closed and open shifts">',
+  );
+});
+
+it('NFR-16 a link in words is ink and underlined, never the browser blue', () => {
+  expect(css).toMatch(
+    /\na:not\(\[class\]\),\na:not\(\[class\]\):visited \{\s*color: var\(--dl-ink\);\s*font-weight: 600;\s*text-decoration: underline;/,
+  );
+  // Every link with a class is one of the styled kinds.
+  const files = ['components', 'app'].flatMap((dir) => tsxFiles(join(__dirname, '..', dir)));
+  const classes = new Set<string>();
+  for (const file of files) {
+    for (const match of readFileSync(file, 'utf8').matchAll(
+      /<(?:Link|a)\b[^>]*?className=["{]`?([^"`}]+)/g,
+    ))
+      classes.add(match[1]!.trim());
+  }
+  for (const name of classes)
+    expect(name).toMatch(/(^|\W)(btn|name-button|tap-row|nav|side-logo|topbar-logo)\b/);
+});
+
+function tsxFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? tsxFiles(join(dir, entry.name))
+      : entry.name.endsWith('.tsx')
+        ? [join(dir, entry.name)]
+        : [],
+  );
+}

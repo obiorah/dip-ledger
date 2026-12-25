@@ -28,7 +28,12 @@ import {
 } from '../components/prices';
 import { StationForm } from '../components/StationForm';
 import { PumpTable, StationTable, TankTable } from '../components/stations';
-import { archiveQuestion, ConfirmDialog, deactivateQuestion } from '../components/Confirm';
+import {
+  archiveQuestion,
+  ConfirmDialog,
+  deactivateQuestion,
+  renameQuestion,
+} from '../components/Confirm';
 import { tabHref, tabOf } from '../components/useTabParam';
 import { countInBoth, layouts } from './layouts';
 
@@ -200,6 +205,24 @@ describe('stations, tanks and pumps', () => {
     expect(
       renderToStaticMarkup(<ConfirmDialog question={null} onAnswer={nothing} />),
     ).not.toContain('Not now');
+  });
+
+  it('SET-02 SET-14 rename asks in the shared dialog with one text field, filled with today’s name', () => {
+    const question = renameQuestion('Lubricants', 'category');
+    expect(question.text).toBe('Rename category Lubricants');
+    expect(renameQuestion('PMS').text).toBe('Rename PMS');
+    const html = renderToStaticMarkup(<ConfirmDialog question={question} onAnswer={nothing} />);
+    expect(html).toContain('class="confirm"');
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('<span>New name</span>');
+    expect(html).toMatch(
+      /<input class="field" autofocus="" required="" maxLength="80" value="Lubricants"\/>/,
+    );
+    expect(html).toContain('<button type="button" class="btn alt">Cancel</button>');
+    expect(html).toContain('<button type="submit" class="btn">Rename</button>');
+    // Products asks no browser prompt any more.
+    for (const file of ['app/(office)/products/page.tsx', 'components/Confirm.tsx'])
+      expect(readFileSync(join(__dirname, '..', file), 'utf8')).not.toContain('window.prompt');
   });
 });
 
