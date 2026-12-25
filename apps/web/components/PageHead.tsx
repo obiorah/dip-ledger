@@ -26,7 +26,16 @@ function useNow(): Date {
  * NFR-25: the head of every back-office page: its title, the trading day and time in Lagos (or another
  * line, as on Settings), and the Notifications button. It shows at once, before the page's data loads.
  */
-export function PageHead({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
+export function PageHead({
+  title,
+  sub,
+  actions,
+}: {
+  title: ReactNode;
+  sub?: ReactNode;
+  /** The page's own buttons, beside Notifications (Shift reports: Print or save as PDF). */
+  actions?: ReactNode;
+}) {
   const { inbox, tradingDayStart, openNotifications } = useOffice();
   const now = useNow();
   return (
@@ -35,7 +44,10 @@ export function PageHead({ title, sub }: { title: ReactNode; sub?: ReactNode }) 
         <h1>{title}</h1>
         <p className="muted">{sub ?? nowText(now, tradingDayStart)}</p>
       </div>
-      <NotificationsButton unread={inbox?.unread ?? 0} onOpen={openNotifications} />
+      <div className="page-actions">
+        {actions}
+        <NotificationsButton unread={inbox?.unread ?? 0} onOpen={openNotifications} />
+      </div>
     </div>
   );
 }

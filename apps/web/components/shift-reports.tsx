@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type {
   CardCheckItem,
+  ShiftReportNozzle,
   PriceCorrectedSale,
   ShiftCorrectionInput,
   ShiftDay,
@@ -14,6 +15,7 @@ import { formatNaira, formatQuantity, parseNaira } from '@dip-ledger/domain';
 import { naira } from '../lib/setup';
 import { formatLagos } from '../lib/time';
 import { varianceText } from './shifts';
+import { Card, Chip, DataTable, type ChipTone, type Column } from './ui';
 
 /** Kobo from what was typed for a terminal; throws a message for the person when it is not an amount. */
 export function terminalKobo(text: string): string {
@@ -74,6 +76,29 @@ export function correctionInput(typed: TypedCorrection): ShiftCorrectionInput {
  * NFR-16, SHF-15: on paper the report is the tenant's. The header is their business and station, and Dip
  * Ledger appears only as a small "Powered by" mark. Shown in print only, at the top of every printed page.
  */
+/** W040: the station and day a link asks for (?station=, ?day=); otherwise the first station and today. */
+export function askedReport(
+  search: string,
+  stationIds: string[],
+  today: string,
+): { stationId: string; tradingDay: string } {
+  const asked = new URLSearchParams(search);
+  const station = asked.get('station');
+  const day = asked.get('day') ?? '';
+  return {
+    stationId: stationIds.find((each) => each === station) ?? stationIds[0] ?? '',
+    tradingDay: /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : today,
+  };
+}
+
+/** W040: the address of the station and day picked, keeping the #shift-… a link opened at. */
+export function reportAddress(href: string, stationId: string, tradingDay: string): string {
+  const url = new URL(href);
+  url.searchParams.set('station', stationId);
+  url.searchParams.set('day', tradingDay);
+  return url.toString();
+}
+
 export function PrintHeader({
   businessName,
   stationName,
@@ -102,11 +127,14 @@ export function PrintHeader({
 /** The day as a whole: what is still open, and the terminals that served every shift. */
 export function DayReport({
   day,
+  dayName,
   onEnter,
   corrections,
   printHeader,
 }: {
   day: ShiftDay;
+  /** "Ikeja, Wednesday 23 December 2026", under the first card's title (not printed: the header says it). */
+  dayName?: string;
   onEnter: OnEnter;
   corrections: Corrections;
   /** NFR-16: the tenant's header, repeated on each printed page. */
@@ -115,21 +143,24 @@ export function DayReport({
   return (
     <>
       {printHeader}
-      {day.openShifts > 0 ? (
-        <p>
-          <strong>
-            {day.openShifts === 1
-              ? '1 shift of this day is still open'
-              : `${day.openShifts} shifts of this day are still open`}
-          </strong>{' '}
-          and not in these figures.
-        </p>
-      ) : null}
-      <section className="panel">
-        <h2>Card terminals of the whole station</h2>
+      <Card
+        title="Card terminals of the whole station"
+        sub={dayName ? <span className="no-print">{dayName}</span> : undefined}
+        className="report-day"
+      >
+        {day.openShifts > 0 ? (
+          <p className="warn-box">
+            <strong>
+              {day.openShifts === 1
+                ? '1 shift of this day is still open'
+                : `${day.openShifts} shifts of this day are still open`}
+            </strong>{' '}
+            and not in these figures.
+          </p>
+        ) : null}
         <CardCheck card={day.card} salesLabel="Card sales of the closed shifts" />
         {day.shifts.some((shift) => shift.card.terminals.length > 0) ? (
-          <p className="muted">
+          <p className="muted sm">
             Shifts with a terminal of their own are checked in their own report and left out here.
           </p>
         ) : null}
@@ -139,8 +170,10 @@ export function DayReport({
             onEnter={(label, total) => onEnter(null, label, total)}
           />
         ) : null}
-      </section>
-      {day.shifts.length === 0 ? <p>No shift of this day has closed.</p> : null}
+        {day.shifts.length === 0 ? (
+          <p className="report-none">No shift of this day has closed.</p>
+        ) : null}
+      </Card>
       {day.shifts.map((shift) => (
         <Report
           key={shift.shiftId}
@@ -162,6 +195,11 @@ const STATUS_TEXT = {
   pending_approval: 'Waiting for approval.',
   reopened: 'Reopened, waiting for its correction.',
 } as const;
+const STATUS_CHIP: Record<keyof typeof STATUS_TEXT, [ChipTone, string]> = {
+  closed: ['closed', 'Closed'],
+  pending_approval: ['wait', 'Waiting for approval'],
+  reopened: ['back', 'Reopened'],
+};
 
 function Report({
   shift,
@@ -178,53 +216,64 @@ function Report({
   mayReopen: boolean;
 }) {
   const name = shift.attendantName ?? 'this shift';
+  const [tone, chip] = STATUS_CHIP[shift.status];
   return (
-    <section className="panel report" id={`shift-${shift.shiftId}`}>
+    <div className="report" id={`shift-${shift.shiftId}`}>
       {printHeader}
-      <h2>{shift.attendantName ?? 'Unknown'}</h2>
-      <p className="muted">
-        {formatLagos(shift.openedAt)} to {formatLagos(shift.closedAt)}. {STATUS_TEXT[shift.status]}
-        {shift.version > 1 ? ` Corrected: this is version ${shift.version}.` : ''}
-      </p>
-      {shift.reopened ? (
-        <p>
-          <strong>These figures are being corrected.</strong> <ReopenedText version={shift} />
-        </p>
-      ) : null}
-      <Figures version={shift} uncharged={shift.status === 'closed'} />
-      {shift.priceCorrected.length > 0 ? <PriceCorrected sales={shift.priceCorrected} /> : null}
-      <h3>Card terminals</h3>
-      <CardCheck card={shift.card} salesLabel="Card sales of this shift" />
-      {onEnter ? <TerminalForm name={name} onEnter={onEnter} /> : null}
-      <h3>Counts and approvals</h3>
-      <Counts version={shift} waiting={shift.status === 'pending_approval'} />
-      {corrections && mayReopen && shift.status === 'closed' ? (
-        <ReopenForm
-          name={name}
-          onReopen={(reason) => corrections.onReopen(shift.shiftId, reason)}
-        />
-      ) : null}
-      {corrections && shift.status === 'reopened' ? (
-        <CorrectionForm
-          shift={shift}
-          onCorrect={(typed) => corrections.onCorrect(shift.shiftId, typed)}
-        />
-      ) : null}
-      {shift.earlier.length > 0 ? (
-        <>
-          <h3>Earlier versions</h3>
-          {[...shift.earlier].reverse().map((version) => (
-            <details key={version.version}>
-              <summary>
-                Version {version.version}. <ReopenedText version={version} />
-              </summary>
-              <Figures version={version} uncharged={false} />
-              <Counts version={version} waiting={false} />
-            </details>
-          ))}
-        </>
-      ) : null}
-    </section>
+      <Card
+        title={
+          <>
+            {shift.attendantName ?? 'Unknown'} <Chip tone={tone}>{chip}</Chip>
+          </>
+        }
+        sub={
+          <>
+            {formatLagos(shift.openedAt)} to {formatLagos(shift.closedAt)}.{' '}
+            {STATUS_TEXT[shift.status]}
+            {shift.version > 1 ? ` Corrected: this is version ${shift.version}.` : ''}
+          </>
+        }
+      >
+        {shift.reopened ? (
+          <p className="warn-box">
+            <strong>These figures are being corrected.</strong> <ReopenedText version={shift} />
+          </p>
+        ) : null}
+        <Figures version={shift} uncharged={shift.status === 'closed'} />
+        {shift.priceCorrected.length > 0 ? <PriceCorrected sales={shift.priceCorrected} /> : null}
+        <h3>Card terminals</h3>
+        <CardCheck card={shift.card} salesLabel="Card sales of this shift" />
+        {onEnter ? <TerminalForm name={name} onEnter={onEnter} /> : null}
+        <h3>Counts and approvals</h3>
+        <Counts version={shift} waiting={shift.status === 'pending_approval'} />
+        {corrections && mayReopen && shift.status === 'closed' ? (
+          <ReopenForm
+            name={name}
+            onReopen={(reason) => corrections.onReopen(shift.shiftId, reason)}
+          />
+        ) : null}
+        {corrections && shift.status === 'reopened' ? (
+          <CorrectionForm
+            shift={shift}
+            onCorrect={(typed) => corrections.onCorrect(shift.shiftId, typed)}
+          />
+        ) : null}
+        {shift.earlier.length > 0 ? (
+          <>
+            <h3>Earlier versions</h3>
+            {[...shift.earlier].reverse().map((version) => (
+              <details key={version.version} className="version">
+                <summary>
+                  Version {version.version}. <ReopenedText version={version} />
+                </summary>
+                <Figures version={version} uncharged={false} />
+                <Counts version={version} waiting={false} />
+              </details>
+            ))}
+          </>
+        ) : null}
+      </Card>
+    </div>
   );
 }
 
@@ -236,7 +285,40 @@ function ReopenedText({ version: { reopened } }: { version: ShiftVersion }) {
   ) : null;
 }
 
-/** The meters and the money of one version of a closing. */
+/** Label on the left, figure on the right, as the Shifts panel writes its money (README section 7). */
+function Line({
+  label,
+  children,
+  sum = false,
+  className,
+}: {
+  label: ReactNode;
+  children: ReactNode;
+  sum?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={sum ? 'line sum' : 'line'}>
+      <span>{label}</span>
+      <span className={className ? `r ${className}` : 'r'}>{children}</span>
+    </div>
+  );
+}
+
+const PRICE_CORRECTED: readonly Column<PriceCorrectedSale>[] = [
+  { label: 'Nozzle', title: true, cell: (sale) => sale.label },
+  { label: 'Sold at', cell: (sale) => formatLagos(sale.soldAt) },
+  {
+    label: 'Quantity',
+    figure: true,
+    cell: (sale) => formatQuantity(BigInt(sale.quantityMilli)),
+  },
+  { label: 'Charged price', figure: true, cell: (sale) => naira(sale.chargedPriceKobo) },
+  { label: 'Price in force', figure: true, cell: (sale) => naira(sale.priceInForceKobo) },
+  { label: 'Charged', figure: true, cell: (sale) => naira(sale.chargedKobo) },
+  { label: 'Value at price in force', figure: true, cell: (sale) => naira(sale.valueKobo) },
+];
+
 /**
  * SHF-03 (ADR 0007 item 4): sales the device made at an out-of-date price, kept as charged and valued
  * at the price in force then. The expected value above still comes from the meters (BR-SHF-05).
@@ -245,121 +327,98 @@ function PriceCorrected({ sales }: { sales: PriceCorrectedSale[] }) {
   return (
     <>
       <h3>Price corrected ({sales.length})</h3>
-      <p className="muted">
+      <p className="muted sm">
         Sold at another price than the one in force then. Each is kept as charged and valued at the
         price in force.
       </p>
-      <table>
-        <thead>
-          <tr>
-            <th>Nozzle</th>
-            <th>Sold at</th>
-            <th className="num">Quantity</th>
-            <th className="num">Charged price</th>
-            <th className="num">Price in force</th>
-            <th className="num">Charged</th>
-            <th className="num">Value at price in force</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sales.map((sale) => (
-            <tr key={sale.saleId}>
-              <td>{sale.label}</td>
-              <td>{formatLagos(sale.soldAt)}</td>
-              <td className="num">{formatQuantity(BigInt(sale.quantityMilli))}</td>
-              <td className="num">{naira(sale.chargedPriceKobo)}</td>
-              <td className="num">{naira(sale.priceInForceKobo)}</td>
-              <td className="num">{naira(sale.chargedKobo)}</td>
-              <td className="num">{naira(sale.valueKobo)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <DataTable
+        caption="Price corrected"
+        columns={PRICE_CORRECTED}
+        rows={sales}
+        rowKey={(sale) => sale.saleId}
+        empty="No sale was price corrected."
+      />
     </>
   );
 }
 
+function meterColumns(): readonly Column<ShiftReportNozzle>[] {
+  const amount = (nozzle: ShiftReportNozzle, milli: string) =>
+    `${formatQuantity(BigInt(milli))} ${nozzle.unit === 'litre' ? 'l' : nozzle.unit}`;
+  return [
+    {
+      label: 'Nozzle',
+      title: true,
+      cell: (nozzle) => (
+        <>
+          {nozzle.label}
+          <span className="muted sm block">{nozzle.productName}</span>
+        </>
+      ),
+    },
+    { label: 'Opening', figure: true, cell: (nozzle) => nozzle.openingMeter },
+    { label: 'Closing', figure: true, cell: (nozzle) => nozzle.closingMeter },
+    { label: 'Pump tests', figure: true, cell: (nozzle) => amount(nozzle, nozzle.testedMilli) },
+    { label: 'Sold', figure: true, cell: (nozzle) => amount(nozzle, nozzle.soldMilli) },
+    {
+      label: 'Price',
+      figure: true,
+      cell: (nozzle) =>
+        nozzle.prices.length === 1
+          ? naira(nozzle.prices[0]!.priceKobo)
+          : nozzle.prices.map((part, index) => (
+              <span key={index} className="block">
+                {amount(nozzle, part.soldMilli)} at {naira(part.priceKobo)}
+                {part.estimated ? ' (estimate)' : ''}
+              </span>
+            )),
+    },
+    { label: 'Value', figure: true, cell: (nozzle) => naira(nozzle.valueKobo) },
+  ];
+}
+const METERS = meterColumns();
+
+/** The meters and the money of one version of a closing. */
 function Figures({ version, uncharged }: { version: ShiftVersion; uncharged: boolean }) {
   const last = version.declarations.at(-1);
   return (
     <>
-      <table>
-        <thead>
-          <tr>
-            <th>Nozzle</th>
-            <th className="num">Opening</th>
-            <th className="num">Closing</th>
-            <th className="num">Pump tests</th>
-            <th className="num">Sold</th>
-            <th className="num">Price</th>
-            <th className="num">Value</th>
-          </tr>
-        </thead>
-        <tbody>
-          {version.nozzles.map((nozzle) => {
-            const unit = nozzle.unit === 'litre' ? 'l' : nozzle.unit;
-            const amount = (milli: string) => `${formatQuantity(BigInt(milli))} ${unit}`;
-            return (
-              <tr key={nozzle.nozzleId}>
-                <td>
-                  {nozzle.label}
-                  <div className="muted">{nozzle.productName}</div>
-                </td>
-                <td className="num">{nozzle.openingMeter}</td>
-                <td className="num">{nozzle.closingMeter}</td>
-                <td className="num">{amount(nozzle.testedMilli)}</td>
-                <td className="num">{amount(nozzle.soldMilli)}</td>
-                <td>
-                  {nozzle.prices.length === 1
-                    ? naira(nozzle.prices[0]!.priceKobo)
-                    : nozzle.prices.map((part, index) => (
-                        <div key={index}>
-                          {amount(part.soldMilli)} at {naira(part.priceKobo)}
-                          {part.estimated ? ' (estimate)' : ''}
-                        </div>
-                      ))}
-                </td>
-                <td className="num">{naira(nozzle.valueKobo)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <DataTable
+        caption="Meters"
+        columns={METERS}
+        rows={version.nozzles}
+        rowKey={(nozzle) => nozzle.nozzleId}
+        empty="No nozzle was read in this shift."
+      />
       {version.latePriceReading ? (
-        <p>
+        <p className="warn-box">
           <strong>Late price-change reading.</strong> A meter was entered more than 30 minutes after
           the price changed, so the sales at each price are an estimate.
         </p>
       ) : null}
       {last ? (
-        <table>
-          <tbody>
-            {(
-              [
-                ['Sales by the meters', last.expectedSalesKobo],
-                ['Card', last.cardKobo],
-                ['Transfer', last.transferKobo],
-                ['Expected cash', last.expectedCashKobo],
-                ['Declared cash', last.declaredCashKobo],
-              ] as const
-            ).map(([label, kobo]) => (
-              <tr key={label}>
-                <th>{label}</th>
-                <td className="num">{naira(kobo)}</td>
-              </tr>
-            ))}
-            <tr>
-              <th>Cash difference</th>
-              <td>
-                <strong>{varianceText(last.varianceKobo)}</strong>
-                {/* BR-SHF-13: until payroll (Phase 2) a shortage is recorded and charged to nobody. */}
-                {uncharged && BigInt(last.varianceKobo) < 0n ? (
-                  <div>Attendant shortage, uncharged</div>
-                ) : null}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div className="lines money-lines">
+          {(
+            [
+              ['Sales by the meters', last.expectedSalesKobo],
+              ['Card', last.cardKobo],
+              ['Transfer', last.transferKobo],
+              ['Expected cash', last.expectedCashKobo],
+              ['Declared cash', last.declaredCashKobo],
+            ] as const
+          ).map(([label, kobo]) => (
+            <Line key={label} label={label} className="num">
+              {naira(kobo)}
+            </Line>
+          ))}
+          <Line label="Cash difference" sum>
+            <strong>{varianceText(last.varianceKobo)}</strong>
+            {/* BR-SHF-13: until payroll (Phase 2) a shortage is recorded and charged to nobody. */}
+            {uncharged && BigInt(last.varianceKobo) < 0n ? (
+              <span className="muted sm block">Attendant shortage, uncharged</span>
+            ) : null}
+          </Line>
+        </div>
       ) : null}
     </>
   );
@@ -367,7 +426,7 @@ function Figures({ version, uncharged }: { version: ShiftVersion; uncharged: boo
 
 function Counts({ version, waiting }: { version: ShiftVersion; waiting: boolean }) {
   return (
-    <ul>
+    <ul className="counts">
       {version.declarations.map((count) => (
         <li key={count.id}>
           {formatLagos(count.declaredAt)}: {naira(count.declaredCashKobo)} declared by{' '}
@@ -395,22 +454,27 @@ function ReopenForm({
   const [reason, setReason] = useState('');
   return (
     <form
-      className="row"
+      className="report-form"
       onSubmit={(event) => {
         event.preventDefault();
         void onReopen(reason.trim());
       }}
     >
-      <input
-        aria-label={`Why reopen the shift of ${name}`}
-        placeholder="What is wrong in this shift"
-        required
-        maxLength={300}
-        value={reason}
-        onChange={(event) => setReason(event.target.value)}
-      />
-      <button type="submit">Reopen to correct</button>
-      <span className="muted">This version stays in the history.</span>
+      <div className="form-row">
+        <input
+          className="field grow"
+          aria-label={`Why reopen the shift of ${name}`}
+          placeholder="What is wrong in this shift"
+          required
+          maxLength={300}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+        />
+        <button type="submit" className="btn alt">
+          Reopen to correct
+        </button>
+      </div>
+      <p className="muted sm">This version stays in the history.</p>
     </form>
   );
 }
@@ -443,9 +507,10 @@ function CorrectionForm({
       ),
     });
   const input = (label: string, value: string, set: (value: string) => void) => (
-    <label key={label}>
-      {label}
+    <label key={label} className="form-field">
+      <span>{label}</span>
       <input
+        className="field num"
         required
         inputMode="decimal"
         value={value}
@@ -455,6 +520,7 @@ function CorrectionForm({
   );
   return (
     <form
+      className="report-form correct-form"
       onSubmit={(event) => {
         event.preventDefault();
         void onCorrect(typed);
@@ -462,7 +528,7 @@ function CorrectionForm({
     >
       <h3>Correct this shift</h3>
       {typed.nozzles.map((each, index) => (
-        <div className="filters" key={each.nozzleId}>
+        <div className="form-pair" key={each.nozzleId}>
           {input(`${shift.nozzles[index]!.label}, opening meter`, each.openingMeter, (value) =>
             setMeter(each.nozzleId, 'openingMeter', value),
           )}
@@ -471,15 +537,19 @@ function CorrectionForm({
           )}
         </div>
       ))}
-      <div className="filters">
+      <div className="form-pair">
         {input('Card (₦)', typed.card, (card) => setTyped({ ...typed, card }))}
         {input('Transfer (₦)', typed.transfer, (transfer) => setTyped({ ...typed, transfer }))}
         {input('Cash counted (₦)', typed.cash, (cash) => setTyped({ ...typed, cash }))}
       </div>
-      <button type="submit">Save the correction</button>{' '}
-      <span className="muted">
+      <div className="form-row">
+        <button type="submit" className="btn">
+          Save the correction
+        </button>
+      </div>
+      <p className="muted sm">
         The shift closes again, or waits for approval when the cash difference is above the limit.
-      </span>
+      </p>
     </form>
   );
 }
@@ -487,28 +557,25 @@ function CorrectionForm({
 /** BR-SHF-09: shown apart from the cash difference. */
 function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: string }) {
   return (
-    <table>
-      <tbody>
-        {card.terminals.map((terminal) => (
-          <tr key={terminal.label}>
-            <th>{terminal.label}</th>
-            <td className="num">{naira(terminal.totalKobo)}</td>
-          </tr>
-        ))}
-        <tr>
-          <th>{salesLabel}</th>
-          <td className="num">{naira(card.cardSalesKobo)}</td>
-        </tr>
-        <tr>
-          <th>Card difference</th>
-          <td className={card.alert ? 'error' : undefined}>
-            <strong>{cardText(card)}</strong>
-            {card.basis && card.differenceKobo !== null ? <div>{basisText(card.basis)}</div> : null}
-            {card.alert ? <div>Check the terminal’s slips against the sales.</div> : null}
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <div className="lines">
+      {card.terminals.map((terminal) => (
+        <Line key={terminal.label} label={terminal.label} className="num">
+          {naira(terminal.totalKobo)}
+        </Line>
+      ))}
+      <Line label={salesLabel} className="num">
+        {naira(card.cardSalesKobo)}
+      </Line>
+      <Line label="Card difference" sum>
+        <strong className={card.alert ? 'error' : undefined}>{cardText(card)}</strong>
+        {card.basis && card.differenceKobo !== null ? (
+          <span className="muted sm block">{basisText(card.basis)}</span>
+        ) : null}
+        {card.alert ? (
+          <span className="block error-text">Check the terminal’s slips against the sales.</span>
+        ) : null}
+      </Line>
+    </div>
   );
 }
 
@@ -529,25 +596,31 @@ function TerminalForm({
     setTotal('');
   };
   return (
-    <form onSubmit={(event) => void submit(event)} className="row">
-      <input
-        aria-label={`Terminal of ${name}`}
-        placeholder="Terminal, such as POS 1"
-        required
-        maxLength={40}
-        value={label}
-        onChange={(event) => setLabel(event.target.value)}
-      />
-      <input
-        aria-label={`Terminal’s total for ${name} (₦)`}
-        placeholder="End-of-day total (₦)"
-        required
-        inputMode="decimal"
-        value={total}
-        onChange={(event) => setTotal(event.target.value)}
-      />
-      <button type="submit">Save total</button>
-      <span className="muted">To correct a total, enter the same terminal again.</span>
+    <form onSubmit={(event) => void submit(event)} className="report-form">
+      <div className="form-row">
+        <input
+          className="field"
+          aria-label={`Terminal of ${name}`}
+          placeholder="Terminal, such as POS 1"
+          required
+          maxLength={40}
+          value={label}
+          onChange={(event) => setLabel(event.target.value)}
+        />
+        <input
+          className="field num"
+          aria-label={`Terminal’s total for ${name} (₦)`}
+          placeholder="End-of-day total (₦)"
+          required
+          inputMode="decimal"
+          value={total}
+          onChange={(event) => setTotal(event.target.value)}
+        />
+        <button type="submit" className="btn alt">
+          Save total
+        </button>
+      </div>
+      <p className="muted sm">To correct a total, enter the same terminal again.</p>
     </form>
   );
 }

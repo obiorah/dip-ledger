@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { CardCheckItem, ShiftDay, ShiftReport } from '@dip-ledger/contracts';
 import {
+  askedReport,
+  reportAddress,
   cardText,
   correctionInput,
   DayReport,
@@ -109,6 +111,9 @@ describe('shift reports', () => {
     );
     // Once for the day, and once at the top of each shift's own page.
     expect(page.match(/class="print-header"/g)).toHaveLength(3);
+    // SHF-15: the day's card comes first, and each shift after it starts a page (globals.css, .report-day ~ .report).
+    expect(page.indexOf('report-day')).toBeLessThan(page.indexOf('class="report"'));
+    expect(page.match(/<div class="report" id="shift-/g)).toHaveLength(2);
     expect(page).toContain('<div class="print-business">Adaeze Energy Ltd</div>');
     expect(page).toContain('Ikeja Station · Trading day 2026-12-19');
     expect(page).toContain('Powered by Dip Ledger');
@@ -278,5 +283,26 @@ describe('shift reports', () => {
 
   it('SHF-15 says when shifts of the day are still open', () => {
     expect(html({ openShifts: 2, shifts: [] })).toContain('2 shifts of this day are still open');
+  });
+
+  it('SHF-13 RPT-01 opens at the station and day a link asks for, and the address follows what is picked (W040)', () => {
+    const ids = ['ikeja', 'lekki'];
+    expect(askedReport('?station=lekki&day=2026-12-19', ids, '2026-12-25')).toEqual({
+      stationId: 'lekki',
+      tradingDay: '2026-12-19',
+    });
+    // A station the caller cannot see, or a day that is not a day, falls back to the first station and today.
+    expect(askedReport('?station=apapa&day=19-12', ids, '2026-12-25')).toEqual({
+      stationId: 'ikeja',
+      tradingDay: '2026-12-25',
+    });
+    expect(askedReport('', [], '2026-12-25')).toEqual({ stationId: '', tradingDay: '2026-12-25' });
+    expect(
+      reportAddress(
+        'http://localhost:3000/shift-reports?station=ikeja&day=2026-12-19#shift-s1',
+        'lekki',
+        '2026-12-20',
+      ),
+    ).toBe('http://localhost:3000/shift-reports?station=lekki&day=2026-12-20#shift-s1');
   });
 });

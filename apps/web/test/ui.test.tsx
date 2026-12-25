@@ -103,7 +103,7 @@ describe('shared table', () => {
     const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
     const print = css.slice(css.indexOf('@media print'));
     // The first report too, after the station's card terminals: a long one cannot leave a near-blank page.
-    expect(print).toMatch(/\.panel \+ \.report \{\s*break-before: page;/);
+    expect(print).toMatch(/\.report-day ~ \.report \{\s*break-before: page;/);
     expect(print).toMatch(/:root,\s*body \{\s*background: var\(--dl-surface\);/);
   });
 
