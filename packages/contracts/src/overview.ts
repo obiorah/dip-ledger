@@ -46,12 +46,19 @@ export interface OverviewStation {
    * way (an alert); otherwise null. Shift reports shows it for the station and day.
    */
   cardAlertKobo: string | null;
+  /** With an alert: the terminal totals and the recorded card sales they were checked against. */
+  cardAmounts: CardAmounts | null;
   totals: OverviewTotals;
 }
 
-/** One shift of the day, as Home and Shifts list it. */
+/**
+ * One shift of the day, as Home and Shifts list it. Today's list also has every shift still open, or reopened
+ * and waiting for its correction, from an earlier trading day: listed with its own day, its sales in that day.
+ */
 export interface OverviewShift {
   shiftId: string;
+  /** The shift's own trading day; another day than the overview's for a shift carried over. */
+  tradingDay: string;
   stationId: string;
   stationName: string;
   attendantName: string | null;
@@ -67,6 +74,14 @@ export interface OverviewShift {
   varianceKobo: string | null;
   /** BR-SHF-09: the shift's own terminal totals less its card sales, when that is an alert; otherwise null. */
   cardAlertKobo: string | null;
+  /** With an alert: the terminal totals and the recorded card sales they were checked against. */
+  cardAmounts: CardAmounts | null;
+}
+
+/** BR-SHF-09: the two sides of a card check, from the same check as the alert. */
+export interface CardAmounts {
+  terminalKobo: string;
+  recordedKobo: string;
 }
 
 export interface Overview {
@@ -84,7 +99,7 @@ export interface Overview {
  * brings its shift report, so the panel, the report and the PDF agree to the kobo.
  */
 export interface OverviewShiftDetail {
-  shift: OverviewShift & { tradingDay: string };
+  shift: OverviewShift;
   /** A shift that has closed (waiting, closed or reopened), as Shift reports shows it. */
   report: ShiftReport | null;
   /** A shift still open: its meters at opening and what it has rung up so far. */

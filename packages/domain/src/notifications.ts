@@ -1,5 +1,5 @@
 import type { Permission } from './permissions.js';
-import { formatNaira } from './money.js';
+import { formatMeter, formatNaira } from './money.js';
 
 // NOT-01, NOT-02, NOT-05, SHF-14: what people are told about, on which channels, and in which words.
 
@@ -181,7 +181,7 @@ export function notificationText(
         body: `A shift${at} opened with a meter that differs from the last closing.`,
         detail:
           params.nozzle && params.meter && params.previousMeter
-            ? `${params.nozzle} opened at ${params.meter}; its last reading was ${params.previousMeter}.`
+            ? `${params.nozzle} opened at ${formatMeter(params.meter)}; its last reading was ${formatMeter(params.previousMeter)}.`
             : '',
       };
     case 'out_of_service_sale':

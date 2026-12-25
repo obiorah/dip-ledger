@@ -32,6 +32,11 @@ export interface ShiftFigures {
   cardKobo: bigint;
   transferKobo: bigint;
   fuels: readonly { productId: string; soldMilli: bigint; valueKobo: bigint }[];
+  /**
+   * A shift of an earlier trading day, still open or reopened, listed today. Its sales stay in its own day: it
+   * adds nothing to today's figures, and only an open one counts as open now.
+   */
+  carried?: boolean;
 }
 
 export interface DayTotals {
@@ -42,6 +47,7 @@ export interface DayTotals {
   cashDifferenceKobo: bigint;
   countedShifts: number;
   waitingShifts: number;
+  /** Every shift open now, an open one carried from an earlier day too. */
   openShifts: number;
   /** Open shifts recorded as totals, which report at close and are in no sales figure yet. */
   reportAtClose: number;
@@ -63,6 +69,7 @@ export function dayTotals(shifts: readonly ShiftFigures[]): DayTotals {
   };
   for (const shift of shifts) {
     if (shift.status === 'open') totals.openShifts++;
+    if (shift.carried) continue;
     if (shift.status === 'pending_approval') totals.waitingShifts++;
     if (shift.varianceKobo !== null) {
       totals.countedShifts++;
@@ -191,4 +198,35 @@ export function rungUp(sales: readonly RungUpSale[]): RungUp {
     byNozzle: addUp((sale) => sale.nozzleId).map(([nozzleId, line]) => ({ nozzleId, ...line })),
     byProduct: addUp((sale) => sale.productId).map(([productId, line]) => ({ productId, ...line })),
   };
+}
+
+/**
+ * RPT-01 How customers paid: each part's share in tenths of a per cent, by integers, rounded by largest
+ * remainder so the shares always add up to 100.0% (1000 tenths). A part below zero has no share; when nothing
+ * is left to share every share is 0.
+ */
+export function sharesInTenths(parts: readonly bigint[]): number[] {
+  const kept = parts.map((part) => (part > 0n ? part : 0n));
+  const whole = kept.reduce((sum, part) => sum + part, 0n);
+  if (whole === 0n) return kept.map(() => 0);
+  const exact = kept.map((part) => part * 1000n);
+  const shares = exact.map((each) => each / whole);
+  let left = 1000n - shares.reduce((sum, share) => sum + share, 0n);
+  // The largest remainders take the tenths left over; on a tie, the part listed first.
+  const order = exact
+    .map((each, index) => ({ index, remainder: each % whole }))
+    .sort((a, b) =>
+      a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1,
+    );
+  for (const { index } of order) {
+    if (left === 0n) break;
+    shares[index]! += 1n;
+    left -= 1n;
+  }
+  return shares.map(Number);
+}
+
+/** Tenths of a per cent as "33.4%". */
+export function formatTenthsPercent(tenths: number): string {
+  return `${Math.trunc(tenths / 10)}.${tenths % 10}%`;
 }

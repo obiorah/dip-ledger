@@ -214,9 +214,10 @@ describe('SHF-14 what a shift raises', () => {
     expect(opened).toMatchObject({ status: 'applied' });
     expect(await told()).toEqual(['meter_anomaly manager']);
     const [item] = (await inbox(managerWeb)).items;
-    expect(item!.detail).toBe('Pump 1 A opened at 1005; its last reading was 1000.00.');
-    // RPT-01 Needs you: 5 litres above the last closing meter.
+    expect(item!.detail).toBe('Pump 1 A opened at 1,005.0; its last reading was 1,000.0.');
+    // RPT-01 Needs you: 5 litres above the last closing meter, on Pump 1 A.
     expect(item!.meterGapMl).toBe('5000');
+    expect(item!.meterNozzle).toBe('Pump 1 A');
   });
 
   it('SHF-14 SET-06 a sale on an out-of-service nozzle is reported', async () => {

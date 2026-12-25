@@ -9,6 +9,7 @@ import {
   inArray,
   isNull,
   max,
+  ne,
   products,
   pumps,
   nozzles,
@@ -29,6 +30,7 @@ import {
   type ShiftFigures,
 } from '@dip-ledger/domain';
 import type {
+  CardAmounts,
   CardCheckItem,
   MeterMismatch,
   OpenShiftFigures,
@@ -59,8 +61,10 @@ export class OverviewService {
 
   async day(auth: TenantAuth, tradingDay: string | undefined, now = new Date()): Promise<Overview> {
     const where = stationsWithPermission(auth.assignments, 'reports.station.view');
-    const { day, mine } = await this.db.withTenant(tenantContext(auth), async (tx) => {
-      const day = tradingDay ?? (await tradingDayAt(tx, now));
+    const { day, today, mine, back } = await this.db.withTenant(tenantContext(auth), async (tx) => {
+      const current = await tradingDayAt(tx, now);
+      const day = tradingDay ?? current;
+      const today = day === current;
       const listed = await tx
         .select({ id: stations.id, name: stations.name })
         .from(stations)
@@ -77,7 +81,24 @@ export class OverviewService {
           effectiveGrant(auth.assignments, 'reports.station.view', station.id)?.qualifier !==
           'stock_only',
       );
-      return { day, mine };
+      // Today also lists the shifts reopened on an earlier day and waiting for their correction.
+      const back =
+        today && mine.length > 0
+          ? await tx
+              .select({ id: shifts.id, stationId: shifts.stationId, tradingDay: shifts.tradingDay })
+              .from(shifts)
+              .where(
+                and(
+                  inArray(
+                    shifts.stationId,
+                    mine.map((station) => station.id),
+                  ),
+                  eq(shifts.status, 'reopened'),
+                  ne(shifts.tradingDay, day),
+                ),
+              )
+          : [];
+      return { day, today, mine, back };
     });
     if (mine.length === 0) {
       throw new ForbiddenException({
@@ -94,6 +115,18 @@ export class OverviewService {
     const reported = new Set(
       [...days.values()].flatMap((each) => each.shifts.map((s) => s.shiftId)),
     );
+    // A reopened shift of an earlier day, by its own day's report.
+    const earlier = new Map<string, ShiftDay>();
+    const reopened: { report: ShiftReport; stationId: string; tradingDay: string }[] = [];
+    for (const shift of back) {
+      const key = `${shift.stationId} ${shift.tradingDay}`;
+      if (!earlier.has(key)) {
+        earlier.set(key, await this.reports.day(auth, shift.stationId, shift.tradingDay));
+      }
+      const report = earlier.get(key)!.shifts.find((each) => each.shiftId === shift.id);
+      if (report)
+        reopened.push({ report, stationId: shift.stationId, tradingDay: shift.tradingDay });
+    }
     const ids = mine.map((station) => station.id);
     const { synced, open, held, sales, name, product } = await this.db.withTenant(
       tenantContext(auth),
@@ -110,24 +143,33 @@ export class OverviewService {
             .where(
               and(
                 inArray(shifts.stationId, ids),
-                eq(shifts.tradingDay, day),
+                // Today: every shift open now, whatever its trading day.
+                today ? undefined : eq(shifts.tradingDay, day),
                 eq(shifts.status, 'open'),
               ),
             )
         ).filter((shift) => !reported.has(shift.id));
-        const held = await tx
-          .select({
-            shiftId: shiftNozzles.shiftId,
-            nozzleId: shiftNozzles.nozzleId,
-            productId: shiftNozzles.productId,
-            pump: pumps.name,
-          })
-          .from(shiftNozzles)
-          .innerJoin(shifts, eq(shifts.id, shiftNozzles.shiftId))
-          .innerJoin(nozzles, eq(nozzles.id, shiftNozzles.nozzleId))
-          .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
-          .where(and(inArray(shifts.stationId, ids), eq(shifts.tradingDay, day)))
-          .orderBy(asc(pumps.name));
+        const listedIds = [
+          ...reported,
+          ...reopened.map((each) => each.report.shiftId),
+          ...open.map((shift) => shift.id),
+        ];
+        const held =
+          listedIds.length === 0
+            ? []
+            : await tx
+                .select({
+                  shiftId: shiftNozzles.shiftId,
+                  nozzleId: shiftNozzles.nozzleId,
+                  productId: shiftNozzles.productId,
+                  pump: pumps.name,
+                })
+                .from(shiftNozzles)
+                .innerJoin(shifts, eq(shifts.id, shiftNozzles.shiftId))
+                .innerJoin(nozzles, eq(nozzles.id, shiftNozzles.nozzleId))
+                .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
+                .where(inArray(shiftNozzles.shiftId, listedIds))
+                .orderBy(asc(pumps.name));
         const openIds = open.filter((shift) => shift.mode !== 'totals').map((shift) => shift.id);
         // What open shifts that record each sale have rung up so far; a voided sale is no sale.
         const sales =
@@ -180,7 +222,16 @@ export class OverviewService {
     const listed: Listed[] = [];
     for (const station of mine) {
       for (const report of days.get(station.id)!.shifts) {
-        listed.push(closedShift(report, station, pumpsOf(report.shiftId), productOf));
+        listed.push(closedShift(report, day, station, pumpsOf(report.shiftId), productOf));
+      }
+      for (const { report, stationId, tradingDay } of reopened) {
+        if (stationId !== station.id) continue;
+        const each = closedShift(report, tradingDay, station, pumpsOf(report.shiftId), productOf);
+        // Its sales stay in its own day; a card alert there is that day's (Home shows today's only).
+        listed.push({
+          shift: { ...each.shift, cardAlertKobo: null, cardAmounts: null },
+          figures: { ...each.figures, carried: true },
+        });
       }
       for (const shift of open.filter((each) => each.stationId === station.id)) {
         const so =
@@ -190,6 +241,7 @@ export class OverviewService {
         listed.push({
           shift: {
             shiftId: shift.id,
+            tradingDay: shift.tradingDay,
             stationId: station.id,
             stationName: station.name,
             attendantName: name(shift.attendantId),
@@ -201,8 +253,10 @@ export class OverviewService {
             salesKobo: so?.salesKobo.toString() ?? null,
             varianceKobo: null,
             cardAlertKobo: null,
+            cardAmounts: null,
           },
           figures: {
+            carried: shift.tradingDay !== day,
             status: 'open',
             salesKobo: so?.salesKobo ?? null,
             varianceKobo: null,
@@ -230,6 +284,7 @@ export class OverviewService {
           lastSyncedAt: at?.toISOString() ?? null,
           lateSync: isLateSync(at, now),
           cardAlertKobo: alertOf(days.get(station.id)!.card),
+          cardAmounts: amountsOf(days.get(station.id)!.card),
           totals: totalsOf(
             listed
               .filter((each) => each.shift.stationId === station.id)
@@ -304,9 +359,9 @@ export class OverviewService {
       if (report) {
         const productOf = (_: string, nozzleId: string) =>
           held.find((each) => each.nozzleId === nozzleId)!.productId;
-        const listed = closedShift(report, station, pumpNames, productOf);
+        const listed = closedShift(report, shift.tradingDay, station, pumpNames, productOf);
         return {
-          shift: { ...listed.shift, tradingDay: shift.tradingDay },
+          shift: listed.shift,
           report,
           open: null,
           mismatches,
@@ -354,6 +409,7 @@ export class OverviewService {
       return {
         shift: {
           shiftId: shift.id,
+          tradingDay: shift.tradingDay,
           stationId: station.id,
           stationName: station.name,
           attendantName: name(shift.attendantId),
@@ -365,7 +421,7 @@ export class OverviewService {
           salesKobo: text(so?.salesKobo),
           varianceKobo: null,
           cardAlertKobo: null,
-          tradingDay: shift.tradingDay,
+          cardAmounts: null,
         },
         report: null,
         open,
@@ -381,6 +437,7 @@ type Listed = { shift: OverviewShift; figures: ShiftFigures };
 /** A shift that has closed (also one waiting or reopened), by its shift report's latest version. */
 function closedShift(
   report: ShiftReport,
+  tradingDay: string,
   station: { id: string; name: string },
   pumpNames: string[],
   productOf: (shiftId: string, nozzleId: string) => string,
@@ -391,6 +448,7 @@ function closedShift(
   return {
     shift: {
       shiftId: report.shiftId,
+      tradingDay,
       stationId: station.id,
       stationName: station.name,
       attendantName: report.attendantName,
@@ -402,6 +460,7 @@ function closedShift(
       salesKobo: salesKobo.toString(),
       varianceKobo: varianceKobo?.toString() ?? null,
       cardAlertKobo: alertOf(report.card),
+      cardAmounts: amountsOf(report.card),
     },
     figures: {
       status: report.status,
@@ -421,6 +480,13 @@ function closedShift(
 /** BR-SHF-09: a card difference that is an alert, or null. */
 function alertOf(card: CardCheckItem): string | null {
   return card.alert ? card.differenceKobo : null;
+}
+
+/** BR-SHF-09: with an alert, the terminal totals and the card sales of the same check. */
+function amountsOf(card: CardCheckItem): CardAmounts | null {
+  if (!card.alert) return null;
+  const terminalKobo = card.terminals.reduce((sum, each) => sum + BigInt(each.totalKobo), 0n);
+  return { terminalKobo: terminalKobo.toString(), recordedKobo: card.cardSalesKobo };
 }
 
 function wire(
