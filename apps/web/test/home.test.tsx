@@ -93,6 +93,7 @@ const notification = (more: Partial<NotificationItem> = {}): NotificationItem =>
   stationId: 'ikeja',
   entityType: 'shift',
   entityId: 'o1',
+  tradingDay: null,
   meterGapMl: '12500',
   meterNozzle: 'Pump 2 A',
   createdAt: '2026-12-24T13:16:00Z',

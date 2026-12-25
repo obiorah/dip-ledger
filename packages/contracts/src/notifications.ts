@@ -12,6 +12,8 @@ export interface NotificationItem {
   stationId: string | null;
   entityType: string;
   entityId: string;
+  /** NOT-01: the trading day of the shift the notification is about, as 2026-12-24; null when it is not about a shift. */
+  tradingDay: string | null;
   /**
    * BR-SHF-03, for a meter that does not follow the last one: how far the nozzle opened from its last closing
    * meter, in ml, above zero above it. null for any other notification.

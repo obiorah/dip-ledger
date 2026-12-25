@@ -1,5 +1,5 @@
 // Presentational parts of the Audit log page (PLT-13).
-import type { AuditEntry, AuditFilters } from '../lib/api';
+import type { AuditEntry, AuditFilters, AuditPage, AuditPageAt } from '../lib/api';
 import { formatLagos, lagosDayEnd, lagosDayStart } from '../lib/time';
 import { DataTable, type Column } from './ui';
 
@@ -76,5 +76,36 @@ export function AuditTable({
       caption="Audit log"
       empty="No entries match."
     />
+  );
+}
+
+/** PLT-13: the total that match, and Newer and Older, as in Price history. */
+export function AuditPager({
+  page,
+  onPage,
+}: {
+  page: AuditPage;
+  onPage: (at: AuditPageAt) => void;
+}) {
+  return (
+    <div className="pager">
+      <span className="muted">{page.total.toLocaleString('en-NG')} in all</span>
+      <button
+        type="button"
+        className="btn alt"
+        disabled={!page.newer}
+        onClick={() => page.newer && onPage({ after: page.newer })}
+      >
+        Newer
+      </button>
+      <button
+        type="button"
+        className="btn alt"
+        disabled={!page.older}
+        onClick={() => page.older && onPage({ before: page.older })}
+      >
+        Older
+      </button>
+    </div>
   );
 }

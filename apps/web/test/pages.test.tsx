@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, AuditEntry, Device, Invitation, StaffMember } from '../lib/api';
 import { AttentionTable, DecisionForm } from '../components/attention';
-import { auditFilters, AuditTable, EMPTY_AUDIT_FORM } from '../components/audit';
+import { auditFilters, AuditPager, AuditTable, EMPTY_AUDIT_FORM } from '../components/audit';
 import { BusinessChooser } from '../components/BusinessChooser';
 import { clockText, DeviceTable, revokeDeviceQuestion } from '../components/devices';
 import {
@@ -490,6 +490,20 @@ describe('audit log', () => {
 });
 
 describe('audit log, stacked', () => {
+  it('PLT-13 the audit log says how many match, with Newer and Older as in Price history', () => {
+    const pager = (newer: string | null, older: string | null) =>
+      renderToStaticMarkup(
+        <AuditPager page={{ entries: [], total: 1200, newer, older }} onPage={() => undefined} />,
+      );
+    const first = pager(null, 'a~1');
+    expect(first).toContain('1,200 in all');
+    expect(first).toMatch(/<button type="button" class="btn alt" disabled="">Newer<\/button>/);
+    expect(first).toMatch(/<button type="button" class="btn alt">Older<\/button>/);
+    const last = pager('b~2', null);
+    expect(last).toMatch(/<button type="button" class="btn alt">Newer<\/button>/);
+    expect(last).toMatch(/<button type="button" class="btn alt" disabled="">Older<\/button>/);
+  });
+
   it('PLT-13 W134 an entry stacked on a phone shows every column, a long action wraps; no match says so', () => {
     const entry: AuditEntry = {
       seq: '8',

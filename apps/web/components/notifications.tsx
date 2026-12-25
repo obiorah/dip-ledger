@@ -14,7 +14,7 @@ import { Card, Chip, Empty } from './ui';
  */
 export function pageFor(
   me: Me,
-  { type, stationId, entityType, entityId }: NotificationItem,
+  { type, stationId, entityType, entityId, tradingDay }: NotificationItem,
 ): string | null {
   if (entityType === 'sync_upload')
     return can(me, 'sync.attention.decide', stationId) ? '/attention' : null;
@@ -28,9 +28,11 @@ export function pageFor(
     return `/shifts?shift=${entityId}`;
   if (toDecide) return null;
   if (!reports) return null;
-  // README section 7: a report opens at its station. TODO(PRD-GAP): a notification carries no trading day, so
-  // Shift reports opens at the station's current day; should notifications carry the shift's day?
-  const at = stationId ? `?station=${stationId}` : '';
+  // README section 7: a report opens at its station, and on the trading day of the shift it is about.
+  const query = new URLSearchParams();
+  if (stationId) query.set('station', stationId);
+  if (entityType === 'shift' && tradingDay) query.set('day', tradingDay);
+  const at = query.size > 0 ? `?${query.toString()}` : '';
   return `/shift-reports${at}${entityType === 'shift' ? `#shift-${entityId}` : ''}`;
 }
 
@@ -48,8 +50,8 @@ export function inboxWords(
   const plain = { title: item.title, text: [item.body, item.detail].filter(Boolean).join(' ') };
   if (item.type === 'meter_anomaly')
     return { title: meterTitle(item), text: item.detail || item.body };
-  const toDecide = item.type === 'approval_requested' || item.type === 'variance_above_tier2';
-  if (!toDecide || item.entityType !== 'shift') return plain;
+  // Only the request to decide takes the words of a decision; "Large cash variance" keeps its own.
+  if (item.type !== 'approval_requested' || item.entityType !== 'shift') return plain;
   const approval = approvals.find((one) => one.shiftId === item.entityId);
   const last = approval?.declarations.at(-1);
   if (!approval || !approval.canDecide || !last || last.decision) return plain;

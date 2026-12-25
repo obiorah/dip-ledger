@@ -418,6 +418,21 @@ describe('NOT-01 the inbox', () => {
     expect((await inbox(managerWeb)).unread).toBe(1);
   });
 
+  it('NOT-01 a notification about a shift of an earlier day carries that shift’s trading day', async () => {
+    // A day before, after the price set in beforeAll.
+    const dayBefore = -24 * 60 + 10;
+    const shiftId = await open(dayBefore);
+    await close(shiftId, 15_000, { minute: dayBefore + 50 });
+    const [shift] = await rows<{ day: string }>(
+      `SELECT to_char(trading_day, 'YYYY-MM-DD') AS day FROM shifts WHERE id = $1`,
+      [shiftId],
+    );
+    const items = (await inbox(owner)).items.filter((item) => item.entityId === shiftId);
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((item) => item.tradingDay === shift!.day)).toBe(true);
+    expect(shift!.day < new Date().toISOString().slice(0, 10)).toBe(true);
+  });
+
   it('NOT-01 nobody marks a colleague’s notification as read, on the web or from a device', async () => {
     await close(await open(), 15_000);
     const ownersId = (await inbox(owner)).items[0]!.id;

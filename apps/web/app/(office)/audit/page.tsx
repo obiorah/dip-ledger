@@ -2,11 +2,12 @@
 
 import { PageHead } from '../../../components/PageHead';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import type { AuditEntry, StaffMember } from '../../../lib/api';
+import type { AuditPage, AuditPageAt, StaffMember } from '../../../lib/api';
 import { can } from '../../../lib/session';
 import { api } from '../../../components/api-client';
 import {
   auditFilters,
+  AuditPager,
   AuditTable,
   EMPTY_AUDIT_FORM,
   type AuditForm,
@@ -18,14 +19,17 @@ import { Card, ErrorNote, LoadError, Loading } from '../../../components/ui';
 export default function AuditPage() {
   const { me, stations, stationName } = useOffice();
   const [form, setForm] = useState<AuditForm>(EMPTY_AUDIT_FORM);
-  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+  const [page, setPage] = useState<AuditPage | null>(null);
+  // The filters of the page shown: Newer and Older keep them while the form is being changed.
+  const [shown, setShown] = useState<AuditForm>(EMPTY_AUDIT_FORM);
   const [people, setPeople] = useState<StaffMember[]>([]);
   const [message, setMessage] = useState<string | null>(null);
 
-  const search = useCallback(async (current: AuditForm) => {
+  const search = useCallback(async (current: AuditForm, at: AuditPageAt = {}) => {
     setMessage(null);
     try {
-      setEntries((await api.audit(auditFilters(current))).entries);
+      setPage(await api.audit(auditFilters(current), at));
+      setShown(current);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not load the audit log.');
     }
@@ -36,7 +40,7 @@ export default function AuditPage() {
     api
       .audit(auditFilters(EMPTY_AUDIT_FORM))
       .then((result) => {
-        if (live) setEntries(result.entries);
+        if (live) setPage(result);
       })
       .catch((error: unknown) => {
         if (live) {
@@ -163,13 +167,16 @@ export default function AuditPage() {
               Export CSV
             </button>
           </form>
-          {message && entries ? (
+          {message && page ? (
             <ErrorNote>
               <p>{message}</p>
             </ErrorNote>
           ) : null}
-          {entries ? (
-            <AuditTable entries={entries} userName={userName} stationName={stationName} />
+          {page ? (
+            <>
+              <AuditTable entries={page.entries} userName={userName} stationName={stationName} />
+              <AuditPager page={page} onPage={(at) => void search(shown, at)} />
+            </>
           ) : message ? (
             <LoadError onRetry={() => void search(form)}>{message}</LoadError>
           ) : (
