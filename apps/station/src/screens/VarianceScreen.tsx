@@ -4,7 +4,7 @@ import type { VarianceDecisionInput } from '@dip-ledger/contracts';
 import { formatQuantity } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { hasLateReading, testedMilli, type ShiftState, type varianceStep } from '../sync/shifts';
-import { BackButton, Button, ErrorText, Field, Screen, styles } from '../ui';
+import { Button, ErrorText, Field, Screen, styles } from '../ui';
 import { CashFigures } from './CashFigures';
 import { unitName } from './SellScreen';
 
@@ -44,7 +44,13 @@ export function VarianceScreen({
   };
 
   return (
-    <Screen scroll title={t('variance.title')} subtitle={shift.attendantName ?? undefined}>
+    <Screen
+      onBack={onBack}
+      backDisabled={busy}
+      scroll
+      title={t('variance.title')}
+      subtitle={shift.attendantName ?? undefined}
+    >
       {shift.counts.map((count, index) => (
         <View key={count.id} style={{ gap: 8 }}>
           {shift.counts.length > 1 ? (
@@ -96,7 +102,6 @@ export function VarianceScreen({
           {t(step === 'owner' ? 'variance.owner' : 'variance.someoneElse')}
         </Text>
       )}
-      <BackButton title={t('common.back')} disabled={busy} onPress={onBack} />
     </Screen>
   );
 }

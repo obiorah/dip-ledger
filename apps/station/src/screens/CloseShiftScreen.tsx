@@ -25,7 +25,7 @@ import {
   type NozzleState,
   type ShiftState,
 } from '../sync/shifts';
-import { BackButton, Button, ErrorText, Field, Screen, styles } from '../ui';
+import { Button, ErrorText, Field, Screen, styles } from '../ui';
 import { CashFigures } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
 import { unitName } from './SellScreen';
@@ -296,7 +296,7 @@ export function CloseShiftScreen({
   }
 
   return (
-    <Screen scroll title={title} subtitle={shift.attendantName ?? undefined}>
+    <Screen onBack={onBack} scroll title={title} subtitle={shift.attendantName ?? undefined}>
       {last?.decision ? (
         <Text style={styles.note}>{t('close.recountWhy', { comment: last.decision.comment })}</Text>
       ) : null}
@@ -391,7 +391,6 @@ export function CloseShiftScreen({
         disabled={!ready}
         onPress={check}
       />
-      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }
