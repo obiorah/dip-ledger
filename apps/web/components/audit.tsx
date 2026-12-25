@@ -56,7 +56,8 @@ export function AuditTable({
     { label: 'When (Lagos)', title: true, cell: (entry) => formatLagos(entry.serverAt) },
     { label: 'Who', cell: (entry) => userName(entry.userId) },
     { label: 'Station', cell: (entry) => (entry.stationId ? stationName(entry.stationId) : '') },
-    { label: 'Action', cell: (entry) => entry.action },
+    // An action name such as device.registration_code.issued wraps rather than push the table out of its card.
+    { label: 'Action', cell: (entry) => <span className="mono">{entry.action}</span> },
     {
       label: 'Record',
       cell: (entry) =>

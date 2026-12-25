@@ -135,25 +135,43 @@ export function BackOffice({ children }: { children: ReactNode }) {
     }
   };
 
-  if (state.kind === 'loading') return <main className="narrow">Loading…</main>;
+  if (state.kind === 'loading') {
+    return (
+      <main className="auth">
+        <div className="card auth-card">
+          <p className="muted">Loading…</p>
+        </div>
+      </main>
+    );
+  }
   if (state.kind === 'error') {
     return (
-      <main className="narrow">
-        <p className="error">{state.message}</p>
-        <button type="button" onClick={() => void load()}>
-          Try again
-        </button>
+      <main className="auth">
+        <div className="card auth-card">
+          <p className="error-text" role="alert">
+            {state.message}
+          </p>
+          <div className="auth-actions">
+            <button type="button" className="btn" onClick={() => void load()}>
+              Try again
+            </button>
+          </div>
+        </div>
       </main>
     );
   }
   if (state.kind === 'none') {
     return (
-      <main className="narrow">
-        <h1>No business</h1>
-        <p>Your account is not active in any business. Ask the owner to invite you again.</p>
-        <button type="button" onClick={() => void signOut()}>
-          Sign out
-        </button>
+      <main className="auth">
+        <div className="card auth-card">
+          <h1>No business</h1>
+          <p>Your account is not active in any business. Ask the owner to invite you again.</p>
+          <div className="auth-actions">
+            <button type="button" className="btn" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </div>
+        </div>
       </main>
     );
   }

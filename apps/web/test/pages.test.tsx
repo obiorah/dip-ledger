@@ -490,7 +490,7 @@ describe('audit log', () => {
 });
 
 describe('audit log, stacked', () => {
-  it('PLT-13 W134 an entry stacked on a phone shows every column; no match says so', () => {
+  it('PLT-13 W134 an entry stacked on a phone shows every column, a long action wraps; no match says so', () => {
     const entry: AuditEntry = {
       seq: '8',
       serverAt: '2026-12-16T09:15:00Z',
@@ -508,10 +508,12 @@ describe('audit log, stacked', () => {
     const html = renderToStaticMarkup(
       <AuditTable entries={[entry]} userName={() => 'Ada Obi'} stationName={stationName} />,
     );
-    const { mob } = layouts(html);
+    const { desk, mob } = layouts(html);
     for (const label of ['Who', 'Station', 'Action', 'Record', 'Before', 'After', 'Reason']) {
       expect(mob).toContain(`<dt class="muted">${label}</dt>`);
     }
+    // A long action name wraps (.mono breaks anywhere) rather than push the table out of its card.
+    expect(desk).toContain('<span class="mono">price.set</span>');
     expect(
       renderToStaticMarkup(
         <AuditTable entries={[]} userName={() => ''} stationName={stationName} />,

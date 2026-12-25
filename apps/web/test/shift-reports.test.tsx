@@ -185,8 +185,8 @@ describe('shift reports', () => {
     expect(cardText(off)).toBe('Terminals ₦600.00 below the card sales');
     const page = html({ card: off });
     expect(page).toContain('POS 1');
-    expect(page).toContain('class="error"');
-    expect(html()).not.toContain('class="error"');
+    expect(page).toContain('<strong class="error-text">');
+    expect(html()).not.toContain('<strong class="error-text">');
   });
 
   it('BR-SHF-09 says which terminal totals each card difference used (ADR 0007)', () => {

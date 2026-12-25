@@ -1,0 +1,222 @@
+{
+  "home-1440": {
+    "url": "/",
+    "h1": "Ikeja today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "shift-reports-1440": {
+    "url": "/shift-reports?station=5eed0000-0000-4000-8000-000000000101&day=2026-12-25",
+    "h1": "Shift reports",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": [],
+    "buttons": ["Print or save as PDF", "Notifications"],
+    "small": []
+  },
+  "settings-1440": {
+    "url": "/settings",
+    "h1": "Settings",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["How to tell me"],
+    "buttons": ["Notifications", "Turn on here"],
+    "small": []
+  },
+  "notifications-1440": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "home-1200": {
+    "url": "/",
+    "h1": "Ikeja today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "shift-reports-1200": {
+    "url": "/shift-reports?station=5eed0000-0000-4000-8000-000000000101&day=2026-12-25",
+    "h1": "Shift reports",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": [],
+    "buttons": ["Print or save as PDF", "Notifications"],
+    "small": []
+  },
+  "settings-1200": {
+    "url": "/settings",
+    "h1": "Settings",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["How to tell me"],
+    "buttons": ["Notifications", "Turn on here"],
+    "small": []
+  },
+  "notifications-1200": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "home-768": {
+    "url": "/",
+    "h1": "Ikeja today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you"],
+    "buttons": [],
+    "small": []
+  },
+  "shift-reports-768": {
+    "url": "/shift-reports?station=5eed0000-0000-4000-8000-000000000101&day=2026-12-25",
+    "h1": "Shift reports",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": [],
+    "buttons": ["Print or save as PDF"],
+    "small": []
+  },
+  "settings-768": {
+    "url": "/settings",
+    "h1": "Settings",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["How to tell me"],
+    "buttons": ["Turn on here"],
+    "small": []
+  },
+  "notifications-768": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": [],
+    "small": []
+  },
+  "home-390": {
+    "url": "/",
+    "h1": "Ikeja today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you"],
+    "buttons": [],
+    "small": []
+  },
+  "shift-reports-390": {
+    "url": "/shift-reports?station=5eed0000-0000-4000-8000-000000000101&day=2026-12-25",
+    "h1": "Shift reports",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": [],
+    "buttons": ["Print or save as PDF"],
+    "small": []
+  },
+  "settings-390": {
+    "url": "/settings",
+    "h1": "Settings",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["How to tell me"],
+    "buttons": ["Turn on here"],
+    "small": []
+  },
+  "notifications-390": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": [],
+    "small": []
+  },
+  "home-360": {
+    "url": "/",
+    "h1": "Ikeja today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you"],
+    "buttons": [],
+    "small": []
+  },
+  "shift-reports-360": {
+    "url": "/shift-reports?station=5eed0000-0000-4000-8000-000000000101&day=2026-12-25",
+    "h1": "Shift reports",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": [],
+    "buttons": ["Print or save as PDF"],
+    "small": []
+  },
+  "settings-360": {
+    "url": "/settings",
+    "h1": "Settings",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["How to tell me"],
+    "buttons": ["Turn on here"],
+    "small": []
+  },
+  "notifications-360": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": [],
+    "small": []
+  }
+}

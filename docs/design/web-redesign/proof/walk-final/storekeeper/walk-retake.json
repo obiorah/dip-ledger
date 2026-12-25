@@ -1,0 +1,112 @@
+{
+  "home-1440": {
+    "url": "/",
+    "h1": "Ikeja today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "notifications-1440": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "home-1200": {
+    "url": "/",
+    "h1": "Ikeja today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "notifications-1200": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "home-768": {
+    "url": "/",
+    "h1": "Ikeja today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you"],
+    "buttons": [],
+    "small": []
+  },
+  "notifications-768": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": [],
+    "small": []
+  },
+  "home-390": {
+    "url": "/",
+    "h1": "Ikeja today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you"],
+    "buttons": [],
+    "small": []
+  },
+  "notifications-390": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": [],
+    "small": []
+  },
+  "home-360": {
+    "url": "/",
+    "h1": "Ikeja today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you"],
+    "buttons": [],
+    "small": []
+  },
+  "notifications-360": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": [],
+    "small": []
+  }
+}
