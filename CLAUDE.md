@@ -129,6 +129,12 @@ Never hard-code a host: every URL comes from environment variables (`APP_URL`, `
 5. Open a PR to `obiorah/dip-ledger` with `gh pr create`. Title: `[P1.3] SHF-09..13 shift close`. Body: ACs
    covered, how to test locally, migrations (reversible or marked one-way), screenshots for UI: only of the pages
    the PR changes, at 1440 and 390 px. A full walk (every role, every width) happens once, at the end of a group of PRs.
+   - Take pictures from the built app, never from the development server, and give every picture step a time
+     limit (2 minutes a page). If it is stuck, stop it and start it again.
+   - Split a long walk by role, and save the result after each one, so that a session that ends loses one role
+     and not the whole walk.
+   - Commit small proof only: the pictures of the pages a PR changes, and for a full walk only its result file.
+     Proof stays in the history for good; leave the pictures already there, and do not rewrite history.
 6. Merge your own PR once CI is green on its final commit (Obiorah's standing consent, 19 Dec 2026). Update it
    from `main` first, and wait for CI again after every push. Never merge a red PR, never force-push `main`, never
    skip checks. List every merged PR in the task report.
