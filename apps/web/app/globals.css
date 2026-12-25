@@ -2121,3 +2121,29 @@ textarea.field {
 .setup-form > .btn {
   align-self: flex-start;
 }
+
+/* PLT-04, DEV-01: a code shown once stays, with its QR code, until Done; it fits at 360 px. */
+.one-time-code {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.one-time-code p {
+  margin: 0;
+}
+
+.one-time-code .code {
+  overflow-wrap: anywhere;
+}
+
+.one-time-code img {
+  max-width: 100%;
+  height: auto;
+}
+
+.card-head + .form-row,
+.card-head + .one-time-code {
+  margin-top: 12px;
+}

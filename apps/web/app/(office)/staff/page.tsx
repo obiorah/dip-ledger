@@ -1,136 +1,120 @@
 'use client';
 
 import { PageHead } from '../../../components/PageHead';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import { isValidPin } from '@dip-ledger/domain';
-import type { CreatedInvitation, Device, Invitation, StaffMember, Station } from '../../../lib/api';
+import type { CreatedInvitation, Device, StaffMember, Station } from '../../../lib/api';
 import { can } from '../../../lib/session';
 import { formatLagos } from '../../../lib/time';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
+import { useConfirm } from '../../../components/Confirm';
 import { QrCode } from '../../../components/QrCode';
 import {
+  deactivatePersonQuestion,
   InvitationTable,
   parseRoleChoice,
+  revokeInvitationQuestion,
   roleChoices,
   roleLabel,
   StaffTable,
   StatusForm,
 } from '../../../components/staff';
+import { Card, Chip, LoadError, Loading } from '../../../components/ui';
+import { Outcome, useData, type Act } from '../../../components/useData';
 
 /** PLT-04 to PLT-10, ROLE-01 to ROLE-04: staff, their roles and PINs, and invitations. */
 export default function StaffPage() {
   const { me, stations, stationName } = useOffice();
-  const [staff, setStaff] = useState<StaffMember[]>([]);
-  const [invitations, setInvitations] = useState<Invitation[]>([]);
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
-
   const mayInvite = can(me, 'staff.invite');
+  const mayRegister = can(me, 'device.register');
+  const fetchAll = useCallback(async () => {
+    const [staff, invitations, devices] = await Promise.all([
+      api.staff(),
+      mayInvite ? api.invitations() : Promise.resolve([]),
+      mayRegister ? api.devices() : Promise.resolve([]),
+    ]);
+    return { staff, invitations, devices: devices.filter((device) => device.revokedAt === null) };
+  }, [mayInvite, mayRegister]);
+  const { data, act, message, loadFailed, reload } = useData(fetchAll);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [ask, dialog] = useConfirm();
 
-  const fetchAll = useCallback(
-    () =>
-      Promise.all([
-        api.staff(),
-        mayInvite ? api.invitations() : Promise.resolve([]),
-        can(me, 'device.register') ? api.devices() : Promise.resolve([]),
-      ]).catch((error: unknown) =>
-        error instanceof Error ? error : new Error('Could not load the staff list.'),
-      ),
-    [me, mayInvite],
-  );
-
-  const show = useCallback((result: Awaited<ReturnType<typeof fetchAll>>) => {
-    if (result instanceof Error) {
-      setMessage({ kind: 'error', text: errorText(result) });
-      return;
-    }
-    const [people, invites, tills] = result;
-    setStaff(people);
-    setInvitations(invites);
-    setDevices(tills.filter((device) => device.revokedAt === null));
-  }, []);
-
-  const load = useCallback(() => fetchAll().then(show), [fetchAll, show]);
-
-  useEffect(() => {
-    let live = true;
-    void fetchAll().then((result) => {
-      if (live) show(result);
-    });
-    return () => {
-      live = false;
-    };
-  }, [fetchAll, show]);
-
-  /** Runs an action, reports the outcome and reloads. */
-  const act = async (action: () => Promise<unknown>, done: string) => {
-    setMessage(null);
-    try {
-      await action();
-      setMessage({ kind: 'ok', text: done });
-      await load();
-      return true;
-    } catch (error) {
-      setMessage({ kind: 'error', text: errorText(error) });
-      return false;
-    }
-  };
-
-  const selected = staff.find((person) => person.membershipId === selectedId) ?? null;
+  const selected = data?.staff.find((person) => person.membershipId === selectedId) ?? null;
 
   return (
     <>
       <PageHead title="Staff" />
-      {message ? (
-        <p className={message.kind === 'error' ? 'error' : 'ok'} role="status">
-          {message.text}
-        </p>
-      ) : null}
-      <StaffTable
-        staff={staff}
-        stationName={stationName}
-        selectedId={selectedId}
-        onSelect={setSelectedId}
-      />
-      {selected ? (
-        <ManagePerson
-          key={selected.membershipId}
-          person={selected}
-          devices={devices}
-          act={act}
-          onClose={() => setSelectedId(null)}
-        />
-      ) : null}
-
-      {mayInvite ? (
-        <>
-          <h2>Invite someone</h2>
-          <InviteForm act={act} stations={stations} />
-          <h2>Invitations</h2>
-          <InvitationTable
-            invitations={invitations}
-            stationName={stationName}
-            onRevoke={(id) => void act(() => api.revokeInvitation(id), 'Invitation revoked.')}
+      {loadFailed ? null : <Outcome message={message} />}
+      {dialog}
+      <div className="cards">
+        {selected ? (
+          <ManagePerson
+            key={selected.membershipId}
+            person={selected}
+            devices={data?.devices ?? []}
+            act={act}
+            ask={ask}
+            onClose={() => setSelectedId(null)}
           />
-        </>
-      ) : null}
+        ) : null}
+        <Card title="Staff">
+          {data ? (
+            <StaffTable
+              staff={data.staff}
+              stationName={stationName}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+            />
+          ) : loadFailed ? (
+            <LoadError onRetry={reload}>
+              {message?.text ?? 'The staff list did not load.'}
+            </LoadError>
+          ) : (
+            <Loading lines={3} label="Loading the staff" />
+          )}
+        </Card>
+
+        {mayInvite ? (
+          <>
+            <Card title="Invite someone">
+              <InviteForm act={act} stations={stations} />
+            </Card>
+            <Card title="Invitations">
+              {data ? (
+                <InvitationTable
+                  invitations={data.invitations}
+                  stationName={stationName}
+                  onRevoke={(invitation) =>
+                    void ask(revokeInvitationQuestion(invitation.name)).then(
+                      (yes) =>
+                        yes &&
+                        act(() => api.revokeInvitation(invitation.id), 'Invitation revoked.'),
+                    )
+                  }
+                />
+              ) : loadFailed ? null : (
+                <Loading lines={2} label="Loading the invitations" />
+              )}
+            </Card>
+          </>
+        ) : null}
+      </div>
     </>
   );
 }
-
-type Act = (action: () => Promise<unknown>, done: string) => Promise<boolean>;
 
 function ManagePerson({
   person,
   devices: tills,
   act: run,
+  ask,
   onClose,
 }: {
   person: StaffMember;
   devices: Device[];
   act: Act;
+  ask: ReturnType<typeof useConfirm>[0];
   onClose: () => void;
 }) {
   const { stations, stationName } = useOffice();
@@ -156,13 +140,15 @@ function ManagePerson({
     event.preventDefault();
     void run(() => api.unlockPin(person.membershipId, deviceId), 'Unlocked on that device.');
   };
-  const deactivate = (event: FormEvent) => {
+  const deactivate = async (event: FormEvent) => {
     event.preventDefault();
-    if (!window.confirm(`Deactivate ${person.name}? They are signed out everywhere now.`)) return;
+    if (!(await ask(deactivatePersonQuestion(person.name)))) return;
     // The same reason box serves both actions, so it is cleared once one is done.
-    void run(() => api.deactivate(person.membershipId, reason), `${person.name} deactivated.`).then(
-      (ok) => ok && setReason(''),
-    );
+    if (
+      await run(() => api.deactivate(person.membershipId, reason), `${person.name} deactivated.`)
+    ) {
+      setReason('');
+    }
   };
   const reactivate = (event: FormEvent) => {
     event.preventDefault();
@@ -173,25 +159,36 @@ function ManagePerson({
   };
 
   return (
-    <section className="panel" aria-label={`Manage ${person.name}`}>
-      <h2>
-        {person.name} {person.staffNumber ? `(${person.staffNumber})` : ''}
-        <button type="button" className="link" onClick={onClose}>
+    <Card
+      className="change-card"
+      focus
+      title={
+        <>
+          {person.name} {person.staffNumber ? `(${person.staffNumber})` : ''}{' '}
+          {inactive ? <Chip tone="plain">Deactivated</Chip> : null}
+        </>
+      }
+      sub={
+        inactive
+          ? `Deactivated ${formatLagos(person.deactivatedAt)}. Their records are kept.`
+          : null
+      }
+      actions={
+        <button type="button" className="btn alt" onClick={onClose}>
           Close
         </button>
-      </h2>
-      {inactive ? (
-        <p>Deactivated {formatLagos(person.deactivatedAt)}. Their records are kept.</p>
-      ) : null}
+      }
+    >
       <h3>Roles</h3>
-      <ul>
+      <ul className="named-list">
         {person.roles.map((role) => (
           <li key={role.id}>
-            {roleLabel(role, stationName)}{' '}
+            <span>{roleLabel(role, stationName)}</span>
             {!inactive ? (
               <button
                 type="button"
-                className="link"
+                className="btn alt"
+                aria-label={`Remove ${roleLabel(role, stationName)}`}
                 onClick={() =>
                   void run(() => api.revokeRole(person.membershipId, role.id), 'Role removed.')
                 }
@@ -204,8 +201,9 @@ function ManagePerson({
       </ul>
       {!inactive ? (
         <>
-          <form onSubmit={addRole} className="row">
+          <form onSubmit={addRole} className="form-row">
             <select
+              className="field grow"
               aria-label="Role to give"
               value={roleChoice}
               onChange={(event) => setRoleChoice(event.target.value)}
@@ -218,25 +216,29 @@ function ManagePerson({
                 </option>
               ))}
             </select>
-            <button type="submit">Give role</button>
+            <button type="submit" className="btn">
+              Give role
+            </button>
           </form>
 
           <h3>PIN</h3>
-          <form onSubmit={resetPin} className="row">
+          <form onSubmit={resetPin} className="form-row">
             <input
+              className="field grow"
               aria-label="Temporary PIN"
               inputMode="numeric"
               placeholder="Temporary PIN (4-6 digits)"
               value={temporaryPin}
               onChange={(event) => setTemporaryPin(event.target.value)}
             />
-            <button type="submit" disabled={!isValidPin(temporaryPin)}>
+            <button type="submit" className="btn" disabled={!isValidPin(temporaryPin)}>
               Reset PIN
             </button>
           </form>
           {tills.length > 0 ? (
-            <form onSubmit={unlock} className="row">
+            <form onSubmit={unlock} className="form-row">
               <select
+                className="field grow"
                 aria-label="Device to unlock on"
                 value={deviceId}
                 onChange={(event) => setDeviceId(event.target.value)}
@@ -249,7 +251,9 @@ function ManagePerson({
                   </option>
                 ))}
               </select>
-              <button type="submit">Unlock</button>
+              <button type="submit" className="btn alt">
+                Unlock
+              </button>
             </form>
           ) : null}
         </>
@@ -258,9 +262,9 @@ function ManagePerson({
         inactive={inactive}
         reason={reason}
         onReason={setReason}
-        onSubmit={inactive ? reactivate : deactivate}
+        onSubmit={inactive ? reactivate : (event) => void deactivate(event)}
       />
-    </section>
+    </Card>
   );
 }
 
@@ -289,53 +293,63 @@ function InviteForm({ act: run, stations }: { act: Act; stations: Station[] }) {
     });
   };
 
-  return (
-    <>
-      <form onSubmit={submit} className="stack">
-        <label>
-          Name
-          <input
-            required
-            maxLength={120}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <label>
-          Email (leave empty to get a code for the station app instead)
-          <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-        </label>
-        <label>
-          Role
-          <select
-            value={roleChoice}
-            onChange={(event) => setRoleChoice(event.target.value)}
-            required
-          >
-            <option value="">Choose a role…</option>
-            {roleChoices(stations).map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="submit">Send invitation</button>
-      </form>
-      {created?.code ? (
-        <section className="panel" aria-label="Invite code">
-          <p>
-            Code for {created.name}, shown only once. They enter it in the station app (or scan it)
-            to choose their PIN. It expires {formatLagos(created.expiresAt)}.
-          </p>
-          <p className="code">{created.code}</p>
-          <QrCode value={created.code} label={`Invite code ${created.code}`} />
-        </section>
-      ) : null}
-    </>
-  );
-}
+  // PLT-04: a code is shown once, so it stays until Done is pressed, in place of the form.
+  if (created?.code) {
+    return (
+      <div className="one-time-code" aria-label="Invite code">
+        <p>
+          Code for {created.name}, shown only once. They enter it in the station app (or scan it) to
+          choose their PIN. It expires {formatLagos(created.expiresAt)}.
+        </p>
+        <p className="code">{created.code}</p>
+        <QrCode value={created.code} label={`Invite code ${created.code}`} />
+        <button type="button" className="btn" onClick={() => setCreated(null)}>
+          Done
+        </button>
+      </div>
+    );
+  }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : 'Something went wrong.';
+  return (
+    <form onSubmit={submit} className="setup-form">
+      <label className="form-field">
+        Name
+        <input
+          className="field"
+          required
+          maxLength={120}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+      <label className="form-field">
+        Email (leave empty to get a code for the station app instead)
+        <input
+          className="field"
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+      </label>
+      <label className="form-field">
+        Role
+        <select
+          className="field"
+          value={roleChoice}
+          onChange={(event) => setRoleChoice(event.target.value)}
+          required
+        >
+          <option value="">Choose a role…</option>
+          {roleChoices(stations).map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="submit" className="btn">
+        Send invitation
+      </button>
+    </form>
+  );
 }
