@@ -99,14 +99,24 @@ export function ItemForm({
 
   return (
     <form onSubmit={submit}>
-      <fieldset disabled={readOnly} style={{ border: 'none', padding: 0 }} className="stack">
-        <label>
+      <fieldset disabled={readOnly} className="setup-form plain-fieldset">
+        <label className="form-field">
           Name
-          <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+          <input
+            className="field"
+            required
+            maxLength={120}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </label>
-        <label>
+        <label className="form-field">
           Category
-          <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+          <select
+            className="field"
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+          >
             <option value="">No category</option>
             {categories.map((category) => (
               <option key={category.id} value={category.id}>
@@ -115,21 +125,37 @@ export function ItemForm({
             ))}
           </select>
         </label>
-        <label>
+        <label className="form-field">
           Brand
-          <input maxLength={120} value={brand} onChange={(e) => setBrand(e.target.value)} />
+          <input
+            className="field"
+            maxLength={120}
+            value={brand}
+            onChange={(e) => setBrand(e.target.value)}
+          />
         </label>
-        <label>
+        <label className="form-field">
           SKU
-          <input maxLength={60} value={sku} onChange={(e) => setSku(e.target.value)} />
+          <input
+            className="field"
+            maxLength={60}
+            value={sku}
+            onChange={(e) => setSku(e.target.value)}
+          />
         </label>
-        <label>
+        <label className="form-field">
           Barcodes, one per line
-          <textarea rows={2} value={barcodes} onChange={(e) => setBarcodes(e.target.value)} />
+          <textarea
+            className="field"
+            rows={2}
+            value={barcodes}
+            onChange={(e) => setBarcodes(e.target.value)}
+          />
         </label>
-        <label>
+        <label className="form-field">
           Base unit{item ? ' (can’t change: stock is kept in it)' : ', e.g. piece, litre, can'}
           <input
+            className="field"
             required
             maxLength={40}
             disabled={item !== undefined}
@@ -137,9 +163,13 @@ export function ItemForm({
             onChange={(e) => setUnit(e.target.value)}
           />
         </label>
-        <label>
+        <label className="form-field">
           VAT
-          <select value={vatStatus} onChange={(e) => setVatStatus(e.target.value as VatStatus)}>
+          <select
+            className="field"
+            value={vatStatus}
+            onChange={(e) => setVatStatus(e.target.value as VatStatus)}
+          >
             {VAT_STATUSES.map((status) => (
               <option key={status} value={status}>
                 {VAT_STATUS_NAMES[status]}
@@ -161,32 +191,44 @@ export function ItemForm({
           const change = (next: Partial<typeof pack>) =>
             setPacks(packs.map((one, j) => (i === j ? { ...one, ...next } : one)));
           return (
-            <div className="row" key={i}>
+            <div className="form-row" key={i}>
               <input
+                className="field"
                 aria-label="Pack name"
                 placeholder="Pack, e.g. Carton"
                 value={pack.name}
                 onChange={(e) => change({ name: e.target.value })}
               />
               <input
+                className="field"
                 aria-label={`${unit} in a pack`}
                 placeholder={`How many ${unit}`}
                 value={pack.factor}
                 onChange={(e) => change({ factor: e.target.value })}
               />
-              <RemoveButton onClick={() => setPacks(packs.filter((_, j) => i !== j))} />
+              {readOnly ? null : (
+                <RemoveButton onClick={() => setPacks(packs.filter((_, j) => i !== j))} />
+              )}
             </div>
           );
         })}
-        <AddButton
-          label="Add a pack unit"
-          onClick={() => setPacks([...packs, { name: '', factor: '' }])}
-        />
+        {/* W092: read only means no buttons. The server still refuses a change from someone who may not. */}
+        {readOnly ? (
+          packs.length === 0 ? (
+            <p className="muted">No pack units.</p>
+          ) : null
+        ) : (
+          <AddButton
+            label="Add a pack unit"
+            onClick={() => setPacks([...packs, { name: '', factor: '' }])}
+          />
+        )}
 
         <h3>Variants</h3>
         {variants.map((variant, i) => {
           const part = (key: keyof ItemVariant, label: string, list?: string) => (
             <input
+              className="field"
               aria-label={label}
               placeholder={label}
               list={list}
@@ -205,23 +247,32 @@ export function ItemForm({
             />
           );
           return (
-            <div className="row" key={i}>
+            <div className="form-row" key={i}>
               {part('size', 'Size', 'item-sizes')}
               {part('grade', 'Grade', 'item-grades')}
               {part('colour', 'Colour')}
-              <RemoveButton onClick={() => setVariants(variants.filter((_, j) => i !== j))} />
+              {readOnly ? null : (
+                <RemoveButton onClick={() => setVariants(variants.filter((_, j) => i !== j))} />
+              )}
             </div>
           );
         })}
         <Suggestions id="item-sizes" values={starter?.sizes ?? []} />
         <Suggestions id="item-grades" values={starter?.grades ?? []} />
-        <AddButton label="Add a variant" onClick={() => setVariants([...variants, NO_VARIANT])} />
+        {readOnly ? (
+          variants.length === 0 ? (
+            <p className="muted">No variants.</p>
+          ) : null
+        ) : (
+          <AddButton label="Add a variant" onClick={() => setVariants([...variants, NO_VARIANT])} />
+        )}
 
         <h3>Reorder level at each station</h3>
         {stations.map((station) => (
-          <label key={station.id}>
+          <label key={station.id} className="form-field">
             {station.name} ({unit})
             <input
+              className="field"
               value={levels[station.id] ?? ''}
               onChange={(e) => setLevels({ ...levels, [station.id]: e.target.value })}
             />
@@ -230,17 +281,24 @@ export function ItemForm({
 
         {fields.length > 0 ? <h3>Custom fields</h3> : null}
         {fields.map((field) => (
-          <label key={field.id}>
+          <label key={field.id} className="form-field">
             {field.name}
             <input
+              className="field"
               maxLength={200}
               value={custom[field.id] ?? ''}
               onChange={(e) => setCustom({ ...custom, [field.id]: e.target.value })}
             />
           </label>
         ))}
-        {error ? <p className="error">{error}</p> : null}
-        {readOnly ? null : <button type="submit">{item ? 'Save item' : 'Add item'}</button>}
+        {error ? <p className="error-text">{error}</p> : null}
+        {readOnly ? null : (
+          <div className="form-row">
+            <button type="submit" className="btn">
+              {item ? 'Save item' : 'Add item'}
+            </button>
+          </div>
+        )}
       </fieldset>
     </form>
   );
@@ -258,7 +316,7 @@ function Suggestions({ id, values }: { id: string; values: readonly string[] }) 
 
 function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" className="link" onClick={onClick}>
+    <button type="button" className="btn alt" onClick={onClick}>
       {label}
     </button>
   );
@@ -266,7 +324,7 @@ function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
 
 function RemoveButton({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" className="link" onClick={onClick}>
+    <button type="button" className="btn alt" onClick={onClick}>
       Remove
     </button>
   );

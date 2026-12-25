@@ -1,7 +1,7 @@
 'use client';
 
 import { PageHead } from '../../../components/PageHead';
-import { useCallback, useState, type FormEvent } from 'react';
+import { Suspense, useCallback, useState, type FormEvent } from 'react';
 import { parseNaira } from '@dip-ledger/domain';
 import type {
   CatalogueRow,
@@ -12,39 +12,57 @@ import type {
 import { lagosInstant } from '../../../lib/time';
 import { api } from '../../../components/api-client';
 import {
+  cancelQuestion,
   PriceHistoryTable,
   PriceTable,
   ReturnDialog,
   ScheduledPrices,
   type ReturnTarget,
 } from '../../../components/prices';
+import { useConfirm } from '../../../components/Confirm';
+import { Card, Loading, LoadError, Switch } from '../../../components/ui';
 import { Outcome, saveFile, useData, type Act } from '../../../components/useData';
+import { useTabParam } from '../../../components/useTabParam';
 
-const TABS = [
-  ['fuel', 'Fuel prices'],
-  ['mart', 'Mart prices'],
-  ['history', 'History'],
-] as const;
-type Tab = (typeof TABS)[number][0];
+const PRICE_TABS = ['fuel', 'mart', 'history'] as const;
+type Tab = (typeof PRICE_TABS)[number];
+const TAB_LABEL: Record<Tab, string> = {
+  fuel: 'Fuel prices',
+  mart: 'Mart prices',
+  history: 'History',
+};
 
 /** SET-10 to SET-13. */
 export default function PricesPage() {
-  const [tab, setTab] = useState<Tab>('fuel');
+  return (
+    <Suspense
+      fallback={
+        <>
+          <PageHead title="Prices" />
+          <Card>
+            <Loading lines={4} label="Loading the prices" />
+          </Card>
+        </>
+      }
+    >
+      <PricesTabs />
+    </Suspense>
+  );
+}
+
+function PricesTabs() {
+  // README section 8: each tab has its own address, so Back goes to the tab before.
+  const [tab, setTab] = useTabParam(PRICE_TABS);
   return (
     <>
       <PageHead title="Prices" />
-      <div className="tabs" role="tablist">
-        {TABS.map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="head filters">
+        <Switch
+          label="Prices"
+          value={tab}
+          onChange={setTab}
+          options={PRICE_TABS.map((key) => ({ value: key, label: TAB_LABEL[key] }))}
+        />
       </div>
       {tab === 'fuel' ? <Prices /> : null}
       {tab === 'mart' ? <MartPrices /> : null}
@@ -56,7 +74,8 @@ export default function PricesPage() {
 /** Every fuel product's prices, or one mart item's. */
 function Prices({ productId }: { productId?: string }) {
   const fetcher = useCallback(() => api.prices(productId), [productId]);
-  const { data, act, message } = useData(fetcher);
+  const { data, act, message, loadFailed, reload } = useData(fetcher);
+  const [ask, dialog] = useConfirm();
   const [returning, setReturning] = useState<ReturnTarget | null>(null);
   const returnToCompany = ({ label, scheduled, productId, unitId, stationId }: ReturnTarget) => {
     setReturning(null);
@@ -71,21 +90,43 @@ function Prices({ productId }: { productId?: string }) {
       `${label} is on the company price.`,
     );
   };
+  if (!data && loadFailed)
+    return (
+      <Card>
+        <LoadError onRetry={reload}>{message?.text ?? 'The prices did not load.'}</LoadError>
+      </Card>
+    );
   return (
     <>
       <Outcome message={message} />
-      {data ? (
-        <>
-          <PriceTable current={data} onReturn={setReturning} />
+      {dialog}
+      <div className="cards">
+        <Card
+          title={productId ? 'Prices' : 'Fuel prices'}
+          sub="The price now, and the next change."
+        >
+          {data ? (
+            <PriceTable current={data} onReturn={setReturning} />
+          ) : (
+            <Loading lines={3} label="Loading the prices" />
+          )}
+        </Card>
+        {data ? (
           <ScheduledPrices
             current={data}
-            onCancel={(id, label) => {
-              if (window.confirm(`Cancel this scheduled price? ${label}`))
-                void act(() => api.cancelPrice(id), 'Scheduled price cancelled.');
-            }}
+            onCancel={(id, label) =>
+              void (async () => {
+                // README section 8: cancel asks first, in the shared dialog, with today's words.
+                if (await ask(cancelQuestion(label)))
+                  await act(() => api.cancelPrice(id), 'Scheduled price cancelled.');
+              })()
+            }
           />
-        </>
-      ) : null}
+        ) : null}
+        {data?.maySet && data.products.length > 0 ? (
+          <SetPriceForm current={data} act={act} />
+        ) : null}
+      </div>
       {returning ? (
         <ReturnDialog
           target={returning}
@@ -93,7 +134,6 @@ function Prices({ productId }: { productId?: string }) {
           onClose={() => setReturning(null)}
         />
       ) : null}
-      {data?.maySet && data.products.length > 0 ? <SetPriceForm current={data} act={act} /> : null}
     </>
   );
 }
@@ -130,12 +170,12 @@ function SetPriceForm({ current, act }: { current: CurrentPrices; act: Act }) {
   };
 
   return (
-    <>
-      <h2>Set a price</h2>
-      <form onSubmit={submit} className="stack">
-        <label>
+    <Card title="Set a price">
+      <form onSubmit={submit} className="setup-form">
+        <label className="form-field">
           Product
           <select
+            className="field"
             required
             value={productId}
             onChange={(event) => {
@@ -152,9 +192,13 @@ function SetPriceForm({ current, act }: { current: CurrentPrices; act: Act }) {
           </select>
         </label>
         {product && product.packs.length > 0 ? (
-          <label>
+          <label className="form-field">
             Sold as
-            <select value={unitId} onChange={(event) => setUnitId(event.target.value)}>
+            <select
+              className="field"
+              value={unitId}
+              onChange={(event) => setUnitId(event.target.value)}
+            >
               <option value="">{product.unit}</option>
               {product.packs.map((pack) => (
                 <option key={pack.id} value={pack.id}>
@@ -164,18 +208,20 @@ function SetPriceForm({ current, act }: { current: CurrentPrices; act: Act }) {
             </select>
           </label>
         ) : null}
-        <label>
+        <label className="form-field">
           Price in naira{product && !unitId ? `, per ${product.unit}` : ''}
           <input
+            className="field"
             required
             inputMode="decimal"
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
           />
         </label>
-        <label>
+        <label className="form-field">
           For
           <select
+            className="field"
             value={scope}
             onChange={(event) => setScope(event.target.value as 'company' | 'stations')}
           >
@@ -184,7 +230,7 @@ function SetPriceForm({ current, act }: { current: CurrentPrices; act: Act }) {
           </select>
         </label>
         {scope === 'stations' ? (
-          <fieldset>
+          <fieldset className="station-checks">
             <legend>Stations</legend>
             <label className="check">
               <input
@@ -214,27 +260,33 @@ function SetPriceForm({ current, act }: { current: CurrentPrices; act: Act }) {
             ))}
           </fieldset>
         ) : null}
-        <label>
+        <label className="form-field">
           Starts (Lagos time; leave empty for now)
           <input
+            className="field"
             type="datetime-local"
             value={from}
             onChange={(event) => setFrom(event.target.value)}
           />
         </label>
         {scope === 'stations' ? (
-          <label>
+          <label className="form-field">
             Ends (optional): then the company price applies
             <input
+              className="field"
               type="datetime-local"
               value={until}
               onChange={(event) => setUntil(event.target.value)}
             />
           </label>
         ) : null}
-        <button type="submit">Set price</button>
+        <div className="form-row">
+          <button type="submit" className="btn">
+            Set price
+          </button>
+        </div>
       </form>
-    </>
+    </Card>
   );
 }
 
@@ -254,41 +306,54 @@ function MartPrices() {
     );
   };
   return (
-    <>
-      <form onSubmit={search} className="filters">
-        <label>
-          Find an item by name, brand, SKU or barcode
-          <input value={typed} onChange={(event) => setTyped(event.target.value)} />
-        </label>
-        <button type="submit">Search</button>
-      </form>
-      {error ? <p className="error">{error}</p> : null}
+    <div className="cards">
       {item ? (
-        <>
-          <h2>
-            {item.name}
-            <button type="button" className="link" onClick={() => setItem(null)}>
+        <Card
+          title={item.name}
+          sub={[item.brand, item.sku].filter(Boolean).join(' · ') || undefined}
+          actions={
+            <button type="button" className="btn alt" onClick={() => setItem(null)}>
               Choose another
             </button>
-          </h2>
+          }
+        >
           <Prices key={item.id} productId={item.id} />
-        </>
-      ) : found ? (
-        found.length === 0 ? (
-          <p>No items match.</p>
-        ) : (
-          <ul className="choices">
-            {found.map((one) => (
-              <li key={one.id}>
-                <button type="button" className="link" onClick={() => setItem(one)}>
-                  {[one.name, one.brand, one.sku].filter(Boolean).join(' · ')}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )
-      ) : null}
-    </>
+        </Card>
+      ) : (
+        <Card title="Mart prices" sub="Find the item, then choose it to see and set its prices.">
+          <form onSubmit={search} className="filters item-filters">
+            <label className="filter-field grow">
+              <span>Find an item by name, brand, SKU or barcode</span>
+              <input
+                className="field"
+                type="search"
+                value={typed}
+                onChange={(event) => setTyped(event.target.value)}
+              />
+            </label>
+            <button type="submit" className="btn alt">
+              Search
+            </button>
+          </form>
+          {error ? <p className="error-text">{error}</p> : null}
+          {found ? (
+            found.length === 0 ? (
+              <p className="muted">No items match.</p>
+            ) : (
+              <ul className="mart-choices">
+                {found.map((one) => (
+                  <li key={one.id}>
+                    <button type="button" className="btn alt" onClick={() => setItem(one)}>
+                      {[one.name, one.brand, one.sku].filter(Boolean).join(' · ')}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
+        </Card>
+      )}
+    </div>
   );
 }
 
@@ -302,16 +367,17 @@ function History() {
     const [history, current] = await Promise.all([api.priceHistory(filters), api.prices()]);
     return { history, current };
   }, [filters]);
-  const { data, fail, message } = useData(fetcher);
+  const { data, fail, message, loadFailed, reload } = useData(fetcher);
   const offset = filters.offset ?? 0;
   const exportCsv = () =>
     api.priceHistoryCsv(filters).then((csv) => saveFile('price-history.csv', csv), fail);
   return (
-    <>
-      <div className="filters">
-        <label>
-          Products
+    <Card title="Price history" sub="Every price set, ended or cancelled, newest first.">
+      <div className="filters item-filters">
+        <label className="filter-field">
+          <span>Products</span>
           <select
+            className="field"
             value={filters.productId ?? filters.kind ?? ''}
             onChange={(event) => {
               const value = event.target.value;
@@ -334,9 +400,10 @@ function History() {
             ))}
           </select>
         </label>
-        <label>
-          Station
+        <label className="filter-field">
+          <span>Station</span>
           <select
+            className="field"
             value={filters.stationId ?? ''}
             onChange={(event) =>
               setFilters({ ...filters, stationId: event.target.value || undefined, offset: 0 })
@@ -350,19 +417,19 @@ function History() {
             ))}
           </select>
         </label>
-        <button type="button" onClick={() => void exportCsv()}>
+        <button type="button" className="btn alt" onClick={() => void exportCsv()}>
           Export CSV
         </button>
       </div>
-      <Outcome message={message} />
+      {loadFailed ? null : <Outcome message={message} />}
       {data ? (
         <>
           <PriceHistoryTable changes={data.history.changes} />
-          <div className="row">
-            <span>{data.history.total} in all</span>
+          <div className="pager">
+            <span className="muted">{data.history.total} in all</span>
             <button
               type="button"
-              className="link"
+              className="btn alt"
               disabled={offset === 0}
               onClick={() => setFilters({ ...filters, offset: Math.max(0, offset - PAGE) })}
             >
@@ -370,7 +437,7 @@ function History() {
             </button>
             <button
               type="button"
-              className="link"
+              className="btn alt"
               disabled={offset + data.history.changes.length >= data.history.total}
               onClick={() => setFilters({ ...filters, offset: offset + PAGE })}
             >
@@ -378,7 +445,11 @@ function History() {
             </button>
           </div>
         </>
-      ) : null}
-    </>
+      ) : loadFailed ? (
+        <LoadError onRetry={reload}>{message?.text ?? 'The price history did not load.'}</LoadError>
+      ) : (
+        <Loading lines={4} label="Loading the price history" />
+      )}
+    </Card>
   );
 }

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { parseCalibrationCsv } from '@dip-ledger/domain';
@@ -17,12 +19,40 @@ import {
 import { lagosInstant } from '../lib/time';
 import { FuelProductTable, ImportResult } from '../components/catalogue';
 import { ItemForm } from '../components/ItemForm';
-import { PriceHistoryTable, PriceTable, ReturnDialog, ScheduledPrices } from '../components/prices';
+import {
+  cancelQuestion,
+  PriceHistoryTable,
+  PriceTable,
+  ReturnDialog,
+  ScheduledPrices,
+} from '../components/prices';
 import { StationForm } from '../components/StationForm';
 import { PumpTable, StationTable, TankTable } from '../components/stations';
-import { archiveQuestion, ConfirmDialog } from '../components/Confirm';
+import { archiveQuestion, ConfirmDialog, deactivateQuestion } from '../components/Confirm';
+import { tabHref, tabOf } from '../components/useTabParam';
+
+const read = (...path: string[]) => readFileSync(join(__dirname, '..', ...path), 'utf8');
+const page = (...path: string[]) =>
+  readFileSync(join(__dirname, '..', 'app', '(office)', ...path, 'page.tsx'), 'utf8');
 
 const nothing = () => undefined;
+
+/** NFR-18: the shared table draws each row twice, as a table row and as a stacked row; count in each. */
+function layouts(html: string): { desk: string; mob: string } {
+  const desk = html.indexOf('<div class="desk">');
+  const mob = html.indexOf('<ul class="mob');
+  expect(desk).toBeGreaterThanOrEqual(0);
+  expect(mob).toBeGreaterThan(desk);
+  return { desk: html.slice(desk, mob), mob: html.slice(mob) };
+}
+
+/** How often `pattern` appears in the table, checked to be the same in the stacked rows. */
+function countInBoth(html: string, pattern: RegExp): number {
+  const { desk, mob } = layouts(html);
+  const inDesk = desk.match(pattern)?.length ?? 0;
+  expect(mob.match(pattern)?.length ?? 0).toBe(inDesk);
+  return inDesk;
+}
 const tank: Tank = {
   id: 't-1',
   name: 'Tank 1',
@@ -325,6 +355,99 @@ describe('products and the catalogue', () => {
     );
   });
 
+  const engineOil = {
+    id: 'i-1',
+    name: 'Engine oil',
+    unit: 'can',
+    categoryId: 'c-1',
+    brand: null,
+    sku: null,
+    barcodes: ['6150001'],
+    packs: [{ name: 'Carton', factorMilli: '12000' }],
+    variants: [{ size: '4L', grade: '20W-50', colour: null }],
+    vatStatus: 'standard' as const,
+    trackExpiry: false,
+    reorderLevels: [{ stationId: 's-1', levelMilli: '24000' }],
+    customFields: { 'f-1': 'B2' },
+    archived: false,
+    mayEdit: false,
+  };
+
+  it('SET-07 W092 a read-only item shows everything it holds, but no buttons', () => {
+    const html = renderToStaticMarkup(
+      <ItemForm
+        options={options}
+        stations={[{ id: 's-1', name: 'Ikeja' }]}
+        onSubmit={nothing}
+        readOnly
+        item={engineOil}
+      />,
+    );
+    for (const text of ['6150001', 'value="Carton"', 'value="12"', 'value="24"', 'value="B2"'])
+      expect(html).toContain(text);
+    expect(html).toContain('<fieldset disabled=""');
+    // The server still refuses a change from someone who may not make it; the form offers none.
+    expect(html).not.toContain('<button');
+    const editable = renderToStaticMarkup(
+      <ItemForm
+        options={options}
+        stations={[{ id: 's-1', name: 'Ikeja' }]}
+        onSubmit={nothing}
+        item={{ ...engineOil, mayEdit: true }}
+      />,
+    );
+    for (const text of ['Add a pack unit', 'Add a variant', 'Remove', 'Save item'])
+      expect(editable).toContain(text);
+  });
+
+  it('SET-07 SET-09 W093 archiving an item, a category or a custom field asks first; using it again does not', () => {
+    const html = renderToStaticMarkup(
+      <ConfirmDialog question={archiveQuestion('Engine oil')} onAnswer={nothing} />,
+    );
+    expect(html).toContain('Archive Engine oil? Its records are kept.');
+    expect(html).toContain('>Not now</button>');
+    const source = page('products');
+    expect(source).toContain('!item.archived && !(await ask(archiveQuestion(item.name)))');
+    expect(source).toContain(
+      '!row.archived && !(await ask(archiveQuestion(`${what} ${row.name}`)))',
+    );
+  });
+
+  it('SET-02 deactivating a fuel product asks first, and its buttons say which product', () => {
+    const html = renderToStaticMarkup(
+      <ConfirmDialog question={deactivateQuestion('PMS')} onAnswer={nothing} />,
+    );
+    expect(html).toContain('Deactivate PMS? You can activate it again.');
+    expect(html).toContain('>Deactivate</button>');
+    expect(page('products')).toContain(
+      '!product.archived && !(await ask(deactivateQuestion(product.name)))',
+    );
+    const table = renderToStaticMarkup(
+      <FuelProductTable
+        products={[{ id: 'p-1', name: 'PMS', unit: 'litre', presetKey: 'PMS', archived: false }]}
+        onToggle={nothing}
+        onRename={nothing}
+      />,
+    );
+    expect(countInBoth(table, /aria-label="Deactivate PMS"/g)).toBe(1);
+    expect(countInBoth(table, /aria-label="Rename PMS"/g)).toBe(1);
+  });
+
+  it('SET-02 SET-07 SET-10 each tab of Products and Prices has its own address, so Back works', () => {
+    const tabs = ['items', 'fuel', 'lists', 'import'] as const;
+    expect(tabOf(tabs, null)).toBe('items');
+    expect(tabOf(tabs, 'import')).toBe('import');
+    expect(tabOf(tabs, 'nonsense')).toBe('items');
+    expect(tabHref('/products', '', tabs, 'fuel')).toBe('/products?tab=fuel');
+    expect(tabHref('/products', '?tab=fuel', tabs, 'items')).toBe('/products');
+    expect(tabHref('/prices', '?x=1&tab=mart', ['fuel', 'mart', 'history'], 'history')).toBe(
+      '/prices?x=1&tab=history',
+    );
+    // A new history entry for each tab, so Back goes to the tab before.
+    expect(read('components', 'useTabParam.ts')).toContain('router.push(tabHref(');
+    for (const name of ['products', 'prices']) expect(page(name)).toContain('useTabParam(');
+  });
+
   it('says which value of a form is wrong, not only that the request is invalid', async () => {
     const api = createApi(
       'https://api.test',
@@ -383,8 +506,8 @@ describe('prices', () => {
     expect(html).toContain('₦970.00');
     // Lekki's price ends tomorrow, then the company's applies.
     expect(html).toContain('₦950.50 from 20 Dec 2026, 10:00 am');
-    // Only where this person may end it.
-    expect(html.match(/Return to company price/g)).toHaveLength(1);
+    // Only where this person may end it, in the table and in the stacked row on a phone.
+    expect(countInBoth(html, />Return to company price</g)).toBe(1);
   });
 
   const later = (id: string, stationId: string | null) => ({
@@ -402,13 +525,13 @@ describe('prices', () => {
     const html = renderToStaticMarkup(
       <ScheduledPrices current={{ ...current, prices }} onCancel={nothing} />,
     );
-    expect(html.match(/₦990.00 from 21 Dec 2026, 6:00 am/g)).toHaveLength(2);
-    expect(html.match(/Cancel</g)).toHaveLength(2);
+    expect(countInBoth(html, />₦990.00 from 21 Dec 2026, 6:00 am</g)).toBe(2);
+    expect(countInBoth(html, />Cancel<\/button>/g)).toBe(2);
     // ADR 0007, item 11: the manager of Ikeja (s-1) cancels Ikeja's scheduled price, not the company's.
     const manager = renderToStaticMarkup(
       <ScheduledPrices current={{ ...current, maySet: false, prices }} onCancel={nothing} />,
     );
-    expect(manager.match(/Cancel</g)).toHaveLength(1);
+    expect(countInBoth(manager, />Cancel<\/button>/g)).toBe(1);
     const reader = renderToStaticMarkup(
       <ScheduledPrices
         current={{
@@ -432,7 +555,7 @@ describe('prices', () => {
         onReturn={nothing}
       />,
     );
-    expect(html.match(/Return to company price/g)).toHaveLength(1);
+    expect(countInBoth(html, />Return to company price</g)).toBe(1);
   });
 
   it('SET-10 the confirmation lists the scheduled prices it cancels', () => {
@@ -503,6 +626,65 @@ describe('prices', () => {
     expect(historyQuery({ kind: 'fuel', stationId: 's-1', offset: 0 }, 'csv')).toBe(
       '?stationId=s-1&kind=fuel&format=csv',
     );
+  });
+
+  it('SET-10 cancelling a scheduled price asks first, in the shared dialog', () => {
+    const html = renderToStaticMarkup(
+      <ConfirmDialog question={cancelQuestion('PMS (Company), ₦990.00')} onAnswer={nothing} />,
+    );
+    expect(html).toContain('Cancel this scheduled price? PMS (Company), ₦990.00');
+    expect(html).toContain('>Cancel the price</button>');
+    expect(page('prices')).toContain('if (await ask(cancelQuestion(label)))');
+    expect(page('prices')).not.toContain('window.confirm');
+    // Return to company price keeps its own words, in the same dialog.
+    const back = renderToStaticMarkup(
+      <ReturnDialog
+        target={{
+          productId: 'p-1',
+          unitId: null,
+          stationId: 's-1',
+          label: 'PMS at Ikeja',
+          ends: true,
+          scheduled: [],
+        }}
+        onConfirm={nothing}
+        onClose={nothing}
+      />,
+    );
+    expect(back).toContain('class="confirm"');
+    expect(back).toContain('Return PMS at Ikeja to the company price?');
+    expect(back).toContain('>Keep as it is</button>');
+    expect(back).toContain('>Return to company price</button>');
+  });
+
+  it('NFR-18 SET-12 a history row stacked on a phone shows every column', () => {
+    const { mob } = layouts(
+      renderToStaticMarkup(
+        <PriceHistoryTable
+          changes={[
+            {
+              id: 'h',
+              product: 'PMS',
+              unit: 'litre',
+              station: 'Ikeja',
+              oldPriceKobo: '95050',
+              priceKobo: '97000',
+              effectiveAt: '2026-12-18T09:00:00Z',
+              setBy: 'Ada Obi',
+              setAt: '2026-12-17T09:00:00Z',
+              endsAt: '2026-12-19T09:00:00Z',
+              endedBy: 'Tunde Bello',
+              cancelledAt: null,
+              cancelledBy: null,
+            },
+          ]}
+        />,
+      ),
+    );
+    for (const label of ['Product', 'Where', 'Old price', 'New price', 'Set by', 'Ends'])
+      expect(mob).toContain(`<dt class="muted">${label}</dt>`);
+    for (const text of ['18 Dec 2026, 10:00 am', 'Ikeja', '₦950.50', '₦970.00', 'by Tunde Bello'])
+      expect(mob).toContain(text);
   });
 
   it('SET-10 a start time is typed in Lagos time', () => {
