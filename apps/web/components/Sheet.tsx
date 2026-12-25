@@ -3,7 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 
 /**
- * NFR-16, NFR-18: a modal sheet on the left (the phone menu) or the right (shift details, notifications).
+ * NFR-25, NFR-18: a modal sheet on the left (the phone menu) or the right (shift details, notifications).
  * The native <dialog> keeps focus inside and closes on Escape; a click on the shade closes it too, focus
  * goes back to the button that opened it, and the page behind does not scroll (globals.css). Its content
  * is only rendered while it is open, so the closed sheet adds nothing to the page.

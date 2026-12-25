@@ -20,7 +20,7 @@ function Item({ item, count }: { item: MenuItem; count?: number | null }) {
 }
 
 /**
- * NFR-16: the side menu, the same on a wide screen and in the phone drawer. PLT-08: with several
+ * NFR-25: the side menu, the same on a wide screen and in the phone drawer. PLT-08: with several
  * businesses the box under the logo is the business switcher. Settings and Sign out are for everyone.
  */
 export function SideMenu({

@@ -64,6 +64,15 @@ const standard: Business[] = [
         pin: '1234',
         roles: [{ role: 'pump_attendant', station: 'ikeja' }],
       },
+      // Stock reports only, no shift reports (README of the web redesign, W043 and the final walk).
+      {
+        id: id(6),
+        name: 'Bola Adeyemi',
+        email: 'store.sunrise@example.com',
+        staffNumber: '0006',
+        pin: '1357',
+        roles: [{ role: 'storekeeper', station: 'ikeja' }],
+      },
       {
         id: id(5),
         name: 'Grace Effiong',

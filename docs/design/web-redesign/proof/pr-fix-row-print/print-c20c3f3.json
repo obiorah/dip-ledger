@@ -1,0 +1,26 @@
+{
+  "screen": {
+    "reports": 2,
+    "forms": 5,
+    "formsShown": [
+      "row: Save totalTo correct a total, enter the same terminal again.",
+      "row: Save totalTo correct a total, enter the same terminal again.",
+      "row: Reopen to correctThis version stays in the history.",
+      "row: Save totalTo correct a total, enter the same terminal again.",
+      "row: Reopen to correctThis version stays in the history."
+    ],
+    "words": ["Terminal, such as POS 1", "End-of-day total", "Save total"]
+  },
+  "print": {
+    "reports": 2,
+    "forms": 5,
+    "formsShown": [
+      "row: Save totalTo correct a total, enter the same terminal again.",
+      "row: Save totalTo correct a total, enter the same terminal again.",
+      "row: Reopen to correctThis version stays in the history.",
+      "row: Save totalTo correct a total, enter the same terminal again.",
+      "row: Reopen to correctThis version stays in the history."
+    ],
+    "words": ["Terminal, such as POS 1", "End-of-day total", "Save total"]
+  }
+}

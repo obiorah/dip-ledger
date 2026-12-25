@@ -114,15 +114,15 @@ export function DataTable<T>({
           ) : null}
         </table>
       </div>
-      <ul className="mob rows" aria-label={caption}>
+      <ul className="mob stack-rows" aria-label={caption}>
         {rows.map((row) => (
-          <li key={rowKey(row)} className="row">
-            {lead ? <div className="row-title">{lead.cell(row)}</div> : null}
+          <li key={rowKey(row)} className="stack-row">
+            {lead ? <div className="stack-row-title">{lead.cell(row)}</div> : null}
             <dl>
               {columns
                 .filter((column) => column !== lead)
                 .map((column) => (
-                  <div key={column.label} className="row-line">
+                  <div key={column.label} className="stack-row-line">
                     <dt className="muted">{column.label}</dt>
                     <dd className={column.figure ? 'num' : undefined}>{column.cell(row)}</dd>
                   </div>
@@ -131,14 +131,14 @@ export function DataTable<T>({
           </li>
         ))}
         {footer ? (
-          <li className="row row-sum">
+          <li className="stack-row stack-row-sum">
             {lead && !isBlank(footer[columns.indexOf(lead)]) ? (
-              <div className="row-title">{footer[columns.indexOf(lead)]}</div>
+              <div className="stack-row-title">{footer[columns.indexOf(lead)]}</div>
             ) : null}
             <dl>
               {footer.map((cell, i) =>
                 isBlank(cell) || columns[i] === lead ? null : (
-                  <div key={i} className="row-line">
+                  <div key={i} className="stack-row-line">
                     <dt className="muted">{columns[i]?.label}</dt>
                     <dd className={columns[i]?.figure ? 'num' : undefined}>{cell}</dd>
                   </div>
