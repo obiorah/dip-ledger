@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { NotificationItem, NotificationPreference } from '@dip-ledger/contracts';
-import { InboxList, pageFor } from '../components/notifications';
+import type {
+  NotificationItem,
+  NotificationPreference,
+  ShiftApproval,
+} from '@dip-ledger/contracts';
+import { InboxList, inboxWhen, pageFor } from '../components/notifications';
 import { choicesFor, PreferenceTable, PushSwitch } from '../components/settings';
 import { createApi, type Me } from '../lib/api';
 
@@ -50,11 +54,70 @@ describe('notifications', () => {
     expect(list(owner, [])).toContain('Nothing yet');
   });
 
+  it('NOT-01 the inbox reads as Needs you: full names, the pump and the litres', () => {
+    const now = new Date('2026-12-20T15:00:00Z');
+    const approval: ShiftApproval = {
+      shiftId: 's',
+      stationId: 'st',
+      stationName: 'Ikeja',
+      attendantName: 'Musa Ibrahim',
+      tradingDay: '2026-12-20',
+      pumps: ['Pump 3'],
+      openedAt: '2026-12-20T05:00:00Z',
+      closedAt: '2026-12-20T13:00:00Z',
+      mode: 'per_transaction',
+      band: 'manager',
+      latePriceReading: false,
+      testedMilli: '0',
+      canDecide: true,
+      waitingFor: 'decision',
+      declarations: [
+        {
+          id: 'd1',
+          expectedSalesKobo: '9500000',
+          cardKobo: '0',
+          transferKobo: '0',
+          expectedCashKobo: '9500000',
+          declaredCashKobo: '9050000',
+          varianceKobo: '-450000',
+          declaredAt: '2026-12-20T13:00:00Z',
+          declaredByName: 'Musa Ibrahim',
+          decision: null,
+        },
+      ],
+    };
+    const page = (items: NotificationItem[], approvals: ShiftApproval[] = [approval]) =>
+      renderToStaticMarkup(
+        <InboxList me={owner} items={items} approvals={approvals} now={now} onRead={nothing} />,
+      );
+    const toDecide = page([item()]);
+    expect(toDecide).toContain('Approve Musa Ibrahim’s shortage of ₦4,500');
+    expect(toDecide).toContain('Pump 3, closed');
+    // A count already decided, or one the person may not decide, keeps the server's words.
+    expect(page([item()], [])).toContain('Cash variance to approve');
+    expect(page([item()], [{ ...approval, canDecide: false }])).toContain(
+      'Cash variance to approve',
+    );
+    const meter = page([
+      item({
+        type: 'meter_anomaly',
+        meterGapMl: '12500',
+        meterNozzle: 'Pump 2 A',
+        detail: 'Nozzle 2A opened at 1040.50; its last reading was 1028.00.',
+      }),
+    ]);
+    expect(meter).toContain('Pump 2 A opened 12.5 L above its last closing meter');
+    expect(meter).toContain('its last reading was 1028.00');
+    // Today shows the clock; another day the date too.
+    expect(inboxWhen('2026-12-20T13:16:00Z', now)).toBe('2:16 pm');
+    expect(inboxWhen('2026-12-19T08:00:00Z', now)).toBe('19 Dec 2026, 9:00 am');
+  });
+
   it('NOT-01 links only to a page the person may open', () => {
     expect(pageFor(owner, item())).toBe('/shifts?shift=s');
     expect(pageFor(owner, item({ type: 'meter_anomaly' }))).toBe('/shifts?shift=s');
     expect(pageFor(me({ 'reports.station.view': 'all' }), item({ type: 'meter_anomaly' }))).toBe(
-      '/shift-reports',
+      '/shift-reports?station=st#shift-s',
     );
     expect(pageFor(attendant, item({ type: 'approval_decided' }))).toBeNull();
     // DEV-09: a held record is decided elsewhere.

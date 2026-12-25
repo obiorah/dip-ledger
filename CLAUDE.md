@@ -124,15 +124,22 @@ Never hard-code a host: every URL comes from environment variables (`APP_URL`, `
 2. Branch from an up-to-date `main`: `feat/<module>-<ids>-<slug>`, e.g. `feat/shf-09-13-shift-close`
    (`fix/…`, `chore/…`, `docs/…` likewise). Never commit to `main` directly.
 3. Small commits that cite IDs: `SHF-09: reject closing meter below opening`.
-4. Run typecheck, lint and the relevant tests locally before pushing.
+4. Before pushing, run `pnpm format:check`, typecheck and lint, and only the tests the change affects (if
+   `packages/domain`, `contracts` or `db` changes, also the API and web tests that use it). The full suite runs in CI.
 5. Open a PR to `obiorah/dip-ledger` with `gh pr create`. Title: `[P1.3] SHF-09..13 shift close`. Body: ACs
-   covered, how to test locally, migrations (reversible or marked one-way), screenshots for UI.
+   covered, how to test locally, migrations (reversible or marked one-way), screenshots for UI: only of the pages
+   the PR changes, at 1440 and 390 px. A full walk (every role, every width) happens once, at the end of a group of PRs.
 6. Merge your own PR once CI is green on its final commit (Obiorah's standing consent, 19 Dec 2026). Update it
    from `main` first, and wait for CI again after every push. Never merge a red PR, never force-push `main`, never
    skip checks. List every merged PR in the task report.
    Exception: a PR that edits `docs/PRD.md` is merged only after Obiorah or the CTO says so for that PR.
 7. If a locked decision or an architecture rule changes, add `docs/adr/NNNN-<slug>.md` in the same PR.
-8. Finish with the task report below, in exactly this shape, as your final message.
+8. Work through an approved group of PRs without stopping; keep questions for the end, each with its safe default
+   and `TODO(PRD-GAP)`. Stop early only if a checklist item cannot stay; the work needs a change to the PRD, a
+   permission, a business rule or a locked decision; a step cannot be undone or real data could be lost; or the
+   same check still fails after three real attempts.
+9. One heavy job at a time on the product owner's PC: never run tests, a demo build and screenshots at once.
+10. Finish with the task report below, in exactly this shape, as your final message.
 
 ### Task report (Obiorah pastes this back to the CTO)
 
@@ -152,6 +159,9 @@ Sprint: <P1.x>   Branch: <name>   PR: <url, or "not opened: reason">
 - Commands run: <e.g. pnpm turbo test --filter api>
 - Result: <passed / failed counts>; failures: <test name: reason>
 - CI: <green / red / not run: reason>
+
+### Time
+- <per PR: coding, local tests, screenshots, waiting for CI, waiting for an answer; real clock times, or "not measured">
 
 ### PRD gaps
 - <ID or area>: <question>. Meanwhile: <safe default, or TODO(PRD-GAP) location>

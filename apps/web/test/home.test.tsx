@@ -573,7 +573,7 @@ describe('NOT-01 the notifications panel', () => {
   it('NOT-01 SHF-11 a shift’s notification opens its panel on Shifts by its address', () => {
     expect(pageFor(owner, notification({ type: 'approval_requested' }))).toBe('/shifts?shift=o1');
     expect(pageFor(owner, notification())).toBe('/shifts?shift=o1');
-    expect(pageFor(accountant, notification())).toBe('/shift-reports');
+    expect(pageFor(accountant, notification())).toBe('/shift-reports?station=ikeja#shift-o1');
     expect(pageFor(accountant, notification({ type: 'approval_requested' }))).toBeNull();
     expect(shiftHref('/', '?q=1', 's1')).toBe('/?q=1&shift=s1');
     expect(shiftHref('/shifts', 'show=waiting', 's1')).toBe('/shifts?show=waiting&shift=s1');

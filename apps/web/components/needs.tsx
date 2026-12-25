@@ -71,17 +71,12 @@ export function needsOf(
   for (const approval of data.approvals) {
     const last = approval.declarations.at(-1);
     if (!approval.canDecide || !last || last.decision) continue;
-    const variance = BigInt(last.varianceKobo);
-    const size = wholeNaira((variance < 0n ? -variance : variance).toString());
-    const row = rowOfApproval(approval);
     needs.push({
       key: `decide:${approval.shiftId}`,
       kind: 'decide',
       icon: 'cash',
-      title: `Approve ${possessive(approval.attendantName ?? 'the attendant')} ${
-        variance < 0n ? 'shortage' : 'excess'
-      } of ₦${size}`,
-      text: `${pumpText(row, several)}, closed ${whenText(approval.closedAt, now)}.`,
+      title: decideTitle(approval),
+      text: decideText(approval, now, several),
       action: 'Review',
       shiftId: approval.shiftId,
       at: approval.closedAt,
@@ -93,19 +88,11 @@ export function needsOf(
   // person marks its notification seen (read), here or in the inbox.
   for (const item of inbox) {
     if (item.type !== 'meter_anomaly' || item.readAt) continue;
-    const gap = item.meterGapMl === null ? null : BigInt(item.meterGapMl);
-    const nozzle = item.meterNozzle ?? 'A nozzle';
-    const title =
-      gap === null || gap === 0n
-        ? `${nozzle} opened at another reading than its last closing meter`
-        : `${nozzle} opened ${formatVolume(gap < 0n ? -gap : gap)} L ${
-            gap > 0n ? 'above' : 'below'
-          } its last closing meter`;
     needs.push({
       key: `meter:${item.id}`,
       kind: 'meter',
       icon: 'gauge',
-      title,
+      title: meterTitle(item),
       text: `${item.detail || item.body} ${whenText(item.createdAt, now)}.`,
       action: 'Check',
       shiftId: item.entityId,
@@ -176,6 +163,32 @@ export function needsOf(
   }
 
   return needs.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+}
+
+/** SHF-11: "Approve Musa Ibrahim’s shortage of ₦6,500", from the count waiting for a decision. */
+export function decideTitle(approval: ShiftApproval): string {
+  const last = approval.declarations.at(-1);
+  const variance = last ? BigInt(last.varianceKobo) : 0n;
+  const size = wholeNaira((variance < 0n ? -variance : variance).toString());
+  return `Approve ${possessive(approval.attendantName ?? 'the attendant')} ${
+    variance < 0n ? 'shortage' : 'excess'
+  } of ₦${size}`;
+}
+
+/** "Pump 1, closed 2:04 pm." */
+export function decideText(approval: ShiftApproval, now: Date, several: boolean): string {
+  return `${pumpText(rowOfApproval(approval), several)}, closed ${whenText(approval.closedAt, now)}.`;
+}
+
+/** BR-SHF-03: "Pump 1 A opened 12.5 L above its last closing meter". */
+export function meterTitle(item: NotificationItem): string {
+  const gap = item.meterGapMl === null ? null : BigInt(item.meterGapMl);
+  const nozzle = item.meterNozzle ?? 'A nozzle';
+  return gap === null || gap === 0n
+    ? `${nozzle} opened at another reading than its last closing meter`
+    : `${nozzle} opened ${formatVolume(gap < 0n ? -gap : gap)} L ${
+        gap > 0n ? 'above' : 'below'
+      } its last closing meter`;
 }
 
 /** BR-SHF-09: both sides of the check, "Terminal ₦558,000, recorded ₦570,000." */
