@@ -1,6 +1,6 @@
 // RPT-01, NOT-01 (web redesign part A, README section 7): what needs the person now, for Needs you on Home
 // and at the top of the notifications panel. Pure: the page loads the data and passes it in.
-import type { NotificationItem, Overview, ShiftApproval } from '@dip-ledger/contracts';
+import type { CardAmounts, NotificationItem, Overview, ShiftApproval } from '@dip-ledger/contracts';
 import { formatVolume, isLateSync } from '@dip-ledger/domain';
 import type { Device, Me } from '../lib/api';
 import { can, type IconName } from '../lib/session';
@@ -51,7 +51,6 @@ export function whenText(at: string, now: Date): string {
     : `${shortDate.format(then)}, ${time}`;
 }
 
-const firstName = (name: string | null) => (name ?? 'The attendant').split(' ')[0]!;
 const possessive = (name: string) => `${name}’s`;
 
 /**
@@ -79,7 +78,7 @@ export function needsOf(
       key: `decide:${approval.shiftId}`,
       kind: 'decide',
       icon: 'cash',
-      title: `Approve ${possessive(firstName(approval.attendantName))} ${
+      title: `Approve ${possessive(approval.attendantName ?? 'the attendant')} ${
         variance < 0n ? 'shortage' : 'excess'
       } of ₦${size}`,
       text: `${pumpText(row, several)}, closed ${whenText(approval.closedAt, now)}.`,
@@ -95,10 +94,11 @@ export function needsOf(
   for (const item of inbox) {
     if (item.type !== 'meter_anomaly' || item.readAt) continue;
     const gap = item.meterGapMl === null ? null : BigInt(item.meterGapMl);
+    const nozzle = item.meterNozzle ?? 'A nozzle';
     const title =
       gap === null || gap === 0n
-        ? 'A nozzle opened at another reading than its last closing meter'
-        : `A nozzle opened ${formatVolume(gap < 0n ? -gap : gap)} L ${
+        ? `${nozzle} opened at another reading than its last closing meter`
+        : `${nozzle} opened ${formatVolume(gap < 0n ? -gap : gap)} L ${
             gap > 0n ? 'above' : 'below'
           } its last closing meter`;
     needs.push({
@@ -126,7 +126,7 @@ export function needsOf(
         kind: 'card',
         icon: 'card',
         title: cardTitle(station.cardAlertKobo, several ? station.name : null),
-        text: 'Today’s terminal totals do not match the card sales. Compare them on Shift reports.',
+        text: cardText(station.cardAmounts),
         action: 'Check',
         href: reports(station.stationId),
         at: `${overview.tradingDay}T00:00:00Z`,
@@ -139,7 +139,7 @@ export function needsOf(
         kind: 'card',
         icon: 'card',
         title: cardTitle(shift.cardAlertKobo, null),
-        text: `${possessive(shift.attendantName ?? 'The attendant')} shift, ${pumpText(shift, several)}.`,
+        text: `${cardText(shift.cardAmounts)} ${possessive(shift.attendantName ?? 'The attendant')} shift, ${pumpText(shift, several)}.`.trim(),
         action: 'Check',
         href: reports(shift.stationId, `#shift-${shift.shiftId}`),
         at: shift.closedAt ?? shift.openedAt,
@@ -176,6 +176,13 @@ export function needsOf(
   }
 
   return needs.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+}
+
+/** BR-SHF-09: both sides of the check, "Terminal ₦558,000, recorded ₦570,000." */
+function cardText(amounts: CardAmounts | null): string {
+  return amounts
+    ? `Terminal ₦${wholeNaira(amounts.terminalKobo)}, recorded ₦${wholeNaira(amounts.recordedKobo)}.`
+    : '';
 }
 
 function cardTitle(differenceKobo: string, station: string | null): string {

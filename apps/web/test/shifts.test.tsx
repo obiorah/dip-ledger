@@ -80,6 +80,7 @@ const today = (more: Partial<ShiftRow>): ShiftRow => ({
   status: 'open',
   salesKobo: '4500000',
   cardAlertKobo: null,
+  cardAmounts: null,
   varianceKobo: null,
   tradingDay: TODAY,
   ...more,

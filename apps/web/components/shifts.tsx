@@ -48,6 +48,7 @@ export function LimitsForm({
   };
   return (
     <Card
+      className="limits-card"
       title="Limits"
       sub="Shifts that are already closed keep the limits they were closed with."
     >

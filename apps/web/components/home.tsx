@@ -1,7 +1,8 @@
 // RPT-01, RPT-14 (web redesign part A, README section 7): the parts of Home. Pure, so the tests render them.
 import Link from 'next/link';
+import type { CSSProperties } from 'react';
 import type { Overview, OverviewTotals } from '@dip-ledger/contracts';
-import { formatVolume, litresSplit } from '@dip-ledger/domain';
+import { formatTenthsPercent, formatVolume, litresSplit, sharesInTenths } from '@dip-ledger/domain';
 import { naira } from '../lib/setup';
 import { Icon } from './Icon';
 import { NEEDS_ON_HOME, needText, NOTHING_NEEDS_YOU, type Need } from './needs';
@@ -69,21 +70,36 @@ export function NeedsCard({
   );
 }
 
-/** "₦1,234,567" and ".89" apart: the kobo smaller, as in the mockup. */
-function BigNaira({ kobo }: { kobo: string }) {
-  const text = naira(kobo);
-  const dot = text.lastIndexOf('.');
+/** The kobo of a big figure, as a share of its font size (16 px of 25 in the mockup). */
+const KOBO_EM = 0.64;
+
+/**
+ * A card's big figure, whole and never rounded: "₦1,234,567" with ".89" smaller, as in the mockup. A long one
+ * takes a smaller font so it fits its card from 360 px up (--fit is its width in characters; globals.css).
+ */
+export function BigFigure({
+  text,
+  mark,
+  tone,
+}: {
+  text: string;
+  /** ▼, ▲ or ✓ before it, hidden from screen readers (the words say it). */
+  mark?: string | null;
+  tone?: string;
+}) {
+  const kobo = /₦[\d,]+\.\d\d$/.test(text) ? text.slice(text.lastIndexOf('.')) : '';
+  const whole = text.slice(0, text.length - kobo.length);
+  const chars = (mark ? mark.length + 1 : 0) + whole.length + kobo.length * KOBO_EM;
   return (
-    <div className="big">
-      {text.slice(0, dot)}
-      <span className="big-kobo">{text.slice(dot)}</span>
+    <div
+      className={tone ? `big diff ${tone}` : 'big'}
+      style={{ '--fit': chars.toFixed(2) } as CSSProperties}
+    >
+      {mark ? <Mark>{mark}</Mark> : null}
+      {whole}
+      {kobo ? <span className="big-kobo">{kobo}</span> : null}
     </div>
   );
-}
-
-/** A share in whole per cent, by integers: 0 when there is nothing to share. */
-export function percentOf(part: bigint, whole: bigint): number {
-  return whole <= 0n ? 0 : Number((part * 100n) / whole);
 }
 
 /** A share as a CSS width, to a tenth of a per cent. */
@@ -141,17 +157,14 @@ export function TodayFigures({ overview, several }: { overview: Overview; severa
     <section className="kpis" aria-label="Today">
       <div className="card">
         <div className="muted kpi-label">Sales value today</div>
-        <BigNaira kobo={totals.salesKobo} />
+        <BigFigure text={naira(totals.salesKobo)} />
         <p className="sm muted">{notes.length > 0 ? notes.join(' ') : 'Closed and open shifts.'}</p>
       </div>
       <LitresCard totals={totals} notes={notes} />
       <div className="card">
         <div className="muted kpi-label">Cash difference today</div>
         {totals.countedShifts > 0 ? (
-          <div className={`big diff ${difference.tone}`}>
-            {difference.mark ? <Mark>{difference.mark}</Mark> : null}
-            {difference.words}
-          </div>
+          <BigFigure text={difference.words} mark={difference.mark} tone={difference.tone} />
         ) : (
           <div className="big-none">No shift counted yet</div>
         )}
@@ -162,7 +175,7 @@ export function TodayFigures({ overview, several }: { overview: Overview; severa
       </div>
       <div className="card">
         <div className="muted kpi-label">Open shifts now</div>
-        <div className="big">{totals.openShifts}</div>
+        <BigFigure text={String(totals.openShifts)} />
         <p className="sm muted">{openText(overview, several)}</p>
       </div>
     </section>
@@ -191,7 +204,7 @@ export function LitresCard({ totals, notes }: { totals: OverviewTotals; notes: s
   return (
     <div className="card">
       <div className="muted kpi-label">Litres sold today</div>
-      <div className="big">{formatVolume(split.litresMilli)} L</div>
+      <BigFigure text={`${formatVolume(split.litresMilli)} L`} />
       <div className="litre-bar" aria-hidden="true">
         {parts.map((part) => (
           <span
@@ -205,14 +218,16 @@ export function LitresCard({ totals, notes }: { totals: OverviewTotals; notes: s
         <span className="nowrap">
           <span className="sw fuel-pms" aria-hidden="true" />
           PMS {formatVolume(split.pmsMilli)} L
-        </span>{' '}
+        </span>
+        {/* The mockup's space between the two: a space, a no-break space and a space. */}
+        {' \u00a0 '}
         <span className="nowrap">
           <span className="sw fuel-ago" aria-hidden="true" />
           AGO {formatVolume(split.agoMilli)} L
         </span>
         {split.otherFuels.length > 0 ? (
           <>
-            {' '}
+            {' \u00a0 '}
             <span className="nowrap">
               <span className="sw fuel-other" aria-hidden="true" />
               Other fuels:{' '}
@@ -241,21 +256,22 @@ export function PaidCard({ paid }: { paid: OverviewTotals['paid'] }) {
     { name: 'Transfer', kobo: paid.transferKobo },
   ];
   const whole = methods.reduce((sum, method) => sum + BigInt(method.kobo), 0n);
+  const shares = sharesInTenths(methods.map((method) => BigInt(method.kobo)));
   return (
     <section className="card" aria-labelledby="how-paid">
       <h2 id="how-paid">How customers paid today</h2>
       <p className="sm muted pay-sub">Closed and open shifts</p>
       <div className="pay">
-        {methods.map((method) => {
+        {methods.map((method, index) => {
           const part = BigInt(method.kobo);
           return (
             <div key={method.name} className="pay-method">
               <div className="pay-line">
                 <span className="pay-name">{method.name}</span>
-                <span className="muted">{percentOf(part, whole)}%</span>
+                <span className="muted">{formatTenthsPercent(shares[index]!)}</span>
               </div>
               <div className="pay-track" aria-hidden="true">
-                <div className="pay-fill" style={{ width: widthOf(part, whole) }} />
+                <div className="pay-fill" style={{ width: formatTenthsPercent(shares[index]!) }} />
               </div>
               <div className="num">{naira(method.kobo)}</div>
             </div>

@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   NotificationItem,
   Overview,
@@ -15,7 +15,7 @@ import {
   NOTHING_FOR_YOU,
   openText,
   PaidCard,
-  percentOf,
+  BigFigure,
   TodayFigures,
 } from '../components/home';
 import {
@@ -30,6 +30,7 @@ import { InfoRows, NeedRows } from '../components/NotificationsPanel';
 import { pageFor } from '../components/notifications';
 import { homeRows, ShiftPhoneRow, type ShiftRow } from '../components/shift-panel';
 import { shiftHref } from '../components/useShiftParam';
+import { REFRESH_MS, watchVisible, type VisibleDocument } from '../components/useData';
 import type { Device, Me } from '../lib/api';
 
 const nothing = () => undefined;
@@ -92,6 +93,7 @@ const notification = (more: Partial<NotificationItem> = {}): NotificationItem =>
   entityType: 'shift',
   entityId: 'o1',
   meterGapMl: '12500',
+  meterNozzle: 'Pump 2 A',
   createdAt: '2026-12-24T13:16:00Z',
   readAt: null,
   ...more,
@@ -128,6 +130,7 @@ const totals = (more: Partial<OverviewTotals> = {}): OverviewTotals => ({
 
 const shift = (more: Partial<OverviewShift> = {}): OverviewShift => ({
   shiftId: 'o1',
+  tradingDay: '2026-12-24',
   stationId: 'ikeja',
   stationName: 'Ikeja',
   attendantName: 'Halima Sani',
@@ -139,6 +142,7 @@ const shift = (more: Partial<OverviewShift> = {}): OverviewShift => ({
   salesKobo: '100000',
   varianceKobo: null,
   cardAlertKobo: null,
+  cardAmounts: null,
   ...more,
 });
 
@@ -151,6 +155,7 @@ const overview = (more: Partial<Overview> = {}): Overview => ({
       lastSyncedAt: '2026-12-24T14:00:00Z',
       lateSync: false,
       cardAlertKobo: null,
+      cardAmounts: null,
       totals: totals(),
     },
   ],
@@ -187,7 +192,7 @@ describe('RPT-01 NOT-01 Needs you', () => {
     const [need] = needsOf(owner, data({ approvals: [approval()] }), [], NOW, false);
     expect(need).toMatchObject({
       kind: 'decide',
-      title: 'Approve Musa’s shortage of ₦4,500',
+      title: 'Approve Musa Ibrahim’s shortage of ₦4,500',
       text: 'Pump 3, closed 19 Dec, 2:00 pm.',
       action: 'Review',
       shiftId: 'w1',
@@ -222,7 +227,7 @@ describe('RPT-01 NOT-01 Needs you', () => {
     const [need] = needsOf(owner, data(), [notification()], NOW, false);
     expect(need).toMatchObject({
       kind: 'meter',
-      title: 'A nozzle opened 12.5 L above its last closing meter',
+      title: 'Pump 2 A opened 12.5 L above its last closing meter',
       action: 'Check',
       shiftId: 'o1',
       notificationIds: ['n1'],
@@ -230,7 +235,11 @@ describe('RPT-01 NOT-01 Needs you', () => {
     expect(need!.text).toBe('Nozzle 2A opened at 1040.50; its last reading was 1028.00. 2:16 pm.');
     expect(
       needsOf(owner, data(), [notification({ meterGapMl: '-250' })], NOW, false)[0]!.title,
-    ).toBe('A nozzle opened 0.25 L below its last closing meter');
+    ).toBe('Pump 2 A opened 0.25 L below its last closing meter');
+    // A notification from before the nozzle was given: still says what happened.
+    expect(
+      needsOf(owner, data(), [notification({ meterNozzle: null })], NOW, false)[0]!.title,
+    ).toBe('A nozzle opened 12.5 L above its last closing meter');
     // Seen (read) is gone.
     expect(
       needsOf(owner, data(), [notification({ readAt: '2026-12-24T14:00:00Z' })], NOW, false),
@@ -242,12 +251,19 @@ describe('RPT-01 NOT-01 Needs you', () => {
 
   it('RPT-01 BR-SHF-09 a card difference above ₦500 is Check, on Shift reports at the station and day', () => {
     const view = overview({
-      stations: [{ ...overview().stations[0]!, cardAlertKobo: '-1200000' }],
+      stations: [
+        {
+          ...overview().stations[0]!,
+          cardAlertKobo: '-1200000',
+          cardAmounts: { terminalKobo: '55800000', recordedKobo: '57000000' },
+        },
+      ],
       shifts: [
         shift({
           shiftId: 'c1',
           status: 'closed',
           cardAlertKobo: '60000',
+          cardAmounts: { terminalKobo: '1010000', recordedKobo: '950000' },
           closedAt: '2026-12-24T12:00:00Z',
         }),
       ],
@@ -262,6 +278,11 @@ describe('RPT-01 NOT-01 Needs you', () => {
         'Card terminal is ₦600 above recorded card sales',
         '/shift-reports?station=ikeja&day=2026-12-24#shift-c1',
       ],
+    ]);
+    // Both amounts of the same check under the title.
+    expect(needs.map((need) => need.text)).toEqual([
+      'Terminal ₦558,000, recorded ₦570,000.',
+      'Terminal ₦10,100, recorded ₦9,500. Halima Sani’s shift, Pump 2.',
     ]);
   });
 
@@ -347,9 +368,31 @@ describe('RPT-01 RPT-14 Home figures', () => {
     const html = renderToStaticMarkup(<TodayFigures overview={overview()} several={false} />);
     expect(html).toContain('₦1,234,567<span class="big-kobo">.89</span>');
     expect(html).toContain('2,000.0 L');
-    expect(html).toContain('Short ₦5,000.00');
+    expect(html).toContain('Short ₦5,000<span class="big-kobo">.00</span>');
     expect(html).toContain('2 counted shifts, 1 waiting for a decision.');
     expect(html).toContain('Halima');
+  });
+
+  it('RPT-01 a long figure is whole, its kobo smaller, never rounded or cut, and sized to fit its card', () => {
+    const short = renderToStaticMarkup(
+      <TodayFigures
+        overview={overview({
+          totals: totals({ salesKobo: '12677889550', cashDifferenceKobo: '-123456789' }),
+        })}
+        several={false}
+      />,
+    );
+    expect(short).toContain('₦126,778,895<span class="big-kobo">.50</span>');
+    expect(short).toContain(
+      '<div class="big diff short" style="--fit:19.92"><span aria-hidden="true">▼ </span>Short ₦1,234,567<span class="big-kobo">.89</span></div>',
+    );
+    // --fit is the width in characters, the kobo counted at its smaller size; globals.css sizes by it.
+    expect(renderToStaticMarkup(<BigFigure text="₦126,778,895.50" />)).toBe(
+      '<div class="big" style="--fit:13.92">₦126,778,895<span class="big-kobo">.50</span></div>',
+    );
+    expect(renderToStaticMarkup(<BigFigure text="3" />)).toBe(
+      '<div class="big" style="--fit:1.00">3</div>',
+    );
   });
 
   it('RPT-01 an open shift recorded as totals and a late station make the totals incomplete', () => {
@@ -429,12 +472,22 @@ describe('RPT-01 RPT-14 Home figures', () => {
     expect(renderToStaticMarkup(<LitresCard totals={totals()} notes={[]} />)).not.toContain('kg');
   });
 
-  it('RPT-01 how customers paid: each method with its share and amount, by integers', () => {
+  it('RPT-01 how customers paid: each method with its share to one decimal and amount, by integers', () => {
     const html = renderToStaticMarkup(<PaidCard paid={totals().paid} />);
-    for (const text of ['Cash', '60%', '₦60,000.00', 'Card', '30%', 'Transfer', '10%'])
+    for (const text of ['Cash', '60.0%', '₦60,000.00', 'Card', '30.0%', 'Transfer', '10.0%'])
       expect(html).toContain(text);
-    expect(percentOf(1n, 3n)).toBe(33);
-    expect(percentOf(0n, 0n)).toBe(0);
+    // A third each: the shares still add up to 100.0%.
+    const thirds = renderToStaticMarkup(
+      <PaidCard paid={{ cashKobo: '100', cardKobo: '100', transferKobo: '100' }} />,
+    );
+    expect(thirds.match(/\d+\.\d%/g)).toEqual([
+      '33.4%',
+      '33.4%',
+      '33.3%',
+      '33.3%',
+      '33.3%',
+      '33.3%',
+    ]);
   });
 
   it('W023 someone with no page in the back office is told so', () => {
@@ -516,5 +569,46 @@ describe('NOT-01 the notifications panel', () => {
     expect(shiftHref('/', '?q=1', 's1')).toBe('/?q=1&shift=s1');
     expect(shiftHref('/shifts', 'show=waiting', 's1')).toBe('/shifts?show=waiting&shift=s1');
     expect(shiftHref('/devices', '?x=1', 's1')).toBe('/shifts?shift=s1');
+  });
+});
+
+describe('RPT-01 Home and Shifts load again in the background', () => {
+  it('RPT-01 reloads on coming back to the tab and every 5 minutes while visible, not while hidden', () => {
+    vi.useFakeTimers();
+    try {
+      let listener: (() => void) | null = null;
+      const doc: VisibleDocument = {
+        visibilityState: 'visible',
+        addEventListener: (_type, fn) => {
+          listener = fn;
+        },
+        removeEventListener: (_type, fn) => {
+          if (listener === fn) listener = null;
+        },
+      };
+      const refresh = vi.fn();
+      const stop = watchVisible(doc, refresh, REFRESH_MS);
+      expect(REFRESH_MS).toBe(300_000);
+      vi.advanceTimersByTime(REFRESH_MS - 1);
+      expect(refresh).toHaveBeenCalledTimes(0);
+      vi.advanceTimersByTime(1);
+      expect(refresh).toHaveBeenCalledTimes(1);
+
+      doc.visibilityState = 'hidden';
+      listener!();
+      vi.advanceTimersByTime(REFRESH_MS * 3);
+      expect(refresh).toHaveBeenCalledTimes(1);
+
+      doc.visibilityState = 'visible';
+      listener!();
+      expect(refresh).toHaveBeenCalledTimes(2);
+
+      stop();
+      expect(listener).toBeNull();
+      vi.advanceTimersByTime(REFRESH_MS * 2);
+      expect(refresh).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

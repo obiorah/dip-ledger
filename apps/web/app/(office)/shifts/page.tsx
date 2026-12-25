@@ -20,7 +20,7 @@ import {
 import { Card, DataTable, Loading, LoadError, Switch, Toast } from '../../../components/ui';
 import { useOpenShift, useShiftParam } from '../../../components/useShiftParam';
 import { unseenOf } from '../../../components/needs';
-import { Outcome, useData } from '../../../components/useData';
+import { Outcome, useData, useRefresh } from '../../../components/useData';
 import { ApiError } from '../../../lib/api';
 import { can } from '../../../lib/session';
 import { formatDay } from '../../../lib/time';
@@ -82,7 +82,9 @@ function Shifts() {
   const router = useRouter();
   const path = usePathname();
   // `load` is defined once, outside the page, so it keeps its identity between renders.
-  const { data, act, message, loadFailed, reload } = useData(load);
+  const { data, act, message, loadFailed, reload, refresh } = useData(load);
+  // RPT-01: the list loads again in the background; an open panel and its comment stay as they are.
+  useRefresh(refresh);
   // README section 7: the open shift is in the address, so a notification can open it and Back closes it.
   const { shiftId, close } = useShiftParam();
   const openShift = useOpenShift();

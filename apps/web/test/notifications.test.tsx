@@ -26,6 +26,7 @@ const item = (more: Partial<NotificationItem> = {}): NotificationItem => ({
   entityType: 'shift',
   entityId: 's',
   meterGapMl: null,
+  meterNozzle: null,
   createdAt: '2026-12-20T08:00:00Z',
   readAt: null,
   ...more,
