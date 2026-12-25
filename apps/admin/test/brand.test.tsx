@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { brotliDecompressSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 
 const app = join(__dirname, '..', 'app');
@@ -11,13 +12,78 @@ it('NFR-16 takes every colour from the brand tokens, with no hex value of its ow
   expect(css.match(/#[0-9a-f]{3,8}\b/gi) ?? []).toEqual([]);
 });
 
-it('NFR-16 sets text in the brand faces, self-hosted by next/font with the naira sign', () => {
+it('NFR-25 sets text in the brand faces from files in this repo, with the naira sign', () => {
   expect(css).toContain('font-family: var(--dl-font-body)');
   expect(css).toContain('font-family: var(--dl-font-display)');
-  for (const face of ['Plus_Jakarta_Sans', 'Inter', 'IBM_Plex_Mono']) {
-    expect(fonts).toContain(`${face}({`);
-  }
-  // Google's latin-ext subset is the one that carries U+20A6 (₦).
-  expect(fonts.match(/'latin-ext'/g)).toHaveLength(3);
+  // next/font/google needs Google at build and dev time; without it `next dev` falls back to Arial.
+  expect(fonts).toContain("from 'next/font/local'");
+  expect(fonts).not.toContain('next/font/google');
   expect(fonts).not.toMatch(/fonts\.googleapis|fonts\.gstatic/);
+  for (const name of ['PlusJakartaSans', 'Inter', 'IBMPlexMono']) {
+    expect(fonts).toContain(`const ${name} = localFont({`);
+  }
+  for (const variable of ['--font-display', '--font-body', '--font-figures']) {
+    expect(fonts).toContain(`variable: '${variable}'`);
+  }
+  const files = [...fonts.matchAll(/'\.\/(fonts\/[a-z0-9-]+\.woff2)'/g)].map(([, file]) => file!);
+  expect(files).toHaveLength(4);
+  for (const file of files) {
+    const characters = woff2Characters(readFileSync(join(app, file)));
+    expect(characters.has(0x20a6), `${file} has ₦`).toBe(true);
+    expect(characters.has(0x41), `${file} has A`).toBe(true);
+  }
 });
+
+/** The characters a WOFF2 font maps (its cmap table, format 4 or 12), read without a font library. */
+function woff2Characters(file: Buffer): Set<number> {
+  expect(file.subarray(0, 4).toString('latin1')).toBe('wOF2');
+  const tableCount = file.readUInt16BE(12);
+  const compressedLength = file.readUInt32BE(20);
+  let at = 48;
+  const base128 = () => {
+    let value = 0;
+    for (;;) {
+      const byte = file[at++]!;
+      value = value * 128 + (byte & 0x7f);
+      if (!(byte & 0x80)) return value;
+    }
+  };
+  const tables: { tag: number; offset: number; length: number }[] = [];
+  let offset = 0;
+  for (let i = 0; i < tableCount; i++) {
+    const flags = file[at++]!;
+    const tag = flags & 0x3f;
+    if (tag === 0x3f) at += 4;
+    const length = base128();
+    const transform = flags >> 6;
+    // glyf (10) and loca (11) are transformed unless the version bits are 3; others when non-zero.
+    const transformed = tag === 10 || tag === 11 ? transform !== 3 : transform !== 0;
+    const stored = transformed ? base128() : length;
+    tables.push({ tag, offset, length });
+    offset += stored;
+  }
+  const data = brotliDecompressSync(file.subarray(at, at + compressedLength));
+  const cmapTable = tables.find((table) => table.tag === 0); // known tag 0 is 'cmap'
+  expect(cmapTable).toBeDefined();
+  const cmap = data.subarray(cmapTable!.offset, cmapTable!.offset + cmapTable!.length);
+  const characters = new Set<number>();
+  for (let i = 0; i < cmap.readUInt16BE(2); i++) {
+    const sub = cmap.subarray(cmap.readUInt32BE(4 + i * 8 + 4));
+    const format = sub.readUInt16BE(0);
+    if (format === 4) {
+      const segments = sub.readUInt16BE(6) / 2;
+      for (let s = 0; s < segments; s++) {
+        const end = sub.readUInt16BE(14 + s * 2);
+        const start = sub.readUInt16BE(16 + segments * 2 + s * 2);
+        for (let c = start; c <= end && c !== 0xffff; c++) characters.add(c);
+      }
+    } else if (format === 12) {
+      for (let g = 0; g < sub.readUInt32BE(12); g++) {
+        const start = sub.readUInt32BE(16 + g * 12);
+        const end = sub.readUInt32BE(20 + g * 12);
+        for (let c = start; c <= end; c++) characters.add(c);
+      }
+    }
+  }
+  return characters;
+}
