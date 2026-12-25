@@ -1106,6 +1106,14 @@ fieldset {
   font-weight: 600;
 }
 
+/* A big figure that has no value yet: words, so the text font and the muted colour. */
+.big-none {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--dl-slate);
+}
+
 .nowrap {
   white-space: nowrap;
 }

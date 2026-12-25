@@ -372,7 +372,7 @@ describe('RPT-01 RPT-14 Home figures', () => {
         several={false}
       />,
     );
-    expect(html).toContain('No shift counted yet');
+    expect(html).toContain('<div class="big-none">No shift counted yet</div>');
     expect(html).not.toContain('No difference');
   });
 

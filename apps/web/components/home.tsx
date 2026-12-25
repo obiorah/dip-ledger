@@ -147,10 +147,14 @@ export function TodayFigures({ overview, several }: { overview: Overview; severa
       <LitresCard totals={totals} notes={notes} />
       <div className="card">
         <div className="muted kpi-label">Cash difference today</div>
-        <div className={`big diff ${difference.tone}`}>
-          {difference.mark ? <Mark>{difference.mark}</Mark> : null}
-          {totals.countedShifts > 0 ? difference.words : 'No shift counted yet'}
-        </div>
+        {totals.countedShifts > 0 ? (
+          <div className={`big diff ${difference.tone}`}>
+            {difference.mark ? <Mark>{difference.mark}</Mark> : null}
+            {difference.words}
+          </div>
+        ) : (
+          <div className="big-none">No shift counted yet</div>
+        )}
         <p className="sm muted">
           {plural(totals.countedShifts, 'counted shift')}, {totals.waitingShifts} waiting for a
           decision.
