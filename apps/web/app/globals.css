@@ -957,10 +957,16 @@ fieldset {
 }
 
 .side-panel .r {
+  flex: none;
+  max-width: 55%;
   text-align: right;
 }
 
-.line.count {
+.side-panel .line > span:first-child {
+  min-width: 0;
+}
+
+.line.count-line {
   display: block;
 }
 

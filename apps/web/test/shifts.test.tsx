@@ -300,6 +300,66 @@ describe('variance approvals', () => {
     expect(page).not.toMatch(/Counts and decisions|Open the full shift report/);
   });
 
+  it('SHF-13 RPT-01 a counted shift shows its report’s meters, each price once, and a link to the report', () => {
+    const approval = waiting();
+    const row = rowOfApproval(approval);
+    const part = (priceKobo: string, estimated: boolean) => ({
+      priceKobo,
+      soldMilli: '30000',
+      valueKobo: '0',
+      estimated,
+    });
+    const page = renderToStaticMarkup(
+      <ShiftDetails
+        row={row}
+        detail={{
+          shift: row,
+          open: null,
+          mismatches: [],
+          report: {
+            shiftId: 's',
+            attendantName: 'Musa Bello',
+            mode: 'per_transaction',
+            status: 'pending_approval',
+            openedAt: approval.openedAt,
+            closedAt: approval.closedAt,
+            card: null as never,
+            priceCorrected: [],
+            earlier: [],
+            version: 1,
+            latePriceReading: true,
+            reopened: null,
+            declarations: approval.declarations,
+            nozzles: [
+              {
+                nozzleId: 'n',
+                label: 'Nozzle 1A',
+                productName: 'PMS',
+                unit: 'litre',
+                openingMeter: '1000',
+                closingMeter: '1100',
+                testedMilli: '10000',
+                soldMilli: '90000',
+                valueKobo: '8685025',
+                prices: [part('95000', false), part('97550', true), part('95000', true)],
+              },
+            ],
+          },
+        }}
+        owner={false}
+        tier2Kobo="1000000"
+        today={TODAY}
+        mayReport
+        onDecide={decide}
+      />,
+    );
+    expect(page).toContain('1,000.0</span> to <span class="num">1,100.0');
+    expect(page).toContain('90.0 L');
+    expect(page.replace(/<[^>]+>/g, '')).toContain('at ₦950.00 and ₦975.50, split estimated');
+    expect(page).toContain('10.0 L');
+    expect(page).toContain('href="/shift-reports?station=st&amp;day=2026-12-19#shift-s"');
+  });
+
   it('BR-SHF-07 names a shortage and a surplus', () => {
     expect(varianceText('-1')).toBe('Short by ₦0.01');
     expect(varianceText('123456')).toBe('Over by ₦1,234.56');

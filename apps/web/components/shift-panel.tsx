@@ -11,6 +11,7 @@ import type {
   OverviewShiftDetail,
   ShiftApproval,
   ShiftDeclarationItem,
+  ShiftReportNozzle,
   VarianceDecisionInput,
 } from '@dip-ledger/contracts';
 import { formatMeter, formatNaira, formatVolume } from '@dip-ledger/domain';
@@ -222,6 +223,24 @@ function MeterLine({
   );
 }
 
+/** "at ₦950.00"; a price change in the shift lists each price once, and says when the split is estimated. */
+function PricesText({ prices }: { prices: ShiftReportNozzle['prices'] }) {
+  const each = [...new Set(prices.map((part) => part.priceKobo))];
+  if (each.length === 0) return null;
+  return (
+    <>
+      at{' '}
+      {each.map((kobo, index) => (
+        <span key={kobo}>
+          {index === 0 ? '' : index === each.length - 1 ? ' and ' : ', '}
+          <span className="num">{naira(kobo)}</span>
+        </span>
+      ))}
+      {prices.some((part) => part.estimated) ? ', split estimated' : ''}
+    </>
+  );
+}
+
 function Meters({ detail }: { detail: OverviewShiftDetail }) {
   if (detail.report) {
     return detail.report.nozzles.map((nozzle) => (
@@ -239,20 +258,7 @@ function Meters({ detail }: { detail: OverviewShiftDetail }) {
             {formatVolume(BigInt(nozzle.soldMilli))} {unitOf(nozzle.unit)}
           </span>
         }
-        price={
-          nozzle.prices.length === 0 ? null : (
-            <>
-              at{' '}
-              {nozzle.prices.map((part, index) => (
-                <span key={index}>
-                  {index > 0 ? ' and ' : ''}
-                  <span className="num">{naira(part.priceKobo)}</span>
-                  {part.estimated ? ' (estimate)' : ''}
-                </span>
-              ))}
-            </>
-          )
-        }
+        price={<PricesText prices={nozzle.prices} />}
       />
     ));
   }
@@ -374,7 +380,7 @@ function Counts({
   return counts.map((count, index) => {
     const last = index === counts.length - 1;
     return (
-      <div key={count.id} className="line count">
+      <div key={count.id} className="line count-line">
         <span>
           Count {index + 1}, {when(count.declaredAt)} by {count.declaredByName ?? 'Unknown'}:{' '}
           {naira(count.declaredCashKobo)} counted. {differenceOf(count.varianceKobo).words}.
