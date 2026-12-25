@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { formatNaira, isLateReading, meterReadingToMl } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { PriceChangeState, ShiftState } from '../sync/shifts';
-import { BackButton, Button, ErrorText, Field, Screen, styles } from '../ui';
+import { Button, ErrorText, Field, Screen, styles } from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
 
 const METER = /^\d{1,12}(\.\d{1,2})?$/;
@@ -94,6 +94,8 @@ export function PriceReadingsScreen({
 
   return (
     <Screen
+      onBack={onBack}
+      backDisabled={busy}
       scroll
       title={t('readings.title')}
       subtitle={t(changes.length > 0 ? 'readings.intro' : 'readings.none')}
@@ -143,7 +145,6 @@ export function PriceReadingsScreen({
           onPress={() => void save()}
         />
       ) : null}
-      <BackButton title={t('common.back')} disabled={busy} onPress={onBack} />
     </Screen>
   );
 }

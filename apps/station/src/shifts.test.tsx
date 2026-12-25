@@ -52,6 +52,7 @@ import {
 } from './sync/reports';
 import { basisText } from './screens/CardTerminals';
 import { enterPin } from './testing/pin';
+import { expectTouchTargets } from './testing/touch';
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STATION = uuid(3);
@@ -193,7 +194,11 @@ const PINS: Record<string, { pin: string; session: StaffSession }> = {
   '0001': { pin: '1357', session: OWNER },
 };
 
-const press = (name: string | RegExp) => fireEvent.press(screen.getByRole('button', { name }));
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const press = (name: string | RegExp) => {
+  expectTouchTargets();
+  return fireEvent.press(screen.getByRole('button', { name }));
+};
 const choose = (name: string) => fireEvent.press(screen.getByRole('radio', { name }));
 const tick = (name: string) => fireEvent.press(screen.getByRole('checkbox', { name }));
 

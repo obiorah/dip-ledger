@@ -4,6 +4,7 @@
 export const en = {
   'common.back': 'Back',
   'common.cancel': 'Cancel',
+  'common.step': 'Step {at} of {count}',
   'common.note': 'Note (optional)',
   'common.otherReason': 'Reason (needed for Other)',
   'common.notSaved': 'Nothing was saved on this device. Try again.',
@@ -203,6 +204,7 @@ export const en = {
   'cash.short': 'Short by ₦{amount}.',
   'cash.over': 'Over by ₦{amount}.',
   'cash.exact': 'No difference.',
+  'cash.notCounted': 'Not counted yet',
 
   'readings.title': 'Meters at the price change',
   'readings.intro':

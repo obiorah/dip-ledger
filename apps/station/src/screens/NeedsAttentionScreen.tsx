@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { t } from '../i18n';
 import { isHeld, type AttentionItem } from '../sync/outbox';
-import { BackButton, Screen, styles } from '../ui';
+import { Screen, styles } from '../ui';
 
 /**
  * DEV-09: changes the server refused, or held for a manager. They stay on the device with the server's reason, never
@@ -16,6 +16,7 @@ export function NeedsAttentionScreen({
 }) {
   return (
     <Screen
+      onBack={onBack}
       scroll
       title={t('attention.title')}
       subtitle={
@@ -42,7 +43,6 @@ export function NeedsAttentionScreen({
           <Text style={styles.note}>{t('attention.code', { code: item.code })}</Text>
         </View>
       ))}
-      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }

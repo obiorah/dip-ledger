@@ -57,7 +57,7 @@ import type { InboxItem } from './sync/notifications';
 import { shiftCard } from './sync/reports';
 import { priceChanges, sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
-import { BackButton, pressBack, Screen } from './ui';
+import { MessageHost, pressBack, Screen } from './ui';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -637,9 +637,7 @@ export function StationApp({
 
   /** The shift left this device (closed elsewhere, or refused by the server) while its screen showed. */
   const shiftGone = (title: string, back: () => void, why: StringKey = 'sales.gone') => (
-    <Screen title={title} subtitle={t(why)}>
-      <BackButton title={t('common.back')} onPress={back} />
-    </Screen>
+    <Screen onBack={back} title={title} subtitle={t(why)}></Screen>
   );
 
   const screen = (() => {
@@ -1116,6 +1114,7 @@ export function StationApp({
       }}
     >
       {screen}
+      <MessageHost />
     </View>
   );
 }

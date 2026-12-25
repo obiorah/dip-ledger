@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { t } from '../i18n';
 import type { InboxItem } from '../sync/notifications';
-import { BackButton, Button, Screen, styles } from '../ui';
+import { Button, Screen, styles } from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
 
 /** Where a notification leads. */
@@ -52,6 +52,7 @@ export function NotificationsScreen({
   };
   return (
     <Screen
+      onBack={onBack}
       scroll
       title={t('inbox.title')}
       subtitle={items.length === 0 ? t('inbox.none') : undefined}
@@ -87,7 +88,6 @@ export function NotificationsScreen({
           </View>
         );
       })}
-      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }

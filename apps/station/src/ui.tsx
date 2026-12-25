@@ -1,17 +1,22 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
   type StyleProp,
   type TextInputProps,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { formatNaira } from '@dip-ledger/domain';
 import { color, radius, touchTarget } from '@dip-ledger/ui';
+import { t } from './i18n';
 import { body, figures, heading } from './type';
 
 // Small building blocks for the station screens: large touch targets for use at the pump.
@@ -31,7 +36,50 @@ export const colors = {
   short: color['status-short'],
   balanced: color['status-balanced'],
   balancedTint: color['balanced-tint'],
+  /** NFR-25: an open shift's chip. */
+  inkTint: color['ink-tint'],
+  overTint: color['over-tint'],
+  /** NFR-25: the rule between lines of figures, and the switch's ground. */
+  lineSoft: color['line-soft'],
+  /** NFR-25: the outline of a choice and of a PIN key. */
+  lineStrong: color['line-strong'],
 } as const;
+
+/**
+ * NFR-16: an inner screen's header: the back arrow (48 dp), the title and one line under it. The arrow
+ * does what the Back button did: the phone's Back key runs it, and while it is disabled (saving) neither
+ * does anything.
+ */
+function Header({
+  title,
+  subtitle,
+  onBack,
+  backDisabled = false,
+  backLabel,
+  trailing,
+}: {
+  title: string;
+  subtitle?: string;
+  onBack?: () => void;
+  backDisabled?: boolean;
+  backLabel?: string;
+  trailing?: ReactNode;
+}) {
+  return (
+    <View style={styles.head}>
+      {onBack ? (
+        <BackArrow label={backLabel ?? t('common.back')} onPress={onBack} disabled={backDisabled} />
+      ) : null}
+      <View style={styles.headText}>
+        <Text accessibilityRole="header" style={styles.title}>
+          {title}
+        </Text>
+        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+      </View>
+      {trailing}
+    </View>
+  );
+}
 
 export function Screen({
   title,
@@ -39,6 +87,10 @@ export function Screen({
   scroll = false,
   header,
   footer,
+  onBack,
+  backDisabled,
+  backLabel,
+  trailing,
   children,
 }: {
   title: string;
@@ -48,19 +100,32 @@ export function Screen({
   /** Shown above the title, such as the logo on the sign-in screen. */
   header?: ReactNode;
   /**
-   * The screen's main action, held below the scrolling part so it is always in view and clear of the
-   * navigation bar (NFR-16: a tap on the gesture bar sends the phone home instead).
+   * The screen's main action, fixed at the bottom of the screen above the keyboard, so it is always in
+   * view and clear of the navigation bar (NFR-16: a tap on the gesture bar sends the phone home instead).
+   * The content scrolls behind it, and the last item can always be scrolled clear of it.
    */
   footer?: ReactNode;
-  children: ReactNode;
+  /** An inner screen: the back arrow in the header, which the phone's Back key also runs. */
+  onBack?: () => void;
+  /** While saving: the arrow and the Back key do nothing. */
+  backDisabled?: boolean;
+  /** What the arrow says to a screen reader: Back, or Cancel. */
+  backLabel?: string;
+  /** At the right of the header, such as Home's lock button. */
+  trailing?: ReactNode;
+  children?: ReactNode;
 }) {
   const content = (
     <>
       {header}
-      <Text accessibilityRole="header" style={styles.title}>
-        {title}
-      </Text>
-      {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+      <Header
+        title={title}
+        subtitle={subtitle}
+        onBack={onBack}
+        backDisabled={backDisabled}
+        backLabel={backLabel}
+        trailing={trailing}
+      />
       <View style={styles.body}>{children}</View>
     </>
   );
@@ -90,19 +155,35 @@ export function Screen({
   );
 }
 
+/** NFR-16: a section heading on a screen, such as "Needs you" or "Fuel prices". */
+export function SectionHeading({ children }: { children: string }) {
+  return (
+    <Text accessibilityRole="header" style={styles.sectionHeading}>
+      {children}
+    </Text>
+  );
+}
+
 /** A white card with a `line` border: one item in a list, or a group of figures. */
 export function Card({
   children,
   style,
   label,
+  tone = 'plain',
 }: {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
   /** Read as one item by a screen reader, with this label. */
   label?: string;
+  /** `needs`: something waiting for this person, amber tint with an amber outline (Needs you). */
+  tone?: 'plain' | 'needs';
 }) {
   return (
-    <View accessible={label !== undefined} accessibilityLabel={label} style={[styles.card, style]}>
+    <View
+      accessible={label !== undefined}
+      accessibilityLabel={label}
+      style={[styles.card, tone === 'needs' && styles.cardNeeds, style]}
+    >
       {children}
     </View>
   );
@@ -132,11 +213,14 @@ export function FigureRow({
 export function Field({
   label,
   numeric,
+  large = false,
   ...input
 }: {
   label: string;
   /** A ₦ amount, litres or a meter reading, typed in IBM Plex Mono: any decimal-pad field by default. */
   numeric?: boolean;
+  /** The one figure a screen is about, such as a sale's amount: 68 dp, 30 sp. */
+  large?: boolean;
 } & TextInputProps) {
   const figure = numeric ?? input.keyboardType === 'decimal-pad';
   return (
@@ -145,7 +229,7 @@ export function Field({
       <TextInput
         accessibilityLabel={label}
         placeholderTextColor={colors.slate}
-        style={[styles.input, figure && styles.inputFigures]}
+        style={[styles.input, figure && styles.inputFigures, large && styles.inputLarge]}
         {...input}
       />
     </View>
@@ -184,6 +268,8 @@ export function Button({
   disabled = false,
   variant = 'primary',
   hint,
+  slim = false,
+  label,
 }: {
   title: string;
   onPress: () => void;
@@ -191,12 +277,17 @@ export function Button({
   disabled?: boolean;
   variant?: ButtonVariant;
   hint?: string;
+  /** A small action beside other content: 48 dp, as wide as its words. */
+  slim?: boolean;
+  /** What a screen reader hears, when the words on the button need more around them. */
+  label?: string;
 }) {
   const off = disabled || busy;
   const look = BUTTON[variant];
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
@@ -204,6 +295,7 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         look.box,
+        slim && variant !== 'text' && styles.slim,
         off && variant !== 'text' && styles.off,
         pressed && !off && styles.pressed,
       ]}
@@ -211,7 +303,7 @@ export function Button({
       {busy ? (
         <ActivityIndicator color={look.spinner} />
       ) : (
-        <Text style={[look.text, off && styles.offText]}>{title}</Text>
+        <Text style={[look.text, slim && styles.slimText, off && styles.offText]}>{title}</Text>
       )}
     </Pressable>
   );
@@ -232,15 +324,8 @@ export function pressBack(): boolean {
   return top !== undefined;
 }
 
-export function BackButton({
-  title,
-  onPress,
-  disabled = false,
-}: {
-  title: string;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
+/** Puts `onPress` on the Back key while the control that shows it is enabled. */
+function useBackKey(onPress: () => void, disabled: boolean) {
   const action = useRef(onPress);
   action.current = onPress;
   useEffect(() => {
@@ -252,7 +337,68 @@ export function BackButton({
       if (at >= 0) backActions.splice(at, 1);
     };
   }, [disabled]);
+}
+
+/** A Back or Cancel button with words, such as Cancel on a form; the Back key does what it does. */
+export function BackButton({
+  title,
+  onPress,
+  disabled = false,
+}: {
+  title: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  useBackKey(onPress, disabled);
   return <Button title={title} variant="secondary" onPress={onPress} disabled={disabled} />;
+}
+
+/** The header's back arrow: 48 dp, drawn, read out as Back (or Cancel). */
+function BackArrow({
+  label,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled: boolean;
+}) {
+  useBackKey(onPress, disabled);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => [styles.iconButton, styles.backArrow, pressed && styles.pressed]}
+    >
+      <View style={[styles.chevron, disabled && styles.chevronOff]} />
+    </Pressable>
+  );
+}
+
+/** A 48 dp button with a drawn icon and no words on screen, such as Home's lock; `label` says it. */
+export function IconButton({
+  label,
+  onPress,
+  children,
+}: {
+  label: string;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+    >
+      {children}
+    </Pressable>
+  );
 }
 
 /** A choice among a few, such as a nozzle or a payment method. Tall enough for a thumb (48 dp and up). */
@@ -288,9 +434,12 @@ export function Choices<T extends string>({
               onPress={() => onChange(option.value)}
               style={[styles.choice, on && styles.choiceOn, off && styles.off]}
             >
-              <Text style={[styles.choiceText, on && styles.choiceTextOn, off && styles.offText]}>
-                {on ? `✓ ${option.title}` : option.title}
-              </Text>
+              <View style={styles.choiceTitle}>
+                {on ? <Mark shape="✓" color={colors.white} size={14} /> : null}
+                <Text style={[styles.choiceText, on && styles.choiceTextOn, off && styles.offText]}>
+                  {option.title}
+                </Text>
+              </View>
               {option.hint ? (
                 <Text style={[styles.choiceHint, on && styles.choiceTextOn]}>{option.hint}</Text>
               ) : null}
@@ -312,50 +461,372 @@ export function ErrorText({ children }: { children: string | null }) {
 }
 
 /**
+ * NFR-16: ▼ ▲ ✓ ● drawn, not typed, as on the web: no font has to have them, so they look the same on every
+ * phone. Plain views (no drawing library, DEV-11). They go with words, so a screen reader skips them.
+ */
+export type MarkShape = '▼' | '▲' | '✓' | '●';
+
+export function Mark({
+  shape,
+  color: tint,
+  size = 13,
+}: {
+  shape: MarkShape;
+  color: string;
+  size?: number;
+}) {
+  const box: ViewStyle = {
+    width: size,
+    height: size,
+    alignItems: 'center',
+    justifyContent: 'center',
+  };
+  const half = size / 2;
+  const drawn = (() => {
+    switch (shape) {
+      case '▼':
+      case '▲':
+        return (
+          <View
+            style={{
+              width: 0,
+              height: 0,
+              borderLeftWidth: half,
+              borderRightWidth: half,
+              borderLeftColor: 'transparent',
+              borderRightColor: 'transparent',
+              ...(shape === '▼'
+                ? { borderTopWidth: size * 0.83, borderTopColor: tint }
+                : { borderBottomWidth: size * 0.83, borderBottomColor: tint }),
+            }}
+          />
+        );
+      case '✓':
+        return (
+          <View
+            style={{
+              width: size * 0.42,
+              height: size * 0.75,
+              marginTop: -size * 0.12,
+              borderRightWidth: Math.max(2, size * 0.17),
+              borderBottomWidth: Math.max(2, size * 0.17),
+              borderColor: tint,
+              transform: [{ rotate: '45deg' }],
+            }}
+          />
+        );
+      case '●':
+        return (
+          <View
+            style={{
+              width: size * 0.66,
+              height: size * 0.66,
+              borderRadius: size,
+              backgroundColor: tint,
+            }}
+          />
+        );
+    }
+  })();
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      testID={`mark ${shape}`}
+      style={box}
+    >
+      {drawn}
+    </View>
+  );
+}
+
+/**
+ * BR-SHF-07, NFR-16: a cash difference with its mark, words and colour: ▼ short, ▲ over, ✓ none, and
+ * "Not counted yet" for a shift not counted (never ₦0.00). Never colour alone.
+ */
+export type DifferenceTone = 'short' | 'over' | 'balanced' | 'none';
+
+export function differenceOf(varianceKobo: bigint | null): {
+  tone: DifferenceTone;
+  mark: MarkShape | null;
+  words: string;
+} {
+  if (varianceKobo === null) return { tone: 'none', mark: null, words: t('cash.notCounted') };
+  if (varianceKobo === 0n) return { tone: 'balanced', mark: '✓', words: t('cash.exact') };
+  return varianceKobo < 0n
+    ? { tone: 'short', mark: '▼', words: t('cash.short', { amount: formatNaira(-varianceKobo) }) }
+    : { tone: 'over', mark: '▲', words: t('cash.over', { amount: formatNaira(varianceKobo) }) };
+}
+
+const DIFFERENCE_COLOUR: Record<DifferenceTone, string> = {
+  short: colors.short,
+  over: colors.over,
+  balanced: colors.balanced,
+  none: colors.slate,
+};
+
+export function Difference({
+  varianceKobo,
+  large = false,
+}: {
+  varianceKobo: bigint | null;
+  /** The figure a screen is about, such as on the shift screen: 24 sp. */
+  large?: boolean;
+}) {
+  const { tone, mark, words } = differenceOf(varianceKobo);
+  const tint = DIFFERENCE_COLOUR[tone];
+  const size = large ? 24 : 16;
+  return (
+    <View accessible accessibilityLabel={words} style={styles.difference}>
+      {mark ? <Mark shape={mark} color={tint} size={Math.round(size * 0.82)} /> : null}
+      <Text style={[styles.differenceText, { color: tint, fontSize: size }]}>{words}</Text>
+    </View>
+  );
+}
+
+/** NFR-16: a shift's state as a chip: Open ●, Waiting (amber tint), Closed ✓ (green tint). */
+export type ChipTone = 'open' | 'wait' | 'closed';
+
+const CHIP: Record<ChipTone, { box: ViewStyle; text: TextStyle; mark: MarkShape | null }> = {
+  open: { box: { backgroundColor: colors.inkTint }, text: { color: colors.ink }, mark: '●' },
+  wait: {
+    box: { backgroundColor: colors.amberTint },
+    text: { color: colors.amberText },
+    mark: null,
+  },
+  closed: {
+    box: { backgroundColor: colors.balancedTint },
+    text: { color: colors.balanced },
+    mark: '✓',
+  },
+};
+
+export function Chip({ tone, children }: { tone: ChipTone; children: string }) {
+  const look = CHIP[tone];
+  return (
+    <View accessible accessibilityLabel={children} style={[styles.chip, look.box]}>
+      {look.mark ? <Mark shape={look.mark} color={String(look.text.color)} size={12} /> : null}
+      <Text style={[styles.chipText, look.text]}>{children}</Text>
+    </View>
+  );
+}
+
+/**
+ * NFR-16: one line of figures, a label with its value on the right, over a soft rule. `sum` is the line
+ * that adds up those above it, over an ink rule.
+ */
+export function Line({
+  label,
+  value,
+  sum = false,
+  hint,
+}: {
+  label: string;
+  value: ReactNode;
+  sum?: boolean;
+  /** A second line under the label, such as how a figure was worked out. */
+  hint?: string;
+}) {
+  return (
+    <View accessible style={[styles.line, sum && styles.lineSum]}>
+      <View style={styles.lineLabel}>
+        <Text style={[styles.lineText, sum && styles.lineTextSum]}>{label}</Text>
+        {hint ? <Text style={styles.note}>{hint}</Text> : null}
+      </View>
+      {typeof value === 'string' ? (
+        <Text style={[styles.lineFigure, sum && styles.lineFigureSum]}>{value}</Text>
+      ) : (
+        value
+      )}
+    </View>
+  );
+}
+
+/**
+ * NFR-16: a switch among two to four, such as Naira or Litres, or Waiting, Open and Closed. Each part is
+ * 48 dp; the one that is on is white on the soft ground.
+ */
+export function Switch<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly { value: T; title: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.switch}>
+      {options.map((option) => {
+        const on = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="radio"
+            accessibilityLabel={option.title}
+            accessibilityState={{ checked: on }}
+            onPress={() => onChange(option.value)}
+            style={[styles.switchPart, on && styles.switchPartOn]}
+          >
+            <Text style={[styles.switchText, on && styles.switchTextOn]}>{option.title}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** NFR-16: a note in a box: `warn` (amber edge) for something to act on, `ok` (green) for done. */
+export function Notice({ tone = 'warn', children }: { tone?: 'warn' | 'ok'; children: ReactNode }) {
+  return (
+    <View
+      accessibilityLiveRegion={tone === 'ok' ? 'polite' : undefined}
+      style={tone === 'ok' ? styles.ok : styles.notice}
+    >
+      {tone === 'ok' ? (
+        <View style={styles.okRow}>
+          <Mark shape="✓" color={colors.balanced} size={16} />
+          <View style={styles.okText}>{children}</View>
+        </View>
+      ) : (
+        children
+      )}
+    </View>
+  );
+}
+
+/** NFR-16: where a form of several screens is, as bars: done and current ones are ink. */
+export function Steps({ count, at }: { count: number; at: number }) {
+  return (
+    <View
+      accessible
+      accessibilityLabel={t('common.step', { at: at + 1, count })}
+      style={styles.steps}
+    >
+      {Array.from({ length: count }, (_, index) => (
+        <View key={index} style={[styles.step, index <= at && styles.stepOn]} />
+      ))}
+    </View>
+  );
+}
+
+/**
+ * NFR-16: a short message at the top of the screen, under the status bar, for 4 seconds, read out by a
+ * screen reader. Only for what went right: a refused or failed save stays on its screen as an error.
+ */
+export const MESSAGE_MS = 4000;
+
+let showing: ((text: string) => void) | null = null;
+
+export function showMessage(text: string) {
+  AccessibilityInfo.announceForAccessibility(text);
+  showing?.(text);
+}
+
+export function MessageHost() {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    showing = (next) => {
+      setText(next);
+      clearTimeout(timer);
+      timer = setTimeout(() => setText(null), MESSAGE_MS);
+    };
+    return () => {
+      showing = null;
+      clearTimeout(timer);
+    };
+  }, []);
+  if (!text) return null;
+  return (
+    <View pointerEvents="none" accessibilityLiveRegion="polite" style={styles.message}>
+      <Text style={styles.messageText}>{text}</Text>
+    </View>
+  );
+}
+
+/**
  * NFR-16: Android draws the app under its navigation bar, so the bottom of a screen keeps this much room.
  * It is more than the 3-button bar (48) and the gesture bar's touch area, so the last button never sits
  * where a tap sends the phone home. A fixed allowance, as the app has no inset library (native).
  */
 export const NAV_BAR_ROOM = 64;
 
+/** Room for Android's status bar at the top of a screen, which the app is drawn under. */
+const STATUS_BAR_ROOM = (StatusBar.currentHeight ?? 24) + 8;
+
 export const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: colors.white,
-    padding: 24,
-    paddingTop: 56,
+    paddingHorizontal: 16,
+    paddingTop: STATUS_BAR_ROOM,
     paddingBottom: NAV_BAR_ROOM,
   },
   scroll: { flex: 1, backgroundColor: colors.white },
-  scrollContent: { padding: 24, paddingTop: 56, paddingBottom: NAV_BAR_ROOM },
-  aboveFooter: { paddingBottom: 16 },
-  footer: { gap: 16, marginTop: 'auto' },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: STATUS_BAR_ROOM,
+    paddingBottom: NAV_BAR_ROOM,
+  },
+  aboveFooter: { paddingBottom: 24 },
+  footer: { gap: 10, marginTop: 'auto' },
   footerBar: {
-    paddingHorizontal: 24,
-    paddingTop: 16,
+    paddingHorizontal: 16,
+    paddingTop: 12,
     paddingBottom: NAV_BAR_ROOM,
     borderTopWidth: 1,
     borderTopColor: colors.line,
     backgroundColor: colors.white,
   },
-  title: { ...heading(), fontSize: 26, color: colors.ink },
-  subtitle: { ...body(), fontSize: 16, color: colors.slate, marginTop: 6 },
-  body: { marginTop: 24, gap: 16 },
+  head: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: touchTarget.stationMinDp,
+  },
+  headText: { flex: 1, minWidth: 0 },
+  title: { ...heading(), fontSize: 24, lineHeight: 29, color: colors.ink },
+  subtitle: { ...body(), fontSize: 15, color: colors.slate, marginTop: 2 },
+  sectionHeading: { ...heading(), fontSize: 18, lineHeight: 23, color: colors.ink },
+  body: { marginTop: 16, gap: 16 },
   card: {
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.lg,
     padding: 16,
-    gap: 8,
+    gap: 12,
   },
+  cardNeeds: { backgroundColor: colors.amberTint, borderColor: colors.amber },
+  iconButton: {
+    width: touchTarget.stationMinDp,
+    height: touchTarget.stationMinDp,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backArrow: { marginLeft: -12 },
+  /** The back arrow: two strokes of 2.4 dp, as the mockup's 28 dp chevron. */
+  chevron: {
+    width: 14,
+    height: 14,
+    marginLeft: 6,
+    borderLeftWidth: 2.4,
+    borderBottomWidth: 2.4,
+    borderColor: colors.ink,
+    transform: [{ rotate: '45deg' }],
+  },
+  chevronOff: { borderColor: colors.slate },
   field: { gap: 6 },
   label: { ...body(600), fontSize: 15, color: colors.ink },
   input: {
-    minHeight: touchTarget.stationMinDp,
-    borderWidth: 1,
+    minHeight: touchTarget.stationPrimaryDp,
+    borderWidth: 1.5,
     borderColor: colors.slate,
-    borderRadius: radius.md,
+    borderRadius: 12,
     backgroundColor: colors.white,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -364,6 +835,7 @@ export const styles = StyleSheet.create({
     color: colors.ink,
   },
   inputFigures: { ...figures(500) },
+  inputLarge: { ...figures(600), minHeight: 68, fontSize: 30, paddingVertical: 8 },
   /** NFR-16: a worked-out figure shown as a label or a note, such as "= 5.263 litres". */
   labelFigures: { ...figures(600) },
   noteFigures: { ...figures(500) },
@@ -391,13 +863,21 @@ export const styles = StyleSheet.create({
   },
   button: {
     minHeight: touchTarget.stationMinDp,
-    borderRadius: radius.md,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
+    paddingVertical: 8,
   },
   primary: { backgroundColor: colors.amber, minHeight: touchTarget.stationPrimaryDp },
-  secondary: { backgroundColor: colors.white, borderWidth: 2, borderColor: colors.ink },
+  secondary: {
+    backgroundColor: colors.white,
+    borderWidth: 2,
+    borderColor: colors.ink,
+    minHeight: 52,
+  },
+  slim: { minHeight: touchTarget.stationMinDp, alignSelf: 'flex-start' },
+  slimText: { fontSize: 16 },
   destructive: { backgroundColor: colors.over, minHeight: touchTarget.stationPrimaryDp },
   textButton: { backgroundColor: 'transparent', alignSelf: 'flex-start', paddingHorizontal: 4 },
   off: { backgroundColor: colors.line, borderColor: colors.line },
@@ -414,31 +894,119 @@ export const styles = StyleSheet.create({
   },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   choice: {
-    minHeight: touchTarget.stationPrimaryDp,
+    minHeight: 64,
     minWidth: 96,
     flexGrow: 1,
-    borderRadius: radius.md,
+    flexBasis: '40%',
+    borderRadius: 12,
     borderWidth: 2,
-    borderColor: colors.line,
+    borderColor: colors.lineStrong,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    gap: 2,
+    padding: 8,
   },
   choiceOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+  choiceTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   choiceText: { ...body(600), color: colors.ink, fontSize: 17, textAlign: 'center' },
   choiceTextOn: { color: colors.white },
-  choiceHint: { ...body(), color: colors.slate, fontSize: 13, textAlign: 'center' },
+  choiceHint: { ...body(), color: colors.slate, fontSize: 14, textAlign: 'center' },
   error: { ...body(500), color: colors.over, fontSize: 15 },
   note: { ...body(), color: colors.slate, fontSize: 15 },
   notice: {
     backgroundColor: colors.amberTint,
-    borderRadius: radius.lg,
+    borderRadius: 12,
     borderLeftWidth: 4,
     borderLeftColor: colors.amber,
-    padding: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
     gap: 8,
+  },
+  ok: {
+    backgroundColor: colors.balancedTint,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  okRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  okText: { flex: 1, gap: 4 },
+  okWords: { ...body(600), color: colors.balanced, fontSize: 16 },
+  difference: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  differenceText: { ...body(600), flexShrink: 1 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  chipText: { ...body(600), fontSize: 14 },
+  line: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 12,
+    paddingVertical: 9,
+    borderTopWidth: 1,
+    borderTopColor: colors.lineSoft,
+  },
+  lineSum: { borderTopWidth: 2, borderTopColor: colors.ink },
+  lineLabel: { flexShrink: 1, gap: 2 },
+  lineText: { ...body(), fontSize: 16, color: colors.ink },
+  lineTextSum: { ...body(600) },
+  lineFigure: {
+    ...figures(500),
+    fontSize: 16,
+    color: colors.ink,
+    textAlign: 'right',
+    marginLeft: 'auto',
+  },
+  lineFigureSum: { ...figures(600) },
+  /** NFR-16: the figure a card is about, such as a shift's sales. */
+  big: { ...figures(600), fontSize: 19, color: colors.ink },
+  large: { ...figures(600), fontSize: 24, color: colors.ink },
+  switch: {
+    flexDirection: 'row',
+    gap: 3,
+    padding: 4,
+    borderRadius: 12,
+    backgroundColor: colors.lineSoft,
+  },
+  switchPart: {
+    flex: 1,
+    minHeight: touchTarget.stationMinDp,
+    borderRadius: 9,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchPartOn: { backgroundColor: colors.white },
+  switchText: { ...body(500), fontSize: 15, color: colors.ink, textAlign: 'center' },
+  switchTextOn: { ...body(600) },
+  steps: { flexDirection: 'row', gap: 6 },
+  step: { flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.line },
+  stepOn: { backgroundColor: colors.ink },
+  message: {
+    position: 'absolute',
+    top: STATUS_BAR_ROOM + 4,
+    left: 16,
+    right: 16,
+    alignItems: 'center',
+  },
+  messageText: {
+    ...body(500),
+    fontSize: 16,
+    color: colors.white,
+    backgroundColor: colors.ink,
+    borderRadius: 12,
+    overflow: 'hidden',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    textAlign: 'center',
   },
 });
 

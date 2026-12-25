@@ -10,6 +10,7 @@ import { memoryLocalSync } from './sync/local-sync';
 import { inboxItems, type NotificationRow } from './sync/notifications';
 import type { ShiftState } from './sync/shifts';
 import { enterPin } from './testing/pin';
+import { expectTouchTargets } from './testing/touch';
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const MUSA = uuid(4);
@@ -83,7 +84,11 @@ const WAITING: ShiftState = {
   resets: [],
 };
 
-const press = (name: string | RegExp) => fireEvent.press(screen.getByRole('button', { name }));
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const press = (name: string | RegExp) => {
+  expectTouchTargets();
+  return fireEvent.press(screen.getByRole('button', { name }));
+};
 
 /** A phone's push messages: `tap` is a message tapped in Android. */
 function phonePush(address: string | null = 'ExponentPushToken[phone]') {

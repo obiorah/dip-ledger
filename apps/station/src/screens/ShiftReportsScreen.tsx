@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { t } from '../i18n';
 import { dayCard, shiftCard, type ReportState, type TerminalState } from '../sync/reports';
-import { BackButton, Button, Choices, colors, Screen, styles } from '../ui';
+import { Button, Choices, colors, Screen, styles } from '../ui';
 import { CardTerminals, cardText } from './CardTerminals';
 import { varianceText } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
@@ -40,7 +40,7 @@ export function ShiftReportsScreen({
 }) {
   const mine = reports.filter((report) => report.tradingDay === day);
   return (
-    <Screen scroll title={t('reports.title')}>
+    <Screen onBack={onBack} scroll title={t('reports.title')}>
       <Choices
         label={t('reports.day')}
         options={days.map((each) => ({ value: each.day, title: each.title }))}
@@ -82,7 +82,6 @@ export function ShiftReportsScreen({
       <Text style={styles.note}>{t('reports.wholeStation')}</Text>
       {/* Another day starts with an empty form. */}
       <CardTerminals key={day} card={dayCard(day, reports, terminals)} onEnter={onEnter} />
-      <BackButton title={t('common.back')} onPress={onBack} />
     </Screen>
   );
 }

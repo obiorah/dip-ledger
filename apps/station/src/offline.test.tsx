@@ -14,6 +14,7 @@ import { memoryStaffVault } from './staff-vault';
 import { RESUME_AFTER_MS, StationApp } from './StationApp';
 import { memoryLocalSync } from './sync/local-sync';
 import { enterPin } from './testing/pin';
+import { expectTouchTargets } from './testing/touch';
 
 const DEVICE: RegisteredDevice = {
   tenantId: '0193f5d2-0000-4000-8000-000000000001',
@@ -76,7 +77,11 @@ async function unlock() {
 }
 
 const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
-const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const press = (name: string) => {
+  expectTouchTargets();
+  return fireEvent.press(screen.getByRole('button', { name }));
+};
 
 describe('DEV-07 working a shift without a connection', () => {
   beforeEach(() => jest.useFakeTimers({ now: NOW }));
