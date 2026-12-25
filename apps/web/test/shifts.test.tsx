@@ -17,7 +17,15 @@ import {
   timeText,
   type ShiftRow,
 } from '../components/shift-panel';
-import { Difference } from '../components/ui';
+import { Difference, Mark } from '../components/ui';
+
+/** A drawn mark read back as its character, so a test can read the words a person sees. */
+const MARKS = ['▼', '▲', '✓', '●'].map((mark) => [
+  renderToStaticMarkup(<Mark>{mark}</Mark>),
+  `${mark} `,
+]);
+const withMarks = (html: string) =>
+  MARKS.reduce((text, [svg, mark]) => text.split(svg!).join(mark), html);
 
 const nothing = () => undefined;
 const decide = async () => undefined;
@@ -235,16 +243,30 @@ describe('variance approvals', () => {
     expect(page).toContain('₦45,000.00');
     expect(page).toContain('Ikeja, Pump 1, 6:05 am to 2:11 pm');
     expect(page).toContain('Waiting for you');
-    expect(page).toContain('<span aria-hidden="true">▼ </span>Short ₦5,000.00');
+    expect(withMarks(page)).toContain('▼ Short ₦5,000.00');
   });
 
   it('NFR-16 BR-SHF-07 a difference has its mark and words, and an uncounted shift is never ₦0.00', () => {
     const words = (kobo: string | null) =>
-      renderToStaticMarkup(<Difference varianceKobo={kobo} />).replace(/<[^>]+>/g, '');
+      withMarks(renderToStaticMarkup(<Difference varianceKobo={kobo} />)).replace(/<[^>]+>/g, '');
     expect(words('-500000')).toBe('▼ Short ₦5,000.00');
     expect(words('25000')).toBe('▲ Over ₦250.00');
     expect(words('0')).toBe('✓ No difference');
     expect(words(null)).toBe('Not counted yet');
+  });
+
+  it('NFR-16 NFR-25 ▼ ▲ ✓ ● are drawn, sized to the text and hidden from screen readers', () => {
+    for (const mark of ['▼', '▲', '✓', '●']) {
+      const html = renderToStaticMarkup(<Mark>{mark}</Mark>);
+      expect(html).toMatch(
+        /^<svg class="mark" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"/,
+      );
+      // No character: no font has to have it.
+      expect(html.replace(/<[^>]+>/g, '')).toBe('');
+    }
+    expect(new Set(MARKS.map(([svg]) => svg)).size).toBe(4);
+    // Any other mark is still text, hidden the same way.
+    expect(renderToStaticMarkup(<Mark>↩</Mark>)).toBe('<span aria-hidden="true">↩ </span>');
   });
 
   it('RPT-01 SHF-14 an open shift shows its meters at opening, what it has rung up and a mismatch', () => {
