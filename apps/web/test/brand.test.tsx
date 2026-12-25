@@ -93,7 +93,8 @@ const read = (...path: string[]) => readFileSync(join(__dirname, '..', ...path),
 it('NFR-16 sets money, litres and meter readings in Plex Mono with tabular figures, right-aligned in tables', () => {
   expect(css).toMatch(/\.num \{[^}]*font-family: var\(--dl-font-figures\);[^}]*tabular-nums/);
   expect(css).toMatch(/td\.num,\s*th\.num \{\s*text-align: right;/);
-  for (const page of ['shifts', 'shift-reports', 'prices', 'stations']) {
+  // The shift figures moved from components/shifts.tsx to the shift panel (web redesign step 5).
+  for (const page of ['shift-panel', 'shift-reports', 'prices', 'stations']) {
     const source = read('components', `${page}.tsx`);
     expect(source).not.toMatch(/<td>\{(naira|amount|quantity|formatQuantity|formatNaira)\(/);
     expect(source).toContain('className="num"');

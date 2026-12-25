@@ -1,17 +1,36 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { ShiftApproval } from '@dip-ledger/contracts';
-import { ApprovalList, LimitsForm, limitsOf, varianceText } from '../components/shifts';
+import type { OverviewShiftDetail, ShiftApproval } from '@dip-ledger/contracts';
+import { LimitsForm, limitsOf, varianceText } from '../components/shifts';
+import {
+  ShiftDetails,
+  ShiftPhoneRow,
+  emptyText,
+  explainText,
+  limitsText,
+  placeText,
+  rowOfApproval,
+  shiftRows,
+  shiftState,
+  sortRows,
+  timeText,
+  type ShiftRow,
+} from '../components/shift-panel';
+import { Difference } from '../components/ui';
 
 const nothing = () => undefined;
+const decide = async () => undefined;
 const waiting = (more: Partial<ShiftApproval> = {}): ShiftApproval => ({
   shiftId: 's',
   stationId: 'st',
   stationName: 'Ikeja',
   attendantName: 'Musa Bello',
+  tradingDay: '2026-12-19',
+  pumps: ['Pump 2'],
   openedAt: '2026-12-19T05:00:00Z',
   closedAt: '2026-12-19T13:00:00Z',
   mode: 'per_transaction',
+  band: 'manager',
   canDecide: true,
   waitingFor: 'decision',
   latePriceReading: false,
@@ -32,32 +51,71 @@ const waiting = (more: Partial<ShiftApproval> = {}): ShiftApproval => ({
   ],
   ...more,
 });
-const html = (approvals: ShiftApproval[]) =>
-  renderToStaticMarkup(<ApprovalList approvals={approvals} onDecide={nothing} />);
+const TODAY = '2026-12-22';
+const html = (
+  approval: ShiftApproval,
+  { owner = false, detail = null }: { owner?: boolean; detail?: OverviewShiftDetail | null } = {},
+) =>
+  renderToStaticMarkup(
+    <ShiftDetails
+      row={rowOfApproval(approval)}
+      detail={detail}
+      owner={owner}
+      tier2Kobo="1000000"
+      today={TODAY}
+      mayReport={false}
+      onDecide={decide}
+    />,
+  );
+
+const today = (more: Partial<ShiftRow>): ShiftRow => ({
+  shiftId: 'x',
+  stationId: 'st',
+  stationName: 'Ikeja',
+  attendantName: 'Kemi Adeyemi',
+  pumps: ['Pump 1'],
+  openedAt: '2026-12-22T05:05:00Z',
+  closedAt: null,
+  mode: 'per_transaction',
+  status: 'open',
+  salesKobo: '4500000',
+  varianceKobo: null,
+  tradingDay: TODAY,
+  ...more,
+});
 
 describe('variance approvals', () => {
   it('SHF-10 SHF-12 shows how the difference comes about and offers both decisions', () => {
-    const page = html([waiting()]);
+    const page = html(waiting());
+    expect(placeText(rowOfApproval(waiting()))).toBe('Ikeja, Pump 2');
     for (const text of [
-      'Musa Bello, Ikeja',
       '₦95,000.00',
+      '−₦4,750.00',
       '₦90,250.00',
       '₦85,250.00',
-      'Short by ₦5,000.00',
-      'Send back for a recount',
+      '−₦5,000.00',
+      'Short ₦5,000.00',
+      'Count 1, 19 Dec, 2:00 pm by Musa Bello: ₦85,250.00 counted. Short ₦5,000.00.',
+      'Waiting for a decision.',
+      'Comment <span class="muted">(needed for both choices)</span>',
+      'Approve difference',
+      'Send back for recount',
     ])
       expect(page).toContain(text);
     // SHF-12: no decision without a comment.
     expect(page).toContain('required=""');
+    expect(page).toContain('maxLength="300"');
     expect(page.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
-    expect(html([])).toContain('No shift is waiting for approval.');
+    expect(emptyText('waiting', false)).toBe('No shift is waiting for approval.');
+    expect(emptyText('waiting', true)).toBe('No shift matches. Change the filter or the name.');
   });
 
   it('BR-SHF-05 SHF-08 flags a late price-change reading and shows what pump tests left out', () => {
-    const page = html([waiting({ latePriceReading: true, testedMilli: '19500' })]);
+    const page = html(waiting({ latePriceReading: true, testedMilli: '19500' }));
     expect(page).toContain('Late price-change reading.');
-    expect(page).toContain('left out of the sales: 19.5 l');
-    expect(html([waiting()])).not.toMatch(/Late price-change|Pump tests/);
+    expect(page).toContain('Pump tests, left out of the sales');
+    expect(page).toContain('19.5 L');
+    expect(html(waiting())).not.toMatch(/Late price-change|Pump tests/);
   });
 
   it('SHF-12 keeps the first count and its rejection in view, and says who is next', () => {
@@ -68,21 +126,178 @@ describe('variance approvals', () => {
       decidedAt: '2026-12-19T14:00:00Z',
       decidedByName: 'Tunde Ajayi',
     };
-    const page = html([
+    const page = html(
       waiting({
         canDecide: false,
         waitingFor: 'owner',
+        band: 'owner',
         declarations: [
           { ...first!, decision },
           { ...first!, id: 'e', varianceKobo: '0' },
         ],
       }),
-    ]);
-    expect(page).toContain('Count again');
-    expect(page).toContain('by Tunde Ajayi, 19 Dec 2026, 3:00 pm');
+    );
+    expect(page).toContain('Sent back by Tunde Ajayi, 19 Dec, 3:00 pm: Count again');
+    expect(page).toContain('Count 2');
     expect(page).toContain('No difference');
-    expect(page).toContain('an owner must decide it');
-    expect(page).not.toContain('<button');
+    expect(page).toContain('Above your ₦10,000 limit: an owner decides this one.');
+    // Each count's own figures fold out when there are several (W026).
+    expect(page).toContain('The figures of count 1');
+    expect(page).not.toMatch(/<button(?![^>]*class="x")/);
+  });
+
+  it('SHF-11 says who decides next in the chip and the sentence', () => {
+    const row = (more: Partial<ShiftApproval>) => rowOfApproval(waiting(more));
+    expect(shiftState(row({}), false).label).toBe('Waiting for you');
+    expect(shiftState(row({}), true).label).toBe('Waiting for manager');
+    expect(explainText({ row: row({}), approval: waiting(), owner: true, tier2Kobo: null })).toBe(
+      'The station manager can approve this. You can too.',
+    );
+    expect(shiftState(row({ canDecide: false, waitingFor: 'someone_else' }), false).label).toBe(
+      'Waiting for another manager',
+    );
+    expect(
+      explainText({
+        row: row({}),
+        approval: waiting({ canDecide: false, waitingFor: 'someone_else' }),
+        owner: false,
+        tier2Kobo: null,
+      }),
+    ).toBe('You sold or counted this shift. Waiting for another manager or the owner to approve.');
+    expect(shiftState(row({ canDecide: false, waitingFor: 'recount' }), false)).toMatchObject({
+      label: 'Sent back for recount',
+      tone: 'back',
+    });
+    expect(shiftState(today({}), false)).toMatchObject({ mark: '●', label: 'Open' });
+    expect(shiftState(today({ status: 'closed' }), false)).toMatchObject({
+      mark: '✓',
+      label: 'Closed',
+    });
+  });
+
+  it('SHF-11 lists waiting first, then sent back, open and closed, the largest shortage first', () => {
+    const rows = sortRows(
+      [
+        today({ shiftId: 'closed', status: 'closed', varianceKobo: '0' }),
+        today({ shiftId: 'open' }),
+        rowOfApproval(
+          waiting({
+            shiftId: 'small',
+            declarations: [{ ...waiting().declarations[0]!, varianceKobo: '-150000' }],
+          }),
+        ),
+        rowOfApproval(waiting({ shiftId: 'big' })),
+        rowOfApproval(waiting({ shiftId: 'back', canDecide: false, waitingFor: 'recount' })),
+      ],
+      false,
+    );
+    expect(rows.map((row) => row.shiftId)).toEqual(['big', 'small', 'back', 'open', 'closed']);
+  });
+
+  it('SHF-11 W024 shows today’s shifts and an earlier day’s that still waits, with its date', () => {
+    const rows = shiftRows(
+      {
+        tradingDay: TODAY,
+        stations: [],
+        totals: null as never,
+        shifts: [today({})],
+      },
+      [waiting()],
+    );
+    expect(rows.map((row) => row.shiftId)).toEqual(['x', 's']);
+    expect(timeText(rows[0]!, TODAY)).toBe('6:05 am to now');
+    expect(timeText(rows[1]!, TODAY)).toBe('19 Dec, 6:00 am to 2:00 pm');
+  });
+
+  it('NFR-18 NFR-25 a shift on a phone has three lines: name and value, pump and time, status and difference', () => {
+    const page = renderToStaticMarkup(
+      <ShiftPhoneRow
+        row={today({
+          status: 'pending_approval',
+          closedAt: '2026-12-22T13:11:00Z',
+          varianceKobo: '-500000',
+          approval: waiting(),
+        })}
+        owner={false}
+        today={TODAY}
+        onOpen={nothing}
+      />,
+    );
+    expect(page).toContain('<b>Kemi Adeyemi</b>');
+    expect(page).toContain('₦45,000.00');
+    expect(page).toContain('Ikeja, Pump 1, 6:05 am to 2:11 pm');
+    expect(page).toContain('Waiting for you');
+    expect(page).toContain('<span aria-hidden="true">▼ </span>Short ₦5,000.00');
+  });
+
+  it('NFR-16 BR-SHF-07 a difference has its mark and words, and an uncounted shift is never ₦0.00', () => {
+    const words = (kobo: string | null) =>
+      renderToStaticMarkup(<Difference varianceKobo={kobo} />).replace(/<[^>]+>/g, '');
+    expect(words('-500000')).toBe('▼ Short ₦5,000.00');
+    expect(words('25000')).toBe('▲ Over ₦250.00');
+    expect(words('0')).toBe('✓ No difference');
+    expect(words(null)).toBe('Not counted yet');
+  });
+
+  it('RPT-01 SHF-14 an open shift shows its meters at opening, what it has rung up and a mismatch', () => {
+    const row = today({});
+    const page = renderToStaticMarkup(
+      <ShiftDetails
+        row={row}
+        detail={{
+          shift: row,
+          report: null,
+          open: {
+            nozzles: [
+              {
+                nozzleId: 'n',
+                label: 'Nozzle 1A',
+                productName: 'PMS',
+                unit: 'litre',
+                openingMeter: '152330.5',
+                soldMilli: '47368000',
+                valueKobo: '4500000',
+                priceKobo: '95000',
+              },
+            ],
+            salesKobo: '4500000',
+            cardKobo: '500000',
+            transferKobo: '0',
+            cashExpectedKobo: '4000000',
+          },
+          mismatches: [
+            {
+              nozzleId: 'n',
+              label: 'Nozzle 1A',
+              previousMeter: '152318',
+              openingMeter: '152330.5',
+              reason: 'pump_repaired',
+              note: null,
+            },
+          ],
+        }}
+        owner={false}
+        tier2Kobo="1000000"
+        today={TODAY}
+        mayReport
+        onDecide={decide}
+      />,
+    );
+    for (const text of [
+      'Meters are read and cash is counted when the shift closes.',
+      'Opening meter does not match',
+      'Nozzle 1A closed at <span class="num">152,318.0</span> and opened at <span class="num">152,330.5</span>. Kemi’s reason: “The pump was repaired”.',
+      'Nozzle 1A, PMS',
+      '152,330.5</span> at opening',
+      '47,368.0 L',
+      'at <span class="num">₦950.00</span>',
+      'Sales rung up so far',
+      'Cash expected so far',
+      '₦40,000.00',
+    ])
+      expect(page).toContain(text);
+    // Nothing is counted yet, so no counts and no link to a report that does not exist.
+    expect(page).not.toMatch(/Counts and decisions|Open the full shift report/);
   });
 
   it('BR-SHF-07 names a shortage and a surplus', () => {
@@ -90,7 +305,7 @@ describe('variance approvals', () => {
     expect(varianceText('123456')).toBe('Over by ₦1,234.56');
   });
 
-  it('BR-SHF-08 takes the two limits in naira, in order', () => {
+  it('BR-SHF-08 takes the two limits in naira, in order, and says them in a sentence', () => {
     expect(limitsOf('1,000', '10000.50')).toEqual({
       varianceTier1Kobo: '100000',
       varianceTier2Kobo: '1000050',
@@ -105,5 +320,9 @@ describe('variance approvals', () => {
     );
     expect(form).toContain('value="1,000.00"');
     expect(form).toContain('value="10,000.00"');
+    expect(form).toContain('Shifts that are already closed keep the limits they were closed with.');
+    expect(limitsText('100000', '1000000')).toBe(
+      'A difference up to ₦1,000 closes by itself. Above that and up to ₦10,000 the station manager approves it. Above ₦10,000 the owner does.',
+    );
   });
 });

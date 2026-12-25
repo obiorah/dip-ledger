@@ -2,7 +2,9 @@
 
 // NFR-25, NFR-18: the shared parts of the web redesign (docs/design/web-redesign, sections 5, 8 and 9).
 // Every page builds from these, so a card, a table or a message looks and behaves the same everywhere.
+import Link from 'next/link';
 import { useEffect, useId, useState, type ReactNode } from 'react';
+import { formatNaira } from '@dip-ledger/domain';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
@@ -64,6 +66,7 @@ export function DataTable<T>({
   empty,
   caption,
   footer,
+  phoneRow,
 }: {
   columns: readonly Column<T>[];
   rows: readonly T[];
@@ -73,6 +76,11 @@ export function DataTable<T>({
   caption?: string;
   /** A totals row, already laid out by column. */
   footer?: readonly ReactNode[];
+  /**
+   * A row of its own on phones, in place of the labelled lines, where the screen draws one (Shifts: name and
+   * value; pump and time; status and difference). It must still show every column.
+   */
+  phoneRow?: (row: T) => ReactNode;
 }) {
   if (rows.length === 0) return <Empty>{empty}</Empty>;
   const lead = columns.find((column) => column.title);
@@ -115,21 +123,27 @@ export function DataTable<T>({
         </table>
       </div>
       <ul className="mob stack-rows" aria-label={caption}>
-        {rows.map((row) => (
-          <li key={rowKey(row)} className="stack-row">
-            {lead ? <div className="stack-row-title">{lead.cell(row)}</div> : null}
-            <dl>
-              {columns
-                .filter((column) => column !== lead)
-                .map((column) => (
-                  <div key={column.label} className="stack-row-line">
-                    <dt className="muted">{column.label}</dt>
-                    <dd className={column.figure ? 'num' : undefined}>{column.cell(row)}</dd>
-                  </div>
-                ))}
-            </dl>
-          </li>
-        ))}
+        {rows.map((row) =>
+          phoneRow ? (
+            <li key={rowKey(row)} className="phone-row">
+              {phoneRow(row)}
+            </li>
+          ) : (
+            <li key={rowKey(row)} className="stack-row">
+              {lead ? <div className="stack-row-title">{lead.cell(row)}</div> : null}
+              <dl>
+                {columns
+                  .filter((column) => column !== lead)
+                  .map((column) => (
+                    <div key={column.label} className="stack-row-line">
+                      <dt className="muted">{column.label}</dt>
+                      <dd className={column.figure ? 'num' : undefined}>{column.cell(row)}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </li>
+          ),
+        )}
         {footer ? (
           <li className="stack-row stack-row-sum">
             {lead && !isBlank(footer[columns.indexOf(lead)]) ? (
@@ -280,5 +294,61 @@ export function LoadError({ children, onRetry }: { children: ReactNode; onRetry:
         Try again
       </button>
     </div>
+  );
+}
+
+/** A mark that goes with words (▼ ▲ ✓ ●); the words say it, so a screen reader skips the mark. */
+export function Mark({ children }: { children: string }) {
+  return <span aria-hidden="true">{children} </span>;
+}
+
+export type DifferenceTone = 'short' | 'over' | 'balanced' | 'none';
+
+/** BR-SHF-07: below zero is a shortage. null is a shift not counted yet, which is never ₦0.00. */
+export function differenceOf(varianceKobo: string | null): {
+  tone: DifferenceTone;
+  mark: string | null;
+  words: string;
+} {
+  if (varianceKobo === null) return { tone: 'none', mark: null, words: 'Not counted yet' };
+  const variance = BigInt(varianceKobo);
+  if (variance === 0n) return { tone: 'balanced', mark: '✓', words: 'No difference' };
+  return variance < 0n
+    ? { tone: 'short', mark: '▼', words: `Short ₦${formatNaira(-variance)}` }
+    : { tone: 'over', mark: '▲', words: `Over ₦${formatNaira(variance)}` };
+}
+
+/**
+ * NFR-16, NFR-25: a cash difference with its mark, words and colour, the same on every page:
+ * "▼ Short ₦5,000.00", "▲ Over ₦250.00", "✓ No difference", "Not counted yet".
+ */
+export function Difference({
+  varianceKobo,
+  className,
+}: {
+  varianceKobo: string | null;
+  className?: string;
+}) {
+  const { tone, mark, words } = differenceOf(varianceKobo);
+  return (
+    <span className={`diff ${tone}${className ? ` ${className}` : ''}`}>
+      {mark ? <Mark>{mark}</Mark> : null}
+      {words}
+    </span>
+  );
+}
+
+/**
+ * W150: a page opened by its address without its permission. It never names the permission; the server
+ * refuses the data either way.
+ */
+export function NoAccess() {
+  return (
+    <Card>
+      <p>You do not have access to this page.</p>
+      <p>
+        <Link href="/">Go to Home</Link>
+      </p>
+    </Card>
   );
 }
