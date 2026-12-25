@@ -179,11 +179,11 @@ describe('NFR-25 the page head', () => {
   });
 
   it('NOT-01 the Notifications button says how many are unread', () => {
-    const html = renderToStaticMarkup(<NotificationsButton unread={4} />);
+    const html = renderToStaticMarkup(<NotificationsButton unread={4} onOpen={() => undefined} />);
     expect(html).toContain('aria-label="Notifications, 4 unread"');
-    expect(renderToStaticMarkup(<NotificationsButton unread={0} />)).toContain(
-      'aria-label="Notifications"',
-    );
+    expect(
+      renderToStaticMarkup(<NotificationsButton unread={0} onOpen={() => undefined} />),
+    ).toContain('aria-label="Notifications"');
   });
 });
 

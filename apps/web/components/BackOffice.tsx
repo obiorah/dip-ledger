@@ -12,6 +12,7 @@ import { api } from './api-client';
 import { BusinessChooser } from './BusinessChooser';
 import { Icon } from './Icon';
 import { NotificationsButton } from './NotificationsButton';
+import { NotificationsPanel } from './NotificationsPanel';
 import { PageHead } from './PageHead';
 import { Sheet } from './Sheet';
 import { NoAccess } from './ui';
@@ -33,6 +34,10 @@ interface Office {
   tradingDayStart: string | null;
   /** SHF-11: the count on Shifts in the menu; call after a decision. */
   reloadWaiting: () => void;
+  /** NOT-01: opens the notifications panel (README section 7). */
+  openNotifications: () => void;
+  /** BR-SHF-03: marks notifications read, then reads the inbox again. Throws when the API refuses. */
+  markSeen: (ids: string[]) => Promise<void>;
 }
 
 const OfficeContext = createContext<Office | null>(null);
@@ -59,6 +64,15 @@ export function BackOffice({ children }: { children: ReactNode }) {
   const { inbox, reload } = useInbox(state.kind === 'ready' ? state.me.activeTenantId : null);
   const { push, turnPush } = usePush(state.kind === 'ready' ? state.me : null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const openNotifications = useCallback(() => setNotesOpen(true), []);
+  const markSeen = useCallback(
+    async (ids: string[]) => {
+      await api.readNotifications(ids);
+      await reload();
+    },
+    [reload],
+  );
   const [waiting, setWaiting] = useState<number | null>(null);
   const approver = state.kind === 'ready' && can(state.me, 'shift.variance.approve.tier1');
 
@@ -166,6 +180,8 @@ export function BackOffice({ children }: { children: ReactNode }) {
     turnPush,
     tradingDayStart,
     reloadWaiting,
+    openNotifications,
+    markSeen,
   };
   const menu = (
     <SideMenu
@@ -202,7 +218,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
               unoptimized
             />
           </Link>
-          <NotificationsButton unread={inbox?.unread ?? 0} compact />
+          <NotificationsButton unread={inbox?.unread ?? 0} compact onOpen={openNotifications} />
         </header>
         <nav className="side" aria-label="Main menu">
           {menu}
@@ -233,6 +249,14 @@ export function BackOffice({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
+      <NotificationsPanel
+        open={notesOpen}
+        me={me}
+        inbox={inbox}
+        several={stations.length > 1}
+        onClose={() => setNotesOpen(false)}
+        onRead={(ids) => void markSeen(ids).catch(() => undefined)}
+      />
     </OfficeContext.Provider>
   );
 }

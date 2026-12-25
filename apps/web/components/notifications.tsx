@@ -5,13 +5,26 @@ import type { PushState } from '../lib/push';
 import { can } from '../lib/session';
 import { formatLagos } from '../lib/time';
 
-/** The page a notification is about, for someone who may open it. */
-export function pageFor(me: Me, { type, stationId, entityType }: NotificationItem): string | null {
+/**
+ * The page a notification is about, for someone who may open it. A shift's opens its panel on Shifts
+ * (README section 7), for someone who may decide and, unless it is a count to decide, read its figures.
+ */
+export function pageFor(
+  me: Me,
+  { type, stationId, entityType, entityId }: NotificationItem,
+): string | null {
   if (entityType === 'sync_upload')
     return can(me, 'sync.attention.decide', stationId) ? '/attention' : null;
-  if (type === 'approval_requested' || type === 'variance_above_tier2')
-    return can(me, 'shift.variance.approve.tier1', stationId) ? '/shifts' : null;
-  return can(me, 'reports.station.view', stationId) ? '/shift-reports' : null;
+  const toDecide = type === 'approval_requested' || type === 'variance_above_tier2';
+  const reports = can(me, 'reports.station.view', stationId);
+  if (
+    entityType === 'shift' &&
+    can(me, 'shift.variance.approve.tier1', stationId) &&
+    (toDecide || reports)
+  )
+    return `/shifts?shift=${entityId}`;
+  if (toDecide) return null;
+  return reports ? '/shift-reports' : null;
 }
 
 export function InboxList({

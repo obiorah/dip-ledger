@@ -25,6 +25,7 @@ const item = (more: Partial<NotificationItem> = {}): NotificationItem => ({
   stationId: 'st',
   entityType: 'shift',
   entityId: 's',
+  meterGapMl: null,
   createdAt: '2026-12-20T08:00:00Z',
   readAt: null,
   ...more,
@@ -39,7 +40,8 @@ describe('notifications', () => {
       'Cash variance to approve',
       '₦15,000.00',
       '20 Dec 2026, 9:00 am',
-      'href="/shifts"',
+      // README section 7 (web redesign step 6): a shift's notification opens its panel on Shifts.
+      'href="/shifts?shift=s"',
       'Mark all as read',
     ])
       expect(page).toContain(text);
@@ -48,8 +50,11 @@ describe('notifications', () => {
   });
 
   it('NOT-01 links only to a page the person may open', () => {
-    expect(pageFor(owner, item())).toBe('/shifts');
-    expect(pageFor(owner, item({ type: 'meter_anomaly' }))).toBe('/shift-reports');
+    expect(pageFor(owner, item())).toBe('/shifts?shift=s');
+    expect(pageFor(owner, item({ type: 'meter_anomaly' }))).toBe('/shifts?shift=s');
+    expect(pageFor(me({ 'reports.station.view': 'all' }), item({ type: 'meter_anomaly' }))).toBe(
+      '/shift-reports',
+    );
     expect(pageFor(attendant, item({ type: 'approval_decided' }))).toBeNull();
     // DEV-09: a held record is decided elsewhere.
     const held = item({ entityType: 'sync_upload' });
