@@ -44,11 +44,6 @@ main {
   margin: 0 auto;
 }
 
-main.narrow {
-  max-width: 26rem;
-  margin-top: 3rem;
-}
-
 h1,
 h2,
 h3 {
@@ -74,81 +69,14 @@ h3 {
   margin-bottom: 0.4rem;
 }
 
-.spacer {
-  flex: 1;
-}
-
+/* A bare button takes the page's font and a hand; each kind of button (.btn, .iconbtn, .seg) draws itself. */
 button {
   font: inherit;
-  font-weight: 600;
-  min-height: 2.5rem;
-  padding: 0.45rem 0.9rem;
-  border: 1px solid var(--accent);
-  border-radius: var(--dl-radius-md);
-  background: var(--accent);
-  color: var(--dl-surface);
   cursor: pointer;
 }
 
-/* Disabled: line and slate, still readable (not faded below 4.5:1). */
 button:disabled {
-  background: var(--line);
-  border-color: var(--line);
-  color: var(--muted);
   cursor: default;
-}
-
-button.secondary {
-  background: var(--dl-surface);
-  color: var(--ink);
-  border: 2px solid var(--ink);
-}
-
-button.link,
-.tabs button {
-  min-height: 0;
-  font-weight: inherit;
-  background: none;
-  color: var(--accent);
-  border-color: transparent;
-}
-
-td button.link {
-  margin: 0 0.75rem 0 0;
-  padding: 0;
-}
-
-button.danger {
-  background: var(--danger);
-  border-color: var(--danger);
-}
-
-button.danger:disabled,
-button.secondary:disabled {
-  background: var(--line);
-  border-color: var(--line);
-  color: var(--muted);
-}
-
-dialog {
-  max-width: 32rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-dialog h2 {
-  margin-top: 0;
-}
-
-.tabs {
-  display: flex;
-  gap: 0.25rem;
-  margin-bottom: 1rem;
-}
-
-.tabs button[aria-selected='true'] {
-  border-bottom: 2px solid var(--highlight);
-  border-radius: 0;
 }
 
 input,
@@ -161,14 +89,6 @@ textarea {
   background: var(--dl-surface);
 }
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  max-width: 28rem;
-}
-
-.stack label,
 .filters label {
   display: flex;
   flex-direction: column;
@@ -177,7 +97,6 @@ textarea {
   color: var(--muted);
 }
 
-.row,
 .filters {
   display: flex;
   flex-wrap: wrap;
@@ -199,18 +118,6 @@ td {
   padding: 0.5rem;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
-}
-
-tr.selected {
-  background: var(--dl-balanced-tint);
-}
-
-.panel {
-  background: var(--dl-surface);
-  border: 1px solid var(--line);
-  border-radius: var(--dl-radius-lg);
-  padding: 1rem 1.25rem;
-  margin: 1rem 0;
 }
 
 .choices {
@@ -282,25 +189,12 @@ th.num {
   word-break: break-all;
 }
 
-.error {
-  color: var(--danger);
-}
-
-.ok {
-  color: var(--accent);
-}
-
 fieldset {
   border: 1px solid var(--line);
   border-radius: 6px;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-}
-
-.stack label.check {
-  flex-direction: row;
-  align-items: center;
 }
 
 /* DEV-09: secondary text, e.g. a record id beside its table. */
@@ -900,7 +794,8 @@ fieldset {
 }
 
 /* NOT-01, the Notifications page (mockup: Inbox card, 860 px; a row is the title, New, the text and its buttons). */
-.inbox-card {
+/* .card.… so the 8 px foot wins over the plain .card padding further down. */
+.card.inbox-card {
   max-width: 860px;
   padding-bottom: 8px;
 }
@@ -1217,14 +1112,8 @@ fieldset {
   white-space: nowrap;
 }
 
-.two {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 16px;
-}
-
 /* RPT-01, NOT-01 (web redesign step 6): Home's Needs you, figures and how customers paid. */
-.needs {
+.card.needs {
   padding-bottom: 8px;
 }
 
@@ -1428,12 +1317,6 @@ fieldset {
   }
 }
 
-@media (max-width: 1180px) {
-  .two {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .iconbtn {
   position: relative;
   display: grid;
@@ -1505,8 +1388,15 @@ fieldset {
   max-width: 860px;
 }
 
+/* The table scrolls inside its card if it must; position keeps a hidden column label (.sr-only) inside it too. */
 .desk {
+  position: relative;
   overflow-x: auto;
+}
+
+/* In a crowded table a chip wraps rather than push the last column out of the card. */
+.t .chip {
+  white-space: normal;
 }
 
 .mob {
@@ -1549,7 +1439,6 @@ fieldset {
   font-weight: 500;
   color: var(--dl-slate);
   text-align: left;
-  white-space: nowrap;
 }
 
 .t td {
@@ -1580,10 +1469,6 @@ fieldset {
   border-top: 1px solid var(--dl-ink);
   border-bottom: 0;
   font-weight: 600;
-}
-
-.t.hov tbody tr:hover td {
-  background: var(--dl-paper);
 }
 
 .tick {
@@ -1758,10 +1643,6 @@ html:has(dialog[open]) {
     padding: 1rem;
   }
 
-  main.narrow {
-    margin-top: 1rem;
-  }
-
   table {
     display: block;
     overflow-x: auto;
@@ -1849,11 +1730,6 @@ html:has(dialog[open]) {
 
   main {
     max-width: none;
-    padding: 0;
-  }
-
-  .panel {
-    border: 0;
     padding: 0;
   }
 

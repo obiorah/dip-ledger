@@ -111,8 +111,8 @@ describe('shared table', () => {
     const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
     const rules = [...css.matchAll(/(^|\})\s*([^{}@]+)\{/g)].map((m) => m[2]!.trim());
     const withRow = rules.filter((selector) => /(^|[\s,>+~])\.rows?(?![\w-])/.test(selector));
-    // The only rule for `.row` is the old one: a form laid out in a line, next to `.filters`.
-    expect(withRow).toEqual(['.row,\n.filters']);
+    // The old form row (.row) is gone with the rest of the old styles; no rule may bring it back.
+    expect(withRow).toEqual([]);
     const html = renderToStaticMarkup(
       <DataTable
         columns={[{ label: 'Name', cell: (r: { n: string }) => r.n, title: true }]}

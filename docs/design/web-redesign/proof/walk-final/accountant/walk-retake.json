@@ -1,0 +1,167 @@
+{
+  "home-1440": {
+    "url": "/",
+    "h1": "All stations today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you", "How customers paid today", "Today’s shifts"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "audit-1440": {
+    "url": "/audit",
+    "h1": "Audit log",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Audit log"],
+    "buttons": ["Notifications", "Search", "Export CSV"],
+    "small": []
+  },
+  "notifications-1440": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "home-1200": {
+    "url": "/",
+    "h1": "All stations today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you", "How customers paid today", "Today’s shifts"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "audit-1200": {
+    "url": "/audit",
+    "h1": "Audit log",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Audit log"],
+    "buttons": ["Notifications", "Search", "Export CSV"],
+    "small": []
+  },
+  "notifications-1200": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": ["Notifications"],
+    "small": []
+  },
+  "home-768": {
+    "url": "/",
+    "h1": "All stations today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you", "How customers paid today", "Today’s shifts"],
+    "buttons": [],
+    "small": []
+  },
+  "audit-768": {
+    "url": "/audit",
+    "h1": "Audit log",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Audit log"],
+    "buttons": ["Search", "Export CSV"],
+    "small": []
+  },
+  "notifications-768": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": [],
+    "small": []
+  },
+  "home-390": {
+    "url": "/",
+    "h1": "All stations today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you", "How customers paid today", "Today’s shifts"],
+    "buttons": [],
+    "small": []
+  },
+  "audit-390": {
+    "url": "/audit",
+    "h1": "Audit log",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Audit log"],
+    "buttons": ["Search", "Export CSV"],
+    "small": []
+  },
+  "notifications-390": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": [],
+    "small": []
+  },
+  "home-360": {
+    "url": "/",
+    "h1": "All stations today",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Needs you", "How customers paid today", "Today’s shifts"],
+    "buttons": [],
+    "small": []
+  },
+  "audit-360": {
+    "url": "/audit",
+    "h1": "Audit log",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Audit log"],
+    "buttons": ["Search", "Export CSV"],
+    "small": []
+  },
+  "notifications-360": {
+    "url": "/notifications",
+    "h1": "Notifications",
+    "overflow": false,
+    "scrolls": [],
+    "wide": [],
+    "unnamed": [],
+    "headings": ["Inbox"],
+    "buttons": [],
+    "small": []
+  }
+}

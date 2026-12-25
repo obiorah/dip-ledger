@@ -567,7 +567,7 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
         {naira(card.cardSalesKobo)}
       </Line>
       <Line label="Card difference" sum>
-        <strong className={card.alert ? 'error' : undefined}>{cardText(card)}</strong>
+        <strong className={card.alert ? 'error-text' : undefined}>{cardText(card)}</strong>
         {card.basis && card.differenceKobo !== null ? (
           <span className="muted sm block">{basisText(card.basis)}</span>
         ) : null}

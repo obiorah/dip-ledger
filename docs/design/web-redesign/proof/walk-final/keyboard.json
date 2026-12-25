@@ -1,0 +1,153 @@
+{
+  "role": "owner",
+  "width": 1440,
+  "phoneMenuWidth": 390,
+  "results": [
+    {
+      "check": "Home: every Tab stop shows a focus ring",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "check": "Shifts: a switch is reached by Tab and set with Space",
+      "pass": true,
+      "detail": {
+        "target": "Waiting 5",
+        "got": {
+          "text": "Waiting 5",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false,
+          "tabs": 17
+        },
+        "pressed": "true"
+      }
+    },
+    {
+      "check": "Notifications panel: opens on Enter, focus inside, Escape returns focus",
+      "pass": true,
+      "detail": {
+        "got": {
+          "text": "Notifications, 16 unread",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false,
+          "tabs": 15
+        },
+        "inside": {
+          "text": "Notifications Needs you Approve Musa Ibrahim’s sho",
+          "tag": "DIV",
+          "ring": true,
+          "inDialog": true
+        },
+        "back": {
+          "text": "Notifications, 16 unread",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false
+        }
+      }
+    },
+    {
+      "check": "Shifts: a shift opens its panel on Enter; Escape returns focus to it",
+      "pass": true,
+      "detail": {
+        "reached": {
+          "text": "Chidi Okeke",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false,
+          "tabs": 22
+        },
+        "inside": {
+          "text": "Close",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": true
+        },
+        "back": {
+          "text": "Chidi Okeke",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false
+        }
+      }
+    },
+    {
+      "check": "Phone menu: opens on Enter, focus inside, Escape returns focus",
+      "pass": true,
+      "detail": {
+        "got": {
+          "text": "Open menu",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false,
+          "tabs": 2
+        },
+        "inside": {
+          "text": "Sunrise Fuels Ltd (demo) All 2 stations Home Opera",
+          "tag": "DIV",
+          "ring": true,
+          "inDialog": true
+        },
+        "back": {
+          "text": "Open menu",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false
+        }
+      }
+    },
+    {
+      "check": "Needs attention: Approve moves focus into the decision card; Cancel by keyboard closes it",
+      "pass": true,
+      "detail": {
+        "got": {
+          "text": "Approve",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false,
+          "tabs": 17
+        },
+        "inside": {
+          "card": true,
+          "tag": "SECTION",
+          "text": "Approve: Fuel sales by Musa Ibrahim, 19 "
+        },
+        "cancel": {
+          "text": "Cancel",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false,
+          "tabs": 3
+        },
+        "gone": true
+      }
+    },
+    {
+      "check": "Devices: Revoke asks first, focus in the question, Escape returns focus to Revoke",
+      "pass": true,
+      "detail": {
+        "got": {
+          "text": "Revoke Forecourt tablet",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false,
+          "tabs": 19
+        },
+        "inside": {
+          "text": "Not now",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": true
+        },
+        "back": {
+          "text": "Revoke Forecourt tablet",
+          "tag": "BUTTON",
+          "ring": true,
+          "inDialog": false
+        }
+      }
+    }
+  ]
+}

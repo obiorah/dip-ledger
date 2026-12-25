@@ -138,3 +138,13 @@ it('NFR-16 the admin console reads the same tokens and shows the plain logo', ()
     'src="/brand/dipledger-logo.svg"',
   );
 });
+
+it('NFR-16 NFR-18 a card with a list keeps its 8 px foot, and a wide table stays inside its card', () => {
+  const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+  // The plain .card padding comes later in the file, so a card's own foot must weigh more than .card alone.
+  expect(css).toMatch(/\n\.card\.needs \{\s*padding-bottom: 8px;/);
+  expect(css).toMatch(/\n\.card\.inbox-card \{\s*max-width: 860px;\s*padding-bottom: 8px;/);
+  expect(css).not.toMatch(/\n\.(needs|inbox-card) \{/);
+  // A table that must scroll does so inside its card; its hidden column labels stay inside it too.
+  expect(css).toMatch(/\n\.desk \{\s*position: relative;\s*overflow-x: auto;/);
+});
