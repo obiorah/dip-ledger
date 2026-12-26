@@ -907,6 +907,32 @@ export const ROUTES: Record<string, RouteEntry> = {
     },
   },
 
+  'GET /shifts/:shiftId/sales': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      // SHF-15, RPT-14: B's waiting shift, asked for by id by A's owner and manager, is no such shift.
+      const declarationId = await pendingShiftOfB(env);
+      const shiftId = await withClient(
+        env.adminUrl,
+        async (admin) =>
+          (
+            await admin.query<{ id: string }>(
+              'SELECT shift_id AS id FROM shift_declarations WHERE id = $1',
+              [declarationId],
+            )
+          ).rows[0]!.id,
+      );
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.managerA]) {
+        const what = 'GET /shifts/:shiftId/sales';
+        const response = await caller.get(`/shifts/${shiftId}/sales`);
+        if (response.status !== 404) failures.push(`${what}: expected 404, got ${response.status}`);
+        failures.push(...leaks(await response.text(), env.b).map((leak) => `${what}: ${leak}`));
+      }
+      return failures;
+    },
+  },
+
   'GET /overview/shifts/:shiftId': {
     access: 'tenant',
     crossTenant: async (env) => {
