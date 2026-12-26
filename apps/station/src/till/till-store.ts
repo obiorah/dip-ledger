@@ -4,6 +4,7 @@ import {
   nextReceiptSeq,
   receiptNumber,
   type PriceRecord,
+  type VarianceBand,
   type VarianceThresholds,
   type VatRate,
 } from '@dip-ledger/domain';
@@ -66,6 +67,53 @@ export interface TillState {
   status: string;
   openedAt: string;
   deviceId: string | null;
+  /** POS-11: its counts, first to last. */
+  counts: TillCount[];
+  /** POS-11, BR-MRT-04: what it took, net of voids and refunds, as this device knows it. */
+  takings: TillTakings;
+}
+
+/** POS-11: one count of a till at its close, with the decision on it if any. */
+export interface TillCount {
+  id: string;
+  attempt: number;
+  band: VarianceBand;
+  expectedKobo: bigint;
+  declaredKobo: bigint;
+  varianceKobo: bigint;
+  createdBy: string | null;
+  decision: 'accept' | 'recount' | null;
+  comment: string | null;
+  decidedByName: string | null;
+}
+
+export interface TillTakings {
+  cashKobo: bigint;
+  cashRefundsKobo: bigint;
+  cardKobo: bigint;
+  transferKobo: bigint;
+}
+
+export const NO_TAKINGS: TillTakings = {
+  cashKobo: 0n,
+  cashRefundsKobo: 0n,
+  cardKobo: 0n,
+  transferKobo: 0n,
+};
+
+/**
+ * POS-11: where a till is in its close. `waiting`: counted, its difference waits for a manager;
+ * `recount`: sent back to count again; `closed`: counted and done, here or on the server.
+ */
+export type TillPhase = 'open' | 'waiting' | 'recount' | 'closed';
+
+export function tillPhase(till: Pick<TillState, 'status' | 'counts'>): TillPhase {
+  if (till.status === 'closed') return 'closed';
+  const last = till.counts[till.counts.length - 1];
+  if (!last) return till.status === 'pending_approval' ? 'waiting' : 'open';
+  if (last.decision === 'recount') return 'recount';
+  if (last.decision === 'accept' || last.band === 'automatic') return 'closed';
+  return 'waiting';
 }
 
 export interface TillSaleState {
@@ -177,9 +225,12 @@ export const TILL_TABLES = [
   'quick_keys',
   'till_sessions',
   'mart_sales',
+  'mart_sale_payments',
   'mart_sale_voids',
   'mart_returns',
   'mart_return_lines',
+  'till_closings',
+  'till_decisions',
   'parked_sales',
   'till_device',
 ];
@@ -258,6 +309,35 @@ export function tillReader(db: TillDb) {
         ORDER BY s.sold_at DESC`,
       [stationId],
     );
+    const counts = await db.getAll<Record<string, string | number | null>>(
+      `SELECT c.id, c.till_session_id, c.attempt, c.band, c.expected_cash_kobo, c.declared_cash_kobo,
+              c.variance_kobo, c.created_by, d.decision, d.comment, d.decided_by_name
+         FROM till_closings c
+         JOIN till_sessions t ON t.id = c.till_session_id
+         LEFT JOIN till_decisions d ON d.closing_id = c.id
+        WHERE t.station_id = ? AND ifnull(t.status, 'open') <> 'closed'
+        ORDER BY c.attempt`,
+      [stationId],
+    );
+    // BR-MRT-04: the server's payment rows, or the sale's own until they come down; voided sales not.
+    const paid = await db.getAll<Record<string, string | null>>(
+      `SELECT s.till_session_id, s.payments,
+              (SELECT json_group_array(json_object('method', p.method, 'amount_kobo', p.amount_kobo))
+                 FROM mart_sale_payments p WHERE p.sale_id = s.id) AS rows
+         FROM mart_sales s
+         JOIN till_sessions t ON t.id = s.till_session_id
+        WHERE t.station_id = ? AND ifnull(t.status, 'open') <> 'closed'
+          AND NOT EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = s.id)`,
+      [stationId],
+    );
+    const refunds = await db.getAll<Record<string, string | null>>(
+      `SELECT r.till_session_id, r.refund_method, r.refund_kobo
+         FROM mart_returns r
+         JOIN till_sessions t ON t.id = r.till_session_id
+        WHERE t.station_id = ? AND ifnull(t.status, 'open') <> 'closed'`,
+      [stationId],
+    );
+    const takings = takingsByTill(paid, refunds);
     const parked = await db.getAll<Record<string, string>>(
       'SELECT id, till_session_id, cashier_id, parked_at, cart FROM parked_sales ORDER BY parked_at',
     );
@@ -295,6 +375,21 @@ export function tillReader(db: TillDb) {
         status: row.status ?? 'open',
         openedAt: row.opened_at ?? '',
         deviceId: row.device_id ?? null,
+        counts: counts
+          .filter((count) => count.till_session_id === row.id)
+          .map((count) => ({
+            id: String(count.id),
+            attempt: Number(count.attempt),
+            band: (count.band ?? 'automatic') as VarianceBand,
+            expectedKobo: big(count.expected_cash_kobo),
+            declaredKobo: big(count.declared_cash_kobo),
+            varianceKobo: big(count.variance_kobo),
+            createdBy: count.created_by === null ? null : String(count.created_by),
+            decision: (count.decision ?? null) as TillCount['decision'],
+            comment: count.comment === null ? null : String(count.comment),
+            decidedByName: count.decided_by_name === null ? null : String(count.decided_by_name),
+          })),
+        takings: takings.get(row.id!) ?? NO_TAKINGS,
       })),
       sales: sales.map((row) => ({
         id: row.id!,
@@ -330,6 +425,49 @@ export function tillReader(db: TillDb) {
       })),
     };
   };
+}
+
+/**
+ * BR-MRT-04: each till's takings by method. Card and transfer are net of what was refunded that way
+ * (TODO(PRD-GAP), as the server's TillCloseService).
+ */
+export function takingsByTill(
+  paid: readonly Record<string, string | null>[],
+  refunds: readonly Record<string, string | null>[],
+): Map<string, TillTakings> {
+  const byTill = new Map<string, TillTakings>();
+  const of = (tillId: string) => {
+    const found = byTill.get(tillId) ?? { ...NO_TAKINGS };
+    byTill.set(tillId, found);
+    return found;
+  };
+  const parse = (text: string | null) => {
+    if (!text) return [];
+    try {
+      return JSON.parse(text) as { method?: string; amount_kobo?: string }[];
+    } catch {
+      return [];
+    }
+  };
+  for (const sale of paid) {
+    const server = parse(sale.rows ?? null).filter((row) => row.method);
+    const payments = server.length > 0 ? server : parse(sale.payments ?? null);
+    const till = of(String(sale.till_session_id));
+    for (const payment of payments) {
+      const amount = big(payment.amount_kobo);
+      if (payment.method === 'cash') till.cashKobo += amount;
+      else if (payment.method === 'card') till.cardKobo += amount;
+      else if (payment.method === 'transfer') till.transferKobo += amount;
+    }
+  }
+  for (const refund of refunds) {
+    const till = of(String(refund.till_session_id));
+    const amount = big(refund.refund_kobo);
+    if (refund.refund_method === 'cash') till.cashRefundsKobo += amount;
+    else if (refund.refund_method === 'card') till.cardKobo -= amount;
+    else if (refund.refund_method === 'transfer') till.transferKobo -= amount;
+  }
+  return byTill;
 }
 
 function parseRates(text: string | null): VatRate[] {

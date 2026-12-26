@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import {
@@ -50,7 +50,14 @@ import {
 } from './cart';
 import { AmountField } from './fields';
 import { BurstDetector, scannedCode } from './scanner';
-import type { QuickKey, TillSnapshot, TillState, TillStore } from './till-store';
+import {
+  tillPhase,
+  type QuickKey,
+  type TillSnapshot,
+  type TillState,
+  type TillStore,
+} from './till-store';
+import { CloseTill, DecideTills, TILL_TIER1, TillWaiting, tillsWaiting } from './TillClose';
 import {
   DiscountScreen,
   ManagerPin,
@@ -59,7 +66,7 @@ import {
   type CheckManager,
 } from './TillReturns';
 
-// POS-01 to POS-06, POS-09, POS-10, POS-14: the mart till on the station app. Everything is saved on the device
+// POS-01 to POS-06, POS-09 to POS-11, POS-14: the mart till on the station app. Everything is saved on the device
 // and uploads later (offline first); the server works every total out again.
 
 /** POS-02: the camera's barcode reader, as StationApp gives it (expo-camera), or a test's. */
@@ -102,6 +109,7 @@ const noManager: CheckManager = () => Promise.reject(new Error(t('till.manager.n
 export function TillApp(props: TillAppProps) {
   const { store, session, device } = props;
   const [snapshot, setSnapshot] = useState<TillSnapshot | null>(null);
+  const [deciding, setDeciding] = useState(false);
   useEffect(() => store?.watch(setSnapshot), [store]);
 
   if (!store)
@@ -110,15 +118,53 @@ export function TillApp(props: TillAppProps) {
   if (!snapshot.stationId)
     return <Screen title={t('till.title')} subtitle={t('till.notSynced')} onBack={props.onBack} />;
 
-  // POS-01: one till per cashier per device at a time.
+  // POS-11: a manager decides the station's tills that wait.
+  if (deciding)
+    return (
+      <DecideTills
+        tills={snapshot.tills}
+        session={session}
+        save={props.save}
+        device={device}
+        onBack={() => setDeciding(false)}
+      />
+    );
+  const waiting = may(session, TILL_TIER1) ? tillsWaiting(snapshot.tills).length : 0;
+  const decideButton =
+    waiting > 0 ? (
+      <Button
+        title={t('till.decide.button', { count: waiting })}
+        variant="text"
+        onPress={() => setDeciding(true)}
+      />
+    ) : null;
+
+  // POS-01: one till per cashier per device at a time; POS-11: it stays theirs until it closes.
   const till = snapshot.tills.find(
     (each) =>
       each.cashierId === session.userId &&
       each.deviceId === device.deviceId &&
-      each.status === 'open',
+      tillPhase(each) !== 'closed',
   );
-  if (!till) return <OpenTill {...props} snapshot={snapshot} />;
-  return <Sell {...props} store={store} snapshot={snapshot} till={till} />;
+  if (!till) return <OpenTill {...props} snapshot={snapshot} decideButton={decideButton} />;
+  const phase = tillPhase(till);
+  if (phase === 'waiting')
+    return <TillWaiting till={till} onBack={props.onBack} decideButton={decideButton} />;
+  if (phase === 'recount')
+    return (
+      <CloseTill
+        till={till}
+        limits={snapshot.settings.varianceLimits}
+        parkedCount={snapshot.parked.filter((each) => each.tillId === till.id).length}
+        save={props.save}
+        device={device}
+        session={session}
+        onBack={props.onBack}
+      />
+    );
+  return (
+    <Sell {...props} store={store} snapshot={snapshot} till={till} decideButton={decideButton} />
+  );
 }
 
 /** POS-01: the till opens with the cash in the drawer, ₦0 or the business's default. */
@@ -128,7 +174,8 @@ function OpenTill({
   device,
   session,
   onBack,
-}: TillAppProps & { snapshot: TillSnapshot }) {
+  decideButton,
+}: TillAppProps & { snapshot: TillSnapshot; decideButton: ReactNode }) {
   const [text, setText] = useState(naira(snapshot.settings.openingFloatKobo));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -172,6 +219,7 @@ function OpenTill({
         }}
       />
       <ErrorText>{error}</ErrorText>
+      {decideButton}
     </Screen>
   );
 }
@@ -185,7 +233,8 @@ type View_ =
   | { kind: 'discount'; lineId: string | null }
   | { kind: 'approve' }
   | { kind: 'sales' }
-  | { kind: 'return' };
+  | { kind: 'return' }
+  | { kind: 'close' };
 
 function Sell({
   store,
@@ -199,7 +248,13 @@ function Sell({
   onBack,
   Camera,
   checkManager = noManager,
-}: TillAppProps & { store: TillStore; snapshot: TillSnapshot; till: TillState }) {
+  decideButton,
+}: TillAppProps & {
+  store: TillStore;
+  snapshot: TillSnapshot;
+  till: TillState;
+  decideButton: ReactNode;
+}) {
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
   const [view, setView] = useState<View_>({ kind: 'sell' });
   const [search, setSearch] = useState('');
@@ -331,6 +386,19 @@ function Sell({
           setView({ kind: 'sales' });
         }}
         onBack={() => setView({ kind: 'sales' })}
+      />
+    );
+
+  if (view.kind === 'close')
+    return (
+      <CloseTill
+        till={till}
+        limits={snapshot.settings.varianceLimits}
+        parkedCount={parkedHere.length}
+        save={save}
+        device={device}
+        session={session}
+        onBack={() => setView({ kind: 'sell' })}
       />
     );
 
@@ -565,6 +633,14 @@ function Sell({
         variant="text"
         onPress={() => setView({ kind: 'sales' })}
       />
+      {cart.lines.length === 0 ? (
+        <Button
+          title={t('till.close.button')}
+          variant="text"
+          onPress={() => setView({ kind: 'close' })}
+        />
+      ) : null}
+      {decideButton}
 
       {cart.lines.length === 0 ? <Text style={ui.note}>{t('till.empty')}</Text> : null}
       {cart.lines.map((line, index) => (
