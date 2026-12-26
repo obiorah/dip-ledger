@@ -16,6 +16,7 @@ import {
   sql,
   stations,
   stockLedger,
+  tenants,
   tillSessions,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -31,7 +32,9 @@ import {
   priceInForce,
   quantityStepMilli,
   receiptNumber,
+  saleDiscountNeedsManager,
   tillTotals,
+  type TillLineInput,
   type VatStatus,
 } from '@dip-ledger/domain';
 import { martSaleUpload, PRICE_CORRECTED, tillOpening } from '@dip-ledger/contracts';
@@ -45,7 +48,7 @@ import {
   type SyncContext,
   type SyncFlag,
 } from '../sync/sync-handlers.js';
-import { managesHere, openTill, vatRateBpAt } from './till-records.js';
+import { approverOf, managesHere, openTill, vatRateBpAt } from './till-records.js';
 
 type Opening = (typeof tillOpening)['_output'];
 type Sale = (typeof martSaleUpload)['_output'];
@@ -163,14 +166,9 @@ export class TillSalesService implements OnModuleInit {
   ): Promise<SyncFlag | undefined> {
     await openTill(tx, input.till_session_id, context);
     await this.checkReceipt(tx, input, context);
-    // POS-06 and its manager's PIN come with discounts and promotions (P1.5, PR 3).
-    const discounted =
-      input.sale_discount_kobo > 0n ||
-      input.lines.some(
-        (line) => line.line_discount_kobo > 0n || line.promotion_id || line.fuel_sale_id,
-      );
-    if (discounted || input.approved_by)
-      throw new SyncRejection('NOT_SUPPORTED', 'This app version cannot take discounts yet.');
+    // POS-06: promotions come with their setting-up on the web (P1.5, PR 6).
+    if (input.lines.some((line) => line.promotion_id || line.fuel_sale_id))
+      throw new SyncRejection('NOT_SUPPORTED', 'This app version cannot take promotions yet.');
 
     const items = await this.itemsOf(tx, input, context);
     const rateBp = await vatRateBpAt(tx, context.deviceAt);
@@ -184,15 +182,21 @@ export class TillSalesService implements OnModuleInit {
         throw new SyncRejection('PERMISSION_DENIED', 'Only a manager may type a price.');
       return { line, item };
     });
-    const totals = tillTotals(
-      lines.map(({ line, item }) => ({
-        quantityMilli: line.quantity_milli,
-        unitPriceKobo: line.unit_price_kobo,
-        lineDiscountKobo: line.line_discount_kobo,
-        vatStatus: item.vatStatus,
-      })),
-      input.sale_discount_kobo,
-      rateBp,
+    const inputs: TillLineInput[] = lines.map(({ line, item }) => ({
+      quantityMilli: line.quantity_milli,
+      unitPriceKobo: line.unit_price_kobo,
+      lineDiscountKobo: line.line_discount_kobo,
+      vatStatus: item.vatStatus,
+    }));
+    const totals = totalsOf(inputs, input.sale_discount_kobo, rateBp);
+    // POS-06: above the cashier's limit a manager allows it, with their PIN on the device.
+    const [tenant] = await tx.select({ limitBp: tenants.cashierDiscountLimitBp }).from(tenants);
+    const approvedBy = await approverOf(
+      tx,
+      'mart.discount.override',
+      input.approved_by,
+      saleDiscountNeedsManager(inputs, input.sale_discount_kobo, tenant!.limitBp),
+      context,
     );
     if (totals.totalKobo !== input.total_kobo)
       throw new SyncRejection(
@@ -228,7 +232,7 @@ export class TillSalesService implements OnModuleInit {
       totalKobo: totals.totalKobo,
       vatKobo: totals.vatKobo,
       saleDiscountKobo: input.sale_discount_kobo,
-      approvedBy: null,
+      approvedBy,
       soldAt: context.deviceAt,
       tradingDay,
       createdBy: context.userId,
@@ -289,6 +293,22 @@ export class TillSalesService implements OnModuleInit {
         tradingDay,
       })),
     );
+    if (totals.discountKobo > 0n)
+      await this.audit.record(tx, auditActorFor(context), {
+        action: 'mart_sale.discount',
+        entityType: 'mart_sale',
+        entityId: id,
+        stationId: context.stationId,
+        before: null,
+        after: {
+          receiptNo: input.receipt_no,
+          grossKobo: totals.grossKobo.toString(),
+          discountKobo: totals.discountKobo.toString(),
+          saleDiscountKobo: input.sale_discount_kobo.toString(),
+          approvedBy,
+        },
+        deviceAt: context.deviceAt,
+      });
     return priceCorrected(lineRows, items);
   }
 
@@ -403,6 +423,17 @@ export class TillSalesService implements OnModuleInit {
     return (
       effectiveGrant(context.assignments, 'product.catalogue.manage', context.stationId) !== null
     );
+  }
+}
+
+/** POS-06: the sale's amounts; a discount larger than what it comes off is refused, not thrown. */
+function totalsOf(inputs: readonly TillLineInput[], saleDiscountKobo: bigint, rateBp: number) {
+  try {
+    return tillTotals(inputs, saleDiscountKobo, rateBp);
+  } catch (error) {
+    if (error instanceof RangeError)
+      throw new SyncRejection('INVALID_RECORD', 'A discount is more than what it comes off.');
+    throw error;
   }
 }
 

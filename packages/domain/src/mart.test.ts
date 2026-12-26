@@ -18,6 +18,7 @@ import {
   receiptNumber,
   refundNeedsManager,
   returnRefund,
+  saleDiscountNeedsManager,
   shareDiscount,
   tillExpectedCashKobo,
   tillTotals,
@@ -200,6 +201,32 @@ describe('sale totals and discounts (POS-03, POS-05, POS-06, POS-13)', () => {
     expect(discountNeedsManager(501n, 10_000n, 500)).toBe(true);
     expect(percentDiscountKobo(33_333n, 1_000)).toBe(3_333n);
     expect(percentDiscountKobo(5n, 1_000)).toBe(1n);
+  });
+
+  it("POS-06 a sale's line and sale discounts are each held to the limit of what they come off", () => {
+    // Two lines of ₦100.00; a 5% limit.
+    const lines = (first: bigint, second = 0n) => [
+      {
+        quantityMilli: 1000n,
+        unitPriceKobo: 10_000n,
+        lineDiscountKobo: first,
+        vatStatus: 'standard' as const,
+      },
+      {
+        quantityMilli: 1000n,
+        unitPriceKobo: 10_000n,
+        lineDiscountKobo: second,
+        vatStatus: 'exempt' as const,
+      },
+    ];
+    expect(saleDiscountNeedsManager(lines(0n), 0n, 0)).toBe(false);
+    expect(saleDiscountNeedsManager(lines(500n), 0n, 500)).toBe(false);
+    expect(saleDiscountNeedsManager(lines(501n), 0n, 500)).toBe(true);
+    // ₦10.00 off ₦200.00 is 5%.
+    expect(saleDiscountNeedsManager(lines(0n), 1_000n, 500)).toBe(false);
+    // After ₦5.00 off a line, ₦10.00 off the ₦195.00 left is above 5%.
+    expect(saleDiscountNeedsManager(lines(500n), 1_000n, 500)).toBe(true);
+    expect(saleDiscountNeedsManager(lines(0n), 1n, 0)).toBe(true);
   });
 
   it('POS-05 a sale completes only when the payments add up to its total; cash shows its change', () => {
