@@ -1,7 +1,7 @@
 # 0011: The station app reads older days of Shift reports from the server, live
 
-- Status: proposed (P1.3 station redesign, PR 6; SHF-13, SHF-15). Written at the CTO's request in the
-  station redesign prompt.
+- Status: accepted (26 December 2026, by the CTO in the prompt for the review fixes, station details and
+  shift sales). Proposed in P1.3 station redesign, PR 6 (SHF-13, SHF-15).
 - Date: 26 December 2026
 - Builds on: [0003](0003-powersync-replication-and-sync-tokens.md), [0007](0007-p1.3-prd-gap-decisions.md), [0009](0009-dev-07-last-seen.md)
 
@@ -41,4 +41,9 @@ database without end and send figures to phones that need them only now and then
   phone can show the worker's role as it does for its own days.
 - An older day needs a connection. The PRD does not say how far back a phone may read
   (`TODO(PRD-GAP)` in `DayPicker.tsx`). Until it does, any past day may be read, one at a time, with internet.
-- No single sales of a closed shift are shown on the phone (README section 9, question 2).
+- A closed shift's single sales (SHF-15, added 26 December 2026) follow the same rule: an open or waiting
+  shift's sales are on the phone and work offline; a closed shift's sales are read live from
+  `GET /shifts/:shiftId/sales` with the person's own sign-in, which checks `reports.station.view`, the
+  `forecourt.shifts` entitlement and the station as `OverviewService.shift()` does. The sync rules do not
+  widen. Offline, a closed shift's sales say they need the internet. The list is for reading: no void on a
+  shift that is not open.

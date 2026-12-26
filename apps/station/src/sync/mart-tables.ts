@@ -79,6 +79,9 @@ const mart_sales = new Table(
     trading_day: column.text,
     created_by: column.text,
     device_id: column.text,
+    /** Written by the device only: the upload carries the lines and payments with the sale. */
+    lines: column.text,
+    payments: column.text,
   },
   { indexes: { till: ['till_session_id'], receipt: ['receipt_no'] }, trackMetadata: true },
 );
@@ -157,6 +160,8 @@ const mart_returns = new Table(
     approved_by: column.text,
     returned_at: column.text,
     trading_day: column.text,
+    /** POS-09: the lines as uploaded; the device's own until the server's mart_return_lines come. */
+    lines: column.text,
   },
   { indexes: { sale: ['sale_id'], till: ['till_session_id'] }, trackMetadata: true },
 );
@@ -214,6 +219,15 @@ const till_decisions = new Table(
   { indexes: { closing: ['closing_id'] }, trackMetadata: true },
 );
 
+/**
+ * POS-04: barcodes linked at the till. Upload only: the server adds each to barcodes, which then
+ * downloads; until then the till reads it from here.
+ */
+const barcode_links = new Table(
+  { product_id: column.text, code: column.text },
+  { indexes: { code: ['code'] }, trackMetadata: true },
+);
+
 /** Spread into the station's schema (powersync.ts). */
 export const MART_TABLES = {
   mart_settings,
@@ -230,4 +244,5 @@ export const MART_TABLES = {
   mart_return_lines,
   till_closings,
   till_decisions,
+  barcode_links,
 };

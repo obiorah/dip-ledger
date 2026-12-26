@@ -126,4 +126,17 @@ describe('PLT-13 audit log paging and full export', () => {
       400,
     );
   });
+
+  it('PLT-13 a page that names a date or seq that cannot exist is a 400, not a 500', async () => {
+    for (const cursor of [
+      '2026-99-99T00:00:00.000000Z~1',
+      '2026-02-30T10:00:00.000000Z~1',
+      '2026-12-01T25:00:00.000000Z~1',
+      '2026-12-01T10:00:00.000000Z~9999999999999999999',
+    ]) {
+      expect((await owner.get(`/audit-log?before=${cursor}`)).status).toBe(400);
+      expect((await owner.get(`/audit-log?after=${cursor}`)).status).toBe(400);
+      expect((await owner.get(`/audit-log?format=csv&before=${cursor}`)).status).toBe(400);
+    }
+  });
 });

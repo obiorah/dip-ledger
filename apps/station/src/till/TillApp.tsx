@@ -1,0 +1,1003 @@
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { RegisteredDevice } from '@dip-ledger/contracts';
+import {
+  correctedTime,
+  formatNaira,
+  formatQuantity,
+  parseNaira,
+  parseQuantity,
+  vatRateAt,
+  type TillPaymentMethod,
+} from '@dip-ledger/domain';
+import type { StaffSession } from '../api';
+import { t } from '../i18n';
+import { newId } from '../sync/ids';
+import type { SaveValues } from '../sync/local-sync';
+import { formatLagosTime } from '../screens/NeedsAttentionScreen';
+import {
+  Button,
+  Card,
+  Choices,
+  colors,
+  ErrorText,
+  Field,
+  Line,
+  Notice,
+  Screen,
+  showMessage,
+  styles as ui,
+} from '../ui';
+import { shelfPriceKobo, type TillItem } from './catalogue';
+import {
+  addItem,
+  addPayment,
+  approveDiscounts,
+  cartChangeKobo,
+  cartSettled,
+  cartTotals,
+  discountsNeedManager,
+  dueKobo,
+  EMPTY_CART,
+  removeLine,
+  removePayment,
+  saleColumns,
+  setLineDiscount,
+  setQuantity,
+  setSaleDiscount,
+  stepOf,
+  type Cart,
+} from './cart';
+import { AmountField } from './fields';
+import { BurstDetector, scannedCode } from './scanner';
+import type { QuickKey, TillSnapshot, TillState, TillStore } from './till-store';
+import {
+  DiscountScreen,
+  ManagerPin,
+  ReturnScreen,
+  TillSales,
+  type CheckManager,
+} from './TillReturns';
+
+// POS-01 to POS-06, POS-09, POS-10, POS-14: the mart till on the station app. Everything is saved on the device
+// and uploads later (offline first); the server works every total out again.
+
+/** POS-02: the camera's barcode reader, as StationApp gives it (expo-camera), or a test's. */
+export type BarcodeCamera = ComponentType<{
+  onScanned: (code: string) => void;
+  onCancel: () => void;
+}>;
+
+export interface TillAppProps {
+  store: TillStore | undefined;
+  /** DEV-03: saves one record on the device (LocalSync.save as this person). */
+  save: (table: string, values: SaveValues) => Promise<string>;
+  device: RegisteredDevice;
+  session: StaffSession;
+  clockOffsetMs: number | null;
+  now: () => number;
+  onBack: () => void;
+  /** POS-02: loaded only when the cashier taps Scan. */
+  Camera?: BarcodeCamera;
+  /** POS-06, POS-09: a manager's staff number and PIN, checked on this phone as SHF-06's. */
+  checkManager?: CheckManager;
+}
+
+/** POS-02: quick keys to a page: three across, four down. */
+export const KEYS_PER_PAGE = 12;
+
+const may = (session: StaffSession, permission: string) =>
+  session.permissions?.includes(permission) ?? false;
+
+const naira = (kobo: bigint) => formatNaira(kobo);
+
+/**
+ * POS-06, POS-09: who approves discounts, voids and returns at the till. The phone knows a person's
+ * permissions but not their scope, so it goes by the one only managers have; the server checks scope.
+ */
+export const MANAGES_TILL = 'mart.discount.override';
+
+const noManager: CheckManager = () => Promise.reject(new Error(t('till.manager.notManager')));
+
+export function TillApp(props: TillAppProps) {
+  const { store, session, device } = props;
+  const [snapshot, setSnapshot] = useState<TillSnapshot | null>(null);
+  useEffect(() => store?.watch(setSnapshot), [store]);
+
+  if (!store)
+    return <Screen title={t('till.title')} subtitle={t('till.noLocal')} onBack={props.onBack} />;
+  if (!snapshot) return <Screen title={t('till.title')} onBack={props.onBack} />;
+  if (!snapshot.stationId)
+    return <Screen title={t('till.title')} subtitle={t('till.notSynced')} onBack={props.onBack} />;
+
+  // POS-01: one till per cashier per device at a time.
+  const till = snapshot.tills.find(
+    (each) =>
+      each.cashierId === session.userId &&
+      each.deviceId === device.deviceId &&
+      each.status === 'open',
+  );
+  if (!till) return <OpenTill {...props} snapshot={snapshot} />;
+  return <Sell {...props} store={store} snapshot={snapshot} till={till} />;
+}
+
+/** POS-01: the till opens with the cash in the drawer, ₦0 or the business's default. */
+function OpenTill({
+  snapshot,
+  save,
+  device,
+  session,
+  onBack,
+}: TillAppProps & { snapshot: TillSnapshot }) {
+  const [text, setText] = useState(naira(snapshot.settings.openingFloatKobo));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const open = async () => {
+    const float = parseNaira(text);
+    if (float === null || float < 0n) return setError(t('till.open.badFloat'));
+    setBusy(true);
+    try {
+      await save('till_sessions', (at) => ({
+        cashier_id: session.userId,
+        opening_float_kobo: float.toString(),
+        station_id: device.stationId,
+        cashier_name: session.name,
+        status: 'open',
+        opened_at: at.toISOString(),
+        device_id: device.deviceId,
+      }));
+      showMessage(t('till.open.opened', { amount: naira(float) }));
+    } catch {
+      setError(t('common.notSaved'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Screen
+      title={t('till.open.title')}
+      subtitle={t('till.open.subtitle')}
+      onBack={onBack}
+      backDisabled={busy}
+      footer={<Button title={t('till.open.button')} busy={busy} onPress={() => void open()} />}
+    >
+      <Field
+        label={t('till.open.float')}
+        keyboardType="decimal-pad"
+        large
+        value={text}
+        onChangeText={(next) => {
+          setText(next);
+          setError(null);
+        }}
+      />
+      <ErrorText>{error}</ErrorText>
+    </Screen>
+  );
+}
+
+type View_ =
+  | { kind: 'sell' }
+  | { kind: 'pay' }
+  | { kind: 'parked' }
+  | { kind: 'camera' }
+  | { kind: 'unknown'; code: string }
+  | { kind: 'discount'; lineId: string | null }
+  | { kind: 'approve' }
+  | { kind: 'sales' }
+  | { kind: 'return' };
+
+function Sell({
+  store,
+  snapshot,
+  till,
+  save,
+  device,
+  session,
+  clockOffsetMs,
+  now,
+  onBack,
+  Camera,
+  checkManager = noManager,
+}: TillAppProps & { store: TillStore; snapshot: TillSnapshot; till: TillState }) {
+  const [cart, setCart] = useState<Cart>(EMPTY_CART);
+  const [view, setView] = useState<View_>({ kind: 'sell' });
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const at = () => new Date(correctedTime(now(), clockOffsetMs));
+  const vatRateBp = vatRateAt(snapshot.vatRates, at());
+  const stationId = snapshot.stationId!;
+  const { catalogue } = snapshot;
+
+  /** POS-02, POS-03: one of an item at its shelf price. */
+  const ring = (item: TillItem) => {
+    const price = shelfPriceKobo(snapshot.prices, item, stationId, at());
+    if (price === null) return showMessage(t('till.noPrice', { name: item.name }));
+    setCart((current) => addItem(current, item, price, newId));
+    setSearch('');
+  };
+  /** POS-02, POS-04: a scanned code; an unknown one asks which item it is. */
+  const scanned = (code: string) => {
+    const item = catalogue.byBarcode(code);
+    if (item) return ring(item);
+    if (may(session, 'product.catalogue.manage')) return setView({ kind: 'unknown', code });
+    // TODO(PRD-GAP): POS-04 says "if the cashier has permission"; we take product.catalogue.manage.
+    showMessage(t('till.unknown.callManager', { code }));
+  };
+
+  const parkedHere = snapshot.parked.filter((each) => each.tillId === till.id);
+  const totals = cartTotals(cart, vatRateBp);
+  const isManager = may(session, MANAGES_TILL);
+  /** POS-06: payment waits for a manager's PIN when a discount is above the cashier's limit. */
+  const charge = () =>
+    setView(
+      !isManager && discountsNeedManager(cart, snapshot.settings.discountLimitBp)
+        ? { kind: 'approve' }
+        : { kind: 'pay' },
+    );
+
+  if (view.kind === 'discount') {
+    const line = view.lineId ? cart.lines.find((each) => each.id === view.lineId) : undefined;
+    const index = line ? cart.lines.indexOf(line) : -1;
+    const amount = line
+      ? (totals.lines[index]?.grossKobo ?? 0n)
+      : totals.lines.reduce((sum, each) => sum + each.grossKobo - each.lineDiscountKobo, 0n);
+    return (
+      <DiscountScreen
+        title={line ? t('till.discount.line', { name: line.item.name }) : t('till.discount.sale')}
+        amountKobo={amount}
+        currentKobo={line ? (line.discountKobo ?? 0n) : (cart.saleDiscountKobo ?? 0n)}
+        onApply={(discount) => {
+          const next = line
+            ? setLineDiscount(cart, line.id, discount)
+            : setSaleDiscount(cart, discount);
+          if (next) setCart(next);
+          setView({ kind: 'sell' });
+        }}
+        onBack={() => setView({ kind: 'sell' })}
+      />
+    );
+  }
+  if (view.kind === 'approve')
+    return (
+      <Screen
+        title={t('till.discount.title')}
+        subtitle={t('till.discount.needsManager')}
+        onBack={() => setView({ kind: 'sell' })}
+      >
+        <Line
+          label={t('till.discount.title')}
+          value={`−₦${naira(totals.discountKobo)}`}
+          hint={`${t('till.total')} ₦${naira(totals.totalKobo)}`}
+        />
+        <ManagerPin
+          checkManager={checkManager}
+          confirmTitle={t('till.manager.approve')}
+          onApproved={(managerId) => {
+            setCart(approveDiscounts(cart, managerId));
+            showMessage(t('till.discount.approved'));
+            setView({ kind: 'pay' });
+          }}
+        />
+      </Screen>
+    );
+  if (view.kind === 'sales')
+    return (
+      <TillSales
+        tillId={till.id}
+        sales={snapshot.sales}
+        isManager={isManager}
+        checkManager={checkManager}
+        onVoid={async (sale, reason, note, approvedBy) => {
+          await save('mart_sale_voids', (when) => ({
+            till_session_id: till.id,
+            sale_id: sale.id,
+            reason,
+            note,
+            approved_by: approvedBy,
+            station_id: device.stationId,
+            created_by: session.userId,
+            voided_at: when.toISOString(),
+          }));
+          showMessage(t('till.void.done', { receipt: sale.receiptNo }));
+        }}
+        onReturn={() => setView({ kind: 'return' })}
+        onBack={() => setView({ kind: 'sell' })}
+      />
+    );
+  if (view.kind === 'return')
+    return (
+      <ReturnScreen
+        store={store}
+        returnLimitKobo={snapshot.settings.returnLimitKobo}
+        isManager={isManager}
+        checkManager={checkManager}
+        onSave={async (back) => {
+          await save('mart_returns', (when) => ({
+            till_session_id: till.id,
+            sale_id: back.saleId,
+            reason: back.reason,
+            note: back.note,
+            refund_method: back.refundMethod,
+            refund_kobo: back.refundKobo.toString(),
+            approved_by: back.approvedBy,
+            lines: JSON.stringify(back.lines),
+            station_id: device.stationId,
+            vat_kobo: back.vatKobo.toString(),
+            created_by: session.userId,
+            returned_at: when.toISOString(),
+          }));
+          setView({ kind: 'sales' });
+        }}
+        onBack={() => setView({ kind: 'sales' })}
+      />
+    );
+
+  if (view.kind === 'camera' && Camera)
+    return (
+      <Camera
+        onScanned={(code) => {
+          setView({ kind: 'sell' });
+          scanned(code);
+        }}
+        onCancel={() => setView({ kind: 'sell' })}
+      />
+    );
+  if (view.kind === 'unknown')
+    return (
+      <UnknownBarcode
+        code={view.code}
+        snapshot={snapshot}
+        onPick={async (item, link) => {
+          setView({ kind: 'sell' });
+          ring(item);
+          if (!link) return;
+          try {
+            await save('barcode_links', { product_id: item.productId, code: view.code });
+            showMessage(t('till.unknown.linked', { code: view.code, name: item.name }));
+          } catch {
+            showMessage(t('common.notSaved'));
+          }
+        }}
+        onBack={() => setView({ kind: 'sell' })}
+      />
+    );
+  if (view.kind === 'parked')
+    return (
+      <Screen
+        title={t('till.parked', { count: parkedHere.length })}
+        onBack={() => setView({ kind: 'sell' })}
+      >
+        {parkedHere.map((each) => {
+          const sum = cartTotals(each.cart, vatRateBp);
+          return (
+            <Card key={each.id}>
+              <Text style={ui.body}>
+                {t('till.parkedOne', {
+                  count: each.cart.lines.length,
+                  amount: naira(sum.totalKobo),
+                  at: formatLagosTime(new Date(each.parkedAt)),
+                })}
+              </Text>
+              <Button
+                title={t('till.resume')}
+                variant="secondary"
+                slim
+                onPress={() => {
+                  if (cart.lines.length > 0) return showMessage(t('till.resumeFirst'));
+                  setCart(each.cart);
+                  void store.unpark(each.id);
+                  setView({ kind: 'sell' });
+                }}
+              />
+            </Card>
+          );
+        })}
+      </Screen>
+    );
+  if (view.kind === 'pay')
+    return (
+      <Pay
+        cart={cart}
+        vatRateBp={vatRateBp}
+        onChange={setCart}
+        onBack={() => setView({ kind: 'sell' })}
+        onFinish={async () => {
+          // POS-08: the number is taken first, so two sales never share one.
+          const code = snapshot.stationCode;
+          const number = code ? await store.takeReceiptNumber(code) : null;
+          if (!number) return showMessage(t('till.noCode'));
+          const sold = cartTotals(cart, vatRateBp);
+          const columns = saleColumns(cart);
+          const change = cartChangeKobo(cart);
+          await save('mart_sales', (when) => ({
+            till_session_id: till.id,
+            receipt_no: number.receiptNo,
+            receipt_seq: number.seq,
+            sale_discount_kobo: (cart.saleDiscountKobo ?? 0n).toString(),
+            total_kobo: sold.totalKobo.toString(),
+            approved_by: cart.approvedBy ?? null,
+            lines: JSON.stringify(columns.lines),
+            payments: JSON.stringify(columns.payments),
+            // Shown until the server's copy comes; it works these out itself.
+            station_id: device.stationId,
+            gross_kobo: sold.grossKobo.toString(),
+            discount_kobo: sold.discountKobo.toString(),
+            vat_kobo: sold.vatKobo.toString(),
+            sold_at: when.toISOString(),
+            created_by: session.userId,
+            device_id: device.deviceId,
+          }));
+          showMessage(
+            change > 0n
+              ? t('till.sold', { receipt: number.receiptNo, change: naira(change) })
+              : t('till.soldNoChange', { receipt: number.receiptNo }),
+          );
+          setCart(EMPTY_CART);
+          setView({ kind: 'sell' });
+        }}
+      />
+    );
+
+  const results = search.trim() ? catalogue.search(search, 20) : [];
+  const keys = pageOf(snapshot.quickKeys, page);
+  const pages = pageCount(snapshot.quickKeys);
+
+  return (
+    <Screen
+      title={t('till.title')}
+      subtitle={session.name}
+      onBack={onBack}
+      footer={
+        <View style={local.footer}>
+          <Line
+            label={t('till.total')}
+            value={`₦${naira(totals.totalKobo)}`}
+            sum
+            hint={
+              (totals.discountKobo > 0n
+                ? `${t('till.discount.shown', { amount: naira(totals.discountKobo) })} · `
+                : '') + `${t('till.vat')} ₦${naira(totals.vatKobo)}`
+            }
+          />
+          <View style={local.row}>
+            <View style={local.grow}>
+              <Button
+                title={t('till.park')}
+                variant="secondary"
+                tall
+                disabled={cart.lines.length === 0}
+                onPress={async () => {
+                  const done = await store.park({
+                    tillId: till.id,
+                    cashierId: session.userId,
+                    cart,
+                    at: at(),
+                  });
+                  if (done === 'full') return showMessage(t('till.parkedFull'));
+                  setCart(EMPTY_CART);
+                  showMessage(t('till.parkedDone'));
+                }}
+              />
+            </View>
+            <View style={local.wide}>
+              <Button
+                title={t('till.charge', { amount: naira(totals.totalKobo) })}
+                disabled={cart.lines.length === 0}
+                onPress={charge}
+              />
+            </View>
+          </View>
+        </View>
+      }
+    >
+      <ScannerCatch onCode={scanned} />
+      <View style={local.row}>
+        <View style={local.grow}>
+          <ScanAwareField
+            label={t('till.search')}
+            labelShown={false}
+            placeholder={t('till.search')}
+            value={search}
+            onChangeText={setSearch}
+            onScan={scanned}
+          />
+        </View>
+        {Camera ? (
+          <Button
+            title={t('till.scan')}
+            variant="secondary"
+            slim
+            onPress={() => setView({ kind: 'camera' })}
+          />
+        ) : null}
+      </View>
+      {search.trim() && results.length === 0 ? (
+        <Text style={ui.note}>{t('till.noResults', { text: search.trim() })}</Text>
+      ) : null}
+      {results.map((item) => (
+        <ItemRow key={item.productId} item={item} snapshot={snapshot} onPick={ring} />
+      ))}
+
+      {!search.trim() && keys.length > 0 ? (
+        <View>
+          <Text style={ui.label}>{t('till.quickKeys')}</Text>
+          <View style={local.grid}>
+            {keys.map((key) => {
+              const item = catalogue.item(key.productId, key.unitId);
+              if (!item) return null;
+              return (
+                <Pressable
+                  key={`${key.page}-${key.position}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.unitId ? `${item.name}, ${item.unitName}` : item.name}
+                  style={local.key}
+                  onPress={() => ring(item)}
+                >
+                  <Text style={local.keyText} numberOfLines={2}>
+                    {item.name}
+                  </Text>
+                  {item.unitId ? <Text style={ui.note}>{item.unitName}</Text> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+          {pages > 1 ? (
+            <Button
+              title={`${t('till.nextPage')} · ${t('till.page', { at: page + 1, count: pages })}`}
+              variant="text"
+              onPress={() => setPage((page + 1) % pages)}
+            />
+          ) : null}
+        </View>
+      ) : null}
+
+      {parkedHere.length > 0 ? (
+        <Button
+          title={t('till.parked', { count: parkedHere.length })}
+          variant="text"
+          onPress={() => setView({ kind: 'parked' })}
+        />
+      ) : null}
+      <Button
+        title={t('till.sales.button')}
+        variant="text"
+        onPress={() => setView({ kind: 'sales' })}
+      />
+
+      {cart.lines.length === 0 ? <Text style={ui.note}>{t('till.empty')}</Text> : null}
+      {cart.lines.map((line, index) => (
+        <CartRow
+          key={line.id}
+          name={line.item.name}
+          unit={line.item.unitName}
+          step={stepOf(line.item)}
+          quantityMilli={line.quantityMilli}
+          priceKobo={line.unitPriceKobo}
+          amountKobo={totals.lines[index]?.netKobo ?? 0n}
+          discountKobo={line.discountKobo ?? 0n}
+          onDiscount={() => setView({ kind: 'discount', lineId: line.id })}
+          open={selected === line.id}
+          onToggle={() => setSelected(selected === line.id ? null : line.id)}
+          onQuantity={(quantity) => {
+            const next = setQuantity(cart, line.id, quantity);
+            if (next === cart && quantity > 0n)
+              return showMessage(
+                t('till.badQuantity', {
+                  name: line.item.name,
+                  step: formatQuantity(stepOf(line.item)),
+                  unit: line.item.unitName,
+                }),
+              );
+            setCart(next);
+          }}
+          onRemove={() => setCart(removeLine(cart, line.id))}
+        />
+      ))}
+      {cart.lines.length > 0 ? (
+        <Button
+          title={
+            cart.saleDiscountKobo
+              ? `${t('till.discount.saleButton')} · −₦${naira(cart.saleDiscountKobo)}`
+              : t('till.discount.saleButton')
+          }
+          variant="text"
+          onPress={() => setView({ kind: 'discount', lineId: null })}
+        />
+      ) : null}
+    </Screen>
+  );
+}
+
+/** POS-02: the quick keys of one page, by position. */
+export function pageOf(keys: readonly QuickKey[], index: number): QuickKey[] {
+  const pages = [...new Set(keys.map((key) => key.page))].sort((a, b) => a - b);
+  const page = pages[index];
+  return keys
+    .filter((key) => key.page === page)
+    .sort((a, b) => a.position - b.position)
+    .slice(0, KEYS_PER_PAGE);
+}
+
+export function pageCount(keys: readonly QuickKey[]): number {
+  return new Set(keys.map((key) => key.page)).size;
+}
+
+/**
+ * POS-02: catches a hardware scanner with no field of the cashier's focused. A hidden field holds the
+ * focus without opening the keyboard; Enter ends a code.
+ */
+function ScannerCatch({ onCode }: { onCode: (code: string) => void }) {
+  const [text, setText] = useState('');
+  return (
+    <TextInput
+      testID="till-scanner"
+      autoFocus
+      showSoftInputOnFocus={false}
+      caretHidden
+      importantForAutofill="no"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={local.hidden}
+      value={text}
+      // onChange, not onChangeText: this field is no one's to type in, and is not a touch target.
+      onChange={(event) => setText(event.nativeEvent.text)}
+      blurOnSubmit={false}
+      onSubmitEditing={() => {
+        const code = scannedCode(text);
+        setText('');
+        if (code) onCode(code);
+      }}
+    />
+  );
+}
+
+/**
+ * POS-02: the search field. Text that came in a scanner's burst is a code: Enter rings it up and clears
+ * the field, rather than leaving it to search with.
+ */
+function ScanAwareField({
+  onScan,
+  onChangeText,
+  value,
+  ...field
+}: {
+  onScan: (code: string) => void;
+  onChangeText: (text: string) => void;
+  value: string;
+} & Omit<Parameters<typeof Field>[0], 'onChangeText' | 'value'>) {
+  const burst = useMemo(() => new BurstDetector(), []);
+  const [scanned, setScanned] = useState(false);
+  return (
+    <Field
+      {...field}
+      value={value}
+      autoCorrect={false}
+      blurOnSubmit={false}
+      onChangeText={(next) => {
+        if (burst.isBurst(value, next)) setScanned(true);
+        else if (!next) setScanned(false);
+        onChangeText(next);
+      }}
+      onSubmitEditing={() => {
+        if (!scanned) return;
+        setScanned(false);
+        const code = scannedCode(value);
+        onChangeText('');
+        if (code) onScan(code);
+      }}
+    />
+  );
+}
+
+function ItemRow({
+  item,
+  snapshot,
+  onPick,
+}: {
+  item: TillItem;
+  snapshot: TillSnapshot;
+  onPick: (item: TillItem) => void;
+}) {
+  const ways = snapshot.catalogue.unitsOf(item.productId);
+  return (
+    <Card>
+      <Text style={ui.body}>{item.name}</Text>
+      <View style={local.wrap}>
+        {ways.map((way) => (
+          <Button
+            key={way.unitId ?? 'base'}
+            title={way.unitName}
+            variant="secondary"
+            slim
+            onPress={() => onPick(way)}
+          />
+        ))}
+      </View>
+    </Card>
+  );
+}
+
+function CartRow({
+  name,
+  unit,
+  step,
+  quantityMilli,
+  priceKobo,
+  amountKobo,
+  discountKobo,
+  onDiscount,
+  open,
+  onToggle,
+  onQuantity,
+  onRemove,
+}: {
+  name: string;
+  unit: string;
+  step: bigint;
+  quantityMilli: bigint;
+  priceKobo: bigint;
+  amountKobo: bigint;
+  discountKobo: bigint;
+  onDiscount: () => void;
+  open: boolean;
+  onToggle: () => void;
+  onQuantity: (quantityMilli: bigint) => void;
+  onRemove: () => void;
+}) {
+  const [typed, setTyped] = useState(formatQuantity(quantityMilli));
+  useEffect(() => setTyped(formatQuantity(quantityMilli)), [quantityMilli]);
+  return (
+    <Card>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${name}, ${formatQuantity(quantityMilli)} ${unit}`}
+        style={local.lineTap}
+        onPress={onToggle}
+      >
+        <Line
+          label={name}
+          value={`₦${naira(amountKobo)}`}
+          hint={
+            t('till.each', {
+              quantity: formatQuantity(quantityMilli),
+              unit,
+              price: naira(priceKobo),
+            }) +
+            (discountKobo > 0n
+              ? ` · ${t('till.discount.shown', { amount: naira(discountKobo) })}`
+              : '')
+          }
+          hintFigures
+        />
+      </Pressable>
+      <View style={local.row}>
+        <Button
+          title="−"
+          label={t('till.less')}
+          variant="secondary"
+          slim
+          onPress={() => onQuantity(quantityMilli - step)}
+        />
+        <Button
+          title="+"
+          label={t('till.more')}
+          variant="secondary"
+          slim
+          onPress={() => onQuantity(quantityMilli + step)}
+        />
+        {open ? (
+          <>
+            <Button
+              title={t('till.discount.button')}
+              label={`${t('till.discount.button')}, ${name}`}
+              variant="secondary"
+              slim
+              onPress={onDiscount}
+            />
+            <Button title={t('till.remove')} variant="destructive" slim onPress={onRemove} />
+          </>
+        ) : null}
+      </View>
+      {open ? (
+        <Field
+          label={t('till.quantity', { unit })}
+          keyboardType="decimal-pad"
+          value={typed}
+          onChangeText={setTyped}
+          onEndEditing={() => {
+            const quantity = parseQuantity(typed);
+            if (quantity !== null && quantity !== quantityMilli) onQuantity(quantity);
+          }}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
+/** POS-05: cash with change, card and transfer, in any mix; done when they add up to the total. */
+function Pay({
+  cart,
+  vatRateBp,
+  onChange,
+  onBack,
+  onFinish,
+}: {
+  cart: Cart;
+  vatRateBp: number;
+  onChange: (cart: Cart) => void;
+  onBack: () => void;
+  onFinish: () => Promise<void>;
+}) {
+  const due = dueKobo(cart, vatRateBp);
+  const [method, setMethod] = useState<TillPaymentMethod>('cash');
+  const [amount, setAmount] = useState(naira(due > 0n ? due : 0n));
+  const [reference, setReference] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setAmount(naira(due > 0n ? due : 0n)), [due]);
+  const settled = cartSettled(cart, vatRateBp);
+  const total = cartTotals(cart, vatRateBp).totalKobo;
+
+  const add = () => {
+    const given = parseNaira(amount);
+    if (given === null) return setError(t('till.pay.badAmount'));
+    const next = addPayment(cart, vatRateBp, {
+      id: newId(),
+      method,
+      givenKobo: given,
+      reference: reference.trim() || null,
+    });
+    if ('error' in next) return setError(t(`till.pay.${next.error}`));
+    setError(null);
+    setReference('');
+    onChange(next);
+  };
+
+  return (
+    <Screen
+      title={t('till.pay.title')}
+      onBack={onBack}
+      backDisabled={busy}
+      footer={
+        settled ? (
+          <Button
+            title={t('till.pay.finish')}
+            busy={busy}
+            onPress={async () => {
+              setBusy(true);
+              try {
+                await onFinish();
+              } catch {
+                setError(t('common.notSaved'));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        ) : (
+          <Button title={t('till.pay.add')} onPress={add} />
+        )
+      }
+    >
+      <Line label={t('till.total')} value={`₦${naira(total)}`} />
+      {cart.payments.map((payment) => (
+        <View key={payment.id} style={local.row}>
+          <View style={local.grow}>
+            <Line
+              label={t(`method.${payment.method}`)}
+              value={`₦${naira(payment.amountKobo)}`}
+              hint={payment.reference ?? undefined}
+            />
+          </View>
+          <Button
+            title={t('till.remove')}
+            variant="text"
+            slim
+            onPress={() => onChange(removePayment(cart, payment.id))}
+          />
+        </View>
+      ))}
+      <Line label={t('till.pay.due')} value={`₦${naira(due > 0n ? due : 0n)}`} sum />
+      {cartChangeKobo(cart) > 0n ? (
+        <Notice tone="ok">
+          <Text style={local.change}>
+            {t('till.pay.change')} ₦{naira(cartChangeKobo(cart))}
+          </Text>
+        </Notice>
+      ) : null}
+      {!settled ? (
+        <>
+          <Choices
+            label={t('till.pay.method')}
+            across={3}
+            value={method}
+            onChange={setMethod}
+            options={(['cash', 'card', 'transfer'] as const).map((value) => ({
+              value,
+              title: t(`method.${value}`),
+            }))}
+          />
+          <AmountField
+            label={method === 'cash' ? t('till.pay.given') : t('till.pay.amount')}
+            value={amount}
+            onChangeText={(next) => {
+              setAmount(next);
+              setError(null);
+            }}
+          />
+          {method !== 'cash' ? (
+            <Field label={t('till.pay.reference')} value={reference} onChangeText={setReference} />
+          ) : null}
+        </>
+      ) : null}
+      <ErrorText>{error}</ErrorText>
+    </Screen>
+  );
+}
+
+/** POS-04: picks the item an unknown code belongs to, and may link the code to it. */
+function UnknownBarcode({
+  code,
+  snapshot,
+  onPick,
+  onBack,
+}: {
+  code: string;
+  snapshot: TillSnapshot;
+  onPick: (item: TillItem, link: boolean) => void;
+  onBack: () => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [link, setLink] = useState(true);
+  const results = search.trim() ? snapshot.catalogue.search(search, 20) : [];
+  return (
+    <Screen
+      title={t('till.unknown.title')}
+      subtitle={t('till.unknown.subtitle', { code })}
+      onBack={onBack}
+    >
+      <Field label={t('till.search')} value={search} onChangeText={setSearch} autoFocus />
+      <Choices
+        label={t('till.unknown.link', { code })}
+        heading
+        value={link ? ['link'] : []}
+        onChange={() => setLink(!link)}
+        options={[{ value: 'link', title: t('till.unknown.link', { code }) }]}
+        across={1}
+      />
+      {results.map((item) => (
+        <ItemRow
+          key={item.productId}
+          item={item}
+          snapshot={snapshot}
+          onPick={(way) => onPick(way, link)}
+        />
+      ))}
+    </Screen>
+  );
+}
+
+const local = StyleSheet.create({
+  footer: { gap: 8 },
+  row: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  grow: { flex: 1 },
+  wide: { flex: 2 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  key: {
+    width: '31%',
+    minHeight: 64,
+    padding: 8,
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: colors.ink,
+    backgroundColor: colors.white,
+    justifyContent: 'center',
+  },
+  keyText: { fontSize: 15, color: colors.ink, fontWeight: '600' },
+  change: { fontSize: 22, color: colors.ink, fontWeight: '700' },
+  hidden: { position: 'absolute', width: 1, height: 1, opacity: 0 },
+  lineTap: { minHeight: 48, justifyContent: 'center' },
+});

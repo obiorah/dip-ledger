@@ -62,6 +62,8 @@ import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-n
 import { createUploads, laterOf, type QueuedBatch, type UploadStore } from './uploads';
 import { insertStatement, newMetadata, settleHeld, type AttentionItem } from './outbox';
 import { MART_TABLES } from './mart-tables';
+import { rememberTillDevice, sqliteTillStore } from '../till/till-store';
+import { TILL_LOCAL_TABLES } from '../till/till-tables';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
 // mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is
@@ -468,6 +470,7 @@ export const schema = new Schema({
   device_clock,
   signed_out_upload,
   ...MART_TABLES,
+  ...TILL_LOCAL_TABLES,
 });
 
 const CLOCK_ROW = 'clock';
@@ -595,6 +598,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
           token.serverTime,
         ]);
       });
+      // POS-08: the device's receipt numbering and the VAT rates.
+      await rememberTillDevice(db, token.mart);
       // Never delays or fails the sync; the next token asks again.
       void refreshHeld(db, api, session.token).catch(() => undefined);
       return { endpoint: token.endpoint, token: token.token };
@@ -812,6 +817,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   };
 
   return {
+    till: sqliteTillStore(db),
     async connect(_device: RegisteredDevice, next: StaffSession) {
       session = next;
       // DEV-06: signed-out uploads end; one under way finishes before this person's upload starts.

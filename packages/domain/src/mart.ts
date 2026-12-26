@@ -74,6 +74,19 @@ export function baseQuantityMilli(quantityMilli: bigint, factorMilli: bigint): b
 }
 
 /**
+ * BR-MWH-02: the price of one pack: its own price when it has one, otherwise the base price × the
+ * factor (half-up). Null when neither is set.
+ */
+export function packPriceKobo(
+  packPrice: bigint | null,
+  basePrice: bigint | null,
+  factorMilli: bigint,
+): bigint | null {
+  if (packPrice !== null) return packPrice;
+  return basePrice === null ? null : lineAmountKobo(factorMilli, basePrice);
+}
+
+/**
  * Base units sold loose by measure (POS-03, BR-MRT-03): open-drum lubricant in litres, to 0.1.
  * TODO(PRD-GAP): the PRD names no flag for an open drum; an item whose base unit is a litre or a kg is
  * sold to 0.1 of it, every other unit in whole ones.
@@ -197,6 +210,24 @@ export function discountNeedsManager(
 ): boolean {
   if (discountKobo <= 0n) return false;
   return discountKobo * WHOLE_BP > amountKobo * BigInt(limitBp);
+}
+
+/**
+ * POS-06: whether a sale's discounts need a manager's PIN: a line's own discount against that line's
+ * amount, and the sale discount against what is left after the line discounts, each by the cashier's
+ * limit. Promotions are not discounts the cashier gives, so they never count here.
+ */
+export function saleDiscountNeedsManager(
+  inputs: readonly TillLineInput[],
+  saleDiscountKobo: bigint,
+  limitBp: number,
+): boolean {
+  const gross = inputs.map((line) => lineAmountKobo(line.quantityMilli, line.unitPriceKobo));
+  const lineOver = inputs.some((line, index) =>
+    discountNeedsManager(line.lineDiscountKobo, gross[index]!, limitBp),
+  );
+  const afterLines = sum(gross) - sum(inputs.map((line) => line.lineDiscountKobo));
+  return lineOver || discountNeedsManager(saleDiscountKobo, afterLines, limitBp);
 }
 
 /** POS-06: a percentage discount of an amount, in kobo, rounded half-up. */

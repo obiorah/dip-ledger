@@ -1242,7 +1242,7 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
     });
     await press('Shifts');
     await press(/, (Waiting for|Sent back)/);
-    expect(screen.getByText('Pump tests, not sold: 20 litres')).toBeTruthy();
+    expect(screen.getByText('Pump tests, not sold: 20.0 L')).toBeTruthy();
     expect(screen.getByText(/entered more than 30 minutes late/)).toBeTruthy();
   });
 });
@@ -1841,7 +1841,7 @@ describe('SHF-15 older days of Shift reports on the device (ADR 0011)', () => {
 
     await press(/^Ade Kola, Pump attendant, Closed, /);
     expect(screen.getByRole('header', { name: 'Shift report' })).toBeTruthy();
-    for (const text of ['2000.00', '2085.51', '₦61,234.50', '₦61,000.00'])
+    for (const text of ['2,000.0 to 2,085.51', '₦61,234.50', '₦61,000.00'])
       expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByText(/Counted twice/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Enter a terminal total' })).toBeNull();
@@ -1942,14 +1942,34 @@ describe('SHF-15 the shift report on the device', () => {
 
   it('SHF-15 shows meters, tests, litres, price, value, payments, cash, card and approvals', async () => {
     await open();
-    for (const text of ['1000.00', '1120.00', '20 litres', '100 litres', '₦950.00'])
+    for (const text of ['1,000.0 to 1,120.0', '20.0 L', '100.0 L', 'at ₦950.00'])
       expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByText('Pump tests, not sold')).toBeTruthy();
+    for (const heading of ['Meters', 'Money', 'Counts and approvals'])
+      expect(screen.getByRole('header', { name: heading })).toBeTruthy();
     expect(screen.getByText('₦75,000.00')).toBeTruthy();
     expect(screen.getByText('₦74,500.00')).toBeTruthy();
     expect(screen.getByText('No card difference.')).toBeTruthy();
     expect(screen.getByText(/Within the limit, no approval needed\./)).toBeTruthy();
     // BR-SHF-13
     expect(screen.getByText('Attendant shortage, uncharged.')).toBeTruthy();
+  });
+
+  it('SHF-15 NFR-16 the report shows its difference once, with its mark, and the PDF writes litres, meters and times as the screen does', async () => {
+    const { sharePdf } = await open();
+    expect(screen.getAllByLabelText('Short by ₦500.00.')).toHaveLength(1);
+    await press('Share as PDF');
+    const [html] = sharePdf.mock.calls[0]!;
+    for (const text of [
+      '1,000.0 to 1,120.0',
+      '100.0 L',
+      'at ₦950.00',
+      'Pump tests, not sold',
+      '20.0 L',
+    ])
+      expect(html).toContain(text);
+    expect(html).toMatch(/Count 1, 19 Dec, \d{1,2}:\d\d (am|pm): /);
+    expect(html).not.toMatch(/\d\d:\d\d(?! [ap]m)/);
   });
 
   it('SHF-15 shares the report as a PDF in which names cannot become markup', async () => {
@@ -2438,6 +2458,33 @@ describe('NFR-16 Shifts and the shift screen', () => {
     expect(screen.getByRole('button', { name: /^Ade Kola, Sent back, / })).toBeTruthy();
   });
 
+  it('SHF-15 NFR-16 the shift screen shows the difference only at the top, and the terminal form opens from Enter a terminal total', async () => {
+    await signedIn(MANAGER, {
+      shifts: [waitingShift()],
+      reports: [report({ status: 'pending_approval' })],
+    });
+    await press('Shifts');
+    await press(/^Musa Bello, Waiting for you, /);
+    expect(screen.getAllByLabelText('Short by ₦5,000.00.')).toHaveLength(1);
+    for (const heading of ['Meters', 'Money', 'Counts and approvals'])
+      expect(screen.getByRole('header', { name: heading })).toBeTruthy();
+    expect(screen.getByText('Expected cash')).toBeTruthy();
+    expect(screen.getByText('Declared cash')).toBeTruthy();
+    expect(screen.queryByLabelText(t('card.terminal'))).toBeNull();
+    await press('Enter a terminal total');
+    expect(screen.getByLabelText(t('card.terminal'))).toBeTruthy();
+  });
+
+  it('NFR-16 a shift open since an earlier trading day shows the date it opened', async () => {
+    await signedIn(MANAGER, {
+      shifts: [shift({ openedAt: new Date('2026-12-16T21:37:00.000Z') })],
+    });
+    await press('Shifts');
+    expect(screen.getAllByText(/16 Dec, 10:37 pm to now/).length).toBeGreaterThan(0);
+    await press(/^Musa Bello, Open, /);
+    expect(screen.getByText(/16 Dec, 10:37 pm to now/)).toBeTruthy();
+  });
+
   it('SHF-15 a waiting shift shows its report figures and Share as PDF on the shift screen', async () => {
     const { sharePdf } = await signedIn(MANAGER, {
       shifts: [waitingShift()],
@@ -2446,7 +2493,7 @@ describe('NFR-16 Shifts and the shift screen', () => {
     await press('Shifts');
     await press(/^Musa Bello, Waiting for you, /);
     expect(screen.getByText('The cash difference is waiting for approval.')).toBeTruthy();
-    expect(screen.getAllByText('Opening meter').length).toBeGreaterThan(0);
+    expect(screen.getByRole('header', { name: 'Meters' })).toBeTruthy();
     await press('Share as PDF');
     expect(sharePdf).toHaveBeenCalledTimes(1);
   });

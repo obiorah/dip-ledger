@@ -19,6 +19,8 @@ const draw = (name: Icon) => (color: string) => (
 export function barItems({
   synced,
   sells,
+  tills = false,
+  onTill,
   mayShifts,
   mayReports,
   deciding,
@@ -29,6 +31,9 @@ export function barItems({
   synced: boolean;
   /** SHF-02: this person has an open shift that records every sale. */
   sells: boolean;
+  /** POS-01: `mart.sale.record`, a cashier's (or manager's) Till. */
+  tills?: boolean;
+  onTill?: () => void;
   /** `shift.open` */
   mayShifts: boolean;
   /** SHF-15: sees every shift's report. */
@@ -49,6 +54,13 @@ export function barItems({
       title: t('home.sell'),
       icon: draw('gas-station-outline'),
       onPress: () => go('sell'),
+    });
+  if (tills)
+    items.push({
+      key: 'till',
+      title: t('till.bar'),
+      icon: draw('cash-register'),
+      onPress: () => onTill?.(),
     });
   if (mayShifts)
     items.push({

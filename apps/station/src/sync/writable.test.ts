@@ -1,6 +1,10 @@
 import {
+  barcodeLinkUpload,
   fuelSaleUpload,
   fuelSaleVoidUpload,
+  martSaleUpload,
+  martSaleVoidUpload,
+  martReturnUpload,
   notificationReadUpload,
   priceReadingUpload,
   pumpTestUpload,
@@ -9,6 +13,7 @@ import {
   shiftOpening,
   shiftRecountUpload,
   terminalTotalUpload,
+  tillOpening,
 } from '@dip-ledger/contracts';
 import { memoryLocalSync } from './local-sync';
 import { checkWritable, SHOWN_UNTIL_SYNCED, WRITABLE } from './writable';
@@ -49,6 +54,11 @@ const SERVER_TAKES: Record<string, string[]> = {
   shift_decisions: keysOf(shiftDecisionUpload),
   terminal_totals: keysOf(terminalTotalUpload),
   notification_reads: keysOf(notificationReadUpload),
+  till_sessions: keysOf(tillOpening),
+  mart_sales: keysOf(martSaleUpload),
+  barcode_links: keysOf(barcodeLinkUpload),
+  mart_sale_voids: keysOf(martSaleVoidUpload),
+  mart_returns: keysOf(martReturnUpload),
 };
 const sorted = (list: Iterable<string>) => [...new Set(list)].sort();
 

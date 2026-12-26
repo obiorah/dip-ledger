@@ -41,6 +41,7 @@ import { ShiftScreen, shiftChip } from './screens/ShiftScreen';
 import { NotificationsScreen, targetOf, type InboxTarget } from './screens/NotificationsScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
+import { visibleAttention } from './sync/attention-filter';
 import { PumpsScreen } from './screens/PumpsScreen';
 import { LockScreen } from './screens/LockScreen';
 import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
@@ -71,6 +72,8 @@ import {
 import { barItems, type BarKey } from './bar';
 import { needsYou, type NeedItem } from './sync/needs-you';
 import { todaySoFar } from './sync/today';
+import { BarcodeScanner } from './till/BarcodeScanner';
+import { TillApp } from './till/TillApp';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -191,7 +194,8 @@ type Phase =
   | { kind: 'settings'; device: RegisteredDevice; session: StaffSession }
   /** PLT-07: an attendant closed their shift; it uploads, then they are signed out. */
   | { kind: 'ending'; device: RegisteredDevice; session: StaffSession }
-  | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
+  | { kind: 'locked'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'till'; device: RegisteredDevice; session: StaffSession };
 
 const OPEN_KINDS = [
   'home',
@@ -210,6 +214,7 @@ const OPEN_KINDS = [
   'report-sales',
   'notifications',
   'settings',
+  'till',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
 const FORMS: readonly string[] = [
@@ -219,6 +224,7 @@ const FORMS: readonly string[] = [
   'shift',
   'price-readings',
   'pump-tests',
+  'till',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
 
@@ -870,7 +876,10 @@ export function StationApp({
                     manages: may(phase.session, MANAGES_SHIFTS),
                     isOwner: may(phase.session, 'shift.variance.approve.tier2'),
                     shifts: data.shifts,
-                    attention: data.attention.length,
+                    attention: visibleAttention(data.attention, {
+                      userId: phase.session.userId,
+                      seesAll: may(phase.session, 'sync.attention.view'),
+                    }).length,
                     inbox: inboxOf(phase.session),
                     reports: data.reports,
                     terminals: data.terminals,
@@ -926,7 +935,10 @@ export function StationApp({
       case 'attention':
         return (
           <NeedsAttentionScreen
-            items={sync?.attention ?? []}
+            items={visibleAttention(sync?.attention ?? [], {
+              userId: phase.session.userId,
+              seesAll: may(phase.session, 'sync.attention.view'),
+            })}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
@@ -959,6 +971,7 @@ export function StationApp({
                 : []
             }
             nozzles={data.nozzles}
+            today={{ tradingDay: today, dayStart: data.tradingDayStart }}
             wholeStation={wholeStation}
             stepOf={(shift) =>
               varianceStep(
@@ -1008,6 +1021,26 @@ export function StationApp({
               );
             }}
             onBack={() => setPhase({ ...phase, kind: 'shifts' })}
+          />
+        );
+      case 'till':
+        return (
+          <TillApp
+            store={local?.till}
+            save={(table, values) => save(table, values, phase.session)}
+            device={phase.device}
+            session={phase.session}
+            clockOffsetMs={data.clockOffsetMs}
+            now={now}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+            Camera={BarcodeScanner}
+            checkManager={async (staffNumber, pin) => {
+              const manager = await staff.check(phase.device.credential, staffNumber, pin);
+              if (manager.mustChangePin) throw new Error(t('approve.mustChangePin'));
+              if (!may(manager, 'mart.discount.override'))
+                throw new Error(t('till.manager.notManager'));
+              return manager.userId;
+            }}
           />
         );
       case 'sell':
@@ -1118,6 +1151,7 @@ export function StationApp({
             key={shiftId}
             shift={shift}
             nozzles={data.nozzles}
+            today={{ tradingDay: tradingToday(), dayStart: data.tradingDayStart }}
             step={varianceStep(shift, session.userId, may(session, 'shift.variance.approve.tier2'))}
             report={report}
             card={card}
@@ -1426,6 +1460,8 @@ export function StationApp({
     const items = barItems({
       synced: Boolean(local),
       sells: sellingShifts(data.shifts, session.userId).length > 0,
+      tills: may(session, 'mart.sale.record'),
+      onTill: () => setPhase({ kind: 'till', device, session }),
       mayShifts: may(session, 'shift.open'),
       mayReports: manages,
       deciding: manages
