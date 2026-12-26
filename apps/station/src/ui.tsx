@@ -918,7 +918,7 @@ export function BottomBar({
 export const NAV_BAR_ROOM = 64;
 
 /** Room for Android's status bar at the top of a screen, which the app is drawn under. */
-const STATUS_BAR_ROOM = (StatusBar.currentHeight ?? 24) + 8;
+const STATUS_BAR_ROOM = (StatusBar.currentHeight || 24) + 8;
 
 export const styles = StyleSheet.create({
   screen: {
@@ -934,7 +934,7 @@ export const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: StatusBar.currentHeight ?? 24,
+    height: StatusBar.currentHeight || 24,
     backgroundColor: colors.white,
   },
   scrollContent: {
@@ -1016,6 +1016,18 @@ export const styles = StyleSheet.create({
     gap: 12,
   },
   cardNeeds: { backgroundColor: colors.amberTint, borderColor: colors.amber },
+  /** The first line of a card in a list, such as a pump or an alert. */
+  cardTitle: { ...body(600), fontSize: 17, color: colors.ink, flexShrink: 1 },
+  /** A card's title with something at its right, such as an alert's time. */
+  /** The words at the foot of a card that opens something, with a chevron. */
+  cardLink: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  cardLinkText: { ...body(600), fontSize: 16, color: colors.ink, textDecorationLine: 'underline' },
+  cardHead: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
   iconButton: {
     width: touchTarget.stationMinDp,
     height: touchTarget.stationMinDp,

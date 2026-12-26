@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { t } from '../i18n';
 import type { PumpState } from '../sync/local-sync';
-import { Button, colors, ErrorText, Field, Screen, styles } from '../ui';
+import { Button, Card, colors, ErrorText, Field, Screen, styles } from '../ui';
 
 /**
  * SET-06, SET-S4: a station manager takes a pump out of service with a reason, or puts it back. Saved
@@ -50,16 +50,18 @@ export function PumpsScreen({
     >
       <ErrorText>{error}</ErrorText>
       {pumps.map((pump) => (
-        <View key={pump.id} style={{ gap: 6 }}>
-          <Text style={styles.label}>
-            {pump.name}
-            {pump.nozzles.length > 0 ? ` · ${pump.nozzles.join(', ')}` : ''}
-          </Text>
-          <Text style={[styles.note, pump.outOfService && { color: colors.over }]}>
-            {pump.outOfService
-              ? t('pumps.out', { reason: pump.reason ?? t('pumps.noReason') })
-              : t('pumps.working')}
-          </Text>
+        <Card key={pump.id}>
+          <View style={{ gap: 4 }}>
+            <Text style={styles.cardTitle}>
+              {pump.name}
+              {pump.nozzles.length > 0 ? ` · ${pump.nozzles.join(', ')}` : ''}
+            </Text>
+            <Text style={[styles.note, pump.outOfService && { color: colors.over }]}>
+              {pump.outOfService
+                ? t('pumps.out', { reason: pump.reason ?? t('pumps.noReason') })
+                : t('pumps.working')}
+            </Text>
+          </View>
           {!mayChange ? null : pump.outOfService ? (
             <Button
               title={t('pumps.backInService', { pump: pump.name })}
@@ -100,7 +102,7 @@ export function PumpsScreen({
               }}
             />
           )}
-        </View>
+        </Card>
       ))}
     </Screen>
   );

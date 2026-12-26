@@ -49,7 +49,14 @@ export function ChangePinScreen({
   };
 
   return (
-    <Screen scroll title={t('pin.chooseNew')} subtitle={t('pin.wasReset', { name: session.name })}>
+    <Screen
+      scroll
+      title={t('pin.chooseNew')}
+      subtitle={t('pin.wasReset', { name: session.name })}
+      footer={
+        <Button title={t('pin.save')} busy={busy} disabled={!ready} onPress={() => void submit()} />
+      }
+    >
       <PinEntry
         slots={[
           { label: t('pin.temporary'), value: currentPin, onChange: setCurrentPin },
@@ -59,7 +66,6 @@ export function ChangePinScreen({
       />
       {mismatch ? <Text style={styles.error}>{t('pin.newMismatch')}</Text> : null}
       <ErrorText>{error}</ErrorText>
-      <Button title={t('pin.save')} busy={busy} disabled={!ready} onPress={() => void submit()} />
       <BackButton title={t('common.cancel')} onPress={onCancel} disabled={busy} />
     </Screen>
   );

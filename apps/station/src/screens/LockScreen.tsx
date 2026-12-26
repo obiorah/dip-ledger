@@ -49,15 +49,18 @@ export function LockScreen({
       header={<BrandLockup />}
       title={t('lock.title')}
       subtitle={t('lock.who', { name: session.name, number: session.staffNumber })}
+      footer={
+        // 07-lock: Unlock is the fixed footer; a PIN has 4 to 6 digits, so nothing is sent by itself.
+        <Button
+          title={t('lock.unlock')}
+          busy={busy}
+          disabled={!isValidPin(pin)}
+          onPress={() => void unlock()}
+        />
+      }
     >
       <PinEntry slots={[{ label: t('pin.pin'), value: pin, onChange: setPin }]} />
       <ErrorText>{error}</ErrorText>
-      <Button
-        title={t('lock.unlock')}
-        busy={busy}
-        disabled={!isValidPin(pin)}
-        onPress={() => void unlock()}
-      />
       <Button
         title={t('home.switchUser')}
         variant="secondary"

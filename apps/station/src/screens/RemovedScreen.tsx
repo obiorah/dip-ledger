@@ -11,10 +11,14 @@ export function RemovedScreen({
   onRegisterAgain: () => void;
 }) {
   return (
-    <Screen title={t('removed.title')} subtitle={tenantName}>
+    <Screen
+      scroll
+      title={t('removed.title')}
+      subtitle={tenantName}
+      footer={<Button title={t('removed.registerAgain')} onPress={onRegisterAgain} />}
+    >
       <Text style={styles.note}>{t('removed.what', { tenant: tenantName })}</Text>
       <Text style={styles.note}>{t('removed.again')}</Text>
-      <Button title={t('removed.registerAgain')} onPress={onRegisterAgain} />
     </Screen>
   );
 }

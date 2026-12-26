@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { formatNaira, isLateReading, meterReadingToMl } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { PriceChangeState, ShiftState } from '../sync/shifts';
-import { Button, ErrorText, Field, Screen, styles } from '../ui';
+import { Button, Card, ErrorText, Field, Screen, styles } from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
 
 const METER = /^\d{1,12}(\.\d{1,2})?$/;
@@ -104,6 +104,16 @@ export function PriceReadingsScreen({
       scroll
       title={t('readings.title')}
       subtitle={t(changes.length > 0 ? 'readings.intro' : 'readings.none')}
+      footer={
+        changes.length > 0 ? (
+          <Button
+            title={t('readings.save')}
+            busy={busy}
+            disabled={!ready}
+            onPress={() => void save()}
+          />
+        ) : undefined
+      }
     >
       {changes.map((change) => {
         const meter = meterOf(change);
@@ -114,8 +124,8 @@ export function PriceReadingsScreen({
           readAt: change.reading && !changed.includes(change) ? change.reading.readAt : readAt(),
         });
         return (
-          <View key={keyOf(change)} style={{ gap: 8 }}>
-            <Text style={styles.note}>
+          <Card key={keyOf(change)}>
+            <Text style={styles.cardTitle}>
               {t('readings.change', {
                 product: change.nozzle.productName,
                 price: formatNaira(change.priceKobo),
@@ -138,18 +148,10 @@ export function PriceReadingsScreen({
             ) : late ? (
               <Text style={styles.note}>{t('readings.late')}</Text>
             ) : null}
-          </View>
+          </Card>
         );
       })}
       <ErrorText>{error}</ErrorText>
-      {changes.length > 0 ? (
-        <Button
-          title={t('readings.save')}
-          busy={busy}
-          disabled={!ready}
-          onPress={() => void save()}
-        />
-      ) : null}
     </Screen>
   );
 }

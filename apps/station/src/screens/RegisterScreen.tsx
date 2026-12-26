@@ -63,7 +63,7 @@ export function RegisterScreen({
   }
 
   return (
-    <Screen title={t('register.title')} subtitle={t('register.how')}>
+    <Screen scroll title={t('register.title')} subtitle={t('register.how')}>
       <Button title={t('scan.title')} onPress={() => setScanning(true)} disabled={busy} />
       <Text style={styles.note}>{t('register.orType')}</Text>
       <Field

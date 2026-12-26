@@ -49,6 +49,14 @@ export function JoinScreen({
       scroll
       title={t('join.title')}
       subtitle={`${device.stationName} · ${device.tenantName}`}
+      footer={
+        <Button
+          title={t('join.join')}
+          busy={busy}
+          disabled={!ready}
+          onPress={() => void submit()}
+        />
+      }
     >
       <Field
         label={t('join.code')}
@@ -66,7 +74,6 @@ export function JoinScreen({
       />
       {mismatch ? <Text style={styles.error}>{t('pin.mismatch')}</Text> : null}
       <ErrorText>{error}</ErrorText>
-      <Button title={t('join.join')} busy={busy} disabled={!ready} onPress={() => void submit()} />
       <Button title={t('join.back')} variant="secondary" onPress={onCancel} disabled={busy} />
     </Screen>
   );
