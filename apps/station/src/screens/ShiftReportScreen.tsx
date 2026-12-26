@@ -19,7 +19,8 @@ export function ShiftReportScreen({
 }: {
   report: ReportState;
   card: CardReport;
-  onEnter: (label: string, totalKobo: bigint) => Promise<unknown>;
+  /** Missing for an older day read from the server (ADR 0011): it is for reading. */
+  onEnter?: (label: string, totalKobo: bigint) => Promise<unknown>;
   /** Makes a PDF and opens Android's share sheet. */
   onShare?: () => Promise<void>;
   onBack: () => void;
@@ -91,7 +92,7 @@ export function ReportBody({
           {countText(report, index)}
         </Text>
       ))}
-      {card && onEnter ? <CardTerminals card={card} onEnter={onEnter} /> : null}
+      {card ? <CardTerminals card={card} onEnter={onEnter} /> : null}
       <ErrorText>{error}</ErrorText>
       {onShare ? (
         <Button

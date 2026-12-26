@@ -712,7 +712,8 @@ export function Switch<T extends string>({
   style,
 }: {
   label: string;
-  options: readonly { value: T; title: string }[];
+  /** `icon` draws a mark before the words, in the words' colour, such as Pick a day's calendar. */
+  options: readonly { value: T; title: string; icon?: (color: string) => ReactNode }[];
   value: T;
   onChange: (value: T) => void;
   style?: StyleProp<ViewStyle>;
@@ -730,7 +731,14 @@ export function Switch<T extends string>({
             onPress={() => onChange(option.value)}
             style={[styles.switchPart, on && styles.switchPartOn]}
           >
-            <Text style={[styles.switchText, on && styles.switchTextOn]}>{option.title}</Text>
+            {option.icon ? (
+              <View style={styles.switchWithIcon}>
+                {option.icon(colors.ink)}
+                <Text style={[styles.switchText, on && styles.switchTextOn]}>{option.title}</Text>
+              </View>
+            ) : (
+              <Text style={[styles.switchText, on && styles.switchTextOn]}>{option.title}</Text>
+            )}
           </Pressable>
         );
       })}
@@ -1192,6 +1200,7 @@ export const styles = StyleSheet.create({
   switchPartOn: { backgroundColor: colors.white },
   switchText: { ...body(500), fontSize: 15, color: colors.ink, textAlign: 'center' },
   switchTextOn: { ...body(600) },
+  switchWithIcon: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   steps: { flexDirection: 'row', gap: 6 },
   step: { flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.line },
   stepOn: { backgroundColor: colors.ink },

@@ -12,6 +12,7 @@ import {
   shiftOpening,
   shiftRecountUpload,
   terminalTotalUpload,
+  type ShiftDay,
 } from '@dip-ledger/contracts';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { ApiError, NetworkError, type StaffSession, type StationApi } from './api';
@@ -217,7 +218,14 @@ async function signedIn(as: StaffSession, data: Partial<SyncSnapshot> = {}) {
     return known.session;
   });
   const signOut = jest.fn(async () => undefined);
-  const api = { signIn, signOut } as unknown as StationApi;
+  // ADR 0011: an older day of Shift reports, read live; none of its shifts closed unless a test says so.
+  const shiftDay = jest.fn<Promise<ShiftDay>, [token: string, stationId: string, day: string]>(
+    async () => {
+      if (!network.up) throw new NetworkError();
+      return { ...wireDay(), shifts: [], card: { ...wireDay().card, terminals: [] } };
+    },
+  );
+  const api = { signIn, signOut, shiftDay } as unknown as StationApi;
   const local = memoryLocalSync({ ...STATION_DATA, ...data });
   const clock = { now: NOW };
   const sharePdf = jest.fn<Promise<void>, [html: string, title: string]>(async () => undefined);
@@ -238,7 +246,7 @@ async function signedIn(as: StaffSession, data: Partial<SyncSnapshot> = {}) {
   await enterPin('PIN', PINS[as.staffNumber]!.pin);
   await press('Sign in');
   await screen.findByText(`Hello, ${firstName(as.name)}`);
-  return { clock, local, network, sharePdf, signIn, signOut };
+  return { clock, local, network, sharePdf, shiftDay, signIn, signOut };
 }
 
 const isDisabled = (role: 'button' | 'checkbox', name: string) =>
@@ -1604,6 +1612,8 @@ describe('SHF-13 card terminals on the device', () => {
     const { local } = await signedIn(MANAGER, { reports: [report()] });
     await press('Shift reports');
     expect(screen.getByText('No terminal total entered.')).toBeTruthy();
+    // Station redesign: the form opens from the station card's button.
+    await press('Enter a terminal total');
     expect(isDisabled('button', 'Save terminal total')).toBe(true);
     await type('Terminal, such as POS 1', ' POS 1 ');
     await type('End-of-day total (₦)', '20,000.505');
@@ -1627,7 +1637,8 @@ describe('SHF-13 card terminals on the device', () => {
     await press('Shift reports');
     expect(screen.getByText('No shift of this day has closed.')).toBeTruthy();
     await choose('Yesterday');
-    await press('Report: Pump 1 A');
+    await press(/^Musa Bello, Pump attendant, Closed/);
+    await press('Enter a terminal total');
     await type('Terminal, such as POS 1', 'POS 2');
     await type('End-of-day total (₦)', '0');
     await press('Save terminal total');
@@ -1681,6 +1692,218 @@ describe('SHF-13 card terminals on the device', () => {
   });
 });
 
+/** ADR 0011: GET /shifts/reports for an older day, as the server sends it (strings for big numbers). */
+const wireDay = (): ShiftDay => {
+  const card = {
+    terminals: [{ label: 'POS 1', totalKobo: '1990000' }],
+    cardSalesKobo: '2000000',
+    differenceKobo: '-10000',
+    alert: false,
+    basis: 'shift' as const,
+  };
+  return {
+    openShifts: 0,
+    card: { ...card, basis: 'day' },
+    mayEnter: true,
+    mayReopen: false,
+    mayCorrect: false,
+    shifts: [
+      {
+        shiftId: uuid(41),
+        attendantName: 'Ade Kola',
+        attendantRole: 'pump_attendant',
+        mode: 'per_transaction',
+        status: 'closed',
+        version: 1,
+        latePriceReading: false,
+        openedAt: '2026-12-14T05:00:00.000Z',
+        closedAt: '2026-12-14T13:00:00.000Z',
+        nozzles: [
+          {
+            nozzleId: A.id,
+            label: A.label,
+            productName: A.productName,
+            unit: 'litre',
+            openingMeter: '2000.00',
+            closingMeter: '2085.51',
+            testedMilli: '0',
+            soldMilli: '85510',
+            valueKobo: '8123450',
+            prices: [
+              { priceKobo: '95000', soldMilli: '85510', valueKobo: '8123450', estimated: false },
+            ],
+          },
+        ],
+        declarations: [
+          {
+            id: uuid(42),
+            expectedSalesKobo: '8123450',
+            cardKobo: '2000000',
+            transferKobo: '0',
+            expectedCashKobo: '6123450',
+            declaredCashKobo: '6100000',
+            varianceKobo: '-23450',
+            declaredAt: '2026-12-14T13:00:00.000Z',
+            declaredByName: 'Ade Kola',
+            decision: {
+              decision: 'approve',
+              comment: 'Counted twice',
+              decidedAt: '2026-12-14T13:30:00.000Z',
+              decidedByName: 'Tunde Bakare',
+            },
+          },
+        ],
+        reopened: null,
+        card,
+        priceCorrected: [],
+        earlier: [],
+      },
+    ],
+  };
+};
+
+describe('SHF-15 older days of Shift reports on the device (ADR 0011)', () => {
+  const pick = async (day: string) => {
+    await choose('Pick a day');
+    await press(day);
+  };
+
+  it('SHF-15 Pick a day opens a calendar: Monday first, no day after today, today outlined, Back closes it', async () => {
+    await signedIn(MANAGER);
+    await press('Shift reports');
+    expect(screen.getByRole('header', { name: 'Saturday 19 December' })).toBeTruthy();
+    await choose('Pick a day');
+    expect(screen.getByRole('header', { name: 'December 2026' })).toBeTruthy();
+    expect(
+      screen.getAllByText(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/).map((each) => each.props.children),
+    ).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+    expect(isDisabled('button', 'Sunday 20 December')).toBe(true);
+    expect(isDisabled('button', 'Saturday 19 December')).toBe(false);
+    expect(
+      StyleSheet.flatten(screen.getByRole('button', { name: 'Saturday 19 December' }).props.style),
+    ).toMatchObject({ borderWidth: 2 });
+    // No month after this one.
+    expect(screen.queryByRole('button', { name: t('reports.monthAfter') })).toBeNull();
+    await press(t('reports.monthBefore'));
+    expect(screen.getByRole('header', { name: 'November 2026' })).toBeTruthy();
+    await press(t('reports.monthAfter'));
+    // The phone's Back key closes the calendar and stays on the day.
+    await act(async () => {
+      screen.getByTestId('day-picker').props.onRequestClose();
+    });
+    expect(screen.queryByRole('header', { name: 'December 2026' })).toBeNull();
+    expect(screen.getByRole('header', { name: 'Saturday 19 December' })).toBeTruthy();
+  });
+
+  it('SHF-15 BR-SHF-09 an older day is read from the server with the person’s own sign-in, for reading, its figures as the server sent them', async () => {
+    const { shiftDay, sharePdf } = await signedIn(MANAGER);
+    shiftDay.mockResolvedValueOnce(wireDay());
+    await press('Shift reports');
+    await pick('Monday 14 December');
+    await screen.findByText('Ade Kola, Pump attendant');
+    expect(shiftDay).toHaveBeenCalledWith(MANAGER.token, STATION, '2026-12-14');
+    expect(screen.getByRole('radio', { name: '14 Dec' }).props.accessibilityState.checked).toBe(
+      true,
+    );
+    expect(screen.getByRole('header', { name: 'Monday 14 December' })).toBeTruthy();
+    expect(screen.getByText('1 shift, closed.')).toBeTruthy();
+    expect(screen.getByLabelText('Short by ₦234.50.')).toBeTruthy();
+    // The station card lists each terminal and where the difference comes from; nothing to enter.
+    expect(screen.getByText('Terminal total, POS 1')).toBeTruthy();
+    expect(
+      screen.getAllByText('The terminals took ₦100.00 less than the card sales.').length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Enter a terminal total' })).toBeNull();
+
+    await press(/^Ade Kola, Pump attendant, Closed, /);
+    expect(screen.getByRole('header', { name: 'Shift report' })).toBeTruthy();
+    for (const text of ['2000.00', '2085.51', '₦61,234.50', '₦61,000.00'])
+      expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByText(/Counted twice/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enter a terminal total' })).toBeNull();
+    await press('Share as PDF');
+    expect(sharePdf.mock.calls[0]![0]).toContain('Ade Kola');
+
+    // Back to the day, from memory: the server is not asked again.
+    await press('Back');
+    expect(screen.getByRole('header', { name: 'Monday 14 December' })).toBeTruthy();
+    expect(screen.getByText('Ade Kola, Pump attendant')).toBeTruthy();
+    expect(shiftDay).toHaveBeenCalledTimes(1);
+  });
+
+  it('SHF-15 airplane mode: an older day says it needs the internet; today and yesterday still open', async () => {
+    const { network, local } = await signedIn(MANAGER, { reports: [report()] });
+    network.up = false;
+    await press('Shift reports');
+    await pick('Monday 14 December');
+    expect(await screen.findByText('This day needs the internet')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Today and yesterday are kept on this phone. Older days open when it is online.',
+      ),
+    ).toBeTruthy();
+    await choose('Today');
+    expect(
+      screen.getByRole('button', { name: /^Musa Bello, Pump attendant, Closed, / }),
+    ).toBeTruthy();
+    expect(local.saved).toHaveLength(0);
+  });
+
+  it('SHF-15 offline, an older day the phone still holds shows the phone’s copy, for reading', async () => {
+    const { network } = await signedIn(MANAGER, {
+      reports: [report({ tradingDay: '2026-12-14' })],
+      terminals: [terminal('POS 1', 2_000_000n, { tradingDay: '2026-12-14' })],
+    });
+    network.up = false;
+    await press('Shift reports');
+    await pick('Monday 14 December');
+    expect(
+      await screen.findByText('No internet: this is the copy of this day kept on this phone.'),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /^Musa Bello, Pump attendant, Closed, / }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enter a terminal total' })).toBeNull();
+  });
+
+  it('SHF-15 a server error says so, and Try again reads the day again', async () => {
+    const { shiftDay } = await signedIn(MANAGER);
+    shiftDay
+      .mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Something went wrong'))
+      .mockResolvedValueOnce(wireDay());
+    await press('Shift reports');
+    await pick('Monday 14 December');
+    expect(await screen.findByText('The day could not be read from the server.')).toBeTruthy();
+    await press('Try again');
+    expect(await screen.findByText('Ade Kola, Pump attendant')).toBeTruthy();
+    expect(shiftDay).toHaveBeenCalledTimes(2);
+  });
+
+  it('SHF-15 a day with no closed shift says so', async () => {
+    await signedIn(MANAGER);
+    await press('Shift reports');
+    await pick('Monday 14 December');
+    expect(await screen.findByText('No shift of this day has closed.')).toBeTruthy();
+  });
+
+  it('SHF-15 PLT-07 a read day is forgotten when the app locks', async () => {
+    const { shiftDay } = await signedIn(MANAGER);
+    shiftDay.mockResolvedValue(wireDay());
+    await press('Shift reports');
+    await pick('Monday 14 December');
+    await screen.findByText('Ade Kola, Pump attendant');
+    await press('Home');
+    await press('Lock now');
+    await enterPin('PIN', '2468');
+    await press('Unlock');
+    await screen.findByText('Hello, Tunde');
+    await press('Shift reports');
+    await pick('Monday 14 December');
+    await screen.findByText('Ade Kola, Pump attendant');
+    expect(shiftDay).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('SHF-15 the shift report on the device', () => {
   const open = async (more: Partial<ReportState> = {}) => {
     const app = await signedIn(MANAGER, {
@@ -1688,7 +1911,8 @@ describe('SHF-15 the shift report on the device', () => {
       terminals: [terminal('POS 1', 2_000_000n, { shiftId: uuid(21) })],
     });
     await press('Shift reports');
-    await press('Report: Pump 1 A');
+    // Station redesign: the shift's card opens its report.
+    await press(/, Pump 1 A, /);
     return app;
   };
 
@@ -2055,7 +2279,7 @@ describe('NFR-16 Shifts and the shift screen', () => {
     await press('Back');
 
     await choose('Closed 1');
-    await press('Ade Kola, Pump attendant, Closed, 9:00 am to 9:55 am');
+    await press('Ade Kola, Pump attendant, Closed, Pump 1 A, 9:00 am to 9:55 am');
     expect(screen.getByRole('header', { name: 'Shift report' })).toBeTruthy();
     await press('Back');
     expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();

@@ -34,6 +34,7 @@ describe('DEV-07 every call to the API has a time limit', () => {
     syncToken: (api) => api.syncToken('token'),
     syncUpload: (api) => api.syncUpload({ token: 'token' }, []),
     syncDecisions: (api) => api.syncDecisions('token', []),
+    shiftDay: (api) => api.shiftDay('token', 'station', '2026-12-14'),
   } satisfies Record<string, (api: ReturnType<typeof createStationApi>) => Promise<unknown>>;
 
   it.each(Object.keys(calls) as (keyof typeof calls)[])(
@@ -130,5 +131,49 @@ describe('DEV-10 sync calls made through the refusal watcher', () => {
     );
     await expect(api.syncDecisions('token', ['op-1'])).rejects.toBeInstanceOf(ApiError);
     expect(onRefused).toHaveBeenCalledWith({ error: expect.any(ApiError), token: 'token' });
+  });
+});
+
+describe('SHF-15 reading an older day of Shift reports (ADR 0011)', () => {
+  const DAY = {
+    openShifts: 0,
+    card: { terminals: [], cardSalesKobo: '0', differenceKobo: null, alert: false, basis: null },
+    mayEnter: false,
+    mayReopen: false,
+    mayCorrect: false,
+    shifts: [],
+  };
+
+  it('SHF-15 asks GET /shifts/reports for the station and day with the person’s token', async () => {
+    const fetchImpl = answers(200, JSON.stringify(DAY));
+    const station = '00000000-0000-4000-8000-000000000003';
+    await expect(
+      createStationApi('http://api.test', fetchImpl).shiftDay('token-1', station, '2026-12-14'),
+    ).resolves.toEqual(DAY);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`http://api.test/shifts/reports?stationId=${station}&tradingDay=2026-12-14`);
+    expect(init.method).toBe('GET');
+    expect(init.body).toBeUndefined();
+    expect((init.headers as Record<string, string>).authorization).toBe('Bearer token-1');
+  });
+
+  it('SHF-15 an answer that does not match the schema is refused, not shown', async () => {
+    const fetchImpl = answers(
+      200,
+      JSON.stringify({ ...DAY, card: { ...DAY.card, cardSalesKobo: 1.5 } }),
+    );
+    await expect(
+      createStationApi('http://api.test', fetchImpl).shiftDay('token-1', 'station', '2026-12-14'),
+    ).rejects.toMatchObject({ code: 'UNREADABLE_ANSWER' });
+  });
+
+  it('SHF-15 the server’s refusal is kept as it is', async () => {
+    const fetchImpl = answers(
+      404,
+      JSON.stringify({ code: 'NOT_FOUND', message: 'No such station' }),
+    );
+    await expect(
+      createStationApi('http://api.test', fetchImpl).shiftDay('token-1', 'station', '2026-12-14'),
+    ).rejects.toMatchObject({ status: 404 });
   });
 });

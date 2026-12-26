@@ -218,6 +218,7 @@ export class ShiftReportsService {
         return {
           shiftId: shift.id,
           attendantName: name(shift.attendantId),
+          attendantRole: shift.attendantRole,
           mode: shift.mode as ShiftReport['mode'],
           status: shift.status as ShiftReport['status'],
           openedAt: shift.openedAt.toISOString(),

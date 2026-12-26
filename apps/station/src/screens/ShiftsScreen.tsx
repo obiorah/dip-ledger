@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatNaira } from '@dip-ledger/domain';
 import { t } from '../i18n';
-import type { ReportState } from '../sync/reports';
+import type { CardReport, ReportState } from '../sync/reports';
 import type { NozzleState, ShiftState } from '../sync/shifts';
 import { body, figures } from '../type';
-import { Button, Chip, colors, Difference, Screen, styles, Switch } from '../ui';
+import { Button, Chip, colors, Difference, Screen, styles, Switch, type ChipTone } from '../ui';
+import { cardText } from './CardTerminals';
 import { formatLagosTime } from './NeedsAttentionScreen';
 import { shiftChip, shiftTimes, type Step } from './ShiftScreen';
 import { workerText } from './ShiftReportScreen';
@@ -85,36 +86,9 @@ export function ShiftsScreen({
     );
   };
 
-  const closedCard = (report: ReportState) => {
-    const name = workerText(report) ?? nameOf(report.attendantName);
-    const times = t('shifts.closedRange', {
-      from: formatLagosTime(report.openedAt),
-      to: formatLagosTime(report.closedAt),
-    });
-    const words = t(report.status === 'reopened' ? 'shifts.chipReopened' : 'shifts.chipClosed');
-    const variance = report.counts.at(-1)?.varianceKobo ?? null;
-    return (
-      <Pressable
-        key={report.shiftId}
-        accessibilityRole="button"
-        accessibilityLabel={[name, words, times].join(', ')}
-        onPress={() => onReport(report)}
-        style={({ pressed }) => [styles.card, list.card, pressed && styles.pressed]}
-      >
-        <View style={list.row}>
-          <Text style={list.title}>{name}</Text>
-          <Chip tone={report.status === 'reopened' ? 'wait' : 'closed'}>{words}</Chip>
-        </View>
-        <Text style={styles.note}>{times}</Text>
-        <View style={list.row}>
-          <Text style={list.money}>
-            ₦{formatNaira(report.counts.at(-1)?.declaredCashKobo ?? 0n)}
-          </Text>
-          <Difference varianceKobo={variance} />
-        </View>
-      </Pressable>
-    );
-  };
+  const closedCard = (report: ReportState) => (
+    <ReportCard key={report.shiftId} report={report} onPress={() => onReport(report)} />
+  );
 
   const empty = (key: 'shifts.noneWaiting' | 'shifts.noneHere' | 'shifts.noneClosed') => (
     <Text style={styles.note}>{t(key)}</Text>
@@ -160,6 +134,64 @@ export function ShiftsScreen({
         [...waiting, ...open].map(card)
       )}
     </Screen>
+  );
+}
+
+/**
+ * SHF-15 (station redesign, Shifts and Shift reports): a counted shift as a card: who worked it, its state,
+ * its nozzles and times, the cash and its difference, and its card difference when the terminals and the
+ * sales do not agree (BR-SHF-09). The card opens the shift's report.
+ */
+export function ReportCard({
+  report,
+  chip,
+  card,
+  onPress,
+}: {
+  report: ReportState;
+  /** A waiting shift's chip, as Shifts shows it; else Closed, Reopened or Waiting for approval. */
+  chip?: { tone: ChipTone; words: string };
+  /** The shift's card check, when it is known. */
+  card?: CardReport;
+  onPress: () => void;
+}) {
+  const name = workerText(report) ?? nameOf(report.attendantName);
+  const times = t('shifts.range', {
+    nozzles: report.nozzles.map(({ label }) => label).join(', '),
+    from: formatLagosTime(report.openedAt),
+    to: formatLagosTime(report.closedAt),
+  });
+  const state = chip ?? {
+    tone: report.status === 'closed' ? ('closed' as const) : ('wait' as const),
+    words: t(
+      report.status === 'closed'
+        ? 'shifts.chipClosed'
+        : report.status === 'reopened'
+          ? 'shifts.chipReopened'
+          : 'reports.chipWaiting',
+    ),
+  };
+  const last = report.counts.at(-1);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[name, state.words, times].join(', ')}
+      onPress={onPress}
+      style={({ pressed }) => [styles.card, list.card, pressed && styles.pressed]}
+    >
+      <View style={list.row}>
+        <Text style={list.title}>{name}</Text>
+        <Chip tone={state.tone}>{state.words}</Chip>
+      </View>
+      <Text style={styles.note}>{times}</Text>
+      <View style={list.row}>
+        <Text style={list.money}>₦{formatNaira(last?.declaredCashKobo ?? 0n)}</Text>
+        <Difference varianceKobo={last?.varianceKobo ?? null} />
+      </View>
+      {card?.alert ? (
+        <Text style={[styles.note, { color: colors.over }]}>{cardText(card)}</Text>
+      ) : null}
+    </Pressable>
   );
 }
 
