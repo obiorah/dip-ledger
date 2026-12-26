@@ -13,6 +13,8 @@ import {
   shiftOpening,
   shiftRecountUpload,
   terminalTotalUpload,
+  tillClosingUpload,
+  tillDecisionUpload,
   tillOpening,
 } from '@dip-ledger/contracts';
 import { memoryLocalSync } from './local-sync';
@@ -59,6 +61,8 @@ const SERVER_TAKES: Record<string, string[]> = {
   barcode_links: keysOf(barcodeLinkUpload),
   mart_sale_voids: keysOf(martSaleVoidUpload),
   mart_returns: keysOf(martReturnUpload),
+  till_closings: keysOf(tillClosingUpload),
+  till_decisions: keysOf(tillDecisionUpload),
 };
 const sorted = (list: Iterable<string>) => [...new Set(list)].sort();
 

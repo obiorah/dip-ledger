@@ -23,7 +23,11 @@ import { buildCatalogue, shelfPriceKobo, type ProductRow } from './till/catalogu
 import { BurstDetector, scannedCode } from './till/scanner';
 import {
   memoryTillStore,
+  NO_TAKINGS,
+  takingsByTill,
+  tillPhase,
   type ReceiptForReturn,
+  type TillCount,
   type TillSaleState,
   type TillSnapshot,
   type TillState,
@@ -112,6 +116,8 @@ const openTill: TillState = {
   status: 'open',
   openedAt: '2026-12-28T08:00:00Z',
   deviceId: DEVICE,
+  counts: [],
+  takings: NO_TAKINGS,
 };
 
 const snapshot = (more: Partial<TillSnapshot> = {}): Partial<TillSnapshot> => ({
@@ -702,5 +708,240 @@ describe('discounts, voids and returns', () => {
     await act(() => fireEvent.changeText(screen.getByLabelText('Receipt number'), 'IKJ-9-9'));
     await press('Find receipt');
     expect(screen.getByText(/Receipt IKJ-9-9 is not on this phone/)).toBeTruthy();
+  });
+});
+
+const TIER1 = 'shift.variance.approve.tier1';
+const TIER2 = 'shift.variance.approve.tier2';
+
+const decider = (
+  permissions: string[] = ['till.open', 'mart.sale.record', TIER1],
+): StaffSession => ({
+  ...cashier(permissions),
+  userId: MANAGER,
+  staffNumber: '0002',
+  name: 'Bayo Manager',
+});
+
+const counted = (more: Partial<TillCount> = {}): TillCount => ({
+  id: uuid(40),
+  attempt: 1,
+  band: 'manager',
+  expectedKobo: 8_350_00n,
+  declaredKobo: 6_350_00n,
+  varianceKobo: -2_000_00n,
+  createdBy: CASHIER,
+  decision: null,
+  comment: null,
+  decidedByName: null,
+  ...more,
+});
+
+/** Float ₦5,000, cash sales ₦3,850 less a ₦500 cash refund: ₦8,350 expected. */
+const soldTill: TillState = {
+  ...openTill,
+  takings: { cashKobo: 3_850_00n, cashRefundsKobo: 500_00n, cardKobo: 1_075_00n, transferKobo: 0n },
+};
+
+describe('closing the till', () => {
+  it('POS-11 a till is open, waiting, sent back to count or closed by its last count', () => {
+    expect(tillPhase({ status: 'open', counts: [] })).toBe('open');
+    expect(tillPhase({ status: 'open', counts: [counted({ band: 'automatic' })] })).toBe('closed');
+    expect(tillPhase({ status: 'open', counts: [counted()] })).toBe('waiting');
+    expect(tillPhase({ status: 'pending_approval', counts: [] })).toBe('waiting');
+    expect(tillPhase({ status: 'open', counts: [counted({ decision: 'recount' })] })).toBe(
+      'recount',
+    );
+    expect(
+      tillPhase({
+        status: 'pending_approval',
+        counts: [counted({ decision: 'recount' }), counted({ attempt: 2 })],
+      }),
+    ).toBe('waiting');
+    expect(tillPhase({ status: 'open', counts: [counted({ decision: 'accept' })] })).toBe('closed');
+    expect(tillPhase({ status: 'closed', counts: [] })).toBe('closed');
+  });
+
+  it("BR-MRT-04 takings come from the server's payments, else the sale's own, net of refunds", () => {
+    const takings = takingsByTill(
+      [
+        // On the server: its payment rows count, not the sale's copy.
+        {
+          till_session_id: 'a',
+          payments: JSON.stringify([{ method: 'cash', amount_kobo: '1' }]),
+          rows: JSON.stringify([
+            { method: 'cash', amount_kobo: '300000' },
+            { method: 'card', amount_kobo: '107500' },
+          ]),
+        },
+        // Not yet uploaded: no rows come down for it (json_group_array gives one empty object).
+        {
+          till_session_id: 'a',
+          payments: JSON.stringify([{ method: 'transfer', amount_kobo: '20000' }]),
+          rows: JSON.stringify([{ method: null, amount_kobo: null }]),
+        },
+      ],
+      [
+        { till_session_id: 'a', refund_method: 'cash', refund_kobo: '50000' },
+        { till_session_id: 'a', refund_method: 'card', refund_kobo: '7500' },
+      ],
+    );
+    expect(takings.get('a')).toEqual({
+      cashKobo: 300000n,
+      cashRefundsKobo: 50000n,
+      cardKobo: 100000n,
+      transferKobo: 20000n,
+    });
+  });
+
+  it('POS-11 BR-MRT-04 a cashier counts the drawer by notes and a count within the limit closes the till', async () => {
+    const props = setUp({ till: snapshot({ tills: [soldTill] }) });
+    await show(props);
+    await press('Close the till');
+    await act(() => fireEvent.press(screen.getByRole('radio', { name: 'By notes' })));
+    await act(() => fireEvent.changeText(screen.getByLabelText('₦1,000 notes'), '8'));
+    await act(() => fireEvent.changeText(screen.getByLabelText('₦200 notes'), '1'));
+    await act(() => fireEvent.changeText(screen.getByLabelText('₦50 notes'), '3'));
+    await act(() => fireEvent.changeText(screen.getByLabelText('Coins (₦)'), '0.50'));
+    await press('Check the count');
+    expect(screen.getByText('₦8,350.00')).toBeTruthy();
+    expect(screen.getByText('Over by ₦0.50.')).toBeTruthy();
+    expect(screen.getByText('Within the till’s limit. The till closes now.')).toBeTruthy();
+    await press('Close the till');
+    expect(props.saved).toEqual([
+      {
+        table: 'till_closings',
+        values: expect.objectContaining({
+          till_session_id: openTill.id,
+          attempt: 1,
+          declared_cash_kobo: '835050',
+          expected_cash_kobo: '835000',
+          variance_kobo: '50',
+          band: 'automatic',
+          created_by: CASHIER,
+        }),
+      },
+    ]);
+    expect(JSON.parse(String(props.saved[0]!.values.cash_count))).toEqual({
+      notes: { '1000': 8, '200': 1, '50': 3 },
+      coins_kobo: '50',
+    });
+    expect(screen.getByText('Till closed. Hand over ₦8,350.50.')).toBeTruthy();
+  });
+
+  it('POS-11 a difference above the limit waits for a manager, and the cashier is told so', async () => {
+    const props = setUp({ till: snapshot({ tills: [soldTill] }) });
+    await show(props);
+    await press('Close the till');
+    await act(() => fireEvent.changeText(screen.getByLabelText('Cash in the drawer (₦)'), '6350'));
+    await press('Check the count');
+    expect(screen.getByText('Short by ₦2,000.00.')).toBeTruthy();
+    await press('Close the till');
+    expect(props.saved[0]!.values).toEqual(
+      expect.objectContaining({ band: 'manager', variance_kobo: '-200000', cash_count: null }),
+    );
+    await act(() => props.store.set({ tills: [{ ...soldTill, counts: [counted()] }] }));
+    expect(screen.getByText('Waiting for a manager')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Close the till' })).toBeNull();
+  });
+
+  it('POS-11 parked sales block the close', async () => {
+    const props = setUp({ till: snapshot({ tills: [soldTill] }) });
+    await show(props);
+    await scan('6151100000028');
+    await press('Park');
+    await press('Close the till');
+    expect(screen.getByText(/Parked sales \(1\) are still open/)).toBeTruthy();
+    await act(() => fireEvent.changeText(screen.getByLabelText('Cash in the drawer (₦)'), '8350'));
+    expect(screen.getByRole('button', { name: 'Check the count' })).toBeDisabled();
+  });
+
+  it('POS-11 a manager accepts a waiting till with a comment', async () => {
+    const props = setUp({
+      till: snapshot({ tills: [{ ...soldTill, counts: [counted()] }] }),
+      session: decider(),
+    });
+    await show(props);
+    await press('Tills waiting (1)');
+    await press('Accept');
+    expect(screen.getByText('Say why, in a few words.')).toBeTruthy();
+    expect(props.saved).toEqual([]);
+    await act(() =>
+      fireEvent.changeText(screen.getByLabelText('Your comment to Ada Cashier'), 'Counted twice'),
+    );
+    await press('Accept');
+    expect(props.saved).toEqual([
+      {
+        table: 'till_decisions',
+        values: expect.objectContaining({
+          till_session_id: openTill.id,
+          closing_id: uuid(40),
+          decision: 'accept',
+          comment: 'Counted twice',
+          decided_by_name: 'Bayo Manager',
+        }),
+      },
+    ]);
+    expect(screen.getByText('Difference accepted. Ada Cashier’s till is closed.')).toBeTruthy();
+  });
+
+  it('POS-11 a till sent back is counted again as the next attempt', async () => {
+    const back = counted({
+      decision: 'recount',
+      comment: 'Count the coins',
+      decidedByName: 'Bayo',
+    });
+    const props = setUp({ till: snapshot({ tills: [{ ...soldTill, counts: [back] }] }) });
+    await show(props);
+    expect(screen.getByText('Count the till again')).toBeTruthy();
+    expect(
+      screen.getByText('Bayo sent the count back: “Count the coins”. Count the drawer again.'),
+    ).toBeTruthy();
+    await act(() => fireEvent.changeText(screen.getByLabelText('Cash in the drawer (₦)'), '8350'));
+    await press('Check the count');
+    await press('Close the till');
+    expect(props.saved[0]!.values).toEqual(
+      expect.objectContaining({ attempt: 2, band: 'automatic', variance_kobo: '0' }),
+    );
+  });
+
+  it("POS-11 ROLE-03 the owner's band needs the owner, and nobody decides their own till", async () => {
+    const big = counted({ band: 'owner', varianceKobo: -20_000_00n });
+    const own: TillState = {
+      ...soldTill,
+      id: uuid(21),
+      cashierId: MANAGER,
+      cashierName: 'Bayo Manager',
+      deviceId: uuid(5),
+      counts: [counted({ id: uuid(41), createdBy: MANAGER })],
+    };
+    const tills = [{ ...soldTill, counts: [big] }, own];
+    const props = setUp({ till: snapshot({ tills }), session: decider() });
+    await show(props);
+    await press('Tills waiting (2)');
+    expect(screen.getByText('Only the owner can accept a difference this large.')).toBeTruthy();
+    expect(screen.getByText('This is your own till. Someone else must decide.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
+  });
+
+  it('POS-11 the owner may decide the owner band; a cashier sees no tills waiting', async () => {
+    const big = counted({ band: 'owner', varianceKobo: -20_000_00n });
+    const owner = setUp({
+      till: snapshot({ tills: [{ ...soldTill, counts: [big] }] }),
+      session: decider(['till.open', TIER1, TIER2]),
+    });
+    await show(owner);
+    await press('Tills waiting (1)');
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
+    screen.unmount();
+
+    const other = setUp({
+      till: snapshot({
+        tills: [{ ...soldTill, id: uuid(22), cashierId: MANAGER, counts: [big] }],
+      }),
+    });
+    await show(other);
+    expect(screen.getByText('Open the till')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Tills waiting/ })).toBeNull();
   });
 });

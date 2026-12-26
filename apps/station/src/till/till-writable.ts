@@ -1,4 +1,4 @@
-// POS-01 to POS-05, POS-09: what the till writes on the device (spread into sync/writable.ts). The server takes
+// POS-01 to POS-05, POS-09, POS-11: what the till writes on the device (spread into sync/writable.ts). The server takes
 // the contracts' columns (@dip-ledger/contracts mart.ts); the rest only show the record until it syncs.
 
 export const TILL_WRITABLE: Readonly<Record<string, readonly string[]>> = {
@@ -54,6 +54,28 @@ export const TILL_WRITABLE: Readonly<Record<string, readonly string[]>> = {
     'created_by',
     'returned_at',
   ],
+  // POS-11.
+  till_closings: [
+    'till_session_id',
+    'attempt',
+    'declared_cash_kobo',
+    'cash_count',
+    'station_id',
+    'expected_cash_kobo',
+    'variance_kobo',
+    'band',
+    'closed_at',
+    'created_by',
+  ],
+  till_decisions: [
+    'till_session_id',
+    'closing_id',
+    'decision',
+    'comment',
+    'station_id',
+    'decided_by_name',
+    'decided_at',
+  ],
 };
 
 export const TILL_SHOWN_UNTIL_SYNCED: Readonly<Record<string, readonly string[]>> = {
@@ -69,4 +91,13 @@ export const TILL_SHOWN_UNTIL_SYNCED: Readonly<Record<string, readonly string[]>
   ],
   mart_sale_voids: ['station_id', 'created_by', 'voided_at'],
   mart_returns: ['station_id', 'vat_kobo', 'created_by', 'returned_at'],
+  till_closings: [
+    'station_id',
+    'expected_cash_kobo',
+    'variance_kobo',
+    'band',
+    'closed_at',
+    'created_by',
+  ],
+  till_decisions: ['station_id', 'decided_by_name', 'decided_at'],
 };
