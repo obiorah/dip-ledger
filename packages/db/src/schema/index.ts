@@ -14,3 +14,4 @@ export * from './setup.js';
 export * from './shifts.js';
 export * from './notifications.js';
 export * from './mart.js';
+export * from './wet-stock.js';
