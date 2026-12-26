@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { CashCount, ShiftClosingNozzle } from '@dip-ledger/contracts';
 import {
   cashVarianceKobo,
   correctedTime,
   countedCashKobo,
+  formatMeter,
   formatNaira,
-  formatQuantity,
+  formatVolume,
   meterReadingToMl,
   NOTES_NAIRA,
   parseNaira,
@@ -15,7 +16,7 @@ import {
   type VarianceBand,
   type VarianceThresholds,
 } from '@dip-ledger/domain';
-import { t } from '../i18n';
+import { t, type StringKey } from '../i18n';
 import type { FuelPrices } from '../sync/local-sync';
 import {
   closingTotals,
@@ -25,10 +26,23 @@ import {
   type NozzleState,
   type ShiftState,
 } from '../sync/shifts';
-import { Button, ErrorText, Field, Screen, styles } from '../ui';
-import { CashFigures } from './CashFigures';
+import {
+  Button,
+  Card,
+  colors,
+  Difference,
+  ErrorText,
+  Field,
+  Line,
+  Notice,
+  Screen,
+  SectionHeading,
+  Steps,
+  styles,
+  Switch,
+} from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
-import { unitName } from './SellScreen';
+import { unitShort } from './SellScreen';
 
 /** What the person agreed to. Card and transfer are null when the shift's sales say them. */
 export interface ShiftCount {
@@ -51,6 +65,14 @@ const BAND_TEXT = {
   owner: 'close.owner',
 } as const;
 
+/** NFR-16: the three short screens of a closing; a recount has the last two (SHF-12). */
+type Step = 'meters' | 'cash' | 'check';
+const TITLE: Record<Step, StringKey> = {
+  meters: 'close.metersTitle',
+  cash: 'close.cashTitle',
+  check: 'close.review',
+};
+
 function problemText(problem: ClosingProblem): string {
   const { nozzle } = problem;
   switch (problem.code) {
@@ -68,9 +90,9 @@ function problemText(problem: ClosingProblem): string {
 }
 
 /**
- * SHF-07, SHF-09, SHF-10: closing meters, card and transfer totals where sales are not rung up, the cash
- * by total or by note, then expected cash, declared cash and the difference before anything is saved.
- * For a shift sent back it takes the money only (SHF-12).
+ * SHF-07, SHF-09, SHF-10: closing meters; then card and transfer totals where sales are not rung up,
+ * and the cash by total or by note; then expected cash, declared cash and the difference before anything
+ * is saved. For a shift sent back it takes the money only (SHF-12). What is typed is kept going back.
  */
 export function CloseShiftScreen({
   shift,
@@ -99,6 +121,8 @@ export function CloseShiftScreen({
   const last = shift.counts[shift.counts.length - 1] ?? null;
   const totalsMode = shift.mode === 'totals';
   const held = nozzles.filter((nozzle) => shift.nozzleIds.includes(nozzle.id));
+  const steps: readonly Step[] = last ? ['cash', 'check'] : ['meters', 'cash', 'check'];
+  const [step, setStep] = useState<Step>(steps[0]!);
   const [meters, setMeters] = useState<Readonly<Record<string, string>>>({});
   const [card, setCard] = useState('');
   const [transfer, setTransfer] = useState('');
@@ -143,6 +167,17 @@ export function CloseShiftScreen({
     return from != null && to != null && to < from;
   };
 
+  const totalsOf = (nonCash: { cardKobo: bigint; transferKobo: bigint }) =>
+    closingTotals(
+      shift,
+      nozzles,
+      fuel.flatMap((product) => product.prices),
+      stationId,
+      meters,
+      new Date(correctedTime(now(), clockOffsetMs)),
+      nonCash,
+    );
+
   const work = ():
     { count: ShiftCount; sold: NozzleResult[] } | { problem: ClosingProblem } | null => {
     if (!ready || declaredCashKobo === null) return null;
@@ -153,15 +188,7 @@ export function CloseShiftScreen({
     let sold: NozzleResult[] = [];
     if (last) expectedSalesKobo = last.expectedSalesKobo;
     else {
-      const outcome = closingTotals(
-        shift,
-        nozzles,
-        fuel.flatMap((product) => product.prices),
-        stationId,
-        meters,
-        new Date(correctedTime(now(), clockOffsetMs)),
-        nonCash,
-      );
+      const outcome = totalsOf(nonCash);
       if ('problem' in outcome) return { problem: outcome.problem };
       ({ expectedSalesKobo, nozzles: sold } = outcome.totals);
     }
@@ -185,10 +212,25 @@ export function CloseShiftScreen({
     };
   };
 
+  const go = (next: Step) => {
+    setError(null);
+    setStep(next);
+  };
+
+  /** A problem is always with the meters, so it shows on the meters step, with its button. */
   const refuse = (problem: ClosingProblem) => {
     setReview(null);
+    setStep('meters');
     setError(problemText(problem));
     setNeedsReading(problem.code === 'INTERIM_READING_MISSING');
+  };
+
+  const metersDone = () => {
+    // The meters alone decide whether the shift can close; the money does not change that.
+    const outcome = totalsOf({ cardKobo: 0n, transferKobo: 0n });
+    if ('problem' in outcome) return refuse(outcome.problem);
+    setNeedsReading(false);
+    go('cash');
   };
 
   const check = () => {
@@ -196,8 +238,8 @@ export function CloseShiftScreen({
     if (!outcome) return;
     if ('problem' in outcome) return refuse(outcome.problem);
     setNeedsReading(false);
-    setError(null);
     setReview(outcome);
+    go('check');
   };
 
   const submit = async () => {
@@ -223,59 +265,35 @@ export function CloseShiftScreen({
     }
   };
 
-  const title = t(last ? 'close.recountTitle' : 'close.title');
-  if (review) {
-    const { count, sold } = review;
-    const shownNonCash =
-      count.cardKobo !== null && count.transferKobo !== null
-        ? { cardKobo: count.cardKobo, transferKobo: count.transferKobo }
-        : (last ?? nonCashOf(shift.sales));
-    return (
-      <Screen scroll title={t('close.review')} subtitle={shift.attendantName ?? undefined}>
-        {sold.map((result) => {
-          const nozzle = held.find((each) => each.id === result.nozzleId);
-          const unit = unitName(nozzle?.unit ?? 'litre');
-          return (
-            <View key={result.nozzleId} style={{ gap: 2 }}>
-              <Text style={styles.note}>
-                {t('close.sold', {
-                  nozzle: nozzle?.label ?? '',
-                  litres: formatQuantity(result.sold),
-                  unit,
-                  amount: formatNaira(result.valueKobo),
-                })}
-              </Text>
-              {result.segments.length > 1
-                ? result.segments.map((segment) => (
-                    <Text key={segment.from.getTime()} style={styles.note}>
-                      {t('close.segment', {
-                        litres: formatQuantity(segment.sold),
-                        unit,
-                        price: formatNaira(segment.priceKobo),
-                        amount: formatNaira(segment.valueKobo),
-                      })}
-                    </Text>
-                  ))
-                : null}
-              {result.returned > 0n ? (
-                <Text style={styles.note}>
-                  {t('close.returned', { litres: formatQuantity(result.returned), unit })}
-                </Text>
-              ) : null}
-            </View>
-          );
-        })}
-        {sold.length > 0 && hasLateReading(shift) ? (
-          <Text style={styles.note}>{t('close.late')}</Text>
-        ) : null}
-        <CashFigures
-          count={{
-            ...count,
-            cardKobo: shownNonCash.cardKobo,
-            transferKobo: shownNonCash.transferKobo,
-          }}
+  const at = steps.indexOf(step);
+  const back = () => {
+    if (at === 0) return onBack();
+    if (step === 'check') setReview(null);
+    go(steps[at - 1]!);
+  };
+  const subtitle = [shift.attendantName, held.map((nozzle) => nozzle.label).join(', ')]
+    .filter(Boolean)
+    .join(', ');
+
+  const footer =
+    step === 'meters' ? (
+      <>
+        <ErrorText>{error}</ErrorText>
+        {needsReading ? <Button title={t('close.enterReadings')} onPress={onReadings} /> : null}
+        <Button
+          title={t('close.nextCash')}
+          variant={needsReading ? 'secondary' : 'primary'}
+          disabled={!metersReady}
+          onPress={metersDone}
         />
-        <Text style={styles.note}>{t(BAND_TEXT[count.band])}</Text>
+      </>
+    ) : step === 'cash' ? (
+      <>
+        <ErrorText>{error}</ErrorText>
+        <Button title={t('close.nextCheck')} disabled={!ready} onPress={check} />
+      </>
+    ) : (
+      <>
         <ErrorText>{error}</ErrorText>
         <Button
           title={t(last ? 'close.submitRecount' : 'close.submit')}
@@ -287,22 +305,25 @@ export function CloseShiftScreen({
           variant="secondary"
           disabled={busy}
           onPress={() => {
-            setError(null);
             setReview(null);
+            go(steps[0]!);
           }}
         />
-      </Screen>
+      </>
     );
-  }
 
   return (
-    <Screen onBack={onBack} scroll title={title} subtitle={shift.attendantName ?? undefined}>
-      {last?.decision ? (
-        <Text style={styles.note}>{t('close.recountWhy', { comment: last.decision.comment })}</Text>
-      ) : null}
-      {last
-        ? null
-        : held.map((nozzle) => {
+    <Screen
+      scroll
+      onBack={back}
+      backDisabled={busy}
+      title={t(last && step !== 'check' ? 'close.recountTitle' : TITLE[step])}
+      subtitle={subtitle || undefined}
+      footer={footer}
+    >
+      <Steps count={steps.length} at={at} />
+      {step === 'meters'
+        ? held.map((nozzle) => {
             const typed = meters[nozzle.id] ?? '';
             return (
               <View key={nozzle.id} style={{ gap: 8 }}>
@@ -316,7 +337,7 @@ export function CloseShiftScreen({
                   }
                 />
                 <Text style={[styles.note, styles.noteFigures]}>
-                  {t('close.opened', { meter: shift.openingMeters[nozzle.id] ?? '' })}
+                  {t('close.opened', { meter: formatMeter(shift.openingMeters[nozzle.id] ?? '') })}
                 </Text>
                 {typed !== '' && !METER.test(typed) ? (
                   <ErrorText>{t('open.badMeter')}</ErrorText>
@@ -325,72 +346,193 @@ export function CloseShiftScreen({
                 ) : null}
               </View>
             );
-          })}
-      {totalsMode ? (
+          })
+        : null}
+      {step === 'cash' ? (
         <>
-          <Field
-            label={t('close.card')}
-            keyboardType="decimal-pad"
-            maxLength={16}
-            value={card}
-            onChangeText={setCard}
+          {last?.decision ? (
+            <Notice>
+              <Text style={styles.label}>
+                {t('close.recountWhy', { comment: last.decision.comment })}
+              </Text>
+            </Notice>
+          ) : null}
+          {totalsMode ? (
+            <>
+              <Field
+                label={t('close.card')}
+                keyboardType="decimal-pad"
+                maxLength={16}
+                value={card}
+                onChangeText={setCard}
+              />
+              <Field
+                label={t('close.transfer')}
+                keyboardType="decimal-pad"
+                maxLength={16}
+                value={transfer}
+                onChangeText={setTransfer}
+              />
+            </>
+          ) : null}
+          <Switch
+            label={t('close.countBy')}
+            options={[
+              { value: 'total', title: t('close.oneTotal') },
+              { value: 'notes', title: t('close.notes') },
+            ]}
+            value={byNotes ? 'notes' : 'total'}
+            onChange={(value) => setByNotes(value === 'notes')}
           />
-          <Field
-            label={t('close.transfer')}
-            keyboardType="decimal-pad"
-            maxLength={16}
-            value={transfer}
-            onChangeText={setTransfer}
-          />
+          {byNotes ? (
+            <View>
+              {NOTES_NAIRA.map((note) => {
+                const typed = notes[note] ?? '';
+                const name = formatNaira(BigInt(note) * 100n).replace('.00', '');
+                return (
+                  <View key={note} style={page.noteRow}>
+                    <Text style={[styles.label, styles.labelFigures, page.noteName]}>₦{name}</Text>
+                    <View style={page.noteField}>
+                      <Field
+                        label={t('close.note', { note: name })}
+                        labelShown={false}
+                        keyboardType="number-pad"
+                        numeric
+                        placeholder="0"
+                        maxLength={6}
+                        value={typed}
+                        onChangeText={(text) =>
+                          setNotes((current) => ({ ...current, [note]: text.trim() }))
+                        }
+                      />
+                    </View>
+                    <Text style={[styles.figure, page.noteSum]}>
+                      {/^\d{1,6}$/.test(typed) && Number(typed) > 0
+                        ? `₦${formatNaira(BigInt(note) * 100n * BigInt(typed))}`
+                        : ''}
+                    </Text>
+                  </View>
+                );
+              })}
+              <View style={page.noteRow}>
+                <Text style={[styles.label, page.noteName]}>{t('close.coins')}</Text>
+                <View style={page.noteField}>
+                  <Field
+                    label={t('close.coins')}
+                    labelShown={false}
+                    keyboardType="decimal-pad"
+                    placeholder="0"
+                    maxLength={12}
+                    value={coins}
+                    onChangeText={setCoins}
+                  />
+                </View>
+                <Text style={[styles.figure, page.noteSum]}>
+                  {coinsKobo !== null && coinsKobo > 0n ? `₦${formatNaira(coinsKobo)}` : ''}
+                </Text>
+              </View>
+              {notesReadable ? null : <ErrorText>{t('close.badNotes')}</ErrorText>}
+              {counted === null ? null : (
+                <Line sum label={t('close.counted')} value={`₦${formatNaira(counted)}`} />
+              )}
+            </View>
+          ) : (
+            <Field
+              label={t('close.cash')}
+              keyboardType="decimal-pad"
+              maxLength={16}
+              value={cash}
+              onChangeText={setCash}
+            />
+          )}
+          {badAmount ? <ErrorText>{t('close.badAmount')}</ErrorText> : null}
         </>
       ) : null}
-      {byNotes ? (
-        <>
-          {NOTES_NAIRA.map((note) => (
-            <Field
-              key={note}
-              label={t('close.note', { note: formatNaira(BigInt(note) * 100n).replace('.00', '') })}
-              keyboardType="number-pad"
-              maxLength={6}
-              value={notes[note] ?? ''}
-              onChangeText={(text) => setNotes((current) => ({ ...current, [note]: text.trim() }))}
-            />
-          ))}
-          <Field
-            label={t('close.coins')}
-            keyboardType="decimal-pad"
-            maxLength={12}
-            value={coins}
-            onChangeText={setCoins}
-          />
-          {notesReadable ? null : <ErrorText>{t('close.badNotes')}</ErrorText>}
-          {counted === null ? null : (
-            <Text style={styles.label}>{t('close.counted', { amount: formatNaira(counted) })}</Text>
-          )}
-        </>
-      ) : (
-        <Field
-          label={t('close.cash')}
-          keyboardType="decimal-pad"
-          maxLength={16}
-          value={cash}
-          onChangeText={setCash}
-        />
-      )}
-      <Button
-        title={t(byNotes ? 'close.byTotal' : 'close.byNotes')}
-        variant="secondary"
-        onPress={() => setByNotes(!byNotes)}
-      />
-      {badAmount ? <ErrorText>{t('close.badAmount')}</ErrorText> : null}
-      <ErrorText>{error}</ErrorText>
-      {needsReading ? <Button title={t('close.enterReadings')} onPress={onReadings} /> : null}
-      <Button
-        title={t('close.review')}
-        variant={needsReading ? 'secondary' : 'primary'}
-        disabled={!ready}
-        onPress={check}
-      />
+      {step === 'check' && review ? <Figures {...review} shift={shift} held={held} /> : null}
     </Screen>
   );
 }
+
+/** SHF-08, SHF-09, SHF-10: the difference first, what each nozzle sold, then how the cash adds up. */
+function Figures({
+  count,
+  sold,
+  shift,
+  held,
+}: {
+  count: ShiftCount;
+  sold: NozzleResult[];
+  shift: ShiftState;
+  held: readonly NozzleState[];
+}) {
+  const last = shift.counts.at(-1) ?? null;
+  const nonCash =
+    count.cardKobo !== null && count.transferKobo !== null
+      ? { cardKobo: count.cardKobo, transferKobo: count.transferKobo }
+      : (last ?? nonCashOf(shift.sales));
+  const naira = (kobo: bigint) => `₦${formatNaira(kobo)}`;
+  return (
+    <>
+      <Card style={page.result}>
+        <Difference varianceKobo={count.varianceKobo} large />
+        <Text style={[styles.note, page.say]}>{t(BAND_TEXT[count.band])}</Text>
+      </Card>
+      {sold.length > 0 ? (
+        <View>
+          <SectionHeading>{t('close.soldBy')}</SectionHeading>
+          {sold.map((result) => {
+            const nozzle = held.find((each) => each.id === result.nozzleId);
+            const unit = unitShort(nozzle?.unit ?? 'litre');
+            const one = result.segments.length === 1 ? result.segments[0]! : null;
+            return (
+              <Line
+                key={result.nozzleId}
+                label={`${nozzle?.label ?? ''} · ${nozzle?.productName ?? ''}`}
+                hintFigures
+                hint={[
+                  ...(one
+                    ? [
+                        t('close.at', {
+                          litres: formatVolume(result.sold),
+                          unit,
+                          price: formatNaira(one.priceKobo),
+                        }),
+                      ]
+                    : result.segments.map((segment) =>
+                        t('close.segment', {
+                          litres: formatVolume(segment.sold),
+                          unit,
+                          price: formatNaira(segment.priceKobo),
+                          amount: formatNaira(segment.valueKobo),
+                        }),
+                      )),
+                  result.returned > 0n
+                    ? t('close.returned', { litres: formatVolume(result.returned), unit })
+                    : '',
+                ]}
+                value={naira(result.valueKobo)}
+              />
+            );
+          })}
+          {hasLateReading(shift) ? <Text style={styles.note}>{t('close.late')}</Text> : null}
+        </View>
+      ) : null}
+      <View>
+        <Line label={t('cash.sales')} value={naira(count.expectedSalesKobo)} />
+        <Line label={t('cash.card')} value={naira(nonCash.cardKobo)} />
+        <Line label={t('cash.transfer')} value={naira(nonCash.transferKobo)} />
+        <Line sum label={t('cash.expected')} value={naira(count.expectedCashKobo)} />
+        <Line label={t('cash.declared')} value={naira(count.declaredCashKobo)} />
+      </View>
+    </>
+  );
+}
+
+const page = StyleSheet.create({
+  noteRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 },
+  noteName: { width: 84 },
+  noteField: { flex: 1 },
+  noteSum: { width: 112, color: colors.ink },
+  result: { gap: 8, backgroundColor: colors.paper },
+  say: { color: colors.ink, fontSize: 16 },
+});

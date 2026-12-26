@@ -668,18 +668,28 @@ export function Line({
   value,
   sum = false,
   hint,
+  hintFigures = false,
 }: {
   label: string;
   value: ReactNode;
   sum?: boolean;
-  /** A second line under the label, such as how a figure was worked out. */
-  hint?: string;
+  /** Lines under the label, such as how a figure was worked out. */
+  hint?: string | readonly string[];
+  /** The lines under the label are figures, such as "742.0 L at ₦950.00": IBM Plex Mono. */
+  hintFigures?: boolean;
 }) {
+  const hints = hint === undefined ? [] : typeof hint === 'string' ? [hint] : hint;
   return (
     <View accessible style={[styles.line, sum && styles.lineSum]}>
       <View style={styles.lineLabel}>
         <Text style={[styles.lineText, sum && styles.lineTextSum]}>{label}</Text>
-        {hint ? <Text style={styles.note}>{hint}</Text> : null}
+        {hints.map((each) =>
+          each ? (
+            <Text key={each} style={[styles.note, hintFigures && styles.noteFigures]}>
+              {each}
+            </Text>
+          ) : null,
+        )}
       </View>
       {typeof value === 'string' ? (
         <Text style={[styles.lineFigure, sum && styles.lineFigureSum]}>{value}</Text>
