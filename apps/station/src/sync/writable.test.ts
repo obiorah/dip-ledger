@@ -3,6 +3,8 @@ import {
   fuelSaleUpload,
   fuelSaleVoidUpload,
   martSaleUpload,
+  martSaleVoidUpload,
+  martReturnUpload,
   notificationReadUpload,
   priceReadingUpload,
   pumpTestUpload,
@@ -55,6 +57,8 @@ const SERVER_TAKES: Record<string, string[]> = {
   till_sessions: keysOf(tillOpening),
   mart_sales: keysOf(martSaleUpload),
   barcode_links: keysOf(barcodeLinkUpload),
+  mart_sale_voids: keysOf(martSaleVoidUpload),
+  mart_returns: keysOf(martReturnUpload),
 };
 const sorted = (list: Iterable<string>) => [...new Set(list)].sort();
 

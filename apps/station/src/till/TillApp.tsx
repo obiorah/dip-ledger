@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import {
@@ -32,22 +32,34 @@ import { shelfPriceKobo, type TillItem } from './catalogue';
 import {
   addItem,
   addPayment,
+  approveDiscounts,
   cartChangeKobo,
   cartSettled,
   cartTotals,
+  discountsNeedManager,
   dueKobo,
   EMPTY_CART,
   removeLine,
   removePayment,
   saleColumns,
+  setLineDiscount,
   setQuantity,
+  setSaleDiscount,
   stepOf,
   type Cart,
 } from './cart';
+import { AmountField } from './fields';
 import { BurstDetector, scannedCode } from './scanner';
 import type { QuickKey, TillSnapshot, TillState, TillStore } from './till-store';
+import {
+  DiscountScreen,
+  ManagerPin,
+  ReturnScreen,
+  TillSales,
+  type CheckManager,
+} from './TillReturns';
 
-// POS-01 to POS-05, POS-10, POS-14: the mart till on the station app. Everything is saved on the device
+// POS-01 to POS-06, POS-09, POS-10, POS-14: the mart till on the station app. Everything is saved on the device
 // and uploads later (offline first); the server works every total out again.
 
 /** POS-02: the camera's barcode reader, as StationApp gives it (expo-camera), or a test's. */
@@ -67,6 +79,8 @@ export interface TillAppProps {
   onBack: () => void;
   /** POS-02: loaded only when the cashier taps Scan. */
   Camera?: BarcodeCamera;
+  /** POS-06, POS-09: a manager's staff number and PIN, checked on this phone as SHF-06's. */
+  checkManager?: CheckManager;
 }
 
 /** POS-02: quick keys to a page: three across, four down. */
@@ -76,6 +90,14 @@ const may = (session: StaffSession, permission: string) =>
   session.permissions?.includes(permission) ?? false;
 
 const naira = (kobo: bigint) => formatNaira(kobo);
+
+/**
+ * POS-06, POS-09: who approves discounts, voids and returns at the till. The phone knows a person's
+ * permissions but not their scope, so it goes by the one only managers have; the server checks scope.
+ */
+export const MANAGES_TILL = 'mart.discount.override';
+
+const noManager: CheckManager = () => Promise.reject(new Error(t('till.manager.notManager')));
 
 export function TillApp(props: TillAppProps) {
   const { store, session, device } = props;
@@ -159,7 +181,11 @@ type View_ =
   | { kind: 'pay' }
   | { kind: 'parked' }
   | { kind: 'camera' }
-  | { kind: 'unknown'; code: string };
+  | { kind: 'unknown'; code: string }
+  | { kind: 'discount'; lineId: string | null }
+  | { kind: 'approve' }
+  | { kind: 'sales' }
+  | { kind: 'return' };
 
 function Sell({
   store,
@@ -172,6 +198,7 @@ function Sell({
   now,
   onBack,
   Camera,
+  checkManager = noManager,
 }: TillAppProps & { store: TillStore; snapshot: TillSnapshot; till: TillState }) {
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
   const [view, setView] = useState<View_>({ kind: 'sell' });
@@ -201,6 +228,111 @@ function Sell({
 
   const parkedHere = snapshot.parked.filter((each) => each.tillId === till.id);
   const totals = cartTotals(cart, vatRateBp);
+  const isManager = may(session, MANAGES_TILL);
+  /** POS-06: payment waits for a manager's PIN when a discount is above the cashier's limit. */
+  const charge = () =>
+    setView(
+      !isManager && discountsNeedManager(cart, snapshot.settings.discountLimitBp)
+        ? { kind: 'approve' }
+        : { kind: 'pay' },
+    );
+
+  if (view.kind === 'discount') {
+    const line = view.lineId ? cart.lines.find((each) => each.id === view.lineId) : undefined;
+    const index = line ? cart.lines.indexOf(line) : -1;
+    const amount = line
+      ? (totals.lines[index]?.grossKobo ?? 0n)
+      : totals.lines.reduce((sum, each) => sum + each.grossKobo - each.lineDiscountKobo, 0n);
+    return (
+      <DiscountScreen
+        title={line ? t('till.discount.line', { name: line.item.name }) : t('till.discount.sale')}
+        amountKobo={amount}
+        currentKobo={line ? (line.discountKobo ?? 0n) : (cart.saleDiscountKobo ?? 0n)}
+        onApply={(discount) => {
+          const next = line
+            ? setLineDiscount(cart, line.id, discount)
+            : setSaleDiscount(cart, discount);
+          if (next) setCart(next);
+          setView({ kind: 'sell' });
+        }}
+        onBack={() => setView({ kind: 'sell' })}
+      />
+    );
+  }
+  if (view.kind === 'approve')
+    return (
+      <Screen
+        title={t('till.discount.title')}
+        subtitle={t('till.discount.needsManager')}
+        onBack={() => setView({ kind: 'sell' })}
+      >
+        <Line
+          label={t('till.discount.title')}
+          value={`−₦${naira(totals.discountKobo)}`}
+          hint={`${t('till.total')} ₦${naira(totals.totalKobo)}`}
+        />
+        <ManagerPin
+          checkManager={checkManager}
+          confirmTitle={t('till.manager.approve')}
+          onApproved={(managerId) => {
+            setCart(approveDiscounts(cart, managerId));
+            showMessage(t('till.discount.approved'));
+            setView({ kind: 'pay' });
+          }}
+        />
+      </Screen>
+    );
+  if (view.kind === 'sales')
+    return (
+      <TillSales
+        tillId={till.id}
+        sales={snapshot.sales}
+        isManager={isManager}
+        checkManager={checkManager}
+        onVoid={async (sale, reason, note, approvedBy) => {
+          await save('mart_sale_voids', (when) => ({
+            till_session_id: till.id,
+            sale_id: sale.id,
+            reason,
+            note,
+            approved_by: approvedBy,
+            station_id: device.stationId,
+            created_by: session.userId,
+            voided_at: when.toISOString(),
+          }));
+          showMessage(t('till.void.done', { receipt: sale.receiptNo }));
+        }}
+        onReturn={() => setView({ kind: 'return' })}
+        onBack={() => setView({ kind: 'sell' })}
+      />
+    );
+  if (view.kind === 'return')
+    return (
+      <ReturnScreen
+        store={store}
+        returnLimitKobo={snapshot.settings.returnLimitKobo}
+        isManager={isManager}
+        checkManager={checkManager}
+        onSave={async (back) => {
+          await save('mart_returns', (when) => ({
+            till_session_id: till.id,
+            sale_id: back.saleId,
+            reason: back.reason,
+            note: back.note,
+            refund_method: back.refundMethod,
+            refund_kobo: back.refundKobo.toString(),
+            approved_by: back.approvedBy,
+            lines: JSON.stringify(back.lines),
+            station_id: device.stationId,
+            vat_kobo: back.vatKobo.toString(),
+            created_by: session.userId,
+            returned_at: when.toISOString(),
+          }));
+          setView({ kind: 'sales' });
+        }}
+        onBack={() => setView({ kind: 'sales' })}
+      />
+    );
 
   if (view.kind === 'camera' && Camera)
     return (
@@ -283,9 +415,9 @@ function Sell({
             till_session_id: till.id,
             receipt_no: number.receiptNo,
             receipt_seq: number.seq,
-            sale_discount_kobo: '0',
+            sale_discount_kobo: (cart.saleDiscountKobo ?? 0n).toString(),
             total_kobo: sold.totalKobo.toString(),
-            approved_by: null,
+            approved_by: cart.approvedBy ?? null,
             lines: JSON.stringify(columns.lines),
             payments: JSON.stringify(columns.payments),
             // Shown until the server's copy comes; it works these out itself.
@@ -323,7 +455,11 @@ function Sell({
             label={t('till.total')}
             value={`₦${naira(totals.totalKobo)}`}
             sum
-            hint={t('till.vat') + ` ₦${naira(totals.vatKobo)}`}
+            hint={
+              (totals.discountKobo > 0n
+                ? `${t('till.discount.shown', { amount: naira(totals.discountKobo) })} · `
+                : '') + `${t('till.vat')} ₦${naira(totals.vatKobo)}`
+            }
           />
           <View style={local.row}>
             <View style={local.grow}>
@@ -349,7 +485,7 @@ function Sell({
               <Button
                 title={t('till.charge', { amount: naira(totals.totalKobo) })}
                 disabled={cart.lines.length === 0}
-                onPress={() => setView({ kind: 'pay' })}
+                onPress={charge}
               />
             </View>
           </View>
@@ -424,6 +560,11 @@ function Sell({
           onPress={() => setView({ kind: 'parked' })}
         />
       ) : null}
+      <Button
+        title={t('till.sales.button')}
+        variant="text"
+        onPress={() => setView({ kind: 'sales' })}
+      />
 
       {cart.lines.length === 0 ? <Text style={ui.note}>{t('till.empty')}</Text> : null}
       {cart.lines.map((line, index) => (
@@ -435,6 +576,8 @@ function Sell({
           quantityMilli={line.quantityMilli}
           priceKobo={line.unitPriceKobo}
           amountKobo={totals.lines[index]?.netKobo ?? 0n}
+          discountKobo={line.discountKobo ?? 0n}
+          onDiscount={() => setView({ kind: 'discount', lineId: line.id })}
           open={selected === line.id}
           onToggle={() => setSelected(selected === line.id ? null : line.id)}
           onQuantity={(quantity) => {
@@ -452,6 +595,17 @@ function Sell({
           onRemove={() => setCart(removeLine(cart, line.id))}
         />
       ))}
+      {cart.lines.length > 0 ? (
+        <Button
+          title={
+            cart.saleDiscountKobo
+              ? `${t('till.discount.saleButton')} · −₦${naira(cart.saleDiscountKobo)}`
+              : t('till.discount.saleButton')
+          }
+          variant="text"
+          onPress={() => setView({ kind: 'discount', lineId: null })}
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -537,41 +691,6 @@ function ScanAwareField({
   );
 }
 
-/**
- * POS-05: a field for an amount. A scanner's burst never types into it: the field goes back to what it
- * held before the burst began, with a word to the cashier.
- */
-function AmountField({
-  value,
-  onChangeText,
-  label,
-}: {
-  value: string;
-  onChangeText: (text: string) => void;
-  label: string;
-}) {
-  const burst = useMemo(() => new BurstDetector(), []);
-  const start = useRef(value);
-  return (
-    <Field
-      label={label}
-      keyboardType="decimal-pad"
-      large
-      value={value}
-      onChangeText={(next) => {
-        const added = next.length - value.length;
-        const scan = burst.isBurst(value, next);
-        if (added > 0 && burst.running === added) start.current = value;
-        if (scan) {
-          onChangeText(start.current);
-          return showMessage(t('till.pay.scanned'));
-        }
-        onChangeText(next);
-      }}
-    />
-  );
-}
-
 function ItemRow({
   item,
   snapshot,
@@ -607,6 +726,8 @@ function CartRow({
   quantityMilli,
   priceKobo,
   amountKobo,
+  discountKobo,
+  onDiscount,
   open,
   onToggle,
   onQuantity,
@@ -618,6 +739,8 @@ function CartRow({
   quantityMilli: bigint;
   priceKobo: bigint;
   amountKobo: bigint;
+  discountKobo: bigint;
+  onDiscount: () => void;
   open: boolean;
   onToggle: () => void;
   onQuantity: (quantityMilli: bigint) => void;
@@ -636,11 +759,16 @@ function CartRow({
         <Line
           label={name}
           value={`₦${naira(amountKobo)}`}
-          hint={t('till.each', {
-            quantity: formatQuantity(quantityMilli),
-            unit,
-            price: naira(priceKobo),
-          })}
+          hint={
+            t('till.each', {
+              quantity: formatQuantity(quantityMilli),
+              unit,
+              price: naira(priceKobo),
+            }) +
+            (discountKobo > 0n
+              ? ` · ${t('till.discount.shown', { amount: naira(discountKobo) })}`
+              : '')
+          }
           hintFigures
         />
       </Pressable>
@@ -660,7 +788,16 @@ function CartRow({
           onPress={() => onQuantity(quantityMilli + step)}
         />
         {open ? (
-          <Button title={t('till.remove')} variant="destructive" slim onPress={onRemove} />
+          <>
+            <Button
+              title={t('till.discount.button')}
+              label={`${t('till.discount.button')}, ${name}`}
+              variant="secondary"
+              slim
+              onPress={onDiscount}
+            />
+            <Button title={t('till.remove')} variant="destructive" slim onPress={onRemove} />
+          </>
         ) : null}
       </View>
       {open ? (
