@@ -39,6 +39,10 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'Platform-wide AI monthly cap (ADM-12), one value for every tenant. app_user may only read it.',
   ],
   ['min_app_versions', 'Minimum station app version (DEV-12, ADM-09). app_user may only read it.'],
+  [
+    'vat_rates',
+    'The Nigerian VAT rate with its start date (BR-MRT-06), one value for every tenant. app_user may only read it.',
+  ],
 ]);
 
 /** Platform tables app_user may read but never change. */
@@ -54,6 +58,7 @@ export const READ_ONLY_TABLES = [
   'addon_version_limits',
   'platform_ai_cap_versions',
   'min_app_versions',
+  'vat_rates',
 ];
 
 /** Append-only tables (ARCHITECTURE rule 6, PLT-12): no UPDATE, DELETE or TRUNCATE for app_user. */
@@ -67,6 +72,16 @@ export const APPEND_ONLY_TABLES = [
   'prices',
   'notifications',
   'notification_reads',
+  'vat_rates',
+  'mart_sales',
+  'mart_sale_lines',
+  'mart_sale_payments',
+  'mart_sale_voids',
+  'mart_returns',
+  'mart_return_lines',
+  'till_closings',
+  'till_decisions',
+  'stock_ledger',
 ];
 
 /**

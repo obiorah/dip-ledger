@@ -16,13 +16,14 @@ describe('seed --demo: a clean, named demo business', () => {
     expect(a.people.map((p) => p.email)).not.toEqual(b.people.map((p) => p.email));
   });
 
-  it('has an owner, a manager and an attendant with PINs, and one station', () => {
+  it('has an owner, a manager, an attendant and a cashier with PINs, and one station', () => {
     const business = demoBusiness('Rehearsal Fuels');
     expect(business).toMatchObject({ name: 'Rehearsal Fuels', slug: 'rehearsal-fuels' });
     expect(business.people.map((p) => [p.roles[0]!.role, p.email, p.staffNumber, p.pin])).toEqual([
       ['owner', 'owner.rehearsal-fuels@example.com', '0001', undefined],
       ['station_manager', 'manager.rehearsal-fuels@example.com', '0002', '2468'],
       ['pump_attendant', null, '0003', '1234'],
+      ['mart_cashier', null, '0007', '8642'],
     ]);
     expect(Object.keys(business.stations)).toEqual(['ikeja']);
     expect(business.setup.map((s) => s.id)).toEqual([business.stations.ikeja]);
