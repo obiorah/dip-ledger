@@ -59,9 +59,13 @@ export class TillReturnsService implements OnModuleInit {
     });
   }
 
-  /** The sale, held until the transaction ends so a void and a return of it can't cross. */
+  /**
+   * The sale, held until the transaction ends so a void and a return of it can't cross. Sales are
+   * append-only, so app_user may not take a row lock on them; an advisory lock on the sale's id does it.
+   */
   private async saleOf(tx: TenantTx, saleId: string) {
-    const [sale] = await tx.select().from(martSales).where(eq(martSales.id, saleId)).for('update');
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`mart_sale:${saleId}`}))`);
+    const [sale] = await tx.select().from(martSales).where(eq(martSales.id, saleId));
     if (!sale) throw new SyncRejection('NOT_FOUND', 'There is no such sale.');
     const [voided] = await tx
       .select({ id: martSaleVoids.id })

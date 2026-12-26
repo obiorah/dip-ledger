@@ -12,14 +12,12 @@ import {
   rows,
   sale,
   tillWorld,
-  type ApiClient,
 } from './till-world.js';
 
 const shared = tillWorld();
 let { baseUrl, world, cashier, water, bread, crate, stationCode, deviceCode } = shared;
-let owner: ApiClient;
 beforeEach(() => {
-  ({ baseUrl, world, owner, cashier, water, bread, crate, stationCode, deviceCode } = shared);
+  ({ baseUrl, world, cashier, water, bread, crate, stationCode, deviceCode } = shared);
 });
 
 describe('till_sessions', () => {
