@@ -18,6 +18,7 @@ import { formatMeter, formatNaira, formatVolume } from '@dip-ledger/domain';
 import { naira, unitLabel } from '../lib/setup';
 import { formatClock } from '../lib/time';
 import { api } from './api-client';
+import { SeeSales } from './shift-sales';
 import {
   Chip,
   Difference,
@@ -600,6 +601,8 @@ export function ShiftDetails({
           <OpenMoney open={detail.open} />
         ) : null}
       </div>
+      {/* SHF-15: the panel loads only for someone who reads the station's shift reports. */}
+      {detail ? <SeeSales key={row.shiftId} shiftId={row.shiftId} /> : null}
       {counted && counts.length > 0 ? (
         <div>
           <h3>Counts and decisions</h3>

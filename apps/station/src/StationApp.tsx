@@ -33,6 +33,7 @@ import { PumpTestsScreen } from './screens/PumpTestsScreen';
 import { SalesScreen } from './screens/SalesScreen';
 import { SellScreen } from './screens/SellScreen';
 import { ShiftReportScreen } from './screens/ShiftReportScreen';
+import { ShiftSalesScreen } from './screens/ShiftSalesScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ShiftReportsScreen } from './screens/ShiftReportsScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
@@ -176,6 +177,18 @@ type Phase =
       /** ADR 0011: a shift of an older day, read from the server; for reading only. */
       past?: PastDay;
     }
+  | {
+      /**
+       * SHF-15: a reported shift's sales, for reading. A waiting shift's come from the phone (offline
+       * too); a closed shift's are read from the server with the person's own sign-in (ADR 0011).
+       */
+      kind: 'report-sales';
+      device: RegisteredDevice;
+      session: StaffSession;
+      shiftId: string;
+      /** The report Back returns to. */
+      back: Extract<Phase, { kind: 'report' }>;
+    }
   | { kind: 'notifications'; device: RegisteredDevice; session: StaffSession }
   /** NFR-16: the home's settings button. */
   | { kind: 'settings'; device: RegisteredDevice; session: StaffSession }
@@ -198,6 +211,7 @@ const OPEN_KINDS = [
   'pump-tests',
   'reports',
   'report',
+  'report-sales',
   'notifications',
   'settings',
   'till',
@@ -227,6 +241,14 @@ const MANAGES_SHIFTS: Permission = 'shift.variance.approve.tier1';
 
 function may(session: StaffSession, permission: Permission): boolean {
   return session.permissions?.includes(permission) ?? false;
+}
+
+/**
+ * SHF-15: who reads a shift's sales after it stops being open: a manager or owner. A storekeeper's
+ * report grant is for stock only (stock_only), so it covers no sales; the server checks it again.
+ */
+function seesSales(session: StaffSession): boolean {
+  return may(session, MANAGES_SHIFTS) && may(session, 'reports.station.view');
 }
 
 export function StationApp({
@@ -1055,9 +1077,14 @@ export function StationApp({
       case 'sales': {
         const shift = data.shifts.find((each) => each.id === phase.shiftId);
         const back = () => setPhase(backFrom(phase));
-        if (shift?.status !== 'open') return shiftGone(t('sales.title'), back);
+        // SHF-15: a waiting shift's sales stay on the phone, for a manager or owner to read.
+        const reading = shift?.status === 'pending_approval';
+        if (!shift || (reading && !seesSales(phase.session))) {
+          return shiftGone(t('sales.title'), back);
+        }
         return (
           <SalesScreen
+            readOnly={reading}
             shift={shift}
             nozzles={data.nozzles}
             isManager={may(phase.session, MANAGES_SHIFTS)}
@@ -1145,6 +1172,11 @@ export function StationApp({
             mayClose={may(session, 'shift.close')}
             repriced={shift.status === 'open' && changesOf(shift).length > 0}
             onSales={() => setPhase({ ...here, ...via, kind: 'sales' })}
+            onSeeSales={
+              shift.status !== 'open' && seesSales(session)
+                ? () => setPhase({ ...here, ...via, kind: 'sales' })
+                : undefined
+            }
             onReadings={() =>
               setPhase({ device, session, shiftId, kind: 'price-readings', from: 'shift' })
             }
@@ -1339,6 +1371,49 @@ export function StationApp({
                   t('report.title'),
                 ))
             }
+            onSales={
+              seesSales(phase.session)
+                ? () =>
+                    setPhase({
+                      kind: 'report-sales',
+                      device: phase.device,
+                      session: phase.session,
+                      shiftId: report.shiftId,
+                      back: phase,
+                    })
+                : undefined
+            }
+            onBack={back}
+          />
+        );
+      }
+      case 'report-sales': {
+        const { session, shiftId } = phase;
+        const back = () => setPhase(phase.back);
+        const waiting = data.shifts.find((each) => each.id === shiftId);
+        if (waiting?.status === 'pending_approval') {
+          return (
+            <SalesScreen
+              readOnly
+              shift={waiting}
+              nozzles={data.nozzles}
+              isManager={may(session, MANAGES_SHIFTS)}
+              clockOffsetMs={data.clockOffsetMs}
+              checkManager={() => Promise.reject(new Error(t('common.notSaved')))}
+              onVoid={() => Promise.reject(new Error(t('common.notSaved')))}
+              onBack={back}
+              now={now}
+            />
+          );
+        }
+        return (
+          <ShiftSalesScreen
+            key={shiftId}
+            load={async (offset) => {
+              // DEV-07: signed in offline there is no token: it needs the internet.
+              if (!session.token) throw new NetworkError();
+              return api.shiftSales(session.token, shiftId, offset);
+            }}
             onBack={back}
           />
         );

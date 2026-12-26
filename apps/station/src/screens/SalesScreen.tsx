@@ -75,6 +75,7 @@ export function SalesScreen({
   onVoid,
   onBack,
   now = Date.now,
+  readOnly = false,
 }: {
   shift: ShiftState;
   nozzles: readonly NozzleState[];
@@ -91,6 +92,11 @@ export function SalesScreen({
   ) => Promise<unknown>;
   onBack: () => void;
   now?: () => number;
+  /**
+   * SHF-15: a shift that waits for approval, shown to a manager or owner for reading: nothing is voided,
+   * because the shift is no longer open.
+   */
+  readOnly?: boolean;
 }) {
   const [paid, setPaid] = useState<Paid>('all');
   const [voiding, setVoiding] = useState<string | null>(null);
@@ -245,7 +251,7 @@ export function SalesScreen({
       .join(', ');
     return (
       <View>
-        {sale.voided ? (
+        {sale.voided || readOnly ? (
           // A voided sale stays in the list, struck through, and cannot be voided again.
           <View accessible accessibilityLabel={label} style={list.row}>
             {parts}
@@ -273,7 +279,15 @@ export function SalesScreen({
       backDisabled={busy}
       fill
       title={t('sales.title')}
-      subtitle={shift.sales.length === 0 ? t('sales.none') : (shift.attendantName ?? undefined)}
+      subtitle={
+        readOnly && shift.mode === 'totals'
+          ? t('shiftSales.totalsMode')
+          : shift.sales.length === 0
+            ? t('sales.none')
+            : readOnly
+              ? t('shiftSales.readOnly')
+              : (shift.attendantName ?? undefined)
+      }
     >
       {shift.sales.length === 0 ? null : (
         <>
@@ -303,7 +317,7 @@ export function SalesScreen({
             <Text style={styles.large}>₦{formatNaira(listed.amountKobo)}</Text>
           </Card>
           <Text style={styles.note}>
-            {shown.some((sale) => !sale.voided)
+            {!readOnly && shown.some((sale) => !sale.voided)
               ? t('sales.tip')
               : shown.length === 0
                 ? t('sales.noneHere')

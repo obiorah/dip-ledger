@@ -11,6 +11,8 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   thousandths of the product's own unit, suffix `_milli`: for a fuel sold by the litre that is millilitres, for
   LPG it is grams (SET-02, SET-03).
 - Meter readings: stored as entered (`numeric(14,2)` litres) and converted to ml for arithmetic.
+- A cost per litre or kg worked out by division (BR-WET-06) is thousandths of a kobo, `_millikobo`, never
+  stored; stock values go back to kobo once, half-up (ADR 0012).
 - Amount = qty × price, integer maths, rounded half-up to kobo once per line (`lineAmountKobo` in
   `packages/domain/src/money.ts`). Read typed amounts with `parseNaira`, `parseQuantity` and `meterReadingToMl`,
   which refuse extra decimal places; never use `Number()` or `parseFloat` on them.

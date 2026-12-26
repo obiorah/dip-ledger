@@ -1306,6 +1306,14 @@ describe('sync config (DEV-08, ADR 0003)', () => {
       }
       // SET-10: company prices belong to no station.
       if (table === 'prices' && /\bstation_id IS NULL$/.test(query)) continue;
+      // WET-13: a transfer reaches the receiving station too, and its arrival only there.
+      if (
+        (table === 'tank_transfers' || table === 'tank_transfer_arrivals') &&
+        /\bto_station_id IN auth\.parameter\('station_ids'\)/.test(query)
+      ) {
+        expect(query, query).toMatch(/\bAND off_device_at IS NULL\)?$/);
+        continue;
+      }
       expect(query, query).toMatch(/\b(station_)?id\s+IN\s+auth\.parameter\('station_ids'\)/);
     }
   });

@@ -7,6 +7,7 @@ import { ShiftOpeningService } from './shift-opening.service.js';
 import { ShiftReadingsService } from './shift-readings.service.js';
 import { ShiftReopeningService } from './shift-reopening.service.js';
 import { ShiftReportsService } from './shift-reports.service.js';
+import { ShiftSalesService } from './shift-sales.service.js';
 import { ShiftReportsController, ShiftsController } from './shifts.controller.js';
 import { TerminalTotalsService } from './terminal-totals.service.js';
 
@@ -24,6 +25,7 @@ import { TerminalTotalsService } from './terminal-totals.service.js';
     TerminalTotalsService,
     ShiftReportsService,
     ShiftReopeningService,
+    ShiftSalesService,
   ],
   // RPT-01: the overview reads closed shifts through the shift reports, so the two agree.
   exports: [ShiftReportsService],

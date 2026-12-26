@@ -35,6 +35,7 @@ describe('DEV-07 every call to the API has a time limit', () => {
     syncUpload: (api) => api.syncUpload({ token: 'token' }, []),
     syncDecisions: (api) => api.syncDecisions('token', []),
     shiftDay: (api) => api.shiftDay('token', 'station', '2026-12-14'),
+    shiftSales: (api) => api.shiftSales('token', 'shift', 0),
   } satisfies Record<string, (api: ReturnType<typeof createStationApi>) => Promise<unknown>>;
 
   it.each(Object.keys(calls) as (keyof typeof calls)[])(

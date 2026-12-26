@@ -12,6 +12,7 @@ import type {
   ShiftApproval,
   ShiftCorrectionInput,
   ShiftDay,
+  ShiftSales,
   TerminalTotalInput,
   UpdateSettingsInput,
   VarianceDecisionInput,
@@ -350,6 +351,9 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
         'GET',
         `/shifts/reports?${new URLSearchParams({ stationId, tradingDay }).toString()}`,
       ),
+    // SHF-15: a page of a shift's sales, oldest first.
+    shiftSales: (shiftId: string, offset = 0) =>
+      json<ShiftSales>('GET', `/shifts/${shiftId}/sales?offset=${offset}`),
     enterTerminalTotal: (input: TerminalTotalInput) =>
       json<void>('POST', '/shifts/terminal-totals', input),
     reopenShift: (shiftId: string, reason: string) =>
