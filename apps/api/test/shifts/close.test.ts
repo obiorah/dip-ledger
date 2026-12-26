@@ -2,7 +2,12 @@
 import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
-import type { ShiftApproval, ShiftDay, SyncAttentionItem } from '@dip-ledger/contracts';
+import {
+  shiftDay,
+  type ShiftApproval,
+  type ShiftDay,
+  type SyncAttentionItem,
+} from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { uuidv7 } from '@dip-ledger/domain';
 import {
@@ -1063,6 +1068,34 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
     expect(await rows('SELECT decided_by_name FROM shift_decisions WHERE tenant_id = $1')).toEqual([
       { decided_by_name: world.manager.name },
     ]);
+  });
+
+  it('SHF-15 the station app reads an older day with its own sign-in; staff of another station cannot (ADR 0011)', async () => {
+    const shiftId = await open();
+    expect(await put('shift_closings', 50, closing(shiftId, '11447500'))).toMatchObject({
+      status: 'applied',
+    });
+    // The phone's sign-in, and the answer has the shape the phone checks.
+    const answer = shiftDay.parse(await read(await report(manager, shiftId)));
+    const role = (
+      await rows<{ role: string | null }>(
+        'SELECT attendant_role AS role FROM shifts WHERE id = $1',
+        [shiftId],
+      )
+    )[0]!.role;
+    expect(role).not.toBeNull();
+    expect(answer.shifts).toMatchObject([
+      { shiftId, attendantName: world.attendant.name, attendantRole: role },
+    ]);
+    // An attendant has no `reports.station.view`.
+    expect((await report(attendant, shiftId)).status).toBe(403);
+    // A manager of another station only does not learn this station exists.
+    await rows('UPDATE role_assignments SET station_id = $1 WHERE id = $2', [
+      world.otherStationId,
+      world.manager.assignmentIds[0],
+    ]);
+    const elsewhere = await signIn(baseUrl, world.manager.email, world.tenantId);
+    expect((await report(elsewhere, shiftId)).status).toBe(404);
   });
 
   it('SHF-03 a sale at an out-of-date price is kept, valued at the price in force, and shown as price corrected (ADR 0007)', async () => {

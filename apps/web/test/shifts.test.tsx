@@ -349,6 +349,7 @@ describe('variance approvals', () => {
           report: {
             shiftId: 's',
             attendantName: 'Musa Bello',
+            attendantRole: 'pump_attendant',
             mode: 'per_transaction',
             status: 'pending_approval',
             openedAt: approval.openedAt,

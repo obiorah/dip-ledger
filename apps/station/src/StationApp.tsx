@@ -4,6 +4,7 @@ import { DEVICE_REVOKED, type RegisteredDevice } from '@dip-ledger/contracts';
 import {
   ApiError,
   messageFor,
+  NetworkError,
   serverUnreachable,
   watchForRevocation,
   type StaffSession,
@@ -35,7 +36,7 @@ import { ShiftReportScreen } from './screens/ShiftReportScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ShiftReportsScreen } from './screens/ShiftReportsScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
-import { ShiftScreen } from './screens/ShiftScreen';
+import { ShiftScreen, shiftChip } from './screens/ShiftScreen';
 import { NotificationsScreen, targetOf, type InboxTarget } from './screens/NotificationsScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
@@ -54,7 +55,7 @@ import {
   type SyncSnapshot,
 } from './sync/local-sync';
 import type { InboxItem } from './sync/notifications';
-import { shiftCard } from './sync/reports';
+import { pastDay, shiftCard, type PastDay } from './sync/reports';
 import { priceChanges, sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
 import {
@@ -169,6 +170,8 @@ type Phase =
       shiftId: string;
       /** Shifts' Closed (Back goes there), or the bar's Reports (Back goes there, and from there home). */
       from?: 'shifts' | 'home';
+      /** ADR 0011: a shift of an older day, read from the server; for reading only. */
+      past?: PastDay;
     }
   | { kind: 'notifications'; device: RegisteredDevice; session: StaffSession }
   /** NFR-16: the home's settings button. */
@@ -299,6 +302,14 @@ export function StationApp({
     phase.kind === 'locked' || phase.kind === 'ending' || isOpen(phase) ? phase : null;
   const signedInRef = useRef(signedInAs);
   signedInRef.current = signedInAs;
+
+  // ADR 0011: older days of Shift reports read from the server, kept in memory only, for the last
+  // few days looked at. Forgotten when the app locks or someone else signs in.
+  const pastDays = useRef(new Map<string, PastDay>());
+  const readerId = phase.kind === 'locked' || !signedInAs ? null : signedInAs.session.userId;
+  useEffect(() => {
+    pastDays.current.clear();
+  }, [readerId]);
   // Reconnect only when the session changes, not on every phase change.
   // DEV-07: signed in offline there is no token yet; saving works and sync starts once there is.
   const syncToken = signedInAs?.session.token || null;
@@ -1192,18 +1203,15 @@ export function StationApp({
         const at = correctedTime(now(), data.clockOffsetMs);
         const dayOf = (time: number) => tradingDayOf(new Date(time), data.tradingDayStart);
         const today = dayOf(at);
-        const names = new Map([
-          [today, t('reports.today')],
-          [dayOf(at - 24 * 60 * 60 * 1000), t('reports.yesterday')],
-        ]);
+        const yesterday = dayOf(at - 24 * 60 * 60 * 1000);
         const day = phase.day ?? today;
-        const days = new Set([...names.keys(), ...data.reports.map((each) => each.tradingDay)]);
+        const { session, device } = phase;
+        const shifts = new Map(data.shifts.map((shift) => [shift.id, shift]));
         return (
           <ShiftReportsScreen
-            days={[...days]
-              .sort()
-              .reverse()
-              .map((each) => ({ day: each, title: names.get(each) ?? each }))}
+            stationName={data.stationName ?? device.stationName}
+            today={today}
+            yesterday={yesterday}
             day={day}
             onDay={(next) => setPhase({ ...phase, day: next })}
             reports={data.reports}
@@ -1213,8 +1221,40 @@ export function StationApp({
                 (shift) => shift.status === 'open' && dayOf(shift.openedAt.getTime()) === day,
               ).length
             }
-            onEnter={(label, totalKobo) => saveTerminal(phase.session, day, null, label, totalKobo)}
+            chipOf={(report) => {
+              const shift = shifts.get(report.shiftId);
+              return shift && report.status === 'pending_approval'
+                ? shiftChip(
+                    shift,
+                    varianceStep(
+                      shift,
+                      session.userId,
+                      may(session, 'shift.variance.approve.tier2'),
+                    ),
+                  )
+                : undefined;
+            }}
+            onEnter={(label, totalKobo) => saveTerminal(session, day, null, label, totalKobo)}
             onReport={({ shiftId }) => setPhase({ ...phase, kind: 'report', day, shiftId })}
+            loadDay={async (wanted) => {
+              const kept = pastDays.current.get(wanted);
+              if (kept) return kept;
+              // DEV-07: signed in offline there is no server session yet.
+              if (!session.token) throw new NetworkError();
+              const read = pastDay(
+                wanted,
+                await api.shiftDay(session.token, device.stationId, wanted),
+              );
+              const cache = pastDays.current;
+              cache.set(wanted, read);
+              // The last few days only.
+              for (const old of [...cache.keys()].slice(0, Math.max(0, cache.size - 5)))
+                cache.delete(old);
+              return read;
+            }}
+            onPastReport={(past, { shiftId }) =>
+              setPhase({ ...phase, kind: 'report', day: past.tradingDay, shiftId, past })
+            }
             onBack={() =>
               setPhase({
                 kind: phase.from === 'home' ? 'home' : 'shifts',
@@ -1226,7 +1266,10 @@ export function StationApp({
         );
       }
       case 'report': {
-        const report = data.reports.find((each) => each.shiftId === phase.shiftId);
+        const { past } = phase;
+        const report = (past?.reports ?? data.reports).find(
+          (each) => each.shiftId === phase.shiftId,
+        );
         const back = () =>
           setPhase(
             phase.from === 'shifts'
@@ -1240,15 +1283,18 @@ export function StationApp({
                 },
           );
         if (!report) return shiftGone(t('report.title'), back, 'report.gone');
-        const card = shiftCard(report, data.terminals);
+        const card = past ? past.cards[report.shiftId]! : shiftCard(report, data.terminals);
         const businessName = phase.device.tenantName;
         const stationName = data.stationName ?? phase.device.stationName;
         return (
           <ShiftReportScreen
             report={report}
             card={card}
-            onEnter={(label, totalKobo) =>
-              saveTerminal(phase.session, report.tradingDay, report.shiftId, label, totalKobo)
+            onEnter={
+              past
+                ? undefined
+                : (label, totalKobo) =>
+                    saveTerminal(phase.session, report.tradingDay, report.shiftId, label, totalKobo)
             }
             onShare={
               sharePdf &&

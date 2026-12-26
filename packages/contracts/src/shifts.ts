@@ -291,111 +291,134 @@ export interface ShiftApproval {
   declarations: ShiftDeclarationItem[];
 }
 
-export interface ShiftDeclarationItem {
-  id: string;
-  expectedSalesKobo: string;
-  cardKobo: string;
-  transferKobo: string;
-  expectedCashKobo: string;
-  declaredCashKobo: string;
-  varianceKobo: string;
-  declaredAt: string;
-  declaredByName: string | null;
-  decision: {
-    decision: (typeof VARIANCE_DECISIONS)[number];
-    comment: string;
-    decidedAt: string;
-    decidedByName: string | null;
-  } | null;
-}
+/** Kobo or thousandths as a string of digits, as the API sends them. */
+const digits = z.string().regex(/^-?\d{1,18}$/, 'Not a whole number');
+
+export const shiftDeclarationItem = z.object({
+  id: z.string(),
+  expectedSalesKobo: digits,
+  cardKobo: digits,
+  transferKobo: digits,
+  expectedCashKobo: digits,
+  declaredCashKobo: digits,
+  varianceKobo: digits,
+  declaredAt: z.string(),
+  declaredByName: z.string().nullable(),
+  decision: z
+    .object({
+      decision: z.enum(VARIANCE_DECISIONS),
+      comment: z.string(),
+      decidedAt: z.string(),
+      decidedByName: z.string().nullable(),
+    })
+    .nullable(),
+});
+export type ShiftDeclarationItem = z.infer<typeof shiftDeclarationItem>;
 
 /** BR-SHF-09: kobo. No difference until a terminal's total is entered. */
-export interface CardCheckItem {
-  terminals: { label: string; totalKobo: string }[];
-  cardSalesKobo: string;
-  differenceKobo: string | null;
-  alert: boolean;
+export const cardCheckItem = z.object({
+  terminals: z.array(z.object({ label: z.string(), totalKobo: digits })),
+  cardSalesKobo: digits,
+  differenceKobo: digits.nullable(),
+  alert: z.boolean(),
   /**
    * BR-SHF-09 (ADR 0007 item 9): the totals used, the shift's own or the day's; null while none is entered.
    * On a shift with no difference, 'day' means the day's totals check its card sales.
    */
-  basis: 'shift' | 'day' | null;
-}
+  basis: z.enum(['shift', 'day']).nullable(),
+});
+export type CardCheckItem = z.infer<typeof cardCheckItem>;
+
+/** Quantities are thousandths of the unit, meters as read: "1040.50". */
+export const shiftReportNozzle = z.object({
+  nozzleId: z.string(),
+  label: z.string(),
+  productName: z.string(),
+  unit: z.string(),
+  openingMeter: z.string(),
+  closingMeter: z.string(),
+  testedMilli: digits,
+  soldMilli: digits,
+  valueKobo: digits,
+  /** One per price; `estimated` when the meter at the change was entered late (BR-SHF-05). */
+  prices: z.array(
+    z.object({
+      priceKobo: digits,
+      soldMilli: digits,
+      valueKobo: digits,
+      estimated: z.boolean(),
+    }),
+  ),
+});
+export type ShiftReportNozzle = z.infer<typeof shiftReportNozzle>;
 
 /** SHF-15, SHF-17: one version of a shift's closing. */
-export interface ShiftVersion {
+export const shiftVersion = z.object({
   /** 1 is the closing made on the device; each correction adds one. */
-  version: number;
-  latePriceReading: boolean;
-  nozzles: ShiftReportNozzle[];
+  version: z.number().int(),
+  latePriceReading: z.boolean(),
+  nozzles: z.array(shiftReportNozzle),
   /** Oldest first; the last one counts. */
-  declarations: ShiftDeclarationItem[];
+  declarations: z.array(shiftDeclarationItem),
   /** Why this version was opened again, or null while it stands. */
-  reopened: { reason: string; at: string; byName: string | null } | null;
-}
-
-/** SHF-15: what one shift sold and how it was paid, by its latest version. */
-export interface ShiftReport extends ShiftVersion {
-  shiftId: string;
-  attendantName: string | null;
-  mode: (typeof RECORDING_MODES)[number];
-  /** 'reopened' until its correction is entered; the figures are then still the wrong ones. */
-  status: 'pending_approval' | 'closed' | 'reopened';
-  openedAt: string;
-  closedAt: string;
-  card: CardCheckItem;
-  /** SHF-03 (ADR 0007 item 4): sales the device made at another price than the one in force then. */
-  priceCorrected: PriceCorrectedSale[];
-  /** SHF-17: the versions this one replaced, oldest first. */
-  earlier: ShiftVersion[];
-}
+  reopened: z
+    .object({ reason: z.string(), at: z.string(), byName: z.string().nullable() })
+    .nullable(),
+});
+export type ShiftVersion = z.infer<typeof shiftVersion>;
 
 /**
  * SHF-03 (ADR 0007 item 4): a sale kept as charged on the device, valued at the price in force at its
  * time. Kobo and thousandths. Expected sales value still comes from the meters (BR-SHF-05).
  */
-export interface PriceCorrectedSale {
-  saleId: string;
-  label: string;
-  soldAt: string;
-  quantityMilli: string;
+export const priceCorrectedSale = z.object({
+  saleId: z.string(),
+  label: z.string(),
+  soldAt: z.string(),
+  quantityMilli: digits,
   /** What the device charged per unit, and in all. */
-  chargedPriceKobo: string;
-  chargedKobo: string;
+  chargedPriceKobo: digits,
+  chargedKobo: digits,
   /** The price in force at the sale's time, and the sale's value at it. */
-  priceInForceKobo: string;
-  valueKobo: string;
-}
+  priceInForceKobo: digits,
+  valueKobo: digits,
+});
+export type PriceCorrectedSale = z.infer<typeof priceCorrectedSale>;
 
-/** Quantities are thousandths of the unit, meters as read: "1040.50". */
-export interface ShiftReportNozzle {
-  nozzleId: string;
-  label: string;
-  productName: string;
-  unit: string;
-  openingMeter: string;
-  closingMeter: string;
-  testedMilli: string;
-  soldMilli: string;
-  valueKobo: string;
-  /** One per price; `estimated` when the meter at the change was entered late (BR-SHF-05). */
-  prices: { priceKobo: string; soldMilli: string; valueKobo: string; estimated: boolean }[];
-}
+/** SHF-15: what one shift sold and how it was paid, by its latest version. */
+export const shiftReport = shiftVersion.extend({
+  shiftId: z.string(),
+  attendantName: z.string().nullable(),
+  /** SHF-15: the worker's role at the station when the shift opened, such as `station_manager`. */
+  attendantRole: z.string().nullable(),
+  mode: z.enum(RECORDING_MODES),
+  /** 'reopened' until its correction is entered; the figures are then still the wrong ones. */
+  status: z.enum(['pending_approval', 'closed', 'reopened']),
+  openedAt: z.string(),
+  closedAt: z.string(),
+  card: cardCheckItem,
+  /** SHF-03 (ADR 0007 item 4): sales the device made at another price than the one in force then. */
+  priceCorrected: z.array(priceCorrectedSale),
+  /** SHF-17: the versions this one replaced, oldest first. */
+  earlier: z.array(shiftVersion),
+});
+export type ShiftReport = z.infer<typeof shiftReport>;
 
-/** SHF-13, SHF-15: a station's trading day. */
-export interface ShiftDay {
+/** SHF-13, SHF-15: a station's trading day, as GET /shifts/reports answers (ADR 0011). */
+export const shiftDay = z.object({
   /** Shifts of the day that have not closed, so are in no figure here. */
-  openShifts: number;
+  openShifts: z.number().int(),
   /** The terminals that served the whole station. */
-  card: CardCheckItem;
+  card: cardCheckItem,
   /** The caller may enter terminal totals. */
-  mayEnter: boolean;
+  mayEnter: z.boolean(),
   /** SHF-17: the caller may open a closed shift again and correct it. */
-  mayReopen: boolean;
+  mayReopen: z.boolean(),
   /**
    * BR-SHF-12 (ADR 0007 item 10): the caller may enter the correction of a reopened shift: the owner, or a
    * manager of the station with the shift-close permission.
    */
-  mayCorrect: boolean;
-  shifts: ShiftReport[];
-}
+  mayCorrect: z.boolean(),
+  shifts: z.array(shiftReport),
+});
+export type ShiftDay = z.infer<typeof shiftDay>;

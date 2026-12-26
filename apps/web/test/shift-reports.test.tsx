@@ -21,6 +21,7 @@ const none: CardCheckItem = {
 const report = (more: Partial<ShiftReport> = {}): ShiftReport => ({
   shiftId: 's',
   attendantName: 'Musa Bello',
+  attendantRole: 'pump_attendant',
   mode: 'per_transaction',
   status: 'closed',
   openedAt: '2026-12-19T05:00:00Z',

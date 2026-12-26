@@ -7,6 +7,7 @@ import {
   type PriceRecord,
   type TerminalTotal,
 } from '@dip-ledger/domain';
+import type { CardCheckItem, ShiftDay, ShiftDeclarationItem } from '@dip-ledger/contracts';
 import {
   closingTotals,
   type ClosingRow,
@@ -265,4 +266,108 @@ export function dayCard(
       terminals: shiftCard(report, entries).terminals,
     }));
   return { terminals, ...dayCardCheck(terminals, shifts) };
+}
+
+/** SHF-13, SHF-15 (ADR 0011): a day read from the server, for reading only. */
+export interface PastDay {
+  tradingDay: string;
+  reports: ReportState[];
+  /** By shift id. */
+  cards: Record<string, CardReport>;
+  /** The terminals that served the whole station. */
+  card: CardReport;
+  openShifts: number;
+}
+
+/**
+ * The server's report of a day in the shape the phone's screens show. The server's figures are used as
+ * they come: nothing is worked out again here, so they match the web's to the kobo.
+ */
+export function pastDay(tradingDay: string, day: ShiftDay): PastDay {
+  const reports = day.shifts
+    .map((shift): ReportState => {
+      const counts = shift.declarations.map((each, index) =>
+        countOf(each, index === shift.declarations.length - 1 && shift.status === 'closed'),
+      );
+      return {
+        shiftId: shift.shiftId,
+        attendantName: shift.attendantName,
+        attendantRole: shift.attendantRole,
+        status: shift.status,
+        version: shift.version,
+        tradingDay,
+        openedAt: new Date(shift.openedAt),
+        closedAt: new Date(shift.closedAt),
+        latePriceReading: shift.latePriceReading,
+        nozzles: shift.nozzles.map((nozzle) => ({
+          nozzleId: nozzle.nozzleId,
+          label: nozzle.label,
+          productName: nozzle.productName,
+          unit: nozzle.unit,
+          openingMeter: nozzle.openingMeter,
+          closingMeter: nozzle.closingMeter,
+          testedMilli: BigInt(nozzle.testedMilli),
+          soldMilli: BigInt(nozzle.soldMilli),
+          valueKobo: BigInt(nozzle.valueKobo),
+          prices: nozzle.prices.map((price) => ({
+            priceKobo: BigInt(price.priceKobo),
+            soldMilli: BigInt(price.soldMilli),
+            valueKobo: BigInt(price.valueKobo),
+            estimated: price.estimated,
+          })),
+        })),
+        counts,
+      };
+    })
+    .sort((a, b) => b.openedAt.getTime() - a.openedAt.getTime());
+  return {
+    tradingDay,
+    reports,
+    cards: Object.fromEntries(
+      day.shifts.map((shift) => [shift.shiftId, cardOf(shift.card, shift.shiftId, tradingDay)]),
+    ),
+    card: cardOf(day.card, null, tradingDay),
+    openShifts: day.openShifts,
+  };
+}
+
+/**
+ * The server sends no band: a count it closed without a decision was within the limit, and one still
+ * waiting needs a decision. Only the words of a count without a decision use it.
+ */
+function countOf(item: ShiftDeclarationItem, closedWithout: boolean): CountState {
+  return {
+    id: item.id,
+    expectedSalesKobo: BigInt(item.expectedSalesKobo),
+    cardKobo: BigInt(item.cardKobo),
+    transferKobo: BigInt(item.transferKobo),
+    expectedCashKobo: BigInt(item.expectedCashKobo),
+    declaredCashKobo: BigInt(item.declaredCashKobo),
+    varianceKobo: BigInt(item.varianceKobo),
+    band: closedWithout && item.decision === null ? 'automatic' : 'manager',
+    createdBy: '',
+    declaredAt: new Date(item.declaredAt),
+    decision: item.decision && {
+      approved: item.decision.decision === 'approve',
+      comment: item.decision.comment,
+      byName: item.decision.decidedByName,
+    },
+  };
+}
+
+function cardOf(item: CardCheckItem, shiftId: string | null, tradingDay: string): CardReport {
+  return {
+    terminals: item.terminals.map((terminal) => ({
+      shiftId,
+      tradingDay,
+      label: terminal.label,
+      totalKobo: BigInt(terminal.totalKobo),
+      // Not sent: only the standing total of each terminal is.
+      enteredAt: new Date(0),
+    })),
+    cardSalesKobo: BigInt(item.cardSalesKobo),
+    differenceKobo: item.differenceKobo === null ? null : BigInt(item.differenceKobo),
+    alert: item.alert,
+    basis: item.basis,
+  };
 }

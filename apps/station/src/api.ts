@@ -2,8 +2,10 @@ import {
   APP_UPDATE_REQUIRED,
   APP_VERSION_HEADER,
   DEVICE_REVOKED,
+  shiftDay,
   type DeviceStatus,
   type RegisteredDevice,
+  type ShiftDay,
   type SyncDecisions,
   type SyncToken,
   type SyncUploadEntry,
@@ -109,17 +111,29 @@ export interface StationApi {
   syncDecisions(token: string, opIds: string[]): Promise<SyncDecisions>;
   /** NOT-01: sends the signed-in person's push messages to this device, until they sign out. */
   pushOn(token: string, address: string): Promise<void>;
+  /**
+   * SHF-13, SHF-15 (ADR 0011): a trading day's closed shifts at a station, read live from the server for a
+   * day the phone no longer holds. Nothing of it is written to the phone's database.
+   */
+  shiftDay(token: string, stationId: string, tradingDay: string): Promise<ShiftDay>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
+/** The body of a call that reads rather than posts. */
+const GET = Symbol('GET');
+
 export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): StationApi {
-  /** Posts and reads the whole answer (null when it has no body) inside the time limit. */
+  /**
+   * Posts and reads the whole answer (null when it has no body) inside the time limit. With `GET` as the
+   * body, reads instead.
+   */
   const call = async <T>(
     path: string,
     body: unknown,
     headers: Record<string, string> = {},
   ): Promise<T> => {
+    const read = body === GET;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
@@ -131,13 +145,13 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
     });
     const exchange = async () => {
       const response = await fetchImpl(new URL(path, baseUrl).toString(), {
-        method: 'POST',
+        method: read ? 'GET' : 'POST',
         headers: {
-          'content-type': 'application/json',
+          ...(read ? {} : { 'content-type': 'application/json' }),
           [APP_VERSION_HEADER]: APP_VERSION,
           ...headers,
         },
-        body: JSON.stringify(body),
+        ...(read ? {} : { body: JSON.stringify(body) }),
         signal: abort.signal,
       });
       return { ok: response.ok, status: response.status, text: await response.text() };
@@ -209,6 +223,17 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
         { kind: 'app', token: address },
         { authorization: `Bearer ${token}` },
       );
+    },
+    async shiftDay(token, stationId, tradingDay) {
+      const query = new URLSearchParams({ stationId, tradingDay });
+      const answer = shiftDay.safeParse(
+        await call(`/shifts/reports?${query.toString()}`, GET, {
+          authorization: `Bearer ${token}`,
+        }),
+      );
+      // Not the answer this app knows how to read, such as from a server of another version.
+      if (!answer.success) throw new ApiError(200, 'UNREADABLE_ANSWER', t('error.unknown'));
+      return answer.data;
     },
     async signOut(token) {
       // Best effort: the session also ends on the server after 12 hours.
