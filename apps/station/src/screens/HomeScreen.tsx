@@ -27,29 +27,12 @@ import {
 } from '../ui';
 import { body, figures } from '../type';
 import { formatLagos } from './NeedsAttentionScreen';
+import { nameOf, nozzlesOf, takingsText } from './shiftText';
 
 type Icon = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 /** The first word of a name, for the greeting. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
-
-const nameOf = (name: string | null) => name ?? t('home.someone');
-
-/** "Pump 1 A, Pump 1 B": the nozzles a shift works. */
-function nozzlesOf(shift: ShiftState, nozzles: readonly NozzleState[]): string {
-  return shift.nozzleIds
-    .map((id) => nozzles.find((nozzle) => nozzle.id === id)?.label)
-    .filter((label): label is string => Boolean(label))
-    .join(', ');
-}
-
-/** "3 sales · ₦12,000.00", or that a totals shift enters its sales at close. */
-function takingsText(shift: ShiftState): string {
-  if (shift.mode !== 'per_transaction') return t('shifts.totalsMode');
-  const { count, amountKobo } = takings(shift);
-  const amount = formatNaira(amountKobo);
-  return count === 1 ? t('shifts.oneSale', { amount }) : t('shifts.sales', { count, amount });
-}
 
 /**
  * NFR-16 (station redesign, Home): who and where with the lock; the sync bar; what needs this person; then an
@@ -65,7 +48,7 @@ export function HomeScreen({
   onNeedsAttention,
   onSyncNow,
   onPumps,
-  onShifts,
+  onShift,
   onPumpTests,
   onSettings,
   notice,
@@ -88,8 +71,8 @@ export function HomeScreen({
   onNeedsAttention: () => void;
   onSyncNow: () => Promise<SyncResult>;
   onPumps: () => void;
-  /** An open shift's card: the shifts, where it is managed. */
-  onShifts: () => void;
+  /** A card under Open shifts opens that shift. */
+  onShift: (shift: ShiftState) => void;
   onPumpTests: () => void;
   onSettings?: () => void;
   /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
@@ -237,7 +220,7 @@ export function HomeScreen({
                   testID={`open-shift-${shift.id}`}
                   accessibilityRole="button"
                   accessibilityLabel={nameOf(shift.attendantName)}
-                  onPress={onShifts}
+                  onPress={() => onShift(shift)}
                   style={({ pressed }) => [styles.card, home.openCard, pressed && styles.pressed]}
                 >
                   <View>

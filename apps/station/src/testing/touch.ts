@@ -10,7 +10,7 @@ export const touched = new Set<string>();
 
 type Host = { props: Record<string, unknown>; type: unknown };
 
-function tallness(element: Host): number {
+export function tallness(element: Host): number {
   const style = (StyleSheet.flatten(element.props.style as never) ?? {}) as ViewStyle;
   const values = [style.minHeight, style.height].filter(
     (value): value is number => typeof value === 'number',

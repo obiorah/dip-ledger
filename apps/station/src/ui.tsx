@@ -286,6 +286,7 @@ export function Button({
   variant = 'primary',
   hint,
   slim = false,
+  tall = false,
   label,
 }: {
   title: string;
@@ -296,6 +297,8 @@ export function Button({
   hint?: string;
   /** A small action beside other content: 48 dp, as wide as its words. */
   slim?: boolean;
+  /** 56 dp whatever the look, to stand level with a primary button beside it. */
+  tall?: boolean;
   /** What a screen reader hears, when the words on the button need more around them. */
   label?: string;
 }) {
@@ -313,6 +316,7 @@ export function Button({
         styles.button,
         look.box,
         slim && variant !== 'text' && styles.slim,
+        tall && styles.tall,
         off && variant !== 'text' && styles.off,
         pressed && !off && styles.pressed,
       ]}
@@ -614,7 +618,16 @@ export function Difference({
   return (
     <View accessible accessibilityLabel={words} style={styles.difference}>
       {mark ? <Mark shape={mark} color={tint} size={Math.round(size * 0.82)} /> : null}
-      <Text style={[styles.differenceText, { color: tint, fontSize: size }]}>{words}</Text>
+      <Text
+        style={[
+          styles.differenceText,
+          // 24/30 as in the pack (measurements.json "review"), with no font padding added on Android.
+          { color: tint, fontSize: size },
+          large && { lineHeight: 30, includeFontPadding: false },
+        ]}
+      >
+        {words}
+      </Text>
     </View>
   );
 }
@@ -1056,6 +1069,7 @@ export const styles = StyleSheet.create({
     minHeight: 52,
   },
   slim: { minHeight: touchTarget.stationMinDp, alignSelf: 'flex-start' },
+  tall: { minHeight: touchTarget.stationPrimaryDp },
   slimText: { fontSize: 16 },
   destructive: { backgroundColor: colors.over, minHeight: touchTarget.stationPrimaryDp },
   textButton: { backgroundColor: 'transparent', alignSelf: 'flex-start', paddingHorizontal: 4 },

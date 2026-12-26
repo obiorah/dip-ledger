@@ -35,7 +35,7 @@ import { ShiftReportScreen } from './screens/ShiftReportScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ShiftReportsScreen } from './screens/ShiftReportsScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
-import { VarianceScreen } from './screens/VarianceScreen';
+import { ShiftScreen } from './screens/ShiftScreen';
 import { NotificationsScreen, targetOf, type InboxTarget } from './screens/NotificationsScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
@@ -121,22 +121,26 @@ type Phase =
       device: RegisteredDevice;
       session: StaffSession;
       shiftId: string;
-      /** Opened from Home's shift card, so Back goes home rather than to the shifts. */
-      from?: 'home';
+      /** Opened from Home's shift card or the shift screen, so Back goes there rather than to the shifts. */
+      from?: 'home' | 'shift';
+      /** With `from: 'shift'`: where the shift screen's Back leads. */
+      shiftFrom?: 'home';
     }
   | {
       kind: 'close-shift';
       device: RegisteredDevice;
       session: StaffSession;
       shiftId: string;
-      from?: 'home';
+      from?: 'home' | 'shift';
+      shiftFrom?: 'home';
     }
   | {
-      kind: 'variance';
+      /** NFR-16: one shift, open or waiting for its cash to be decided (SHF-11, SHF-12, SHF-15). */
+      kind: 'shift';
       device: RegisteredDevice;
       session: StaffSession;
       shiftId: string;
-      /** NOT-01: opened from a tapped alert, so Back goes home rather than to the shifts. */
+      /** NOT-01: opened from Home or a tapped alert, so Back goes home rather than to the shifts. */
       from?: 'home';
     }
   | {
@@ -145,7 +149,7 @@ type Phase =
       session: StaffSession;
       shiftId: string;
       /** Where saving leads. */
-      from: 'home' | 'sell' | 'shifts' | 'close-shift';
+      from: 'home' | 'sell' | 'shifts' | 'close-shift' | 'shift';
     }
   | { kind: 'pump-tests'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
@@ -163,6 +167,8 @@ type Phase =
       session: StaffSession;
       day: string;
       shiftId: string;
+      /** Shifts' Closed (Back goes there), or the bar's Reports (Back goes there, and from there home). */
+      from?: 'shifts' | 'home';
     }
   | { kind: 'notifications'; device: RegisteredDevice; session: StaffSession }
   /** NFR-16: the home's settings button. */
@@ -180,7 +186,7 @@ const OPEN_KINDS = [
   'sell',
   'sales',
   'close-shift',
-  'variance',
+  'shift',
   'price-readings',
   'pump-tests',
   'reports',
@@ -193,7 +199,7 @@ const FORMS: readonly string[] = [
   'open-shift',
   'sell',
   'close-shift',
-  'variance',
+  'shift',
   'price-readings',
   'pump-tests',
 ];
@@ -539,7 +545,7 @@ export function StationApp({
     setPhase(
       target === 'variance'
         ? {
-            kind: 'variance',
+            kind: 'shift',
             device,
             session,
             shiftId: item.entityId,
@@ -678,13 +684,41 @@ export function StationApp({
   const closeShift = (
     current: { device: RegisteredDevice; session: StaffSession },
     shift: ShiftState,
-    from?: 'home',
+    from?: 'home' | 'shift',
+    shiftFrom?: 'home',
   ) =>
     setPhase(
       shift.status === 'open' && isDue(shift)
-        ? { ...current, kind: 'price-readings', shiftId: shift.id, from: 'close-shift' }
-        : { ...current, kind: 'close-shift', shiftId: shift.id, ...(from ? { from } : {}) },
+        ? {
+            device: current.device,
+            session: current.session,
+            kind: 'price-readings',
+            shiftId: shift.id,
+            from: 'close-shift',
+          }
+        : {
+            device: current.device,
+            session: current.session,
+            kind: 'close-shift',
+            shiftId: shift.id,
+            ...(from ? { from } : {}),
+            ...(shiftFrom ? { shiftFrom } : {}),
+          },
     );
+
+  /** Back from a screen opened from Home, the shift screen or Shifts. */
+  const backFrom = (current: {
+    device: RegisteredDevice;
+    session: StaffSession;
+    shiftId: string;
+    from?: 'home' | 'shift';
+    shiftFrom?: 'home';
+  }): Phase => {
+    const { device, session, shiftId, from, shiftFrom } = current;
+    return from === 'shift'
+      ? { kind: 'shift', device, session, shiftId, ...(shiftFrom ? { from: shiftFrom } : {}) }
+      : { kind: from ?? 'shifts', device, session };
+  };
 
   /** NFR-16: where a row under Home's Needs you leads. */
   const openNeed = (
@@ -703,7 +737,7 @@ export function StationApp({
         });
       case 'decide':
         return setPhase({
-          kind: 'variance',
+          kind: 'shift',
           device,
           session,
           shiftId: item.shift.id,
@@ -787,7 +821,9 @@ export function StationApp({
             onSyncNow={syncNow}
             onNeedsAttention={() => setPhase({ ...phase, kind: 'attention' })}
             onPumps={() => setPhase({ ...phase, kind: 'pumps' })}
-            onShifts={() => setPhase({ ...phase, kind: 'shifts' })}
+            onShift={(shift) =>
+              setPhase({ ...phase, kind: 'shift', shiftId: shift.id, from: 'home' })
+            }
             onSell={() => setPhase({ ...phase, kind: 'sell' })}
             onPumpTests={() => setPhase({ ...phase, kind: 'pump-tests' })}
             onSettings={() => setPhase({ ...phase, kind: 'settings' })}
@@ -877,29 +913,37 @@ export function StationApp({
         );
       case 'shifts': {
         const wholeStation = may(phase.session, MANAGES_SHIFTS);
+        const today = tradingToday();
         return (
           <ShiftsScreen
             shifts={shiftsOf(phase.session)}
+            closed={
+              wholeStation
+                ? data.reports.filter(
+                    (report) => report.status !== 'pending_approval' && report.tradingDay === today,
+                  )
+                : []
+            }
             nozzles={data.nozzles}
             wholeStation={wholeStation}
-            mayOpen={may(phase.session, 'shift.open')}
-            onOpen={() => setPhase({ ...phase, kind: 'open-shift' })}
-            onSales={(shift) => setPhase({ ...phase, kind: 'sales', shiftId: shift.id })}
-            mayClose={may(phase.session, 'shift.close')}
-            onClose={(shift) => closeShift(phase, shift)}
-            repriced={
-              new Set(
-                data.shifts
-                  .filter((shift) => shift.status === 'open' && changesOf(shift).length > 0)
-                  .map(({ id }) => id),
+            stepOf={(shift) =>
+              varianceStep(
+                shift,
+                phase.session.userId,
+                may(phase.session, 'shift.variance.approve.tier2'),
               )
             }
-            onReadings={(shift) =>
-              setPhase({ ...phase, kind: 'price-readings', shiftId: shift.id, from: 'shifts' })
-            }
-            onVariance={(shift) => setPhase({ ...phase, kind: 'variance', shiftId: shift.id })}
-            onReports={() =>
-              setPhase({ kind: 'reports', device: phase.device, session: phase.session })
+            mayOpen={may(phase.session, 'shift.open')}
+            onOpen={() => setPhase({ ...phase, kind: 'open-shift' })}
+            onShift={(shift) => setPhase({ ...phase, kind: 'shift', shiftId: shift.id })}
+            onReport={(report) =>
+              setPhase({
+                ...phase,
+                kind: 'report',
+                day: report.tradingDay,
+                shiftId: report.shiftId,
+                from: 'shifts',
+              })
             }
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
@@ -965,8 +1009,7 @@ export function StationApp({
         );
       case 'sales': {
         const shift = data.shifts.find((each) => each.id === phase.shiftId);
-        const back = () =>
-          setPhase({ kind: phase.from ?? 'shifts', device: phase.device, session: phase.session });
+        const back = () => setPhase(backFrom(phase));
         if (shift?.status !== 'open') return shiftGone(t('sales.title'), back);
         return (
           <SalesScreen
@@ -1000,8 +1043,7 @@ export function StationApp({
       }
       case 'close-shift': {
         const shift = data.shifts.find((each) => each.id === phase.shiftId);
-        const back = () =>
-          setPhase({ kind: phase.from ?? 'shifts', device: phase.device, session: phase.session });
+        const back = () => setPhase(backFrom(phase));
         if (!shift) return shiftGone(t('close.title'), back);
         return (
           <CloseShiftScreen
@@ -1018,35 +1060,58 @@ export function StationApp({
           />
         );
       }
-      case 'variance': {
-        const shift = data.shifts.find((each) => each.id === phase.shiftId);
-        const back = () =>
-          setPhase({ kind: phase.from ?? 'shifts', device: phase.device, session: phase.session });
-        if (shift?.status !== 'pending_approval') return shiftGone(t('variance.title'), back);
+      case 'shift': {
+        const { device, session, shiftId } = phase;
+        const shift = data.shifts.find((each) => each.id === shiftId);
+        const back = () => setPhase({ kind: phase.from ?? 'shifts', device, session });
+        if (!shift) return shiftGone(t('shifts.title'), back);
+        const wholeStation = may(session, MANAGES_SHIFTS);
+        const report = wholeStation
+          ? data.reports.find((each) => each.shiftId === shiftId)
+          : undefined;
+        const card = report && shiftCard(report, data.terminals);
+        const businessName = device.tenantName;
+        const stationName = data.stationName ?? device.stationName;
+        const here = { device, session, shiftId, from: 'shift' as const };
+        const via = phase.from ? { shiftFrom: phase.from } : {};
         return (
-          <VarianceScreen
+          <ShiftScreen
+            key={shiftId}
             shift={shift}
-            step={varianceStep(
-              shift,
-              phase.session.userId,
-              may(phase.session, 'shift.variance.approve.tier2'),
-            )}
+            nozzles={data.nozzles}
+            step={varianceStep(shift, session.userId, may(session, 'shift.variance.approve.tier2'))}
+            report={report}
+            card={card}
+            onEnter={
+              report &&
+              ((label, totalKobo) =>
+                saveTerminal(session, report.tradingDay, report.shiftId, label, totalKobo))
+            }
+            onShare={
+              report && card && sharePdf
+                ? () =>
+                    sharePdf(
+                      reportHtml(report, card, { businessName, stationName }),
+                      t('report.title'),
+                    )
+                : undefined
+            }
+            mayClose={may(session, 'shift.close')}
+            repriced={shift.status === 'open' && changesOf(shift).length > 0}
+            onSales={() => setPhase({ ...here, ...via, kind: 'sales' })}
+            onReadings={() =>
+              setPhase({ device, session, shiftId, kind: 'price-readings', from: 'shift' })
+            }
+            onClose={() => closeShift(phase, shift, 'shift', phase.from)}
             onDecide={async (declarationId, decision, comment) => {
               await save(
                 'shift_decisions',
                 { shift_id: shift.id, declaration_id: declarationId, decision, comment },
-                phase.session,
+                session,
               );
               if (decision === 'approve') back();
             }}
-            onRecount={() =>
-              setPhase({
-                kind: 'close-shift',
-                device: phase.device,
-                session: phase.session,
-                shiftId: phase.shiftId,
-              })
-            }
+            onRecount={() => setPhase({ ...here, ...via, kind: 'close-shift' })}
             onBack={back}
           />
         );
@@ -1055,7 +1120,11 @@ export function StationApp({
         const { device, session, shiftId, from } = phase;
         const shift = data.shifts.find((each) => each.id === shiftId);
         const back = () =>
-          setPhase({ kind: from === 'close-shift' ? 'shifts' : from, device, session });
+          setPhase(
+            from === 'shift'
+              ? { kind: 'shift', device, session, shiftId }
+              : { kind: from === 'close-shift' ? 'shifts' : from, device, session },
+          );
         if (shift?.status !== 'open') return shiftGone(t('readings.title'), back);
         return (
           <PriceReadingsScreen
@@ -1078,7 +1147,7 @@ export function StationApp({
               }
               setPhase((current) => {
                 if (current.kind !== 'price-readings') return current;
-                return from === 'close-shift'
+                return from === 'close-shift' || from === 'shift'
                   ? { kind: from, device, session: current.session, shiftId }
                   : { kind: from, device, session: current.session };
               });
@@ -1158,7 +1227,18 @@ export function StationApp({
       }
       case 'report': {
         const report = data.reports.find((each) => each.shiftId === phase.shiftId);
-        const back = () => setPhase({ ...phase, kind: 'reports' });
+        const back = () =>
+          setPhase(
+            phase.from === 'shifts'
+              ? { kind: 'shifts', device: phase.device, session: phase.session }
+              : {
+                  kind: 'reports',
+                  device: phase.device,
+                  session: phase.session,
+                  day: phase.day,
+                  ...(phase.from === 'home' ? { from: 'home' as const } : {}),
+                },
+          );
         if (!report) return shiftGone(t('report.title'), back, 'report.gone');
         const card = shiftCard(report, data.terminals);
         const businessName = phase.device.tenantName;
