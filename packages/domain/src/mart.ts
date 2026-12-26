@@ -74,6 +74,19 @@ export function baseQuantityMilli(quantityMilli: bigint, factorMilli: bigint): b
 }
 
 /**
+ * BR-MWH-02: the price of one pack: its own price when it has one, otherwise the base price × the
+ * factor (half-up). Null when neither is set.
+ */
+export function packPriceKobo(
+  packPrice: bigint | null,
+  basePrice: bigint | null,
+  factorMilli: bigint,
+): bigint | null {
+  if (packPrice !== null) return packPrice;
+  return basePrice === null ? null : lineAmountKobo(factorMilli, basePrice);
+}
+
+/**
  * Base units sold loose by measure (POS-03, BR-MRT-03): open-drum lubricant in litres, to 0.1.
  * TODO(PRD-GAP): the PRD names no flag for an open drum; an item whose base unit is a litre or a kg is
  * sold to 0.1 of it, every other unit in whole ones.
