@@ -30,6 +30,7 @@ export function ShiftsScreen({
   onShift,
   onReport,
   onBack,
+  today,
 }: {
   shifts: readonly ShiftState[];
   /** SHF-15: today's closed shifts at this station, for who sees the station's shifts. */
@@ -43,6 +44,8 @@ export function ShiftsScreen({
   onShift: (shift: ShiftState) => void;
   onReport: (report: ReportState) => void;
   onBack: () => void;
+  /** The trading day now: a time on another day shows its date. */
+  today?: { tradingDay: string; dayStart: string };
 }) {
   const waiting = shifts.filter((shift) => shift.status === 'pending_approval');
   const open = shifts.filter((shift) => shift.status === 'open');
@@ -51,7 +54,7 @@ export function ShiftsScreen({
   const card = (shift: ShiftState) => {
     const chip = shiftChip(shift, stepOf(shift));
     const name = nameOf(shift.attendantName);
-    const times = shiftTimes(shift, nozzles);
+    const times = shiftTimes(shift, nozzles, today);
     const variance = shift.status === 'open' ? null : (shift.counts.at(-1)?.varianceKobo ?? null);
     const value =
       shift.status === 'open'

@@ -1,8 +1,8 @@
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { formatNaira } from '@dip-ledger/domain';
-import { t, type StringKey } from '../i18n';
+import { t } from '../i18n';
 import type { CountState } from '../sync/shifts';
-import { colors, FigureRow, styles } from '../ui';
+import { Difference, Line } from '../ui';
 
 /** BR-SHF-07 in words: below zero is a shortage. */
 export function varianceText(varianceKobo: bigint): string {
@@ -12,9 +12,14 @@ export function varianceText(varianceKobo: bigint): string {
     : t('cash.over', { amount: formatNaira(varianceKobo) });
 }
 
-/** SHF-10: how the expected cash comes about, and what was declared against it. */
+/**
+ * SHF-10 (station redesign, 05-review "Money"): how the expected cash comes about, and what was declared
+ * against it, as `Line` rows. The difference closes them with its mark, unless the screen already shows it
+ * large at the top (`difference={false}`).
+ */
 export function CashFigures({
   count,
+  difference = true,
 }: {
   count: Pick<
     CountState,
@@ -25,37 +30,23 @@ export function CashFigures({
     | 'declaredCashKobo'
     | 'varianceKobo'
   >;
+  difference?: boolean;
 }) {
-  const line = (label: StringKey, kobo: bigint) => (
-    <FigureRow
-      label={t(label)}
-      value={`₦${formatNaira(kobo)}`}
-      strong={label === 'cash.expected'}
-    />
-  );
+  const naira = (kobo: bigint) => `₦${formatNaira(kobo)}`;
   return (
-    <View style={{ gap: 8 }}>
-      {line('cash.sales', count.expectedSalesKobo)}
-      {line('cash.card', count.cardKobo)}
-      {line('cash.transfer', count.transferKobo)}
-      {line('cash.expected', count.expectedCashKobo)}
-      {line('cash.declared', count.declaredCashKobo)}
-      <Text
-        style={[
-          styles.label,
-          { fontSize: 20 },
-          {
-            color:
-              count.varianceKobo === 0n
-                ? colors.balanced
-                : count.varianceKobo < 0n
-                  ? colors.short
-                  : colors.over,
-          },
-        ]}
-      >
-        {varianceText(count.varianceKobo)}
-      </Text>
+    <View>
+      <Line label={t('cash.sales')} value={naira(count.expectedSalesKobo)} />
+      <Line label={t('cash.card')} value={naira(count.cardKobo)} />
+      <Line label={t('cash.transfer')} value={naira(count.transferKobo)} />
+      <Line sum label={t('cash.expected')} value={naira(count.expectedCashKobo)} />
+      <Line label={t('cash.declared')} value={naira(count.declaredCashKobo)} />
+      {difference ? (
+        <Line
+          sum
+          label={t('cash.variance')}
+          value={<Difference varianceKobo={count.varianceKobo} />}
+        />
+      ) : null}
     </View>
   );
 }

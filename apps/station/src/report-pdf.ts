@@ -6,8 +6,12 @@ import { basisText, cardText } from './screens/CardTerminals';
 import { varianceText } from './screens/CashFigures';
 import {
   countText,
-  nozzleLines,
+  meterText,
+  nozzleName,
+  priceTexts,
+  soldText,
   stateTexts,
+  testLines,
   timesText,
   workerText,
 } from './screens/ShiftReportScreen';
@@ -30,6 +34,21 @@ const section = (title: string, rows: readonly (readonly [string, string])[], af
     .map(([label, value]) => `<tr><th>${esc(label)}</th><td>${esc(value)}</td></tr>`)
     .join('')}</table>${after}</section>`;
 const money = (kobo: bigint) => `₦${formatNaira(kobo)}`;
+
+/** SHF-15 (05-review "Meters"): each nozzle with its meters and price, its litres and value, then pump tests. */
+const meters = (report: ReportState) =>
+  `<section><h2>${esc(t('shift.meters'))}</h2><table>${report.nozzles
+    .map(
+      (nozzle) =>
+        `<tr><th>${[nozzleName(nozzle), meterText(nozzle), ...priceTexts(nozzle)]
+          .map(esc)
+          .join(
+            '<br>',
+          )}</th><td>${esc(soldText(nozzle))}<br>${esc(money(nozzle.valueKobo))}</td></tr>`,
+    )
+    .join('')}${testLines(report)
+    .map(([label, value]) => `<tr><th>${esc(label)}</th><td>${esc(value)}</td></tr>`)
+    .join('')}</table></section>`;
 
 /** A face embedded in the page, so the PDF looks the same with no connection and on any phone. */
 const fontFace = (family: string, weight: number, woff2: string) =>
@@ -56,7 +75,7 @@ p{margin:4px 0}
 .powered-by{display:flex;align-items:center;gap:4px;color:var(--dl-slate);font-size:10px;white-space:nowrap}
 .powered-by svg{width:12px;height:12px}
 table{width:100%;border-collapse:collapse}
-th,td{border-bottom:1px solid var(--dl-line);padding:5px 0;text-align:left;font-weight:400}
+th,td{border-bottom:1px solid var(--dl-line);padding:5px 0;text-align:left;font-weight:400;vertical-align:top}
 td{text-align:right;font-family:var(--dl-font-figures);font-weight:500}
 section{break-inside:avoid}`,
 ].join('\n');
@@ -89,12 +108,10 @@ export function reportHtml(
     `<h1>${esc(t('report.title'))}</h1>`,
     line([workerText(report), timesText(report)].filter(Boolean).join(' · ')),
     ...stateTexts(report).map(line),
-    ...report.nozzles.map((nozzle) =>
-      section(`${nozzle.label} · ${nozzle.productName}`, nozzleLines(nozzle)),
-    ),
+    meters(report),
     report.latePriceReading ? line(t('close.late')) : '',
     section(
-      t('report.payments'),
+      t('report.money'),
       [
         [t('cash.sales'), money(last.expectedSalesKobo)],
         [t('cash.card'), money(last.cardKobo)],

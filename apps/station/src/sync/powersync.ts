@@ -61,6 +61,7 @@ import {
 import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-now';
 import { createUploads, laterOf, type QueuedBatch, type UploadStore } from './uploads';
 import { insertStatement, newMetadata, settleHeld, type AttentionItem } from './outbox';
+import { MART_TABLES } from './mart-tables';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
 // mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is
@@ -466,6 +467,7 @@ export const schema = new Schema({
   needs_attention,
   device_clock,
   signed_out_upload,
+  ...MART_TABLES,
 });
 
 const CLOCK_ROW = 'clock';

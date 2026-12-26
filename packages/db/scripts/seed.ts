@@ -76,6 +76,15 @@ const standard: Business[] = [
         pin: '1357',
         roles: [{ role: 'storekeeper', station: 'ikeja' }],
       },
+      // P1.5: the mart till (POS-01 to POS-14).
+      {
+        id: id(7),
+        name: 'Kemi Adebayo',
+        email: null,
+        staffNumber: '0007',
+        pin: '8642',
+        roles: [{ role: 'mart_cashier', station: 'ikeja' }],
+      },
       {
         id: id(5),
         name: 'Grace Effiong',

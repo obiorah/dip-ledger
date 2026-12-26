@@ -32,6 +32,23 @@ export const tenants = pgTable('tenants', {
   varianceTier2Kobo: bigint('variance_tier2_kobo', { mode: 'bigint' })
     .notNull()
     .default(sql`1000000`),
+  /** POS-01: the till's opening float unless the cashier changes it. */
+  tillOpeningFloatKobo: bigint('till_opening_float_kobo', { mode: 'bigint' })
+    .notNull()
+    .default(sql`0`),
+  /** BR-MRT-04: the till's own variance bands, set apart from the shifts' (BR-SHF-08). */
+  tillVarianceTier1Kobo: bigint('till_variance_tier1_kobo', { mode: 'bigint' })
+    .notNull()
+    .default(sql`100000`),
+  tillVarianceTier2Kobo: bigint('till_variance_tier2_kobo', { mode: 'bigint' })
+    .notNull()
+    .default(sql`1000000`),
+  /** POS-06: the largest discount a cashier gives without a manager's PIN, in basis points of a line. */
+  cashierDiscountLimitBp: integer('cashier_discount_limit_bp').notNull().default(0),
+  /** POS-09: the largest refund a cashier gives without a manager's PIN. */
+  cashierReturnLimitKobo: bigint('cashier_return_limit_kobo', { mode: 'bigint' })
+    .notNull()
+    .default(sql`0`),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

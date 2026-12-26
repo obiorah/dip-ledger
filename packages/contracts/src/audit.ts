@@ -7,7 +7,24 @@ import { z } from 'zod';
  */
 export const auditCursor = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z~\d{1,19}$/, 'Not an audit log page.');
+  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z~\d{1,19}$/, 'Not an audit log page.')
+  // A date that does not exist (2026-99-99) or a seq past bigint is a bad request, not a database error.
+  .refine(isRealCursor, 'Not an audit log page.');
+
+const MAX_SEQ = 9_223_372_036_854_775_807n;
+
+function isRealCursor(cursor: string): boolean {
+  const [at = '', seq = ''] = cursor.split('~');
+  // The pattern above reports any other shape; zod runs this check too.
+  if (!/^\d{1,19}$/.test(seq)) return false;
+  const seconds = at.slice(0, 19);
+  const date = new Date(`${seconds}Z`);
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 19) === seconds &&
+    BigInt(seq) <= MAX_SEQ
+  );
+}
 
 /** PLT-13: entries on one page of the audit log on screen. */
 export const AUDIT_PAGE = 50;

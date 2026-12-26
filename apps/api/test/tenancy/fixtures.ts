@@ -5,6 +5,7 @@
 // the superuser during setup, so they may reference the tenant's rows in `refs`, made by createRefs.
 import { randomUUID } from 'node:crypto';
 import type { AdminClient } from '@dip-ledger/db/testing';
+import { createMartRefs, MART_FIXTURES, type MartRefs } from './mart-fixtures.js';
 
 /** Rows each test tenant has before the battery runs, for fixtures to point at. */
 export interface TenantRefs {
@@ -36,6 +37,8 @@ export interface TenantRefs {
   emptyShiftId: string;
   /** Told to `userId`, with no delivery yet and not read (NOT-01). */
   notificationId: string;
+  /** The mart till's rows (mart-fixtures.ts). */
+  mart?: MartRefs;
 }
 
 export interface TableFixture {
@@ -492,6 +495,7 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       set_by: need(refs).userId,
     }),
   },
+  ...MART_FIXTURES,
 };
 
 const shiftRow = (tenantId: string, refs: TenantRefs, id: string) => ({
@@ -641,6 +645,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     'INSERT INTO addon_versions (id, addon_id, version, price_per_station_kobo) VALUES ($1, $2, 1, 0)',
     [refs.addonVersionId, addonId],
   );
+  refs.mart = await createMartRefs(admin, tenantId, refs);
   return refs;
 }
 
