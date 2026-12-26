@@ -13,7 +13,7 @@ const METER_DECIMALS = 2;
  * `numerator / denominator`, a half rounded up. A negative result rounds as its positive twin does, so
  * a reversing entry cancels the original exactly.
  */
-function divideHalfUp(numerator: bigint, denominator: bigint): bigint {
+export function divideHalfUp(numerator: bigint, denominator: bigint): bigint {
   const size = numerator < 0n ? -numerator : numerator;
   const rounded = (2n * size + denominator) / (2n * denominator);
   return numerator < 0n ? -rounded : rounded;

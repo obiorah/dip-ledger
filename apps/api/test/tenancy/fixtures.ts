@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AdminClient } from '@dip-ledger/db/testing';
 import { createMartRefs, MART_FIXTURES, type MartRefs } from './mart-fixtures.js';
+import { createWetStockRefs, WET_STOCK_FIXTURES, type WetStockRefs } from './wet-stock-fixtures.js';
 
 /** Rows each test tenant has before the battery runs, for fixtures to point at. */
 export interface TenantRefs {
@@ -39,6 +40,8 @@ export interface TenantRefs {
   notificationId: string;
   /** The mart till's rows (mart-fixtures.ts). */
   mart?: MartRefs;
+  /** Wet stock and deliveries (wet-stock-fixtures.ts). */
+  wetStock?: WetStockRefs;
 }
 
 export interface TableFixture {
@@ -496,6 +499,7 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
     }),
   },
   ...MART_FIXTURES,
+  ...WET_STOCK_FIXTURES,
 };
 
 const shiftRow = (tenantId: string, refs: TenantRefs, id: string) => ({
@@ -646,6 +650,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     [refs.addonVersionId, addonId],
   );
   refs.mart = await createMartRefs(admin, tenantId, refs);
+  refs.wetStock = await createWetStockRefs(admin, tenantId, refs);
   return refs;
 }
 

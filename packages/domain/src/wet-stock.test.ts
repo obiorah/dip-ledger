@@ -1,0 +1,383 @@
+import { describe, expect, it } from 'vitest';
+import {
+  averageCosts,
+  deliveredUnitCostMillikobo,
+  deliveryCheck,
+  dipVolume,
+  isBelowLowLevel,
+  isNegativeStock,
+  landedCostKobo,
+  lowLevelMilli,
+  reconcileDay,
+  salesByTank,
+  soldDuringMilli,
+  stockValueKobo,
+  toleranceFor,
+  ullageMilli,
+  type DayMovements,
+} from './wet-stock.js';
+
+const L = (litres: number) => BigInt(litres) * 1000n;
+const naira = (n: number) => BigInt(n) * 100n;
+
+const chart = [
+  { dipMm: 0, volumeMilli: 0n },
+  { dipMm: 1000, volumeMilli: L(9000) },
+  { dipMm: 1100, volumeMilli: L(10000) },
+  { dipMm: 1103, volumeMilli: L(10001) },
+];
+
+describe('dips (BR-WET-01)', () => {
+  it('BR-WET-01 reads an exact chart row', () => {
+    expect(dipVolume(chart, 1000)).toEqual({ ok: true, volumeMilli: L(9000) });
+    expect(dipVolume(chart, 1103)).toEqual({ ok: true, volumeMilli: L(10001) });
+  });
+
+  it('BR-WET-01 interpolates in a straight line between rows: 1,050 mm is 9,500 L', () => {
+    expect(dipVolume(chart, 1050)).toEqual({ ok: true, volumeMilli: L(9500) });
+  });
+
+  it('BR-WET-01 rounds an interpolated volume half-up to the thousandth', () => {
+    // 1,101 mm: 10,000 L + 1 L × 1/3 = 10,000.333 L
+    expect(dipVolume(chart, 1101)).toEqual({ ok: true, volumeMilli: 10_000_333n });
+    // 1,102 mm: 10,000 L + 1 L × 2/3 = 10,000.667 L
+    expect(dipVolume(chart, 1102)).toEqual({ ok: true, volumeMilli: 10_000_667n });
+  });
+
+  it('BR-WET-01 does not care about the order of the chart rows', () => {
+    expect(dipVolume([...chart].reverse(), 1050)).toEqual({ ok: true, volumeMilli: L(9500) });
+  });
+
+  it('BR-WET-01 rejects a dip outside the chart, never extending it', () => {
+    expect(dipVolume(chart, 1104)).toEqual({
+      ok: false,
+      reason: 'outside_chart',
+      minMm: 0,
+      maxMm: 1103,
+    });
+    expect(dipVolume(chart.slice(1), 999)).toMatchObject({ ok: false, reason: 'outside_chart' });
+  });
+
+  it('BR-WET-01 needs a chart and a whole millimetre', () => {
+    expect(dipVolume([], 10)).toEqual({ ok: false, reason: 'no_chart' });
+    expect(dipVolume(chart, 10.5)).toEqual({ ok: false, reason: 'not_a_dip' });
+    expect(dipVolume(chart, -1)).toEqual({ ok: false, reason: 'not_a_dip' });
+  });
+});
+
+describe('tank limits (WET-05, WET-10)', () => {
+  it('WET-10 takes the low level as a quantity, or as a share of capacity', () => {
+    const tank = { capacityMilli: L(45000), lowLevelMilli: null, lowLevelPercent: 10 };
+    expect(lowLevelMilli(tank)).toBe(L(4500));
+    expect(lowLevelMilli({ ...tank, lowLevelMilli: L(3000), lowLevelPercent: null })).toBe(L(3000));
+    expect(lowLevelMilli({ ...tank, lowLevelPercent: null })).toBeNull();
+  });
+
+  it('WET-10 is below the low level only under it', () => {
+    const tank = { capacityMilli: L(45000), lowLevelMilli: L(4500), lowLevelPercent: null };
+    expect(isBelowLowLevel(L(4499), tank)).toBe(true);
+    expect(isBelowLowLevel(L(4500), tank)).toBe(false);
+    expect(isBelowLowLevel(0n, { ...tank, lowLevelMilli: null })).toBe(false);
+  });
+
+  it('WET-05 ullage is capacity less stock, never below zero', () => {
+    expect(ullageMilli(L(45000), L(10000))).toBe(L(35000));
+    expect(ullageMilli(L(45000), L(46000))).toBe(0n);
+  });
+
+  it('BR-WET-07 negative book stock is allowed and flagged', () => {
+    expect(isNegativeStock(-1n)).toBe(true);
+    expect(isNegativeStock(0n)).toBe(false);
+  });
+});
+
+describe('deliveries (BR-WET-04, WET-03 to WET-05)', () => {
+  const tank = { capacityMilli: L(45000), beforeMilli: L(10000), afterMilli: L(42700) };
+
+  it('BR-WET-04 counts the sales during the discharge from the nozzle meters', () => {
+    expect(
+      soldDuringMilli([
+        { before: '1000.00', after: '1150.50' },
+        { before: '200', after: '249.5' },
+      ]),
+    ).toBe(200_000n);
+    expect(soldDuringMilli([])).toBe(0n);
+    expect(soldDuringMilli([{ before: '10', after: '9' }])).toBeNull();
+    expect(soldDuringMilli([{ before: 'x', after: '9' }])).toBeNull();
+  });
+
+  it('BR-WET-04 received = after − before + sold during; 100 L short of 33,000 L needs a claim', () => {
+    const check = deliveryCheck({
+      waybillMilli: L(33000),
+      tanks: [{ ...tank, soldDuringMilli: L(200) }],
+    });
+    expect(check.receivedMilli).toBe(L(32900));
+    expect(check.shortMilli).toBe(L(100));
+    expect(check.claimNeeded).toBe(true);
+    expect(check.overUllage).toBe(false);
+  });
+
+  it('WET-04 a short delivery of exactly 0.3% needs no claim', () => {
+    const check = deliveryCheck({
+      waybillMilli: L(33000),
+      tanks: [{ ...tank, soldDuringMilli: L(201) }],
+    });
+    expect(check.shortMilli).toBe(L(99));
+    expect(check.claimNeeded).toBe(false);
+  });
+
+  it('WET-04 more than the waybill is a negative short and no claim', () => {
+    const check = deliveryCheck({
+      waybillMilli: L(32000),
+      tanks: [{ ...tank, soldDuringMilli: 0n }],
+    });
+    expect(check.shortMilli).toBe(L(-700));
+    expect(check.claimNeeded).toBe(false);
+  });
+
+  it('WET-03 one truck into two tanks adds up both tanks against one waybill', () => {
+    const check = deliveryCheck({
+      waybillMilli: L(33000),
+      tanks: [
+        {
+          capacityMilli: L(20000),
+          beforeMilli: L(5000),
+          afterMilli: L(19000),
+          soldDuringMilli: 0n,
+        },
+        {
+          capacityMilli: L(30000),
+          beforeMilli: L(2000),
+          afterMilli: L(21000),
+          soldDuringMilli: 0n,
+        },
+      ],
+    });
+    expect(check.tanks.map((t) => t.receivedMilli)).toEqual([L(14000), L(19000)]);
+    expect(check.receivedMilli).toBe(L(33000));
+    expect(check.shortMilli).toBe(0n);
+  });
+
+  it('WET-05 refuses a delivery above the ullage', () => {
+    const check = deliveryCheck({
+      waybillMilli: L(36000),
+      tanks: [
+        {
+          capacityMilli: L(45000),
+          beforeMilli: L(10000),
+          afterMilli: L(45000),
+          soldDuringMilli: L(500),
+        },
+      ],
+    });
+    expect(check.tanks[0]).toEqual({
+      receivedMilli: L(35500),
+      ullageMilli: L(35000),
+      overUllage: true,
+    });
+    expect(check.overUllage).toBe(true);
+  });
+});
+
+describe('daily reconciliation (BR-WET-02, BR-WET-03, WET-07 to WET-09)', () => {
+  const day: DayMovements = {
+    openingMilli: L(20000),
+    receivedMilli: L(32900),
+    transfersInMilli: 0n,
+    meterSalesMilli: L(30000),
+    pumpTestsMilli: L(20),
+    bulkSalesMilli: 0n,
+    transfersOutMilli: 0n,
+    closingMilli: L(22800),
+    openShifts: 0,
+  };
+
+  it('BR-WET-02 BR-WET-03 a 100 L loss on 30,000 L sold is −0.33%, within PMS 0.5%', () => {
+    const result = reconcileDay(day, 50);
+    expect(result.expectedClosingMilli).toBe(L(22900));
+    expect(result.varianceMilli).toBe(L(-100));
+    expect(result.varianceBp).toBe(-33n);
+    expect(result.status).toBe('within');
+    expect(result.final).toBe(true);
+    expect(result.missing).toEqual([]);
+  });
+
+  it('BR-WET-03 the same loss on AGO at 0.3% is a loss', () => {
+    expect(reconcileDay(day, 30).status).toBe('loss');
+  });
+
+  it('BR-WET-02 transfers in and out move the expected closing; pump tests are not taken off twice', () => {
+    const result = reconcileDay(
+      { ...day, transfersInMilli: L(1000), transfersOutMilli: L(400), closingMilli: L(23600) },
+      50,
+    );
+    expect(result.expectedClosingMilli).toBe(L(23500));
+    expect(result.varianceMilli).toBe(L(100));
+    expect(result.status).toBe('within');
+  });
+
+  it('BR-WET-03 a gain above tolerance is a gain', () => {
+    expect(reconcileDay({ ...day, closingMilli: L(23100) }, 50).status).toBe('gain');
+  });
+
+  it('BR-WET-03 exactly at the tolerance is within', () => {
+    // 150 L of 30,000 L is 0.5%
+    expect(reconcileDay({ ...day, closingMilli: L(22750) }, 50).status).toBe('within');
+    expect(reconcileDay({ ...day, closingMilli: 22_749_999n }, 50).status).toBe('loss');
+  });
+
+  it('WET-07 a missing closing dip is "Dip missing", never estimated', () => {
+    const result = reconcileDay({ ...day, closingMilli: null }, 50);
+    expect(result.missing).toEqual(['closing_dip']);
+    expect(result.expectedClosingMilli).toBe(L(22900));
+    expect(result.varianceMilli).toBeNull();
+    expect(result.status).toBeNull();
+    expect(result.final).toBe(false);
+  });
+
+  it('WET-07 without an opening dip there is no expected closing', () => {
+    const result = reconcileDay({ ...day, openingMilli: null }, 50);
+    expect(result.missing).toEqual(['opening_dip']);
+    expect(result.expectedClosingMilli).toBeNull();
+    expect(result.final).toBe(false);
+  });
+
+  it('WET-07 a shift still open holds the day, with the figures so far', () => {
+    const result = reconcileDay({ ...day, openShifts: 1 }, 50);
+    expect(result.final).toBe(false);
+    expect(result.varianceMilli).toBe(L(-100));
+  });
+
+  it('BR-WET-03 a day with no sales has no percentage, and any variance shows', () => {
+    const quiet = { ...day, receivedMilli: 0n, meterSalesMilli: 0n, closingMilli: L(20000) };
+    expect(reconcileDay(quiet, 50)).toMatchObject({ varianceBp: null, status: 'within' });
+    expect(reconcileDay({ ...quiet, closingMilli: L(19990) }, 50).status).toBe('loss');
+  });
+
+  it('WET-09 a tank tolerance wins over the product one, which wins over the preset', () => {
+    const tank = { id: 't1', productId: 'pms', presetKey: 'PMS' };
+    expect(toleranceFor(tank, [])).toBe(50);
+    expect(toleranceFor({ ...tank, presetKey: 'AGO' }, [])).toBe(30);
+    expect(toleranceFor({ ...tank, presetKey: 'LPG' }, [])).toBe(100);
+    expect(toleranceFor({ ...tank, presetKey: null }, [])).toBe(50);
+    const settings = [
+      { productId: 'pms', tankId: null, toleranceBp: 40, setAt: '2026-12-01T00:00:00Z' },
+      { productId: 'pms', tankId: null, toleranceBp: 45, setAt: '2026-12-02T00:00:00Z' },
+      { productId: 'ago', tankId: null, toleranceBp: 10, setAt: '2026-12-03T00:00:00Z' },
+    ];
+    expect(toleranceFor(tank, settings)).toBe(45);
+    expect(
+      toleranceFor(tank, [
+        ...settings,
+        { productId: 'pms', tankId: 't1', toleranceBp: 70, setAt: '2026-11-01T00:00:00Z' },
+      ]),
+    ).toBe(70);
+  });
+});
+
+describe('tank ledger (BR-WET-02)', () => {
+  it('BR-WET-02 a closing posts its net sold litres per tank, from each nozzle’s tank', () => {
+    const byTank = salesByTank([
+      { tankId: 'a', soldMilli: L(100) },
+      { tankId: 'b', soldMilli: L(40) },
+      { tankId: 'a', soldMilli: L(60) },
+    ]);
+    expect([...byTank]).toEqual([
+      ['a', L(160)],
+      ['b', L(40)],
+    ]);
+  });
+});
+
+describe('fuel cost (BR-WET-06, WET-11)', () => {
+  it('BR-WET-06 landed cost is product cost on the waybill litres plus freight and other costs', () => {
+    const cost = {
+      productCostPerUnitKobo: naira(800),
+      freightKobo: naira(150_000),
+      otherCostsKobo: naira(50_000),
+    };
+    expect(landedCostKobo(cost, L(33000))).toBe(naira(26_600_000));
+  });
+
+  it('BR-WET-06 delivered unit cost = landed ÷ received, in millikobo per litre', () => {
+    // ₦26,600,000 ÷ 32,900 L = ₦808.51063… per litre
+    expect(deliveredUnitCostMillikobo(naira(26_600_000), L(32900))).toBe(80_851_064n);
+    expect(() => deliveredUnitCostMillikobo(1n, 0n)).toThrow(RangeError);
+  });
+
+  it('BR-WET-06 10,000 L at ₦800 and 30,000 L at ₦830 average ₦822.50', () => {
+    const result = averageCosts([
+      { kind: 'delivery', id: 'd1', receivedMilli: L(10000), landedKobo: naira(8_000_000) },
+      { kind: 'delivery', id: 'd2', receivedMilli: L(30000), landedKobo: naira(24_900_000) },
+    ]);
+    expect(result).toEqual([
+      { deliveryId: 'd1', averageMillikobo: 80_000_000n, costMissing: false },
+      { deliveryId: 'd2', averageMillikobo: 82_250_000n, costMissing: false },
+    ]);
+    expect(stockValueKobo(L(40000), 82_250_000n)).toBe(naira(32_900_000));
+  });
+
+  it('BR-WET-06 sales between deliveries change the weights', () => {
+    const result = averageCosts([
+      { kind: 'delivery', id: 'd1', receivedMilli: L(10000), landedKobo: naira(8_000_000) },
+      { kind: 'movement', quantityMilli: L(-5000) },
+      { kind: 'delivery', id: 'd2', receivedMilli: L(5000), landedKobo: naira(4_500_000) },
+    ]);
+    // (5,000 × 800 + 5,000 × 900) ÷ 10,000 = ₦850
+    expect(result[1]!.averageMillikobo).toBe(85_000_000n);
+  });
+
+  it('BR-WET-06 at zero or negative stock the average is the delivered unit cost', () => {
+    const result = averageCosts([
+      { kind: 'delivery', id: 'd1', receivedMilli: L(10000), landedKobo: naira(8_000_000) },
+      { kind: 'movement', quantityMilli: L(-10500) },
+      { kind: 'delivery', id: 'd2', receivedMilli: L(5000), landedKobo: naira(4_500_000) },
+    ]);
+    expect(result[1]!.averageMillikobo).toBe(90_000_000n);
+  });
+
+  it('WET-11 a delivery without a cost keeps the last average and is flagged', () => {
+    const events = [
+      {
+        kind: 'delivery' as const,
+        id: 'd1',
+        receivedMilli: L(10000),
+        landedKobo: naira(8_000_000),
+      },
+      { kind: 'delivery' as const, id: 'd2', receivedMilli: L(10000), landedKobo: null },
+      {
+        kind: 'delivery' as const,
+        id: 'd3',
+        receivedMilli: L(20000),
+        landedKobo: naira(18_000_000),
+      },
+    ];
+    const before = averageCosts(events);
+    expect(before[1]).toEqual({
+      deliveryId: 'd2',
+      averageMillikobo: 80_000_000n,
+      costMissing: true,
+    });
+    // d2's litres still count as stock: (20,000 × 800 + 20,000 × 900) ÷ 40,000 = ₦850
+    expect(before[2]!.averageMillikobo).toBe(85_000_000n);
+
+    // WET-11: the cost entered later recalculates every later average; the litres never change.
+    const after = averageCosts(
+      events.map((e) => (e.id === 'd2' ? { ...e, landedKobo: naira(9_000_000) } : e)),
+    );
+    // (10,000 × 800 + 10,000 × 900) ÷ 20,000 = ₦850
+    expect(after[1]).toEqual({
+      deliveryId: 'd2',
+      averageMillikobo: 85_000_000n,
+      costMissing: false,
+    });
+    // (20,000 × 850 + 20,000 × 900) ÷ 40,000 = ₦875
+    expect(after[2]!.averageMillikobo).toBe(87_500_000n);
+  });
+
+  it('WET-11 with no cost yet there is no average', () => {
+    expect(
+      averageCosts([{ kind: 'delivery', id: 'd1', receivedMilli: L(1000), landedKobo: null }]),
+    ).toEqual([{ deliveryId: 'd1', averageMillikobo: null, costMissing: true }]);
+  });
+});
