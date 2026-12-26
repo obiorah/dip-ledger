@@ -52,6 +52,7 @@ import {
   type TerminalState,
 } from './sync/reports';
 import { basisText } from './screens/CardTerminals';
+import { formatLagosTime } from './screens/NeedsAttentionScreen';
 import { enterPin } from './testing/pin';
 import { expectTouchTargets } from './testing/touch';
 
@@ -623,6 +624,9 @@ describe('SHF-06 voiding a sale on the device', () => {
     expect(screen.getByText('₦15,833.33')).toBeTruthy();
     expect(screen.getByText('Voided: Wrong amount')).toBeTruthy();
     expect(screen.getByText('Reference: C-1')).toBeTruthy();
+    // A screen reader hears the reference and the void, not only the sale.
+    expect(screen.getByLabelText(/^Card sale of ₦10,000\.00, .*, Reference: C-1$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Cash sale of .*, Voided: Wrong amount$/)).toBeTruthy();
     await choose('Cash');
     expect(screen.getByText('1 sale by cash')).toBeTruthy();
     expect(screen.getAllByText('₦2,500.00')).toHaveLength(2);
@@ -646,9 +650,15 @@ describe('SHF-06 voiding a sale on the device', () => {
     expect(hours).toHaveLength(2);
     // In Lagos (UTC+1): the two sales of the last minutes, from 9:00, then two from two hours ago; a
     // voided sale is listed, so it is in its hour's count.
-    expect(hours[0]).toMatch(/^From 9:00/);
-    expect(hours[1]).toMatch(/^From 8:00/);
+    expect(hours).toEqual(['From 9:00 am', 'From 8:00 am']);
     expect(screen.getAllByText('2 sales')).toHaveLength(2);
+  });
+
+  it('SHF-06 times read the same on the phone as in Node: Lagos time, 12-hour, am or pm', () => {
+    expect(formatLagosTime(new Date('2026-12-19T04:30:00Z'))).toBe('5:30 am');
+    expect(formatLagosTime(new Date('2026-12-19T11:05:00Z'))).toBe('12:05 pm');
+    expect(formatLagosTime(new Date('2026-12-19T13:09:00Z'))).toBe('2:09 pm');
+    expect(formatLagosTime(new Date('2026-12-19T23:15:00Z'))).toBe('12:15 am');
   });
 
   it('SHF-06 tapping the sale again, or Cancel, closes the void form', async () => {

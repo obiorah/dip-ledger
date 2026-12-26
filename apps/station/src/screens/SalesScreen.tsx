@@ -217,25 +217,32 @@ export function SalesScreen({
           {sale.reference ? (
             <Text style={list.slate}>{t('sales.reference', { reference: sale.reference })}</Text>
           ) : null}
-        </View>
-        <View style={list.right}>
-          <Text style={[list.amount, sale.voided && list.gone]}>₦{amount}</Text>
           {sale.voided ? (
             <Text style={list.voided}>
               {t('sales.voided', { reason: t(`voidReason.${sale.voided}`) })}
             </Text>
           ) : null}
         </View>
+        <View style={list.right}>
+          <Text style={[list.amount, sale.voided && list.gone]}>₦{amount}</Text>
+        </View>
       </>
     );
-    const label = t('sales.row', {
-      method: methodName,
-      amount,
-      nozzle: nozzle?.label ?? '',
-      litres,
-      unit,
-      time,
-    });
+    // The label is all a screen reader says of the row, so it carries the reference and the void too.
+    const label = [
+      t('sales.row', {
+        method: methodName,
+        amount,
+        nozzle: nozzle?.label ?? '',
+        litres,
+        unit,
+        time,
+      }),
+      sale.reference ? t('sales.reference', { reference: sale.reference }) : null,
+      sale.voided ? t('sales.voided', { reason: t(`voidReason.${sale.voided}`) }) : null,
+    ]
+      .filter(Boolean)
+      .join(', ');
     return (
       <View>
         {sale.voided ? (
