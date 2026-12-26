@@ -850,7 +850,7 @@ describe('SHF-09 closing a shift on the device', () => {
 
   it('NFR-16 the opening meter under each closing meter is in IBM Plex Mono', async () => {
     await closing(ATTENDANT, { shifts: [one()] });
-    expect(faceOf('Opening meter: 1000.00')).toBe(FACES.figures500);
+    expect(faceOf('Opening meter: 1,000.0')).toBe(FACES.figures500);
   });
 
   it('SHF-09 SHF-10 shows expected, declared and the difference before saving, then signs the attendant out', async () => {
@@ -861,12 +861,16 @@ describe('SHF-09 closing a shift on the device', () => {
     ];
     const { local, signOut } = await closing(ATTENDANT, { shifts: [one({ sales })] });
     expect(screen.queryByLabelText('Total card sales (₦)')).toBeNull();
-    expect(isDisabled('button', 'Check the figures')).toBe(true);
+    expect(isDisabled('button', 'Next: count the cash')).toBe(true);
     await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
+    expect(isDisabled('button', 'Next: check the figures')).toBe(true);
     await type('Cash handed in (₦)', '89,750');
-    await press('Check the figures');
+    await press('Next: check the figures');
 
-    expect(screen.getByText('Pump 1 A: 100 litres · ₦95,000.00')).toBeTruthy();
+    expect(screen.getByText('Pump 1 A · PMS (petrol)')).toBeTruthy();
+    expect(screen.getByText('100.0 L at ₦950.00')).toBeTruthy();
+    expect(screen.getAllByText('₦95,000.00').length).toBeGreaterThan(0);
     expect(screen.getByText('₦90,250.00')).toBeTruthy();
     expect(screen.getByText('Short by ₦500.00.')).toBeTruthy();
     expect(screen.getByText('The shift closes now.')).toBeTruthy();
@@ -892,15 +896,17 @@ describe('SHF-09 closing a shift on the device', () => {
   it('SHF-07 SHF-10 a totals shift takes card and transfer totals and cash by notes', async () => {
     const { local } = await closing(MANAGER, { shifts: [one({ mode: 'totals' })] });
     await type('Closing meter of Pump 1 A', '1100.00');
-    await press('Count by notes instead');
+    await press('Next: count the cash');
+    await choose('By notes');
     await type('₦1,000 notes', '60');
     await type('₦500 notes', '3');
     await type('Coins (₦)', '2.50');
-    expect(screen.getByText('Counted: ₦61,502.50')).toBeTruthy();
+    expect(screen.getByText('Counted')).toBeTruthy();
+    expect(screen.getByText('₦61,502.50')).toBeTruthy();
     await type('Total card sales (₦)', '20000');
-    expect(isDisabled('button', 'Check the figures')).toBe(true);
+    expect(isDisabled('button', 'Next: check the figures')).toBe(true);
     await type('Total transfer sales (₦)', '10000');
-    await press('Check the figures');
+    await press('Next: check the figures');
     expect(screen.getByText('Short by ₦3,497.50.')).toBeTruthy();
     expect(screen.getByText('The station manager must approve this difference.')).toBeTruthy();
     await press('Close shift');
@@ -932,21 +938,24 @@ describe('SHF-09 closing a shift on the device', () => {
     ]);
     await type('Closing meter of Pump 1 A', '1001');
     await type('Closing meter of Pump 1 B', '1002');
+    await press('Next: count the cash');
     await type('Cash handed in (₦)', '0');
-    await press('Check the figures');
-    expect(names(screen.getAllByText(/^Pump 1 [AB]: /))).toEqual([
-      expect.stringContaining('Pump 1 A: 1 litre'),
-      expect.stringContaining('Pump 1 B: 2 litres'),
+    await press('Next: check the figures');
+    expect(names(screen.getAllByText(/^Pump 1 [AB] · /))).toEqual([
+      'Pump 1 A · PMS (petrol)',
+      'Pump 1 B · PMS (petrol)',
     ]);
+    expect(names(screen.getAllByText(/ L at ₦/))).toEqual(['1.0 L at ₦950.00', '2.0 L at ₦950.00']);
   });
 
   it('SHF-09 rejects a closing meter below opening', async () => {
     const { local } = await closing(ATTENDANT, { shifts: [one()] });
     await type('Closing meter of Pump 1 A', '999.99');
-    await type('Cash handed in (₦)', '0');
     const below = 'The closing meter of Pump 1 A is below its opening meter.';
     expect(screen.getByText(below)).toBeTruthy();
-    await press('Check the figures');
+    await press('Next: count the cash');
+    expect(screen.getByRole('header', { name: 'Closing meters' })).toBeTruthy();
+    expect(screen.queryByLabelText('Cash handed in (₦)')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close shift' })).toBeNull();
     expect(local.saved).toHaveLength(0);
   });
@@ -963,9 +972,9 @@ describe('SHF-09 closing a shift on the device', () => {
     await press('Save readings');
     // Not on this device yet, so the closing still refuses, and leads back to the readings.
     await type('Closing meter of Pump 1 A', '1100');
-    await type('Cash handed in (₦)', '95000');
-    await press('Check the figures');
+    await press('Next: count the cash');
     expect(screen.getByText(/^The price of Pump 1 A changed at /)).toBeTruthy();
+    expect(screen.queryByLabelText('Cash handed in (₦)')).toBeNull();
     expect(local.saved.map(({ table }) => table)).toEqual(['shift_price_readings']);
     await press('Enter the meter reading');
     expect(screen.getByText('Meters at the price change')).toBeTruthy();
@@ -974,8 +983,9 @@ describe('SHF-09 closing a shift on the device', () => {
   it('SHF-10 a sale that arrives while the figures are read is shown before saving', async () => {
     const { local } = await closing(MANAGER, { shifts: [one()] });
     await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
     await type('Cash handed in (₦)', '95000');
-    await press('Check the figures');
+    await press('Next: check the figures');
     expect(screen.getByText('No difference.')).toBeTruthy();
     await act(async () =>
       local.set({ shifts: [one({ sales: [sale(1_000, { method: 'card' })] })] }),
@@ -993,9 +1003,61 @@ describe('SHF-09 closing a shift on the device', () => {
       varianceLimits: { tier1Kobo: 100n, tier2Kobo: 200n },
     });
     await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
     await type('Cash handed in (₦)', '94990');
-    await press('Check the figures');
+    await press('Next: check the figures');
     expect(screen.getByText('An owner must approve this difference.')).toBeTruthy();
+  });
+
+  it('NFR-16 closes in three steps, and Back goes one step back keeping what was typed', async () => {
+    await closing(ATTENDANT, { shifts: [one()] });
+    expect(screen.getByRole('header', { name: 'Closing meters' })).toBeTruthy();
+    expect(screen.getByLabelText('Step 1 of 3')).toBeTruthy();
+    await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
+    expect(screen.getByRole('header', { name: 'Count the cash' })).toBeTruthy();
+    expect(screen.getByLabelText('Step 2 of 3')).toBeTruthy();
+    await type('Cash handed in (₦)', '95000');
+    await press('Next: check the figures');
+    expect(screen.getByRole('header', { name: 'Check the figures' })).toBeTruthy();
+    expect(screen.getByLabelText('Step 3 of 3')).toBeTruthy();
+
+    await press('Back');
+    expect(screen.getByLabelText('Cash handed in (₦)').props.value).toBe('95000');
+    await press('Back');
+    expect(screen.getByLabelText('Closing meter of Pump 1 A').props.value).toBe('1100');
+    // The first step's Back leads to the shift screen it was opened from.
+    await press('Back');
+    expect(screen.getByRole('button', { name: 'Close shift' })).toBeTruthy();
+    expect(screen.queryByLabelText('Closing meter of Pump 1 A')).toBeNull();
+  });
+
+  it('NFR-16 Change the figures goes back to the meters with everything kept', async () => {
+    await closing(ATTENDANT, { shifts: [one()] });
+    await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
+    await type('Cash handed in (₦)', '95000');
+    await press('Next: check the figures');
+    await press('Change the figures');
+    expect(screen.getByLabelText('Closing meter of Pump 1 A').props.value).toBe('1100');
+    await press('Next: count the cash');
+    expect(screen.getByLabelText('Cash handed in (₦)').props.value).toBe('95000');
+  });
+
+  it('NFR-16 SHF-10 the count is one total or by notes, with a sum beside each note', async () => {
+    await closing(ATTENDANT, { shifts: [one()] });
+    await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
+    const total = screen.getByRole('radio', { name: 'One total' });
+    expect(total.props.accessibilityState).toMatchObject({ checked: true });
+    await choose('By notes');
+    expect(screen.queryByLabelText('Cash handed in (₦)')).toBeNull();
+    await type('₦200 notes', '7');
+    // The row's own sum, and the Counted total under the notes.
+    expect(screen.getAllByText('₦1,400.00')).toHaveLength(2);
+    expect(isDisabled('button', 'Next: check the figures')).toBe(false);
+    await choose('One total');
+    expect(screen.getByLabelText('Cash handed in (₦)')).toBeTruthy();
   });
 });
 
@@ -1106,13 +1168,15 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
     await press(/, Open, /);
     await press('Close shift');
     await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
     await type('Cash handed in (₦)', '86000');
-    await press('Check the figures');
+    await press('Next: check the figures');
     // 40 litres at ₦950, then 60 at ₦960 of which 10 went back to the tank.
-    expect(screen.getByText('Pump 1 A: 90 litres · ₦86,000.00')).toBeTruthy();
-    expect(screen.getByText('40 litres at ₦950.00: ₦38,000.00')).toBeTruthy();
-    expect(screen.getByText('50 litres at ₦960.00: ₦48,000.00')).toBeTruthy();
-    expect(screen.getByText('Pump tests, not sold: 10 litres')).toBeTruthy();
+    expect(screen.getByText('Pump 1 A · PMS (petrol)')).toBeTruthy();
+    expect(screen.getAllByText('₦86,000.00').length).toBeGreaterThan(0);
+    expect(screen.getByText('40.0 L at ₦950.00: ₦38,000.00')).toBeTruthy();
+    expect(screen.getByText('50.0 L at ₦960.00: ₦48,000.00')).toBeTruthy();
+    expect(screen.getByText('Pump tests, not sold: 10.0 L')).toBeTruthy();
     expect(screen.getByText(/entered more than 30 minutes late/)).toBeTruthy();
     expect(screen.getByText('No difference.')).toBeTruthy();
     await press('Close shift');
@@ -1131,9 +1195,10 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
     await press(/, Open, /);
     await press('Close shift');
     await type('Closing meter of Pump 1 A', '40');
+    await press('Next: count the cash');
     await type('Cash handed in (₦)', '95000');
-    await press('Check the figures');
-    expect(screen.getByText('Pump 1 A: 100 litres · ₦95,000.00')).toBeTruthy();
+    await press('Next: check the figures');
+    expect(screen.getByText('100.0 L at ₦950.00')).toBeTruthy();
   });
 
   it('SHF-08 does not close when tests put back more than the meter moved', async () => {
@@ -1142,8 +1207,7 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
     await press(/, Open, /);
     await press('Close shift');
     await type('Closing meter of Pump 1 A', '1005');
-    await type('Cash handed in (₦)', '0');
-    await press('Check the figures');
+    await press('Next: count the cash');
     expect(screen.getByText(/^Pump tests put back more from Pump 1 A /)).toBeTruthy();
   });
 
@@ -1279,8 +1343,12 @@ describe('SHF-12 deciding a variance on the device', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     await press('Count the cash again');
     expect(screen.queryByLabelText('Closing meter of Pump 1 A')).toBeNull();
+    // NFR-16: two steps, the cash first, with why it came back.
+    expect(screen.getByLabelText('Step 1 of 2')).toBeTruthy();
+    expect(screen.getByText('Sent back: Count again')).toBeTruthy();
     await type('Cash handed in (₦)', '95000');
-    await press('Check the figures');
+    await press('Next: check the figures');
+    expect(screen.getByLabelText('Step 2 of 2')).toBeTruthy();
     await press('Save the new count');
     expect(local.saved[0]).toMatchObject({ table: 'shift_declarations', createdBy: TUNDE });
     expect(shiftRecountUpload.parse(local.saved[0]!.values)).toMatchObject({
@@ -2030,7 +2098,7 @@ describe('NFR-16 Shifts and the shift screen', () => {
     await press('Back');
     expect(screen.getByRole('header', { name: 'Musa Bello' })).toBeTruthy();
     await press('Close shift');
-    expect(screen.getByRole('header', { name: 'Close shift' })).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Closing meters' })).toBeTruthy();
     await press('Back');
     expect(screen.getByRole('header', { name: 'Musa Bello' })).toBeTruthy();
     await press('Back');
