@@ -176,9 +176,15 @@ export const devices = pgTable(
     pendingUploads: integer('pending_uploads'),
     appVersion: text('app_version'),
     batteryPercent: smallint('battery_percent'),
+    /**
+     * POS-08: a short number for the device, unique in the business, set by the database when the device
+     * is registered. A device registered again is a new device with a new code.
+     */
+    code: integer('code'),
   },
   (table) => [
     unique('devices_tenant_id_id_key').on(table.tenantId, table.id),
+    unique('devices_code_key').on(table.tenantId, table.code),
     foreignKey({
       name: 'devices_station_fk',
       columns: [table.tenantId, table.stationId],
