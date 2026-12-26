@@ -8,7 +8,7 @@ import {
 import { meterReadingToMl } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { AttendantState, NozzleState, ShiftState } from '../sync/shifts';
-import { Button, Choices, ErrorText, Field, Screen, styles } from '../ui';
+import { Button, Choices, ErrorText, Field, Notice, Screen, styles } from '../ui';
 
 interface Entry {
   /** The reading shown when the nozzle was picked; what was typed is compared with this one. */
@@ -105,7 +105,23 @@ export function OpenShiftScreen({
   };
 
   return (
-    <Screen onBack={onBack} backDisabled={busy} scroll title={t('open.title')}>
+    <Screen
+      onBack={onBack}
+      backDisabled={busy}
+      scroll
+      title={t('open.title')}
+      footer={
+        <>
+          <ErrorText>{error}</ErrorText>
+          <Button
+            title={t('open.confirm')}
+            busy={busy}
+            disabled={!ready}
+            onPress={() => void open()}
+          />
+        </>
+      }
+    >
       {forOthers ? (
         <Choices
           label={t('open.attendant')}
@@ -149,7 +165,7 @@ export function OpenShiftScreen({
           {!readable(entry) ? (
             <ErrorText>{t('open.badMeter')}</ErrorText>
           ) : changed(entry) ? (
-            <>
+            <Notice>
               <Choices
                 label={t('open.why', { nozzle: nozzle.label })}
                 options={METER_MISMATCH_REASONS.map((reason) => ({
@@ -165,12 +181,10 @@ export function OpenShiftScreen({
                 value={entry.note}
                 onChangeText={(note) => edit(nozzle.id, { note })}
               />
-            </>
+            </Notice>
           ) : null}
         </View>
       ))}
-      <ErrorText>{error}</ErrorText>
-      <Button title={t('open.confirm')} busy={busy} disabled={!ready} onPress={() => void open()} />
     </Screen>
   );
 }
