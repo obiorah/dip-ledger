@@ -13,7 +13,6 @@ import { ApiError, messageFor } from '../api';
 import { t } from '../i18n';
 import { PinEntry } from '../pin-pad';
 import { newId } from '../sync/ids';
-import type { SaveValues } from '../sync/local-sync';
 import { formatLagosTime } from '../screens/NeedsAttentionScreen';
 import {
   Button,
