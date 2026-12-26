@@ -298,7 +298,9 @@ describe('NFR-16 station home', () => {
     });
     expect(screen.getByText('Your shift')).toBeTruthy();
     expect(screen.getByText('Pump 1 A')).toBeTruthy();
-    expect(screen.getByText('2 sales · ₦7,500.00')).toBeTruthy();
+    // As in the mockup: the count above, the amount once, in large figures.
+    expect(screen.getByText('2 sales')).toBeTruthy();
+    expect(screen.queryByText('2 sales · ₦7,500.00')).toBeNull();
     expect(screen.getByText('₦7,500.00')).toBeTruthy();
     expect(amberButtons()).toEqual([screen.getByRole('button', { name: 'Record a sale' })]);
     await fireEvent.press(screen.getByRole('button', { name: 'Record a sale' }));

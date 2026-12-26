@@ -454,7 +454,7 @@ function OwnShifts({
       <SectionHeading>{t('home.yourShift')}</SectionHeading>
       {open.map((shift) => {
         const sells = shift.mode === 'per_transaction';
-        const { amountKobo } = takings(shift);
+        const { count, amountKobo } = takings(shift);
         return (
           <Card key={shift.id}>
             <View style={[home.row, { alignItems: 'flex-start' }]}>
@@ -467,7 +467,13 @@ function OwnShifts({
               <Chip tone="open">{t('shifts.chipOpen')}</Chip>
             </View>
             <View>
-              <Text style={styles.note}>{takingsText(shift)}</Text>
+              <Text style={styles.note}>
+                {sells
+                  ? count === 1
+                    ? t('home.oneSaleCount')
+                    : t('home.salesCount', { count })
+                  : takingsText(shift)}
+              </Text>
               {sells ? <Text style={home.big}>₦{formatNaira(amountKobo)}</Text> : null}
             </View>
             {sells && onSell ? (

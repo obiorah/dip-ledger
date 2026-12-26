@@ -53,6 +53,8 @@ export const en = {
   'home.lastSentBack': 'Your last shift was sent back: a manager counts the cash again.',
   'home.recordSale': 'Record a sale',
   'home.seeSales': 'See sales',
+  'home.salesCount': '{count} sales',
+  'home.oneSaleCount': '1 sale',
   'home.closeShift': 'Close shift',
   'home.today': 'Today so far',
   'home.salesValue': 'Sales value',
