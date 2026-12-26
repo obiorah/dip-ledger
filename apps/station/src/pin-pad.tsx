@@ -1,7 +1,16 @@
 import { useState } from 'react';
-import { AccessibilityInfo, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { PIN_MAX_LENGTH } from '@dip-ledger/domain';
 import { radius } from '@dip-ledger/ui';
+import { SHORT_SCREEN_HEIGHT } from './brand';
 import { figures } from './type';
 import { colors, styles as ui } from './ui';
 
@@ -36,6 +45,8 @@ function pinCount(length: number): string {
 export function PinEntry({ slots }: { slots: PinSlot[] }) {
   const [active, setActive] = useState(0);
   const current = slots[Math.min(active, slots.length - 1)];
+  // A short screen (a 360 dp phone): keys of 58 dp, never under 56, and tighter gaps.
+  const short = useWindowDimensions().height < SHORT_SCREEN_HEIGHT;
 
   const press = (key: string) => {
     if (!current) return;
@@ -50,7 +61,7 @@ export function PinEntry({ slots }: { slots: PinSlot[] }) {
   };
 
   return (
-    <View style={pad.wrap}>
+    <View style={[pad.wrap, short && pad.wrapShort]}>
       {slots.map((slot, index) => {
         const selected = slot === current;
         return (
@@ -80,10 +91,10 @@ export function PinEntry({ slots }: { slots: PinSlot[] }) {
           </View>
         );
       })}
-      <View style={pad.grid}>
+      <View style={[pad.grid, short && pad.gridShort]}>
         {KEYS.map((key, index) =>
           key === '' ? (
-            <View key={`blank-${index}`} style={pad.key} />
+            <View key={`blank-${index}`} style={[pad.key, short && pad.keyShort]} />
           ) : (
             <Pressable
               key={key}
@@ -93,7 +104,12 @@ export function PinEntry({ slots }: { slots: PinSlot[] }) {
                 Keyboard.dismiss();
                 press(key);
               }}
-              style={({ pressed }) => [pad.key, pad.keyFace, pressed && pad.pressed]}
+              style={({ pressed }) => [
+                pad.key,
+                short && pad.keyShort,
+                pad.keyFace,
+                pressed && pad.pressed,
+              ]}
             >
               <Text style={key === DELETE ? pad.deleteText : pad.keyText}>
                 {key === DELETE ? '⌫' : key}
@@ -108,6 +124,7 @@ export function PinEntry({ slots }: { slots: PinSlot[] }) {
 
 const pad = StyleSheet.create({
   wrap: { gap: 12 },
+  wrapShort: { gap: 8 },
   display: {
     borderWidth: 1,
     borderColor: colors.line,
@@ -120,8 +137,10 @@ const pad = StyleSheet.create({
   selected: { borderColor: colors.ink, borderWidth: 2 },
   dots: { fontSize: 22, letterSpacing: 6, color: colors.ink },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
+  gridShort: { rowGap: 6 },
   // README 5: the larger keys of 07-lock, 64 dp high (measurements.json "locked" key).
   key: { width: '31.5%', minHeight: 64, alignItems: 'center', justifyContent: 'center' },
+  keyShort: { minHeight: 58 },
   keyFace: {
     borderRadius: radius.lg,
     backgroundColor: colors.white,

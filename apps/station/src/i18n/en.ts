@@ -479,5 +479,11 @@ export const en = {
   'sync.now': 'Sync now',
 
   'app.starting': 'Starting…',
+
+  'report.money': 'Money',
+  'report.meterRange': '{from} to {to}',
+  'report.atPrice': 'at ₦{price}',
+  'report.atPriceEstimate': 'at ₦{price} (estimate)',
+  'report.testsLine': 'Pump tests, not sold',
   ...tillEn,
 } as const;

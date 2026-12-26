@@ -484,4 +484,15 @@ describe('NFR-16 logo', () => {
     expect(narrow.clearSpace).toBeLessThan(28);
     expect(lockupLayout(240)).toMatchObject({ kind: 'logo', clearSpace: 0 });
   });
+
+  it('NFR-16 PLT-05 on a short 360 dp screen the lockup is 200 px with little space, so every key shows', () => {
+    expect(lockupLayout(360, true)).toEqual({
+      kind: 'lockup',
+      width: LOCKUP_MIN_WIDTH,
+      clearSpace: 8,
+    });
+    // Logo and space: 200 / (871 / 256) + 2 × 8 = 75 dp, against 136 dp before.
+    expect(lockupLayout(360).clearSpace).toBeGreaterThan(30);
+    expect(lockupLayout(240, true)).toMatchObject({ kind: 'logo', clearSpace: 0 });
+  });
 });
