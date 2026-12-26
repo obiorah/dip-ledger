@@ -141,7 +141,11 @@ export function Screen({
     return (
       <View style={[styles.screen, barBelow && styles.aboveBar]}>
         {content}
-        {footer ? <View style={styles.footer}>{footer}</View> : null}
+        {footer ? (
+          <View testID="screen-footer" style={styles.footer}>
+            {footer}
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -162,7 +166,10 @@ export function Screen({
   return (
     <View style={styles.scroll}>
       {scrolled}
-      <View style={[styles.footer, styles.footerBar, barBelow && styles.footerAboveBar]}>
+      <View
+        testID="screen-footer"
+        style={[styles.footer, styles.footerBar, barBelow && styles.footerAboveBar]}
+      >
         {footer}
       </View>
     </View>

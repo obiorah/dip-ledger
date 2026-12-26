@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { BackHandler, Pressable, Text } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { ApiError, type StaffSession, type StationApi } from './api';
@@ -294,6 +294,28 @@ describe('PLT-07 idle lock and switching user', () => {
     expect(screen.getByText('Hello, Bisi')).toBeTruthy();
   });
 
+  it('PLT-07 NFR-16 a wrong PIN on Locked shows its error in the fixed footer, above Unlock', async () => {
+    const api = fakeApi({
+      signIn: jest
+        .fn()
+        .mockResolvedValueOnce(SESSION)
+        .mockRejectedValueOnce(new ApiError(401, 'WRONG_PIN', 'Wrong staff number or PIN')),
+    });
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    await act(async () => {
+      jest.advanceTimersByTime(5 * 60_000);
+    });
+    await enterPin('PIN', '9999');
+    await fireEvent.press(screen.getByRole('button', { name: 'Unlock' }));
+    const footer = screen.getByTestId('screen-footer');
+    expect(within(footer).getByText('Wrong staff number or PIN.')).toBeTruthy();
+    expect(within(footer).getByRole('button', { name: 'Unlock' })).toBeTruthy();
+  });
+
   it('PLT-07 switch user ends the session and returns to sign-in', async () => {
     const api = fakeApi();
     await render(
@@ -344,6 +366,10 @@ describe('DEV-02 a removed device', () => {
     await screen.findByLabelText('Staff number');
     await signInAs('0003', '9999');
     expect(await screen.findByText('Wrong staff number or PIN.')).toBeTruthy();
+    // NFR-16: the error is in the fixed footer above Sign in, in view on a 360 dp phone.
+    expect(
+      within(screen.getByTestId('screen-footer')).getByText('Wrong staff number or PIN.'),
+    ).toBeTruthy();
     expect(await store.load()).toEqual(DEVICE);
   });
 });

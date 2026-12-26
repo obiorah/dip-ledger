@@ -50,12 +50,16 @@ export function SignInScreen({
       title={t('signIn.title')}
       subtitle={`${device.stationName} · ${device.tenantName}`}
       footer={
-        <Button
-          title={t('signIn.submit')}
-          busy={busy}
-          disabled={staffNumber.trim() === '' || !isValidPin(pin)}
-          onPress={() => void submit()}
-        />
+        // A wrong PIN's error stays in view above the button, whatever is scrolled.
+        <>
+          <ErrorText>{error}</ErrorText>
+          <Button
+            title={t('signIn.submit')}
+            busy={busy}
+            disabled={staffNumber.trim() === '' || !isValidPin(pin)}
+            onPress={() => void submit()}
+          />
+        </>
       }
     >
       <PrivateField
@@ -66,7 +70,6 @@ export function SignInScreen({
         maxLength={20}
       />
       <PinEntry slots={[{ label: t('pin.pin'), value: pin, onChange: setPin }]} />
-      <ErrorText>{error}</ErrorText>
       <Button title={t('signIn.join')} variant="secondary" disabled={busy} onPress={onJoin} />
     </Screen>
   );
