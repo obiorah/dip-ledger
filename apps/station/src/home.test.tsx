@@ -226,6 +226,46 @@ describe('NFR-16 station home', () => {
     expect(screen.getByLabelText('2 things need you')).toBeTruthy();
   });
 
+  it('NFR-16 BR-SHF-05 two shifts with meters due are both counted, and only the first is amber', async () => {
+    const twoDue = (
+      <ReadingsDue
+        due={[
+          {
+            shift: { id: 'shift-1' } as ShiftState,
+            changes: [{ nozzle: { label: 'Pump 1 B' } } as PriceChangeState],
+          },
+          {
+            shift: { id: 'shift-2' } as ShiftState,
+            changes: [{ nozzle: { label: 'Pump 2 A' } } as PriceChangeState],
+          },
+        ]}
+        onEnter={noop}
+      />
+    );
+    await render(
+      <HomeScreen
+        device={DEVICE}
+        session={session(MANAGER)}
+        sync={SYNC}
+        onLock={noop}
+        onSwitchUser={noop}
+        onNeedsAttention={noop}
+        onSyncNow={async () => 'synced'}
+        onPumps={noop}
+        onShifts={noop}
+        onPumpTests={noop}
+        notice={twoDue}
+        noticeCount={2}
+        needs={[REFUSED]}
+      />,
+    );
+    expect(screen.getByLabelText('3 things need you')).toBeTruthy();
+    expect(amberButtons()).toEqual([
+      screen.getByRole('button', { name: 'Enter meters: Pump 1 B' }),
+    ]);
+    expect(screen.getByRole('button', { name: 'Enter meters: Pump 2 A' })).toBeTruthy();
+  });
+
   it('NFR-16 More follows the permissions: an attendant sees Settings and Switch user', async () => {
     await home({ permissions: ['shift.open', 'shift.close'] });
     expect(tiles()).toEqual(['settings', 'switch']);

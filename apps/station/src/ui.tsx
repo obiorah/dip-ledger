@@ -766,6 +766,14 @@ export function MessageHost() {
  */
 const BarBelow = createContext(false);
 export const BarBelowProvider = BarBelow.Provider;
+
+/**
+ * NFR-16: the app draws edge to edge, so a white strip the height of the status bar sits over every
+ * screen; text that scrolls up goes under it instead of under the clock and the icons.
+ */
+export function StatusBarCover() {
+  return <View pointerEvents="none" style={styles.statusBarCover} />;
+}
 export function useBarBelow(): boolean {
   return useContext(BarBelow);
 }
@@ -861,6 +869,14 @@ export const styles = StyleSheet.create({
     paddingBottom: NAV_BAR_ROOM,
   },
   scroll: { flex: 1, backgroundColor: colors.white },
+  statusBarCover: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: StatusBar.currentHeight ?? 24,
+    backgroundColor: colors.white,
+  },
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: STATUS_BAR_ROOM,

@@ -57,7 +57,15 @@ import type { InboxItem } from './sync/notifications';
 import { shiftCard } from './sync/reports';
 import { priceChanges, sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
-import { BottomBar, BarBelowProvider, MessageHost, pressBack, Screen, useKeyboardOpen } from './ui';
+import {
+  BottomBar,
+  BarBelowProvider,
+  MessageHost,
+  pressBack,
+  Screen,
+  StatusBarCover,
+  useKeyboardOpen,
+} from './ui';
 import { barItems, type BarKey } from './bar';
 import { needsYou, type NeedItem } from './sync/needs-you';
 import { todaySoFar } from './sync/today';
@@ -555,18 +563,23 @@ export function StationApp({
     else inbox();
   });
 
+  /** BR-SHF-05: this person's open shifts whose meters at a price change are still to be entered. */
+  const readingsDue = (session: StaffSession) =>
+    may(session, 'shift.close')
+      ? shiftsOf(session)
+          .filter((shift) => shift.status === 'open' && isDue(shift))
+          .map((shift) => ({
+            shift,
+            changes: changesOf(shift).filter((change) => !change.reading),
+          }))
+      : [];
+
   const readingsNotice = (
     current: { device: RegisteredDevice; session: StaffSession },
     from: 'home' | 'sell',
   ) => {
     const { device, session } = current;
-    if (!may(session, 'shift.close')) return null;
-    const due = shiftsOf(session)
-      .filter((shift) => shift.status === 'open' && isDue(shift))
-      .map((shift) => ({
-        shift,
-        changes: changesOf(shift).filter((change) => !change.reading),
-      }));
+    const due = readingsDue(session);
     if (due.length === 0) return null;
     return (
       <ReadingsDue
@@ -779,6 +792,7 @@ export function StationApp({
             onPumpTests={() => setPhase({ ...phase, kind: 'pump-tests' })}
             onSettings={() => setPhase({ ...phase, kind: 'settings' })}
             notice={readingsNotice(phase, 'home')}
+            noticeCount={readingsDue(phase.session).length}
             needs={
               local
                 ? needsYou({
@@ -1257,6 +1271,7 @@ export function StationApp({
         <View style={{ flex: 1 }}>{screen}</View>
       </BarBelowProvider>
       {bar}
+      <StatusBarCover />
       <MessageHost />
     </View>
   );

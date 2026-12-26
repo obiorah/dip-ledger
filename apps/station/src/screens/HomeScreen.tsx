@@ -69,6 +69,7 @@ export function HomeScreen({
   onPumpTests,
   onSettings,
   notice,
+  noticeCount = notice ? 1 : 0,
   needs = [],
   onNeed,
   manages = false,
@@ -93,6 +94,8 @@ export function HomeScreen({
   onSettings?: () => void;
   /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
   notice?: ReactNode;
+  /** How many things the notice holds: one card a shift whose meters are due. */
+  noticeCount?: number;
   needs?: readonly NeedItem[];
   onNeed?: (item: NeedItem) => void;
   /** Sees every shift here: the day so far and the open shifts instead of their own shift. */
@@ -107,7 +110,7 @@ export function HomeScreen({
 }) {
   const barBelow = useBarBelow();
   const allowed = (permission: string) => session.permissions?.includes(permission) ?? false;
-  const count = needs.length + (notice ? 1 : 0);
+  const count = needs.length + (notice ? noticeCount : 0);
   // Only one amber main button at a time: the meters due, or else the first thing that needs you.
   const mainFree = !notice;
 
@@ -250,7 +253,9 @@ export function HomeScreen({
                     </Text>
                   </View>
                   <View style={home.row}>
-                    <Text style={home.money}>{takingsText(shift)}</Text>
+                    <Text style={shift.mode === 'per_transaction' ? home.money : home.sentence}>
+                      {takingsText(shift)}
+                    </Text>
                     <Difference varianceKobo={null} />
                   </View>
                 </Pressable>
@@ -511,14 +516,18 @@ function Today({ today, sync }: { today: TodaySoFar; sync: SyncSnapshot }) {
           label={`${t('home.salesValue')} ₦${formatNaira(today.salesKobo)}`}
         >
           <Text style={styles.note}>{t('home.salesValue')}</Text>
-          <Text style={home.figureText}>₦{formatNaira(today.salesKobo)}</Text>
+          <Text style={home.figureText} numberOfLines={1} adjustsFontSizeToFit>
+            ₦{formatNaira(today.salesKobo)}
+          </Text>
         </Card>
         <Card
           style={home.figure}
           label={`${t('home.litres')} ${formatVolume(today.litresMilli)} L`}
         >
           <Text style={styles.note}>{t('home.litres')}</Text>
-          <Text style={home.figureText}>{formatVolume(today.litresMilli)} L</Text>
+          <Text style={home.figureText} numberOfLines={1} adjustsFontSizeToFit>
+            {formatVolume(today.litresMilli)} L
+          </Text>
         </Card>
         <View style={[styles.card, home.figure]}>
           <Text style={styles.note}>{t('home.cashDifference')}</Text>
@@ -580,6 +589,7 @@ const home = {
   cardTitle: { ...body(600), fontSize: 17, color: colors.ink, flexShrink: 1 },
   waiting: { ...body(500), fontSize: 15, color: colors.amberText },
   money: { ...figures(500), fontSize: 16, color: colors.ink, flexShrink: 1 },
+  sentence: { ...body(400), fontSize: 15, color: colors.slate, flexShrink: 1 },
   big: { ...figures(600), fontSize: 24, lineHeight: 31, color: colors.ink },
   pair: { flexDirection: 'row', gap: 10 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
