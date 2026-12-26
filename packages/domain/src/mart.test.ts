@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   amountDueKobo,
   baseQuantityMilli,
+  packPriceKobo,
   buyXGetYFreeMilli,
   changeKobo,
   DEFAULT_TILL_THRESHOLDS,
@@ -63,6 +64,16 @@ describe('units and quantities (BR-MRT-02, BR-MRT-03, POS-03)', () => {
     expect(baseQuantityMilli(100n, 1_000n)).toBe(100n);
     // A returned pack moves stock back.
     expect(baseQuantityMilli(-2_000n, 6_000n)).toBe(-12_000n);
+  });
+
+  it('BR-MWH-02 a pack with no price of its own sells at the base price times its factor', () => {
+    // A carton of 12 at ₦350 a bottle.
+    expect(packPriceKobo(null, 350_00n, 12_000n)).toBe(4_200_00n);
+    // Its own price wins.
+    expect(packPriceKobo(4_000_00n, 350_00n, 12_000n)).toBe(4_000_00n);
+    // A 0.5 kg bag of a ₦1,333.33 kg item: half-up.
+    expect(packPriceKobo(null, 1_333_33n, 500n)).toBe(666_67n);
+    expect(packPriceKobo(null, null, 12_000n)).toBeNull();
   });
 
   it('POS-03 BR-MRT-03 open-drum lubricant sells in litres to 0.1 L; packs and pieces in whole ones', () => {

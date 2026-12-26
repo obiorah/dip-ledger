@@ -1,0 +1,462 @@
+import {
+  DEFAULT_TILL_THRESHOLDS,
+  MAX_PARKED_SALES,
+  nextReceiptSeq,
+  receiptNumber,
+  type PriceRecord,
+  type VarianceThresholds,
+  type VatRate,
+} from '@dip-ledger/domain';
+import {
+  buildCatalogue,
+  type BarcodeRow,
+  type ProductRow,
+  type TillCatalogue,
+  type UnitRow,
+} from './catalogue';
+import { newId } from '../sync/ids';
+import { inOrder } from '../sync/in-order';
+import { cartFromJson, cartToJson, type Cart } from './cart';
+
+// POS-01 to POS-05, POS-08, POS-10, POS-14: the till's view of the device's database. It reads the synced
+// mart tables itself, so the fuel screens' snapshot (powersync.ts) stays as it is, and keeps two tables
+// that never leave the device: the parked sales and this device's receipt numbering.
+
+const DEVICE_ROW = 'device';
+
+/** What the sync token tells the till (contracts' syncToken.mart). */
+export interface TillDeviceInfo {
+  deviceCode: number;
+  lastReceiptSeq: number | null;
+  vatRates: { rateBp: number; effectiveAt: string }[];
+}
+
+/** The smallest part of a PowerSync database the till uses, so tests can give their own. */
+export interface TillTx {
+  getAll<T>(sql: string, params?: unknown[]): Promise<T[]>;
+  execute(sql: string, params?: unknown[]): Promise<unknown>;
+}
+
+export interface TillDb {
+  getAll<T>(sql: string, params?: unknown[]): Promise<T[]>;
+  writeTransaction<T>(run: (tx: TillTx) => Promise<T>): Promise<T>;
+  onChangeWithCallback(
+    handler: { onChange: () => void },
+    options: { tables: string[]; signal: AbortSignal },
+  ): void;
+}
+
+export interface TillSettings {
+  /** POS-01: the default opening float. */
+  openingFloatKobo: bigint;
+  /** POS-11, BR-MRT-04: the till's own variance limits. */
+  varianceLimits: VarianceThresholds;
+  /** POS-06: the cashier's discount limit, basis points. */
+  discountLimitBp: number;
+  /** POS-09: the cashier's refund limit. */
+  returnLimitKobo: bigint;
+}
+
+export interface TillState {
+  id: string;
+  cashierId: string;
+  cashierName: string | null;
+  openingFloatKobo: bigint;
+  /** open, pending_approval or closed. */
+  status: string;
+  openedAt: string;
+  deviceId: string | null;
+}
+
+export interface TillSaleState {
+  id: string;
+  tillId: string;
+  receiptNo: string;
+  totalKobo: bigint;
+  soldAt: string;
+  /** Not yet uploaded. */
+  pending: boolean;
+}
+
+export interface ParkedSale {
+  id: string;
+  tillId: string;
+  cashierId: string;
+  parkedAt: string;
+  cart: Cart;
+}
+
+export interface QuickKey {
+  page: number;
+  position: number;
+  productId: string;
+  unitId: string | null;
+}
+
+export interface TillSnapshot {
+  /** This device's station; null before the first download. */
+  stationId: string | null;
+  settings: TillSettings;
+  /** POS-08: the station's code; null before the first download. */
+  stationCode: string | null;
+  /** POS-08: this device's code; null before its first sync token. */
+  deviceCode: number | null;
+  vatRates: VatRate[];
+  /** The station's tills on this device that are not yet closed. */
+  tills: TillState[];
+  /** The sales of those tills, newest first. */
+  sales: TillSaleState[];
+  parked: ParkedSale[];
+  quickKeys: QuickKey[];
+  catalogue: TillCatalogue;
+  /** Every mart price that can apply here, future ones included. */
+  prices: PriceRecord[];
+}
+
+export const EMPTY_TILL: TillSnapshot = {
+  stationId: null,
+  settings: {
+    openingFloatKobo: 0n,
+    varianceLimits: DEFAULT_TILL_THRESHOLDS,
+    discountLimitBp: 0,
+    returnLimitKobo: 0n,
+  },
+  stationCode: null,
+  deviceCode: null,
+  vatRates: [],
+  tills: [],
+  sales: [],
+  parked: [],
+  quickKeys: [],
+  catalogue: buildCatalogue([], [], []),
+  prices: [],
+};
+
+/** The tables whose change reads the till again. */
+export const TILL_TABLES = [
+  'ps_crud',
+  'products',
+  'mart_products',
+  'product_units',
+  'barcodes',
+  'barcode_links',
+  'prices',
+  'mart_settings',
+  'stations',
+  'mart_stations',
+  'quick_keys',
+  'till_sessions',
+  'mart_sales',
+  'parked_sales',
+  'till_device',
+];
+
+const big = (value: unknown, fallback = 0n): bigint => {
+  if (value === null || value === undefined || value === '') return fallback;
+  try {
+    return BigInt(value as string | number);
+  } catch {
+    return fallback;
+  }
+};
+
+/** Builds the catalogue again only when its tables changed. */
+export function tillReader(db: TillDb) {
+  let catalogue: { key: string; value: TillCatalogue } | null = null;
+
+  const readCatalogue = async () => {
+    const [count] = await db.getAll<{ key: string }>(
+      `SELECT (SELECT count(*) || ':' || ifnull(max(id), '') FROM products) || '/' ||
+              (SELECT count(*) || ':' || ifnull(max(id), '') FROM product_units) || '/' ||
+              (SELECT count(*) || ':' || ifnull(max(id), '') FROM barcodes) || '/' ||
+              (SELECT count(*) FROM barcode_links) || '/' ||
+              (SELECT count(*) FROM mart_products WHERE forecourt = 1) AS key`,
+    );
+    const key = count?.key ?? '';
+    if (catalogue?.key === key) return catalogue.value;
+    const [products, units, barcodes] = await Promise.all([
+      db.getAll<ProductRow>(
+        `SELECT p.id, p.name, p.sku, p.unit, p.vat_status, m.forecourt, p.archived_at
+           FROM products p LEFT JOIN mart_products m ON m.id = p.id WHERE p.kind = 'mart'`,
+      ),
+      db.getAll<UnitRow>(
+        'SELECT id, product_id, name, factor_milli, archived_at FROM product_units',
+      ),
+      // POS-04: a code linked here counts at once, before the server's copy comes down.
+      db.getAll<BarcodeRow>(
+        'SELECT product_id, code FROM barcodes UNION ALL SELECT product_id, code FROM barcode_links',
+      ),
+    ]);
+    const value = buildCatalogue(products, units, barcodes);
+    catalogue = { key, value };
+    return value;
+  };
+
+  return async function read(): Promise<TillSnapshot> {
+    // The device's own station: it downloads only that one (DEV-08).
+    const [here] = await db.getAll<{ id: string }>('SELECT id FROM stations LIMIT 1');
+    if (!here) return EMPTY_TILL;
+    const stationId = here.id;
+    const [settings] = await db.getAll<Record<string, string | number | null>>(
+      'SELECT * FROM mart_settings LIMIT 1',
+    );
+    const [station] = await db.getAll<{ code: string | null }>(
+      'SELECT code FROM mart_stations WHERE id = ?',
+      [stationId],
+    );
+    const [device] = await db.getAll<{ code: number | null; vat_rates: string | null }>(
+      'SELECT code, vat_rates FROM till_device WHERE id = ?',
+      [DEVICE_ROW],
+    );
+    const tills = await db.getAll<Record<string, string | null>>(
+      `SELECT id, cashier_id, cashier_name, opening_float_kobo, status, opened_at, device_id
+         FROM till_sessions WHERE station_id = ? AND ifnull(status, 'open') <> 'closed'
+         ORDER BY opened_at`,
+      [stationId],
+    );
+    const sales = await db.getAll<Record<string, string | null>>(
+      `SELECT s.id, s.till_session_id, s.receipt_no, s.total_kobo, s.sold_at,
+              EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || s.id || '%') AS pending
+         FROM mart_sales s
+         JOIN till_sessions t ON t.id = s.till_session_id
+        WHERE t.station_id = ? AND ifnull(t.status, 'open') <> 'closed'
+        ORDER BY s.sold_at DESC`,
+      [stationId],
+    );
+    const parked = await db.getAll<Record<string, string>>(
+      'SELECT id, till_session_id, cashier_id, parked_at, cart FROM parked_sales ORDER BY parked_at',
+    );
+    const keys = await db.getAll<Record<string, string | number | null>>(
+      'SELECT page, position, product_id, unit_id FROM quick_keys WHERE station_id = ? ORDER BY page, position',
+      [stationId],
+    );
+    const prices = await db.getAll<Record<string, string | number | null>>(
+      `SELECT r.product_id, r.unit_id, r.station_id, r.price_kobo, r.effective_at, r.ends_at
+         FROM prices r JOIN products p ON p.id = r.product_id
+        WHERE p.kind = 'mart' AND (r.station_id IS NULL OR r.station_id = ?)`,
+      [stationId],
+    );
+    return {
+      stationId,
+      settings: settings
+        ? {
+            openingFloatKobo: big(settings.till_opening_float_kobo),
+            varianceLimits: {
+              tier1Kobo: big(settings.till_variance_tier1_kobo, DEFAULT_TILL_THRESHOLDS.tier1Kobo),
+              tier2Kobo: big(settings.till_variance_tier2_kobo, DEFAULT_TILL_THRESHOLDS.tier2Kobo),
+            },
+            discountLimitBp: Number(settings.cashier_discount_limit_bp ?? 0),
+            returnLimitKobo: big(settings.cashier_return_limit_kobo),
+          }
+        : EMPTY_TILL.settings,
+      stationCode: station?.code ?? null,
+      deviceCode: device?.code ?? null,
+      vatRates: parseRates(device?.vat_rates ?? null),
+      tills: tills.map((row) => ({
+        id: row.id!,
+        cashierId: row.cashier_id!,
+        cashierName: row.cashier_name ?? null,
+        openingFloatKobo: big(row.opening_float_kobo),
+        status: row.status ?? 'open',
+        openedAt: row.opened_at ?? '',
+        deviceId: row.device_id ?? null,
+      })),
+      sales: sales.map((row) => ({
+        id: row.id!,
+        tillId: row.till_session_id!,
+        receiptNo: row.receipt_no ?? '',
+        totalKobo: big(row.total_kobo),
+        soldAt: row.sold_at ?? '',
+        pending: Boolean(Number(row.pending)),
+      })),
+      parked: parked.map((row) => ({
+        id: row.id!,
+        tillId: row.till_session_id!,
+        cashierId: row.cashier_id!,
+        parkedAt: row.parked_at!,
+        cart: cartFromJson(row.cart!),
+      })),
+      quickKeys: keys.map((row) => ({
+        page: Number(row.page),
+        position: Number(row.position),
+        productId: String(row.product_id),
+        unitId: row.unit_id === null ? null : String(row.unit_id),
+      })),
+      catalogue: await readCatalogue(),
+      prices: prices.map((row) => ({
+        productId: String(row.product_id),
+        unitId: row.unit_id === null ? null : String(row.unit_id),
+        stationId: row.station_id === null ? null : String(row.station_id),
+        priceKobo: big(row.price_kobo),
+        effectiveAt: new Date(String(row.effective_at)),
+        endsAt: row.ends_at ? new Date(String(row.ends_at)) : null,
+      })),
+    };
+  };
+}
+
+function parseRates(text: string | null): VatRate[] {
+  if (!text) return [];
+  try {
+    const rows = JSON.parse(text) as { rateBp: number; effectiveAt: string }[];
+    return rows.map((row) => ({ rateBp: row.rateBp, effectiveAt: new Date(row.effectiveAt) }));
+  } catch {
+    return [];
+  }
+}
+
+/** POS-08: keeps what the sync token said about this device; called whenever a token comes. */
+export async function rememberTillDevice(db: TillDb, info: TillDeviceInfo | undefined) {
+  if (!info) return;
+  await db.writeTransaction(async (tx) => {
+    const [row] = await tx.getAll<{ last_seq: number | null }>(
+      'SELECT last_seq FROM till_device WHERE id = ?',
+      [DEVICE_ROW],
+    );
+    // A reinstalled app knows nothing: the server's last number keeps it from repeating one.
+    const lastSeq = Math.max(row?.last_seq ?? 0, info.lastReceiptSeq ?? 0);
+    // Local-only tables are views with triggers: replace the row by deleting it first (as device_clock).
+    await tx.execute('DELETE FROM till_device WHERE id = ?', [DEVICE_ROW]);
+    await tx.execute(
+      'INSERT INTO till_device (id, code, last_seq, vat_rates) VALUES (?, ?, ?, ?)',
+      [DEVICE_ROW, info.deviceCode, lastSeq, JSON.stringify(info.vatRates)],
+    );
+  });
+}
+
+/**
+ * POS-08: the next receipt number of this device, taken before the sale is saved so two sales never
+ * share one (a sale that is then not saved leaves a gap, which is allowed). Two offline phones at one
+ * station never make the same number: each has its own device code. Null before the first sync token.
+ */
+export async function takeReceiptNumber(
+  db: TillDb,
+  stationCode: string,
+): Promise<{ receiptNo: string; seq: number } | null> {
+  return db.writeTransaction(async (tx) => {
+    const [row] = await tx.getAll<{ code: number | null; last_seq: number | null }>(
+      'SELECT code, last_seq FROM till_device WHERE id = ?',
+      [DEVICE_ROW],
+    );
+    if (!row || row.code === null) return null;
+    const seq = nextReceiptSeq(row.last_seq, null);
+    await tx.execute('UPDATE till_device SET last_seq = ? WHERE id = ?', [seq, DEVICE_ROW]);
+    return { receiptNo: receiptNumber(stationCode, row.code, seq), seq };
+  });
+}
+
+/** POS-10: parks a sale; refused past MAX_PARKED_SALES for this till. */
+export async function parkSale(
+  db: TillDb,
+  id: string,
+  sale: { tillId: string; cashierId: string; cart: Cart; at: Date },
+): Promise<'parked' | 'full'> {
+  return db.writeTransaction(async (tx) => {
+    const [count] = await tx.getAll<{ n: number }>(
+      'SELECT count(*) AS n FROM parked_sales WHERE till_session_id = ?',
+      [sale.tillId],
+    );
+    if (Number(count?.n ?? 0) >= MAX_PARKED_SALES) return 'full';
+    await tx.execute(
+      'INSERT INTO parked_sales (id, till_session_id, cashier_id, parked_at, cart) VALUES (?, ?, ?, ?, ?)',
+      [id, sale.tillId, sale.cashierId, sale.at.toISOString(), cartToJson(sale.cart)],
+    );
+    return 'parked';
+  });
+}
+
+/** POS-10: a resumed parked sale leaves the list. */
+export async function unparkSale(db: TillDb, id: string) {
+  await db.writeTransaction((tx) => tx.execute('DELETE FROM parked_sales WHERE id = ?', [id]));
+}
+
+/** The till's reads and its device-only writes, as the till screens see them. */
+export interface TillStore {
+  /** Calls `onChange` now and whenever the till's tables change; returns the unsubscribe. */
+  watch(onChange: (snapshot: TillSnapshot) => void): () => void;
+  /** POS-08: this device's next receipt number; null before its first sync token. */
+  takeReceiptNumber(stationCode: string): Promise<{ receiptNo: string; seq: number } | null>;
+  /** POS-10. */
+  park(sale: {
+    tillId: string;
+    cashierId: string;
+    cart: Cart;
+    at: Date;
+  }): Promise<'parked' | 'full'>;
+  unpark(id: string): Promise<void>;
+}
+
+/** The real one, on the device's PowerSync database. */
+export function sqliteTillStore(db: TillDb): TillStore {
+  const read = tillReader(db);
+  return {
+    watch(onChange) {
+      let live = true;
+      const emit = inOrder(
+        () => read().catch(() => EMPTY_TILL),
+        (snapshot) => {
+          if (live) onChange(snapshot);
+        },
+      );
+      emit();
+      const abort = new AbortController();
+      db.onChangeWithCallback({ onChange: emit }, { tables: TILL_TABLES, signal: abort.signal });
+      return () => {
+        live = false;
+        abort.abort();
+      };
+    },
+    takeReceiptNumber: (stationCode) => takeReceiptNumber(db, stationCode),
+    park: (sale) => parkSale(db, newId(), sale),
+    unpark: (id) => unparkSale(db, id),
+  };
+}
+
+/** For tests and previews: keeps the till in memory. */
+export function memoryTillStore(initial: Partial<TillSnapshot> = {}, lastSeq = 0) {
+  let snapshot: TillSnapshot = { ...EMPTY_TILL, ...initial };
+  let seq = lastSeq;
+  const listeners = new Set<(snapshot: TillSnapshot) => void>();
+  const store = {
+    get snapshot() {
+      return snapshot;
+    },
+    set(next: Partial<TillSnapshot>) {
+      snapshot = { ...snapshot, ...next };
+      listeners.forEach((listener) => listener(snapshot));
+    },
+    watch(onChange: (snapshot: TillSnapshot) => void) {
+      listeners.add(onChange);
+      onChange(snapshot);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+    async takeReceiptNumber(stationCode: string) {
+      if (snapshot.deviceCode === null) return null;
+      seq = nextReceiptSeq(seq, null);
+      return { receiptNo: receiptNumber(stationCode, snapshot.deviceCode, seq), seq };
+    },
+    async park(sale: { tillId: string; cashierId: string; cart: Cart; at: Date }) {
+      if (snapshot.parked.filter((p) => p.tillId === sale.tillId).length >= MAX_PARKED_SALES)
+        return 'full' as const;
+      store.set({
+        parked: [
+          ...snapshot.parked,
+          {
+            id: newId(),
+            tillId: sale.tillId,
+            cashierId: sale.cashierId,
+            parkedAt: sale.at.toISOString(),
+            cart: sale.cart,
+          },
+        ],
+      });
+      return 'parked' as const;
+    },
+    async unpark(id: string) {
+      store.set({ parked: snapshot.parked.filter((p) => p.id !== id) });
+    },
+  };
+  return store;
+}

@@ -3,6 +3,7 @@ import { AppController } from './app.controller.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { ShiftsModule } from './forecourt/shifts/shifts.module.js';
+import { MartModule } from './mart/mart.module.js';
 import { InboxModule, NotificationsModule } from './notifications/notifications.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { SetupModule } from './setup/setup.module.js';
@@ -22,6 +23,7 @@ import { SyncModule } from './sync/sync.module.js';
     ShiftsModule,
     ReportsModule,
     InboxModule,
+    MartModule,
   ],
   controllers: [AppController],
 })

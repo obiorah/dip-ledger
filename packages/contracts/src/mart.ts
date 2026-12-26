@@ -184,3 +184,27 @@ export const receiptEmailUpload = z.object({
   sale_id: id,
   email: z.email('Type an email address').max(254),
 });
+
+/**
+ * POS-08, BR-MRT-06: what the sync token tells a station device about its till: its own code (the middle
+ * of a receipt number), the last receipt sequence the server has from it (so a reinstalled app does not
+ * repeat one) and the VAT rates with their start dates.
+ */
+export const tillDeviceInfo = z.object({
+  deviceCode: z.number().int().min(1),
+  lastReceiptSeq: z.number().int().min(1).nullable(),
+  vatRates: z.array(z.object({ rateBp: z.number().int().min(0), effectiveAt: z.iso.datetime() })),
+});
+export type TillDeviceInfo = z.infer<typeof tillDeviceInfo>;
+
+/**
+ * POS-04: a cashier allowed to (product.catalogue.manage) links a barcode the till did not know to the
+ * item they picked. Uploaded from the device's barcode_links table; the server adds it to barcodes.
+ */
+export const barcodeLinkUpload = z.object({
+  product_id: id,
+  code: z
+    .string()
+    .trim()
+    .regex(/^[^\s;]{1,60}$/, 'Not a barcode'),
+});
