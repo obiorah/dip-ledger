@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { tillDeviceInfo } from './mart.js';
 
 // DEV-02 offline sync (docs/ARCHITECTURE.md "Offline and sync rules"; ADR 0003).
 
@@ -34,6 +35,8 @@ export const syncToken = z.object({
   serverTime: z.iso.datetime(),
   /** DEV-12: the oldest app version that may upload; null when there is no minimum. */
   minimumAppVersion: z.string().nullable(),
+  /** POS-08: the device's till numbering; missing from older servers and before a code is set. */
+  mart: tillDeviceInfo.optional(),
 });
 export type SyncToken = z.infer<typeof syncToken>;
 
