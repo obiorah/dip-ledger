@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { tradingDayOf } from '@dip-ledger/domain';
 import { useOffice } from '../../components/BackOffice';
@@ -12,6 +13,12 @@ import {
   TodayFigures,
 } from '../../components/home';
 import { needsOf, unseenOf } from '../../components/needs';
+import {
+  narrowOverview,
+  pickedStation,
+  StationPicker,
+  StationsToday,
+} from '../../components/stations-today';
 import { PageHead } from '../../components/PageHead';
 import {
   homeRows,
@@ -67,25 +74,57 @@ function Today({ title }: { title: string }) {
   const [pending, setPending] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; seq: number } | null>(null);
 
+  const params = useSearchParams();
+  const router = useRouter();
+  const path = usePathname();
   const several = stations.length > 1;
+  // RPT-14: All stations, or one, kept in the address; Needs you stays for all of them.
+  const station = several ? pickedStation(params.get('station'), stations) : null;
+  const pickStation = (id: string) => {
+    const next = new URLSearchParams(params.toString());
+    if (id) next.set('station', id);
+    else next.delete('station');
+    const query = next.toString();
+    router.replace(query ? `${path}?${query}` : path, { scroll: false });
+  };
+  const pickedName = stations.find((each) => each.id === station)?.name ?? null;
+  const heading = pickedName ? `${pickedName} today` : title;
   const owner = can(me, 'shift.variance.approve.tier2');
   const decides = can(me, 'shift.variance.approve.tier1');
   const mayReport = can(me, 'reports.station.view');
-  const overview = data?.overview ?? null;
+  const whole = data?.overview ?? null;
+  const overview = whole ? narrowOverview(whole, station) : null;
   const today =
     overview?.tradingDay ?? (tradingDayStart ? tradingDayOf(new Date(), tradingDayStart) : '');
   const needs = data ? needsOf(me, data, inbox?.items ?? [], new Date(), several) : [];
-  const all = data ? shiftRows(overview, data.approvals) : [];
+  const all = data
+    ? shiftRows(
+        overview,
+        data.approvals.filter((approval) => !station || approval.stationId === station),
+      )
+    : [];
   const rows = homeRows(overview ? all : [], owner);
   // An accountant's rows and See all go to Shift reports (README section 7).
   const open = decides ? (row: ShiftRow) => openShift(row.shiftId) : null;
 
   return (
     <>
-      <PageHead title={title} />
+      <PageHead
+        title={heading}
+        actions={
+          several ? (
+            <StationPicker stations={stations} value={station} onChange={pickStation} />
+          ) : null
+        }
+      />
       {toast ? <Toast key={toast.seq}>{toast.text}</Toast> : null}
       {data ? (
-        <NeedsCard needs={needs} onShift={openShift} onSeeAll={openNotifications} />
+        <NeedsCard
+          needs={needs}
+          onShift={openShift}
+          onSeeAll={openNotifications}
+          allStations={station !== null}
+        />
       ) : (
         <Card title="Needs you">
           {loadFailed ? (
@@ -98,7 +137,18 @@ function Today({ title }: { title: string }) {
       {/* CTO answer of 25 Dec 2026: without cash reports (none, or stock only), Needs you only. */}
       {overview ? (
         <>
-          <TodayFigures overview={overview} several={several} />
+          <TodayFigures overview={overview} several={several && station === null} />
+          {several && station === null && whole ? (
+            <StationsToday
+              overview={whole}
+              now={new Date()}
+              hrefOf={(id) =>
+                decides
+                  ? `/shifts?station=${encodeURIComponent(id)}`
+                  : `/shift-reports?station=${encodeURIComponent(id)}&day=${today}`
+              }
+            />
+          ) : null}
           <PaidCard paid={overview.totals.paid} />
           <Card
             title="Today’s shifts"
@@ -110,7 +160,7 @@ function Today({ title }: { title: string }) {
           >
             <DataTable
               caption="Today’s shifts"
-              columns={shiftColumns({ open, several, today, owner })}
+              columns={shiftColumns({ open, several: several && station === null, today, owner })}
               rows={rows}
               rowKey={(row) => row.shiftId}
               empty="No shift today yet."
