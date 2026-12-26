@@ -154,6 +154,7 @@ export function ShiftScreen({
             title={t('variance.sendBack')}
             label={t('variance.reject')}
             variant="secondary"
+            tall
             disabled={busy || !written}
             onPress={() => void decide('reject')}
           />
@@ -209,7 +210,13 @@ export function ShiftScreen({
           onReadings={onReadings}
         />
       ) : report ? (
-        <ReportBody report={report} card={card} onEnter={onEnter} onShare={onShare} />
+        <ReportBody
+          report={report}
+          card={card}
+          onEnter={onEnter}
+          onShare={onShare}
+          shareLook="secondary"
+        />
       ) : (
         <Counts shift={shift} />
       )}

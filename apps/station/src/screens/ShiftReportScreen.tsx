@@ -46,11 +46,14 @@ export function ReportBody({
   card,
   onEnter,
   onShare,
+  shareLook = 'primary',
 }: {
   report: ReportState;
   card?: CardReport;
   onEnter?: (label: string, totalKobo: bigint) => Promise<unknown>;
   onShare?: () => Promise<void>;
+  /** NFR-16: secondary on the shift screen, where Approve is the one primary button. */
+  shareLook?: 'primary' | 'secondary';
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +94,12 @@ export function ReportBody({
       {card && onEnter ? <CardTerminals card={card} onEnter={onEnter} /> : null}
       <ErrorText>{error}</ErrorText>
       {onShare ? (
-        <Button title={t('report.share')} busy={busy} onPress={() => void share()} />
+        <Button
+          title={t('report.share')}
+          variant={shareLook}
+          busy={busy}
+          onPress={() => void share()}
+        />
       ) : null}
     </>
   );

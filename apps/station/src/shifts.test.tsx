@@ -54,7 +54,7 @@ import {
 import { basisText } from './screens/CardTerminals';
 import { formatLagosTime } from './screens/NeedsAttentionScreen';
 import { enterPin } from './testing/pin';
-import { expectTouchTargets } from './testing/touch';
+import { expectTouchTargets, tallness } from './testing/touch';
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STATION = uuid(3);
@@ -2085,6 +2085,10 @@ describe('NFR-16 Shifts and the shift screen', () => {
     expect(screen.getByText('Write a comment below the figures to decide.')).toBeTruthy();
     expect(isDisabled('button', 'Approve')).toBe(true);
     expect(isDisabled('button', 'Send back for a recount')).toBe(true);
+    // NFR-16 (05-review): the two stand level, 56 dp each.
+    const height = (name: string) => tallness(screen.getByRole('button', { name }) as never);
+    expect(height('Approve')).toBe(56);
+    expect(height('Send back for a recount')).toBe(56);
     await type('Comment', 'Counted twice');
     expect(screen.queryByText('Write a comment below the figures to decide.')).toBeNull();
     expect(isDisabled('button', 'Approve')).toBe(false);
