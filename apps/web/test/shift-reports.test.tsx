@@ -185,6 +185,12 @@ describe('shift reports', () => {
       expect(page).toContain(text);
   });
 
+  it('SHF-15 offers See sales once on each shift, and the button never prints', () => {
+    const page = html({ shifts: [report(), report({ shiftId: 'shift-2' })] });
+    expect(page.match(/>See sales</g)).toHaveLength(2);
+    expect(page.match(/class="btn alt no-print"[^>]*>See sales</g)).toHaveLength(2);
+  });
+
   it('BR-SHF-13 records a closed shift’s shortage as uncharged, and no other', () => {
     expect(html()).toContain('Attendant shortage, uncharged');
     expect(html({ shifts: [report({ status: 'pending_approval' })] })).not.toContain('uncharged');

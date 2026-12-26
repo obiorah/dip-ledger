@@ -243,7 +243,6 @@ function Report({
         <Figures version={shift} uncharged={shift.status === 'closed'} />
         {shift.priceCorrected.length > 0 ? <PriceCorrected sales={shift.priceCorrected} /> : null}
         <SeeSales shiftId={shift.shiftId} />
-        <SeeSales shiftId={shift.shiftId} />
         <h3>Card terminals</h3>
         <CardCheck card={shift.card} salesLabel="Card sales of this shift" />
         {onEnter ? <TerminalForm name={name} onEnter={onEnter} /> : null}
