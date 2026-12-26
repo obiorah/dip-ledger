@@ -338,10 +338,18 @@ BEGIN
 END
 $fn$;
 --> statement-breakpoint
+-- Migrations run as app_owner, which FORCE ROW LEVEL SECURITY filters like any other role, so the
+-- numbering would see no device and SET NOT NULL would fail on a database that has devices. The owner
+-- lifts FORCE for this one statement and puts it back before the transaction commits; no other
+-- session can see the gap, as ALTER TABLE holds the table's lock until then.
+ALTER TABLE devices NO FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
 WITH numbered AS (
   SELECT id, row_number() OVER (PARTITION BY tenant_id ORDER BY created_at, id) AS code FROM devices
 )
 UPDATE devices SET code = numbered.code FROM numbered WHERE devices.id = numbered.id;
+--> statement-breakpoint
+ALTER TABLE devices FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE devices ALTER COLUMN code SET NOT NULL;
 --> statement-breakpoint
