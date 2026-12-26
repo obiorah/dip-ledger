@@ -502,7 +502,8 @@ describe('SHF-06 voiding a sale on the device', () => {
     const app = await signedIn(as, { shifts: [shift({ sales: [sale(agoMs)] })] });
     await press('Shifts');
     expect(screen.getByText('1 sale · ₦4,750.00')).toBeTruthy();
-    await press(/^Sales of /);
+    await press(/, Open, /);
+    await press(/^See (all \d+ )?sales$/);
     await press(/ sale of ₦4,750\.00, /);
     return app;
   };
@@ -601,7 +602,8 @@ describe('SHF-06 voiding a sale on the device', () => {
     await signedIn(MANAGER, { shifts: [shift({ sales: [sale(0, { voided: 'wrong_amount' })] })] });
     await press('Shifts');
     expect(screen.getByText('0 sales · ₦0.00')).toBeTruthy();
-    await press(/^Sales of /);
+    await press(/, Open, /);
+    await press(/^See (all \d+ )?sales$/);
     expect(screen.getByText('Voided: Wrong amount')).toBeTruthy();
     expect(screen.queryByRole('button', { name: / sale of ₦/ })).toBeNull();
   });
@@ -617,7 +619,8 @@ describe('SHF-06 voiding a sale on the device', () => {
     await signedIn(MANAGER, { shifts: [shift({ sales: mixed() })] });
     const home = takings(shift({ sales: mixed() }));
     await press('Shifts');
-    await press(/^Sales of /);
+    await press(/, Open, /);
+    await press(/^See (all \d+ )?sales$/);
     // All: three sales that count, the voided one listed but not counted, as on Home to the kobo.
     expect(home).toEqual({ count: 3, amountKobo: 1_583_333n });
     expect(screen.getByText('3 sales')).toBeTruthy();
@@ -643,7 +646,8 @@ describe('SHF-06 voiding a sale on the device', () => {
   it('SHF-06 sales are grouped by the hour, newest first, each heading with its count', async () => {
     await signedIn(MANAGER, { shifts: [shift({ sales: mixed() })] });
     await press('Shifts');
-    await press(/^Sales of /);
+    await press(/, Open, /);
+    await press(/^See (all \d+ )?sales$/);
     const hours = screen
       .getAllByText(/^From /)
       .map((each) => (each.props.children as string).replace(/\s/g, ' '));
@@ -680,7 +684,8 @@ describe('SHF-06 voiding a sale on the device', () => {
     await signedIn(MANAGER, { shifts: [shift({ sales: many })] });
     await press('Shifts');
     const started = performance.now();
-    await press(/^Sales of /);
+    await press(/, Open, /);
+    await press(/^See (all \d+ )?sales$/);
     expect(performance.now() - started).toBeLessThan(1000);
     expect(screen.getByText('600 sales')).toBeTruthy();
     expect(screen.getByText('₦2,850,000.00')).toBeTruthy();
@@ -837,7 +842,8 @@ describe('SHF-09 closing a shift on the device', () => {
   const closing = async (as: StaffSession, data: Partial<SyncSnapshot>) => {
     const app = await signedIn(as, data);
     await press('Shifts');
-    await press(/^Close shift: /);
+    await press(/, Open, /);
+    await press('Close shift');
     return app;
   };
 
@@ -950,7 +956,8 @@ describe('SHF-09 closing a shift on the device', () => {
     expect(screen.getByText('Meters at the price change')).toBeTruthy();
     await press('Back');
     expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
-    await press(/^Close shift: /);
+    await press(/, Open, /);
+    await press('Close shift');
     await fireEvent.changeText(screen.getByLabelText(/^Meter of Pump 1 A at /), '1040');
     await press('Save readings');
     // Not on this device yet, so the closing still refuses, and leads back to the readings.
@@ -1064,14 +1071,16 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
       fuel: repriced(1_920_000),
     });
     await press('Shifts');
-    await press(/^Meters at the price change: /);
+    await press(/, Open, /);
+    await press('Meters at the price change');
     expect(screen.getByLabelText(METER).props.value).toBe('1040.50');
     expect(screen.getByText(/kept as an estimate/)).toBeTruthy();
     expect(isDisabled('button', 'Save readings')).toBe(true);
     await typeMeter('1041');
     await press('Save readings');
     expect(local.saved[0]).toMatchObject({ createdBy: TUNDE, values: { meter: '1041' } });
-    expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
+    // Saving leads back to the shift screen it was opened from.
+    expect(screen.getByRole('header', { name: 'Musa Bello' })).toBeTruthy();
   });
 
   it('BR-SHF-05 an attendant is asked only about their own shift', async () => {
@@ -1093,7 +1102,8 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
       fuel: repriced(1_920_000),
     });
     await press('Shifts');
-    await press(/^Close shift: /);
+    await press(/, Open, /);
+    await press('Close shift');
     await type('Closing meter of Pump 1 A', '1100');
     await type('Cash handed in (₦)', '86000');
     await press('Check the figures');
@@ -1117,7 +1127,8 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
     };
     await signedIn(ATTENDANT, { shifts: [one({ resets: [reset] })] });
     await press('Shifts');
-    await press(/^Close shift: /);
+    await press(/, Open, /);
+    await press('Close shift');
     await type('Closing meter of Pump 1 A', '40');
     await type('Cash handed in (₦)', '95000');
     await press('Check the figures');
@@ -1127,7 +1138,8 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
   it('SHF-08 does not close when tests put back more than the meter moved', async () => {
     await signedIn(ATTENDANT, { shifts: [one({ tests: [pumpTest()] })] });
     await press('Shifts');
-    await press(/^Close shift: /);
+    await press(/, Open, /);
+    await press('Close shift');
     await type('Closing meter of Pump 1 A', '1005');
     await type('Cash handed in (₦)', '0');
     await press('Check the figures');
@@ -1146,7 +1158,7 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
       ],
     });
     await press('Shifts');
-    await press(/^Cash of /);
+    await press(/, (Waiting for|Sent back)/);
     expect(screen.getByText('Pump tests, not sold: 20 litres')).toBeTruthy();
     expect(screen.getByText(/entered more than 30 minutes late/)).toBeTruthy();
   });
@@ -1224,13 +1236,15 @@ describe('SHF-12 deciding a variance on the device', () => {
       shifts: [shift({ status: 'pending_approval', counts, ...more })],
     });
     await press('Shifts');
-    await press(/^Cash of /);
+    await press(/, (Waiting for|Sent back)/);
     return app;
   };
 
   it('SHF-12 a manager approves with a comment', async () => {
     const { local } = await waiting(MANAGER, [count(-500_000n)]);
-    expect(screen.getByText('Short by ₦5,000.00.')).toBeTruthy();
+    expect(screen.getByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeTruthy();
+    expect(screen.getByLabelText('Short by ₦5,000.00.')).toBeTruthy();
+    expect(screen.getByText('Write a comment below the figures to decide.')).toBeTruthy();
     expect(isDisabled('button', 'Approve')).toBe(true);
     await type('Comment', ' Agreed with Musa ');
     await press('Approve');
@@ -1247,10 +1261,11 @@ describe('SHF-12 deciding a variance on the device', () => {
       decision: { approved: false, comment: 'Count again', byName: null },
     });
     await waiting(MANAGER, [rejected]);
-    await press('Back');
     expect(
       screen.getByText('Sent back: the cash must be counted again. Short by ₦5,000.00.'),
     ).toBeTruthy();
+    await press('Back');
+    expect(screen.getByRole('button', { name: /^Musa Bello, Sent back, / })).toBeTruthy();
   });
 
   it('SHF-12 after a rejection the cash is counted again and the first count stays', async () => {
@@ -1299,8 +1314,12 @@ describe('SHF-12 deciding a variance on the device', () => {
     });
     expect(screen.queryByRole('button', { name: 'Sell' })).toBeNull();
     await press('Shifts');
+    await press(/^Musa Bello, Waiting for a manager, /);
     expect(screen.getByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^(Cash of|Close shift)/ })).toBeNull();
+    expect(screen.getByText('Waiting for another manager or the owner to approve.')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: /^(Approve|Close shift|Count the cash again)/ }),
+    ).toBeNull();
   });
 });
 
@@ -1512,8 +1531,7 @@ const terminal = (
 describe('SHF-13 card terminals on the device', () => {
   it('SHF-13 a manager enters a terminal for the day, in a form the server takes', async () => {
     const { local } = await signedIn(MANAGER, { reports: [report()] });
-    await press('Shifts');
-    await press('Shift reports and card terminals');
+    await press('Shift reports');
     expect(screen.getByText('No terminal total entered.')).toBeTruthy();
     expect(isDisabled('button', 'Save terminal total')).toBe(true);
     await type('Terminal, such as POS 1', ' POS 1 ');
@@ -1535,8 +1553,7 @@ describe('SHF-13 card terminals on the device', () => {
     const { local } = await signedIn(MANAGER, {
       reports: [report({ tradingDay: '2026-12-18' })],
     });
-    await press('Shifts');
-    await press('Shift reports and card terminals');
+    await press('Shift reports');
     expect(screen.getByText('No shift of this day has closed.')).toBeTruthy();
     await choose('Yesterday');
     await press('Report: Pump 1 A');
@@ -1554,8 +1571,7 @@ describe('SHF-13 card terminals on the device', () => {
   it('BR-SHF-09 shows the card difference apart from the cash, and alerts above ₦500', async () => {
     const data = { reports: [report()] };
     await signedIn(MANAGER, { ...data, terminals: [terminal('POS 1', 1_949_999n)] });
-    await press('Shifts');
-    await press('Shift reports and card terminals');
+    await press('Shift reports');
     expect(screen.getByText('The terminals took ₦500.01 less than the card sales.')).toBeTruthy();
     expect(screen.getByText(t('card.alert'))).toBeTruthy();
     expect(screen.getByText(/Short by ₦500\.00\./)).toBeTruthy();
@@ -1600,8 +1616,7 @@ describe('SHF-15 the shift report on the device', () => {
       reports: [report(more)],
       terminals: [terminal('POS 1', 2_000_000n, { shiftId: uuid(21) })],
     });
-    await press('Shifts');
-    await press('Shift reports and card terminals');
+    await press('Shift reports');
     await press('Report: Pump 1 A');
     return app;
   };
@@ -1686,7 +1701,8 @@ describe('SHF-15 the shift report on the device', () => {
   it('SHF-15 an attendant has no shift reports', async () => {
     await signedIn(ATTENDANT, { shifts: [shift()], reports: [report()] });
     await press('Shifts');
-    expect(screen.queryByRole('button', { name: 'Shift reports and card terminals' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Shift reports' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: /^Closed / })).toBeNull();
   });
 
   it('SHF-15 the figures worked out here and those of the server make the same report', () => {
@@ -1918,5 +1934,176 @@ describe('NFR-16 the bottom bar in the app', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('NFR-16 Shifts and the shift screen', () => {
+  const waitingShift = (more: Partial<CountState> = {}) =>
+    shift({
+      status: 'pending_approval',
+      nozzleIds: [B.id],
+      openingMeters: { [B.id]: '1000.00' },
+      counts: [count(-500_000n, more)],
+    });
+  const graceShift = shift({
+    id: uuid(22),
+    attendantId: GRACE,
+    attendantName: 'Grace Okafor',
+    nozzleIds: [A.id],
+    openingMeters: { [A.id]: '1000.00' },
+  });
+
+  it('SHF-11 NFR-16 a manager sees Waiting first with counts of each state, and a card opens its shift', async () => {
+    await signedIn(MANAGER, {
+      shifts: [waitingShift(), graceShift],
+      reports: [report({ shiftId: uuid(23), attendantName: 'Ade Kola' })],
+    });
+    await press('Shifts');
+    expect(screen.getByRole('radio', { name: 'Waiting 1' }).props.accessibilityState.checked).toBe(
+      true,
+    );
+    expect(screen.getByRole('radio', { name: 'Open 1' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Closed 1' })).toBeTruthy();
+    // SHF-S1, S030: Open a shift stays in the footer, also with shifts open.
+    expect(screen.getByRole('button', { name: 'Open a shift' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', {
+        name: 'Musa Bello, Waiting for you, Pump 1 B, 9:00 am to 9:55 am, ₦90,000.00',
+      }),
+    ).toBeTruthy();
+    expect(screen.getByLabelText('Short by ₦5,000.00.')).toBeTruthy();
+
+    await choose('Open 1');
+    expect(screen.queryByRole('button', { name: /^Musa Bello, / })).toBeNull();
+    await press('Grace Okafor, Open, Pump 1 A, 9:00 am to now, 0 sales · ₦0.00');
+    expect(screen.getByRole('header', { name: 'Grace Okafor' })).toBeTruthy();
+    expect(screen.getByText('Pump 1 A, 9:00 am to now')).toBeTruthy();
+    expect(
+      screen.getByText('Meters are read and cash is counted when the shift closes.'),
+    ).toBeTruthy();
+    await press('Back');
+
+    await choose('Closed 1');
+    await press('Ade Kola, Pump attendant, Closed, 9:00 am to 9:55 am');
+    expect(screen.getByRole('header', { name: 'Shift report' })).toBeTruthy();
+    await press('Back');
+    expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
+  });
+
+  it('SHF-01 NFR-16 with no shift waiting, Shifts opens on Open', async () => {
+    await signedIn(MANAGER, { shifts: [graceShift] });
+    await press('Shifts');
+    expect(screen.getByRole('radio', { name: 'Open 1' }).props.accessibilityState.checked).toBe(
+      true,
+    );
+    await choose('Waiting 0');
+    expect(screen.getByText('No shift is waiting for a decision.')).toBeTruthy();
+    await choose('Closed 0');
+    expect(screen.getByText('No shift has closed today.')).toBeTruthy();
+  });
+
+  it('SHF-02 SHF-06 an attendant sees their own shifts with no switch; the shift holds its sales, meters and Close shift', async () => {
+    await signedIn(ATTENDANT, {
+      shifts: [
+        shift({
+          sales: [
+            sale(60_000),
+            sale(120_000, { id: uuid(32), method: 'card', amountKobo: 1_000_000n }),
+          ],
+        }),
+      ],
+    });
+    await press('Shifts');
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    await press(/^Musa Bello, Open, Pump 1 A, Pump 1 B, 9:00 am to now, 2 sales · ₦14,750\.00$/);
+    expect(screen.getByRole('header', { name: 'Musa Bello' })).toBeTruthy();
+    expect(screen.getByText('2 sales so far')).toBeTruthy();
+    expect(screen.getByText('₦14,750.00')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Last sales' })).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Meters' })).toBeTruthy();
+    expect(screen.getAllByText('Opening meter')).toHaveLength(2);
+    await press('See all 2 sales');
+    expect(screen.getByRole('header', { name: 'Sales' })).toBeTruthy();
+    await press('Back');
+    expect(screen.getByRole('header', { name: 'Musa Bello' })).toBeTruthy();
+    await press('Close shift');
+    expect(screen.getByRole('header', { name: 'Close shift' })).toBeTruthy();
+    await press('Back');
+    expect(screen.getByRole('header', { name: 'Musa Bello' })).toBeTruthy();
+    await press('Back');
+    expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
+  });
+
+  it('SHF-02 SHF-07 a shift closed by totals says so in place of its sales', async () => {
+    await signedIn(MANAGER, { shifts: [shift({ mode: 'totals' })] });
+    await press('Shifts');
+    await press(/^Musa Bello, Open, .*, Totals are entered when this shift closes\.$/);
+    expect(screen.getByText('Totals are entered when this shift closes.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^See / })).toBeNull();
+  });
+
+  it('NOT-01 NFR-16 a shift opened from Home goes back Home, also after its sales', async () => {
+    await signedIn(MANAGER, { shifts: [graceShift] });
+    await press('Grace Okafor');
+    expect(screen.getByRole('header', { name: 'Grace Okafor' })).toBeTruthy();
+    await press('See sales');
+    await press('Back');
+    expect(screen.getByRole('header', { name: 'Grace Okafor' })).toBeTruthy();
+    await press('Back');
+    expect(screen.getByText('Hello, Tunde')).toBeTruthy();
+  });
+
+  it('SHF-12 Approve and Send back sit together and wait for a comment of at most 300 characters', async () => {
+    await signedIn(MANAGER, { shifts: [waitingShift()] });
+    await press('Shifts');
+    await press(/^Musa Bello, Waiting for you, /);
+    expect(screen.getByLabelText('Comment').props.maxLength).toBe(300);
+    expect(screen.getByText('Write a comment below the figures to decide.')).toBeTruthy();
+    expect(isDisabled('button', 'Approve')).toBe(true);
+    expect(isDisabled('button', 'Send back for a recount')).toBe(true);
+    await type('Comment', 'Counted twice');
+    expect(screen.queryByText('Write a comment below the figures to decide.')).toBeNull();
+    expect(isDisabled('button', 'Approve')).toBe(false);
+    expect(isDisabled('button', 'Send back for a recount')).toBe(false);
+  });
+
+  it('BR-SHF-08 ROLE-03 the chip says who decides: the owner, another manager, or a recount', async () => {
+    await signedIn(MANAGER, {
+      shifts: [
+        waitingShift({ band: 'owner', varianceKobo: -1_000_001n }),
+        {
+          ...graceShift,
+          status: 'pending_approval',
+          counts: [count(-200_000n, { createdBy: TUNDE })],
+        },
+        shift({
+          id: uuid(24),
+          attendantName: 'Ade Kola',
+          status: 'pending_approval',
+          counts: [
+            count(-500_000n, { decision: { approved: false, comment: 'Again', byName: null } }),
+          ],
+        }),
+      ],
+    });
+    await press('Shifts');
+    expect(screen.getByRole('button', { name: /^Musa Bello, Waiting for owner, / })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /^Grace Okafor, Waiting for a manager, / }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Ade Kola, Sent back, / })).toBeTruthy();
+  });
+
+  it('SHF-15 a waiting shift shows its report figures and Share as PDF on the shift screen', async () => {
+    const { sharePdf } = await signedIn(MANAGER, {
+      shifts: [waitingShift()],
+      reports: [report({ status: 'pending_approval' })],
+    });
+    await press('Shifts');
+    await press(/^Musa Bello, Waiting for you, /);
+    expect(screen.getByText('The cash difference is waiting for approval.')).toBeTruthy();
+    expect(screen.getAllByText('Opening meter').length).toBeGreaterThan(0);
+    await press('Share as PDF');
+    expect(sharePdf).toHaveBeenCalledTimes(1);
   });
 });

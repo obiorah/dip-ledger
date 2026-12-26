@@ -24,6 +24,34 @@ export function ShiftReportScreen({
   onShare?: () => Promise<void>;
   onBack: () => void;
 }) {
+  return (
+    <Screen
+      onBack={onBack}
+      scroll
+      title={t('report.title')}
+      subtitle={[workerText(report), timesText(report)].filter(Boolean).join(' · ')}
+    >
+      <ReportBody report={report} card={card} onEnter={onEnter} onShare={onShare} />
+    </Screen>
+  );
+}
+
+/**
+ * SHF-15: the figures of a counted shift, on the report and on the shift screen: each nozzle, the money,
+ * every count and its decision, the shift's card terminals (with `card`, for who may enter one) and Share
+ * as PDF.
+ */
+export function ReportBody({
+  report,
+  card,
+  onEnter,
+  onShare,
+}: {
+  report: ReportState;
+  card?: CardReport;
+  onEnter?: (label: string, totalKobo: bigint) => Promise<unknown>;
+  onShare?: () => Promise<void>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,12 +64,7 @@ export function ShiftReportScreen({
   };
 
   return (
-    <Screen
-      onBack={onBack}
-      scroll
-      title={t('report.title')}
-      subtitle={[workerText(report), timesText(report)].filter(Boolean).join(' · ')}
-    >
+    <>
       {stateTexts(report).map((text) => (
         <Text key={text} style={styles.note}>
           {text}
@@ -65,12 +88,12 @@ export function ShiftReportScreen({
           {countText(report, index)}
         </Text>
       ))}
-      <CardTerminals card={card} onEnter={onEnter} />
+      {card && onEnter ? <CardTerminals card={card} onEnter={onEnter} /> : null}
       <ErrorText>{error}</ErrorText>
       {onShare ? (
         <Button title={t('report.share')} busy={busy} onPress={() => void share()} />
       ) : null}
-    </Screen>
+    </>
   );
 }
 

@@ -110,7 +110,7 @@ async function home({
       onNeedsAttention={call('attention')}
       onSyncNow={async () => 'synced'}
       onPumps={call('pumps')}
-      onShifts={call('shifts')}
+      onShift={call('shift')}
       onPumpTests={call('tests')}
       onSettings={call('settings')}
       notice={notice}
@@ -252,7 +252,7 @@ describe('NFR-16 station home', () => {
         onNeedsAttention={noop}
         onSyncNow={async () => 'synced'}
         onPumps={noop}
-        onShifts={noop}
+        onShift={noop}
         onPumpTests={noop}
         notice={twoDue}
         noticeCount={2}
@@ -361,7 +361,7 @@ describe('NFR-16 station home', () => {
     expect(screen.queryByText('You have no open shift')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Musa Bello' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Open a shift' }));
-    expect(calls).toEqual(['shifts', 'open']);
+    expect(calls).toEqual(['shift', 'open']);
     expectTouchTargets();
   });
 
