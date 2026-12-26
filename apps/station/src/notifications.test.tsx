@@ -148,7 +148,9 @@ describe('NOT-01 the inbox on the device', () => {
     expect(screen.getByText('Cash variance to approve')).toBeTruthy();
     expect(screen.getByText('Musa Bello’s shift is short by ₦5,000.00.')).toBeTruthy();
     await press('Decide this variance');
-    expect(screen.getByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeTruthy();
+    expect(
+      screen.getByText('Check the figures, then approve it or send it back for a recount.'),
+    ).toBeTruthy();
     expect(local.saved).toMatchObject([{ table: 'notification_reads', createdBy: TUNDE }]);
     expect(notificationReadUpload.parse(local.saved[0]!.values)).toEqual({
       notification_id: uuid(61),
@@ -270,7 +272,9 @@ describe('NOT-01 push messages on the phone', () => {
     const push = phonePush();
     const local = await signedIn(MANAGER, [row(61)], push);
     await push.tap(uuid(61));
-    expect(screen.getByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeTruthy();
+    expect(
+      screen.getByText('Check the figures, then approve it or send it back for a recount.'),
+    ).toBeTruthy();
     expect(local.saved).toMatchObject([{ values: { notification_id: uuid(61) } }]);
   });
 
@@ -278,12 +282,16 @@ describe('NOT-01 push messages on the phone', () => {
     const push = phonePush();
     await signedIn(MANAGER, [row(61)], push);
     await push.tap(uuid(61));
-    expect(screen.getByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeTruthy();
+    expect(
+      screen.getByText('Check the figures, then approve it or send it back for a recount.'),
+    ).toBeTruthy();
     await press('Back');
     expect(await screen.findByText('Hello, Tunde')).toBeTruthy();
 
     await push.tap(uuid(61));
-    expect(screen.getByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeTruthy();
+    expect(
+      screen.getByText('Check the figures, then approve it or send it back for a recount.'),
+    ).toBeTruthy();
     expect(await act(async () => pressBack())).toBe(true);
     expect(await screen.findByText('Hello, Tunde')).toBeTruthy();
   });
@@ -294,7 +302,9 @@ describe('NOT-01 push messages on the phone', () => {
     await press('Decide this variance');
     await press('Back');
     expect(screen.queryByText('Hello, Tunde')).toBeNull();
-    expect(screen.queryByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeNull();
+    expect(
+      screen.queryByText('Check the figures, then approve it or send it back for a recount.'),
+    ).toBeNull();
   });
 
   it('NOT-01 tapped before signing in, it opens only after the PIN', async () => {
@@ -304,7 +314,7 @@ describe('NOT-01 push messages on the phone', () => {
       expect(screen.getByLabelText('Staff number')).toBeTruthy();
     });
     expect(
-      await screen.findByText('Closed and waiting for approval. Short by ₦5,000.00.'),
+      await screen.findByText('Check the figures, then approve it or send it back for a recount.'),
     ).toBeTruthy();
   });
 
@@ -322,7 +332,9 @@ describe('NOT-01 push messages on the phone', () => {
     await press('Alerts (1 new)');
     await press('Decide this variance');
     await push.tap(uuid(62));
-    expect(screen.getByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeTruthy();
+    expect(
+      screen.getByText('Check the figures, then approve it or send it back for a recount.'),
+    ).toBeTruthy();
     await press('Back');
     expect(await screen.findByText('Cash variance to approve')).toBeTruthy();
   });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { VarianceDecisionInput } from '@dip-ledger/contracts';
-import { formatNaira, formatQuantity, formatVolume } from '@dip-ledger/domain';
+import { formatMeter, formatNaira, formatQuantity, formatVolume } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { CardReport, ReportState } from '../sync/reports';
 import {
@@ -27,7 +27,7 @@ import {
   styles,
   type ChipTone,
 } from '../ui';
-import { CashFigures, varianceText } from './CashFigures';
+import { CashFigures } from './CashFigures';
 import { formatLagosTime } from './NeedsAttentionScreen';
 import { unitName, unitShort } from './SellScreen';
 import { ReportBody } from './ShiftReportScreen';
@@ -174,20 +174,28 @@ export function ShiftScreen({
       footer={footer}
     >
       <Card>
-        <View style={page.row}>
-          {open ? (
+        {open ? (
+          <View style={page.row}>
             <Text style={page.state}>{t('cash.notCounted')}</Text>
-          ) : (
+            <Chip tone={chip.tone}>{chip.words}</Chip>
+          </View>
+        ) : (
+          // NFR-16 (05-review): the difference on a line of its own, the chip under it.
+          <View style={page.stack}>
             <Difference varianceKobo={last?.varianceKobo ?? null} large />
-          )}
-          <Chip tone={chip.tone}>{chip.words}</Chip>
-        </View>
+            <Chip tone={chip.tone}>{chip.words}</Chip>
+          </View>
+        )}
         <Text style={styles.note}>
-          {open
-            ? t('shift.openNote')
-            : t(last?.decision ? 'shifts.sentBack' : 'shifts.waiting', {
-                variance: varianceText(last?.varianceKobo ?? 0n),
-              })}
+          {t(
+            open
+              ? 'shift.openNote'
+              : step === 'decide'
+                ? 'shift.checkThen'
+                : step === 'recount' || last?.decision
+                  ? 'shift.sentBackNote'
+                  : 'shift.waitingNote',
+          )}
         </Text>
       </Card>
 
@@ -284,9 +292,8 @@ function OpenParts({
       {sells ? (
         <Button
           title={
-            shift.sales.length > 1
-              ? t('shift.seeAll', { count: shift.sales.length })
-              : t('home.seeSales')
+            // The same count as the line above: a voided sale is listed, not counted.
+            count > 1 ? t('shift.seeAll', { count }) : t('home.seeSales')
           }
           variant="secondary"
           onPress={onSales}
@@ -304,7 +311,7 @@ function OpenParts({
               key={id}
               label={`${nozzle?.label ?? ''} · ${nozzle?.productName ?? ''}`}
               hint={t('report.opening')}
-              value={shift.openingMeters[id] ?? ''}
+              value={formatMeter(shift.openingMeters[id] ?? '')}
             />
           );
         })}
@@ -345,6 +352,7 @@ function Counts({ shift }: { shift: ShiftState }) {
 
 const page = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  stack: { alignItems: 'flex-start', gap: 8 },
   state: { ...body(600), fontSize: 18, color: colors.slate, flexShrink: 1 },
   big: { ...figures(600), fontSize: 24, lineHeight: 31, color: colors.ink },
   amount: { ...figures(500), fontSize: 16, color: colors.ink },

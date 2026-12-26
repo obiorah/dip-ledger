@@ -5,7 +5,7 @@ import {
   type MeterMismatchReason,
   type ShiftOpeningNozzle,
 } from '@dip-ledger/contracts';
-import { meterReadingToMl } from '@dip-ledger/domain';
+import { formatMeter, meterReadingToMl } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { AttendantState, NozzleState, ShiftState } from '../sync/shifts';
 import { Button, Choices, ErrorText, Field, Notice, Screen, styles } from '../ui';
@@ -161,13 +161,16 @@ export function OpenShiftScreen({
             value={entry.meter}
             onChangeText={(meter) => edit(nozzle.id, { meter: meter.trim() })}
           />
-          <Text style={styles.note}>{t('open.lastReading', { meter: entry.previous })}</Text>
+          <Text style={styles.note}>
+            {t('open.lastReading', { meter: formatMeter(entry.previous) })}
+          </Text>
           {!readable(entry) ? (
             <ErrorText>{t('open.badMeter')}</ErrorText>
           ) : changed(entry) ? (
             <Notice>
               <Choices
                 label={t('open.why', { nozzle: nozzle.label })}
+                across={1}
                 options={METER_MISMATCH_REASONS.map((reason) => ({
                   value: reason,
                   title: t(`meterReason.${reason}`),

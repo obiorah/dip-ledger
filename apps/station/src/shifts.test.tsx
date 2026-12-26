@@ -255,6 +255,7 @@ describe('SHF-01 opening a shift on the device', () => {
     await tick('Pump 1 A');
     await tick('Pump 1 B');
     expect(screen.getByLabelText('Opening meter of Pump 1 A').props.value).toBe('1000.00');
+    expect(screen.getAllByText('Last reading: 1,000.0')).toHaveLength(2);
     await press('Open shift');
 
     expect(local.saved).toHaveLength(1);
@@ -1242,7 +1243,9 @@ describe('SHF-12 deciding a variance on the device', () => {
 
   it('SHF-12 a manager approves with a comment', async () => {
     const { local } = await waiting(MANAGER, [count(-500_000n)]);
-    expect(screen.getByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeTruthy();
+    expect(
+      screen.getByText('Check the figures, then approve it or send it back for a recount.'),
+    ).toBeTruthy();
     expect(screen.getByLabelText('Short by ₦5,000.00.')).toBeTruthy();
     expect(screen.getByText('Write a comment below the figures to decide.')).toBeTruthy();
     expect(isDisabled('button', 'Approve')).toBe(true);
@@ -1261,9 +1264,8 @@ describe('SHF-12 deciding a variance on the device', () => {
       decision: { approved: false, comment: 'Count again', byName: null },
     });
     await waiting(MANAGER, [rejected]);
-    expect(
-      screen.getByText('Sent back: the cash must be counted again. Short by ₦5,000.00.'),
-    ).toBeTruthy();
+    expect(screen.getByText('Sent back: the cash must be counted again.')).toBeTruthy();
+    expect(screen.getByLabelText('Short by ₦5,000.00.')).toBeTruthy();
     await press('Back');
     expect(screen.getByRole('button', { name: /^Musa Bello, Sent back, / })).toBeTruthy();
   });
@@ -1315,7 +1317,8 @@ describe('SHF-12 deciding a variance on the device', () => {
     expect(screen.queryByRole('button', { name: 'Sell' })).toBeNull();
     await press('Shifts');
     await press(/^Musa Bello, Waiting for a manager, /);
-    expect(screen.getByText('Closed and waiting for approval. Short by ₦5,000.00.')).toBeTruthy();
+    expect(screen.getByText('Closed and waiting for approval.')).toBeTruthy();
+    expect(screen.getByLabelText('Short by ₦5,000.00.')).toBeTruthy();
     expect(screen.getByText('Waiting for another manager or the owner to approve.')).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: /^(Approve|Close shift|Count the cash again)/ }),
@@ -2032,6 +2035,27 @@ describe('NFR-16 Shifts and the shift screen', () => {
     expect(screen.getByRole('header', { name: 'Musa Bello' })).toBeTruthy();
     await press('Back');
     expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
+  });
+
+  it('SHF-06 BR-NUM-01 the shift counts no voided sale, and shows its meters as read', async () => {
+    await signedIn(ATTENDANT, {
+      shifts: [
+        shift({
+          openingMeters: { [A.id]: '18422.00', [B.id]: '1000.55' },
+          sales: [
+            sale(60_000),
+            sale(90_000, { id: uuid(33), voided: 'wrong_amount' }),
+            sale(120_000, { id: uuid(32), method: 'card', amountKobo: 1_000_000n }),
+          ],
+        }),
+      ],
+    });
+    await press('Shifts');
+    await press(/, Open, /);
+    expect(screen.getByText('2 sales so far')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'See all 2 sales' })).toBeTruthy();
+    expect(screen.getByText('18,422.0')).toBeTruthy();
+    expect(screen.getByText('1,000.55')).toBeTruthy();
   });
 
   it('SHF-02 SHF-07 a shift closed by totals says so in place of its sales', async () => {
