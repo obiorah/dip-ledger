@@ -680,7 +680,12 @@ export function Line({
 }) {
   const hints = hint === undefined ? [] : typeof hint === 'string' ? [hint] : hint;
   return (
-    <View accessible style={[styles.line, sum && styles.lineSum]}>
+    <View
+      accessible
+      // Android's layout places a wrapped row wrongly under baseline alignment, so a long hint pushed
+      // the figure onto the line below it. Label and figure are both 16 sp: their tops line up the same.
+      style={[styles.line, sum && styles.lineSum, hints.length > 0 && { alignItems: 'flex-start' }]}
+    >
       <View style={styles.lineLabel}>
         <Text style={[styles.lineText, sum && styles.lineTextSum]}>{label}</Text>
         {hints.map((each) =>

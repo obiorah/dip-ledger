@@ -1820,7 +1820,7 @@ describe('SHF-15 older days of Shift reports on the device (ADR 0011)', () => {
       true,
     );
     expect(screen.getByRole('header', { name: 'Monday 14 December' })).toBeTruthy();
-    expect(screen.getByText('1 shift, closed.')).toBeTruthy();
+    expect(screen.getByText('1 shift, not open.')).toBeTruthy();
     expect(screen.getByLabelText('Short by ₦234.50.')).toBeTruthy();
     // The station card lists each terminal and where the difference comes from; nothing to enter.
     expect(screen.getByText('Terminal total, POS 1')).toBeTruthy();

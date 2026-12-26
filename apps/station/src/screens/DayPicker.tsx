@@ -12,7 +12,7 @@ import {
 } from '../calendar';
 import { t } from '../i18n';
 import { body } from '../type';
-import { Button, colors, IconButton, styles } from '../ui';
+import { Button, colors, IconButton, NAV_BAR_ROOM, styles } from '../ui';
 
 /**
  * SHF-15 (station redesign, Pick a day): a month of trading days, from the bottom of the screen. The
@@ -115,7 +115,8 @@ const sheet = StyleSheet.create({
     borderTopRightRadius: 20,
     paddingTop: 12,
     paddingHorizontal: 10,
-    paddingBottom: 20,
+    // The pack's 20, above Android's navigation bar, which the sheet is drawn under.
+    paddingBottom: 20 + NAV_BAR_ROOM,
     gap: 12,
   },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

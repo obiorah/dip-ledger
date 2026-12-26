@@ -199,6 +199,7 @@ const list = StyleSheet.create({
   card: { gap: 8, minHeight: 64 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   title: { ...body(600), fontSize: 17, color: colors.ink, flexShrink: 1 },
-  money: { ...figures(500), fontSize: 16, color: colors.ink, flexShrink: 1 },
+  // A sum never breaks inside its digits; the difference beside it wraps instead.
+  money: { ...figures(500), fontSize: 16, color: colors.ink, flexShrink: 0 },
   sentence: { ...body(400), fontSize: 15, color: colors.slate, flexShrink: 1 },
 });

@@ -136,8 +136,9 @@ export const en = {
   'reports.yesterday': 'Yesterday',
   'reports.none': 'No shift of this day has closed.',
   'reports.pick': 'Pick a day',
-  'reports.allClosed': '{count} shifts, all closed.',
-  'reports.oneClosed': '1 shift, closed.',
+  // Some may still wait for approval or have been sent back: each card's chip says which.
+  'reports.allClosed': '{count} shifts, none still open.',
+  'reports.oneClosed': '1 shift, not open.',
   'reports.chipWaiting': 'Waiting for approval',
   'reports.loading': 'Reading the day from the server…',
   'reports.offline': 'This day needs the internet',
