@@ -3,6 +3,7 @@ import {
   shiftCorrectionInput,
   shiftReopenInput,
   shiftReportQuery,
+  shiftSalesQuery,
   terminalTotalInput,
   varianceDecisionInput,
 } from '@dip-ledger/contracts';
@@ -11,6 +12,7 @@ import { parse, type TenantAuth } from '../../common/http.js';
 import { ShiftApprovalService } from './shift-approval.service.js';
 import { ShiftReopeningService } from './shift-reopening.service.js';
 import { ShiftReportsService } from './shift-reports.service.js';
+import { ShiftSalesService } from './shift-sales.service.js';
 import { TerminalTotalsService } from './terminal-totals.service.js';
 
 /** SHF-12: cash variances waiting for approval, in the back office. Station scope is in the service. */
@@ -48,6 +50,7 @@ export class ShiftReportsController {
     private readonly reports: ShiftReportsService,
     private readonly terminals: TerminalTotalsService,
     private readonly reopenings: ShiftReopeningService,
+    private readonly sales: ShiftSalesService,
   ) {}
 
   @Get('reports')
@@ -56,6 +59,18 @@ export class ShiftReportsController {
   day(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
     const { stationId, tradingDay } = parse(shiftReportQuery, query);
     return this.reports.day(auth, stationId, tradingDay);
+  }
+
+  /** SHF-15: one shift's sales, a page at a time; station scope is in the service. */
+  @Get(':shiftId/sales')
+  @RequirePermission('reports.station.view')
+  @RequireEntitlement('forecourt.shifts')
+  salesOf(
+    @TenantCaller() auth: TenantAuth,
+    @Param('shiftId', ParseUUIDPipe) shiftId: string,
+    @Query() query: unknown,
+  ) {
+    return this.sales.list(auth, shiftId, parse(shiftSalesQuery, query));
   }
 
   @Post('terminal-totals')

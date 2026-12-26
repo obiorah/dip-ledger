@@ -89,6 +89,7 @@ export function ShiftScreen({
   mayClose,
   repriced,
   onSales,
+  onSeeSales,
   onReadings,
   onClose,
   onDecide,
@@ -112,6 +113,11 @@ export function ShiftScreen({
   /** BR-SHF-05: a price changed in this open shift. */
   repriced: boolean;
   onSales: () => void;
+  /**
+   * SHF-15: a waiting shift's sales for a manager or owner, for reading, from what is on the phone, so
+   * offline too. Missing for someone who may not see them.
+   */
+  onSeeSales?: () => void;
   onReadings: () => void;
   onClose: () => void;
   onDecide: (
@@ -226,11 +232,17 @@ export function ShiftScreen({
           card={card}
           onEnter={onEnter}
           onShare={onShare}
+          onSales={onSeeSales}
           shareLook="secondary"
           difference={false}
         />
       ) : (
-        <Counts shift={shift} />
+        <>
+          <Counts shift={shift} />
+          {onSeeSales ? (
+            <Button title={t('shiftSales.see')} variant="secondary" onPress={onSeeSales} />
+          ) : null}
+        </>
       )}
 
       {deciding ? (

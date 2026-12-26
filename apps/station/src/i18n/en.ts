@@ -486,4 +486,19 @@ export const en = {
   'report.atPriceEstimate': 'at ₦{price} (estimate)',
   'report.testsLine': 'Pump tests, not sold',
   ...tillEn,
+  'shiftSales.see': 'See sales',
+  'shiftSales.readOnly': 'For reading only',
+  'shiftSales.rungUp': 'Sales rung up',
+  'shiftSales.meters': 'Sales by the meters',
+  'shiftSales.cashCounted': 'Cash counted',
+  'shiftSales.totalsMode':
+    'This shift recorded totals at the close, so single sales were not recorded.',
+  'shiftSales.withVoids': '{sales}, and {voided} voided (listed, left out of the sums).',
+  'shiftSales.soFar': 'The shift is open: this is what has synced so far.',
+  'shiftSales.loading': 'Loading the sales…',
+  'shiftSales.offline': 'This needs the internet',
+  'shiftSales.offlineText':
+    'The sales of a closed shift are read from the office. Connect to the internet and try again.',
+  'shiftSales.failed': 'Could not load the sales',
+  'shiftSales.more': 'Show more sales',
 } as const;

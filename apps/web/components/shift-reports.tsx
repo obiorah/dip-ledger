@@ -14,6 +14,7 @@ import type {
 import { formatMeter, formatNaira, formatVolume, parseNaira } from '@dip-ledger/domain';
 import { naira, unitLabel } from '../lib/setup';
 import { formatLagos } from '../lib/time';
+import { SeeSales } from './shift-sales';
 import { varianceText } from './shifts';
 import { Card, Chip, DataTable, type ChipTone, type Column } from './ui';
 
@@ -241,6 +242,7 @@ function Report({
         ) : null}
         <Figures version={shift} uncharged={shift.status === 'closed'} />
         {shift.priceCorrected.length > 0 ? <PriceCorrected sales={shift.priceCorrected} /> : null}
+        <SeeSales shiftId={shift.shiftId} />
         <h3>Card terminals</h3>
         <CardCheck card={shift.card} salesLabel="Card sales of this shift" />
         {onEnter ? <TerminalForm name={name} onEnter={onEnter} /> : null}
