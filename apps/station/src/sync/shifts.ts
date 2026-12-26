@@ -583,9 +583,17 @@ export function varianceStep(
   return shift.attendantId === userId || last?.createdBy === userId ? 'someone_else' : 'decide';
 }
 
-/** What a shift has taken so far, without voided sales. */
-export function takings(shift: ShiftState): { count: number; amountKobo: bigint } {
-  const counted = shift.sales.filter((sale) => !sale.voided);
+/**
+ * What a shift has taken so far, without voided sales; with a method, only what was paid that way (the
+ * Sales screen's switch). Without one it is the figure Home shows, to the kobo.
+ */
+export function takings(
+  shift: ShiftState,
+  method?: PaymentMethod,
+): { count: number; amountKobo: bigint } {
+  const counted = shift.sales.filter(
+    (sale) => !sale.voided && (method === undefined || sale.method === method),
+  );
   return {
     count: counted.length,
     amountKobo: counted.reduce((total, sale) => total + sale.amountKobo, 0n),

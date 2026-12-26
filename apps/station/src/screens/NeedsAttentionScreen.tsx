@@ -54,6 +54,15 @@ function recordKind(table: string): string {
 }
 
 /** Times are shown in Africa/Lagos (BR-NUM). */
+/** The time of day in Lagos, such as "4:12 pm": a sale in the Sales list, an hour heading. */
+export function formatLagosTime(at: Date): string {
+  return at.toLocaleTimeString('en-NG', {
+    timeZone: 'Africa/Lagos',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export function formatLagos(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;

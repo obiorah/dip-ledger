@@ -29,6 +29,8 @@ export const colors = {
   slate: color.slate,
   line: color.line,
   white: color.surface,
+  /** NFR-25: the ground of a summary card, such as the Sales total. */
+  paper: color.paper,
   amber: color.amber,
   /** Amber's colour when it has to be text on white or paper. */
   amberText: color['amber-text'],
@@ -92,6 +94,7 @@ export function Screen({
   backDisabled,
   backLabel,
   trailing,
+  fill = false,
   children,
 }: {
   title: string;
@@ -114,6 +117,8 @@ export function Screen({
   backLabel?: string;
   /** At the right of the header, such as Home's lock button. */
   trailing?: ReactNode;
+  /** Without scroll: the body takes the rest of the screen, for a list that scrolls by itself (Sales). */
+  fill?: boolean;
   children?: ReactNode;
 }) {
   // A screen of the bottom bar has no back arrow: the bar takes it Home, and so does the Back key.
@@ -129,7 +134,7 @@ export function Screen({
         backLabel={backLabel}
         trailing={trailing}
       />
-      <View style={styles.body}>{children}</View>
+      <View style={[styles.body, fill && styles.bodyFill]}>{children}</View>
     </>
   );
   if (!scroll) {
@@ -223,9 +228,12 @@ export function Field({
   label,
   numeric,
   large = false,
+  labelShown = true,
   ...input
 }: {
   label: string;
+  /** False when a heading above already names the field: the label is then only read out. */
+  labelShown?: boolean;
   /** A ₦ amount, litres or a meter reading, typed in IBM Plex Mono: any decimal-pad field by default. */
   numeric?: boolean;
   /** The one figure a screen is about, such as a sale's amount: 68 dp, 30 sp. */
@@ -234,7 +242,7 @@ export function Field({
   const figure = numeric ?? input.keyboardType === 'decimal-pad';
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
+      {labelShown ? <Text style={styles.label}>{label}</Text> : null}
       <TextInput
         accessibilityLabel={label}
         placeholderTextColor={colors.slate}
@@ -420,18 +428,26 @@ export function Choices<T extends string>({
   options,
   value,
   onChange,
+  across = 2,
+  heading = false,
 }: {
   label: string;
   options: readonly { value: T; title: string; hint?: string | null; disabled?: boolean }[];
   /** What is chosen: one, or several for a list of ticks. */
   value: T | null | readonly T[];
   onChange: (value: T) => void;
+  /** How many to a row: two, three for Cash, Card and Transfer, or one for a list of reasons. */
+  across?: 1 | 2 | 3;
+  /** The label is a step of the form, such as "1. Nozzle", and is read as a heading. */
+  heading?: boolean;
 }) {
   const many = Array.isArray(value);
   const chosen = (option: T) => (many ? value.includes(option) : value === option);
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
+      <Text accessibilityRole={heading ? 'header' : undefined} style={styles.label}>
+        {label}
+      </Text>
       <View style={styles.choices}>
         {options.map((option) => {
           const on = chosen(option.value);
@@ -445,7 +461,13 @@ export function Choices<T extends string>({
               accessibilityState={{ checked: on, disabled: off }}
               disabled={option.disabled}
               onPress={() => onChange(option.value)}
-              style={[styles.choice, on && styles.choiceOn, off && styles.off]}
+              style={[
+                styles.choice,
+                across === 3 && styles.choiceThird,
+                across === 1 && styles.choiceWhole,
+                on && styles.choiceOn,
+                off && styles.off,
+              ]}
             >
               <View style={styles.choiceTitle}>
                 {on ? <Mark shape="✓" color={colors.white} size={14} /> : null}
@@ -664,14 +686,16 @@ export function Switch<T extends string>({
   options,
   value,
   onChange,
+  style,
 }: {
   label: string;
   options: readonly { value: T; title: string }[];
   value: T;
   onChange: (value: T) => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.switch}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.switch, style]}>
       {options.map((option) => {
         const on = option.value === value;
         return (
@@ -946,6 +970,7 @@ export const styles = StyleSheet.create({
   subtitle: { ...body(), fontSize: 15, color: colors.slate, marginTop: 2 },
   sectionHeading: { ...heading(), fontSize: 18, lineHeight: 23, color: colors.ink },
   body: { marginTop: 16, gap: 16 },
+  bodyFill: { flex: 1 },
   card: {
     backgroundColor: colors.white,
     borderWidth: 1,
@@ -1061,6 +1086,8 @@ export const styles = StyleSheet.create({
     gap: 2,
     padding: 8,
   },
+  choiceThird: { flexBasis: '28%', minWidth: 0, paddingHorizontal: 4 },
+  choiceWhole: { flexBasis: '100%', minHeight: 52 },
   choiceOn: { backgroundColor: colors.ink, borderColor: colors.ink },
   choiceTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   choiceText: { ...body(600), color: colors.ink, fontSize: 17, textAlign: 'center' },
