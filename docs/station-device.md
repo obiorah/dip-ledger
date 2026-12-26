@@ -38,8 +38,13 @@ builds it in Expo's cloud from `apps/station/eas.json`:
 npm install -g eas-cli
 eas login
 cd apps/station
-eas build -p android --profile development
+EAS_NO_VCS=1 EAS_PROJECT_ROOT="$(git rev-parse --show-toplevel)" eas build -p android --profile development
 ```
+
+`EAS_NO_VCS=1` packs the working folder by `.easignore` (repo root) instead of a git clone, whose history holds the
+design pictures: the upload is under 2 MB instead of 173 MB, which a weak connection dropped. `EAS_PROJECT_ROOT`
+keeps the whole monorepo in it. Keep `.easignore` in step with `.gitignore`: it must leave out `.env` and
+`google-services.json`.
 
 When it finishes, download the APK from the build page and install it:
 
