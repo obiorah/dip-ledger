@@ -314,6 +314,8 @@ export function CloseShiftScreen({
 
   return (
     <Screen
+      // Each step starts at its top, not where the last one was scrolled to.
+      key={step}
       scroll
       onBack={back}
       backDisabled={busy}
