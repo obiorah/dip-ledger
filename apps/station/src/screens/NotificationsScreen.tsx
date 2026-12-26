@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { t } from '../i18n';
 import type { InboxItem } from '../sync/notifications';
-import { Button, Screen, styles } from '../ui';
+import { Button, Card, colors, Screen, styles } from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
 
 /** Where a notification leads. */
@@ -58,6 +59,7 @@ export function NotificationsScreen({
       subtitle={items.length === 0 ? t('inbox.none') : undefined}
     >
       {failed ? <Text style={styles.error}>{t('common.notSaved')}</Text> : null}
+      {/* Above the list, not below as in 18-alerts: a long list would bury it. */}
       {unread.length > 0 ? (
         <Button
           title={t('inbox.readAll')}
@@ -68,24 +70,50 @@ export function NotificationsScreen({
       ) : null}
       {items.map((item) => {
         const target = targetOf(item, mayDecide);
-        return (
-          <View key={item.id} style={{ gap: 4 }}>
-            <Text style={styles.label}>{item.title}</Text>
-            <Text style={styles.note}>
-              {formatLagos(item.createdAt)}
-              {item.read ? '' : ` · ${t('inbox.new')}`}
-            </Text>
+        const content = (
+          <>
+            <View style={styles.cardHead}>
+              <Text style={styles.cardTitle}>{item.title}</Text>
+              <Text style={styles.note}>
+                {formatLagos(item.createdAt)}
+                {item.read ? '' : ` · ${t('inbox.new')}`}
+              </Text>
+            </View>
             <Text style={styles.note}>{item.body}</Text>
             {item.detail ? <Text style={styles.note}>{item.detail}</Text> : null}
-            {target ? (
-              <Button
-                title={linkText(item, target)}
-                variant="secondary"
-                disabled={busy}
-                onPress={() => void run(() => onOpen(item, target))}
-              />
-            ) : null}
-          </View>
+          </>
+        );
+        // README 5: a card that opens something is pressed as a whole; one with nothing to open is plain text.
+        if (!target) {
+          return (
+            <Card key={item.id} tone={item.read ? 'plain' : 'needs'}>
+              {content}
+            </Card>
+          );
+        }
+        const link = linkText(item, target);
+        return (
+          <Pressable
+            key={item.id}
+            accessibilityRole="button"
+            accessibilityLabel={link}
+            accessibilityHint={`${item.title}. ${item.body}`}
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={() => void run(() => onOpen(item, target))}
+            style={({ pressed }) => [
+              styles.card,
+              { minHeight: 56 },
+              !item.read && styles.cardNeeds,
+              pressed && styles.pressed,
+            ]}
+          >
+            {content}
+            <View style={styles.cardLink}>
+              <Text style={styles.cardLinkText}>{link}</Text>
+              <MaterialCommunityIcons name="chevron-right" size={22} color={colors.ink} />
+            </View>
+          </Pressable>
         );
       })}
     </Screen>

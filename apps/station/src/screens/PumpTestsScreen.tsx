@@ -1,9 +1,19 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 import { formatQuantity, parseQuantity } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { NozzleState, PumpTestState, ShiftState } from '../sync/shifts';
-import { Button, Choices, ErrorText, Field, PrivateField, Screen, styles } from '../ui';
+import {
+  Button,
+  Card,
+  Choices,
+  ErrorText,
+  Field,
+  PrivateField,
+  Screen,
+  SectionHeading,
+  styles,
+} from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
 import { unitName } from './SellScreen';
 
@@ -110,6 +120,16 @@ export function PumpTestsScreen({
       scroll
       title={t('tests.title')}
       subtitle={held.length === 0 ? t('tests.noShift') : undefined}
+      footer={
+        held.length === 0 ? undefined : (
+          <Button
+            title={t('tests.save')}
+            busy={busy && taking === null}
+            disabled={!ready || busy}
+            onPress={() => void save()}
+          />
+        )
+      }
     >
       {saved ? <Text style={styles.note}>{saved}</Text> : null}
       {held.length === 0 ? null : (
@@ -152,23 +172,17 @@ export function PumpTestsScreen({
             onChangeText={setWitness}
           />
           <Text style={styles.note}>{t('tests.witnessHint')}</Text>
-          <Button
-            title={t('tests.save')}
-            busy={busy && taking === null}
-            disabled={!ready || busy}
-            onPress={() => void save()}
-          />
         </>
       )}
       <ErrorText>{error}</ErrorText>
-      {tests.length > 0 ? <Text style={styles.label}>{t('tests.list')}</Text> : null}
+      {tests.length > 0 ? <SectionHeading>{t('tests.list')}</SectionHeading> : null}
       {tests.map((test) => {
         const tested = nozzles.find((each) => each.id === test.nozzleId);
         const litres = formatQuantity(test.dispensedMilli);
         const unit = unitName(tested?.unit ?? 'litre');
         return (
-          <View key={test.id} style={{ gap: 6 }}>
-            <Text style={styles.label}>{tested?.label ?? ''}</Text>
+          <Card key={test.id}>
+            <Text style={styles.cardTitle}>{tested?.label ?? ''}</Text>
             <Text style={styles.note}>
               {t('tests.line', {
                 litres,
@@ -213,7 +227,7 @@ export function PumpTestsScreen({
                 }}
               />
             )}
-          </View>
+          </Card>
         );
       })}
     </Screen>

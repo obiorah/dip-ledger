@@ -1,7 +1,7 @@
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 import { t } from '../i18n';
 import { isHeld, type AttentionItem } from '../sync/outbox';
-import { Screen, styles } from '../ui';
+import { Card, Screen, styles } from '../ui';
 
 /**
  * DEV-09: changes the server refused, or held for a manager. They stay on the device with the server's reason, never
@@ -28,12 +28,11 @@ export function NeedsAttentionScreen({
       }
     >
       {items.map((item) => (
-        <View
+        <Card
           key={item.opId}
-          accessibilityLabel={`${t(isHeld(item) ? 'attention.waiting' : 'attention.refused')} ${item.table}`}
-          style={{ gap: 4 }}
+          label={`${t(isHeld(item) ? 'attention.waiting' : 'attention.refused')} ${item.table}`}
         >
-          <Text style={styles.label}>
+          <Text style={styles.cardTitle}>
             {recordKind(item.table)} · {formatLagos(item.createdAt)}
           </Text>
           <Text style={styles.note}>
@@ -41,7 +40,7 @@ export function NeedsAttentionScreen({
           </Text>
           <Text style={styles.note}>{item.reason}</Text>
           <Text style={styles.note}>{t('attention.code', { code: item.code })}</Text>
-        </View>
+        </Card>
       ))}
     </Screen>
   );

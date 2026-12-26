@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AccessibilityInfo, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { PIN_MAX_LENGTH } from '@dip-ledger/domain';
+import { radius } from '@dip-ledger/ui';
 import { figures } from './type';
 import { colors, styles as ui } from './ui';
 
@@ -119,14 +120,15 @@ const pad = StyleSheet.create({
   selected: { borderColor: colors.ink, borderWidth: 2 },
   dots: { fontSize: 22, letterSpacing: 6, color: colors.ink },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
-  key: { width: '31.5%', minHeight: 54, alignItems: 'center', justifyContent: 'center' },
+  // README 5: the larger keys of 07-lock, 64 dp high (measurements.json "locked" key).
+  key: { width: '31.5%', minHeight: 64, alignItems: 'center', justifyContent: 'center' },
   keyFace: {
-    borderRadius: 10,
+    borderRadius: radius.lg,
     backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.lineStrong,
   },
   pressed: { backgroundColor: colors.line },
-  keyText: { ...figures(600), fontSize: 24, color: colors.ink },
+  keyText: { ...figures(600), fontSize: 26, color: colors.ink },
   deleteText: { fontSize: 22, color: colors.slate },
 });
