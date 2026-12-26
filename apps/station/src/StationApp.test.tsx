@@ -597,6 +597,61 @@ describe('DEV-09 refused changes', () => {
   });
 });
 
+describe('DEV-09 whose refused changes a person sees', () => {
+  const ATTENDANT = '0193f5d2-0000-4000-8000-0000000000a1';
+  const STOREKEEPER = '0193f5d2-0000-4000-8000-0000000000a2';
+  const refused = (opId: string, createdBy: string, reason: string) => ({
+    opId,
+    table: 'fuel_sales',
+    recordId: `r-${opId}`,
+    code: 'PERMISSION_DENIED',
+    reason,
+    createdAt: '2026-12-18T09:30:00.000Z',
+    createdBy,
+    data: '{}',
+  });
+  const attention = [
+    refused('op-a', ATTENDANT, 'The attendant’s sale was refused'),
+    refused('op-s', STOREKEEPER, 'The storekeeper’s change was refused'),
+  ];
+
+  async function openAs(session: Partial<StaffSession>) {
+    // Nothing is deleted: every test hands the phone both changes, and the filter only hides.
+    const local = memoryLocalSync({ connected: true, attention });
+    await render(
+      <StationApp
+        api={fakeApi({ signIn: jest.fn(async () => ({ ...SESSION, ...session })) })}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+  }
+
+  it('DEV-09 a storekeeper does not see an attendant’s refused change, in the list or the count', async () => {
+    await openAs({ userId: STOREKEEPER, permissions: [] });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Needs attention (1)' }));
+    expect(screen.getByText('The storekeeper’s change was refused')).toBeTruthy();
+    expect(screen.queryByText('The attendant’s sale was refused')).toBeNull();
+  });
+
+  it('DEV-09 an attendant sees their own refused change', async () => {
+    await openAs({ userId: ATTENDANT, permissions: [] });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Needs attention (1)' }));
+    expect(screen.getByText('The attendant’s sale was refused')).toBeTruthy();
+    expect(screen.queryByText('The storekeeper’s change was refused')).toBeNull();
+  });
+
+  it('DEV-09 a manager with sync.attention.view sees every change of the phone', async () => {
+    await openAs({ permissions: ['sync.attention.view'] });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Needs attention (2)' }));
+    expect(screen.getByText('The attendant’s sale was refused')).toBeTruthy();
+    expect(screen.getByText('The storekeeper’s change was refused')).toBeTruthy();
+  });
+});
+
 describe('SET-S4 pumps in the app', () => {
   const pumps = [{ id: 'p-1', name: 'Pump 1', nozzles: ['A'], outOfService: false, reason: null }];
   const start = async (permissions?: string[]) => {
