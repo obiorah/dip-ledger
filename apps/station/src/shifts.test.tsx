@@ -1612,6 +1612,8 @@ describe('SHF-13 card terminals on the device', () => {
     const { local } = await signedIn(MANAGER, { reports: [report()] });
     await press('Shift reports');
     expect(screen.getByText('No terminal total entered.')).toBeTruthy();
+    // S083: where a total belongs.
+    expect(screen.getByText(t('reports.wholeStation'))).toBeTruthy();
     // Station redesign: the form opens from the station card's button.
     await press('Enter a terminal total');
     expect(isDisabled('button', 'Save terminal total')).toBe(true);
@@ -1657,6 +1659,18 @@ describe('SHF-13 card terminals on the device', () => {
     expect(screen.getByText('The terminals took ₦500.01 less than the card sales.')).toBeTruthy();
     expect(screen.getByText(t('card.alert'))).toBeTruthy();
     expect(screen.getByText(/Short by ₦500\.00\./)).toBeTruthy();
+  });
+
+  it('BR-SHF-09 NFR-16 a shift card with a card alert says so in red, and the station card keeps to the day’s totals', async () => {
+    await signedIn(MANAGER, {
+      reports: [report()],
+      terminals: [terminal('POS 1', 1_949_999n, { shiftId: uuid(21) })],
+    });
+    await press('Shift reports');
+    const [onCard] = screen.getAllByText('The terminals took ₦500.01 less than the card sales.');
+    expect(StyleSheet.flatten(onCard!.props.style)).toMatchObject({ color: color['status-over'] });
+    // A total of one shift is not the station's (ADR 0007).
+    expect(screen.getByText('No terminal total entered.')).toBeTruthy();
   });
 
   it('BR-SHF-09 the day total counts a shift that also entered that terminal, and each report says which totals it used (ADR 0007)', () => {
