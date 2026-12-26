@@ -173,7 +173,8 @@ describe('NOT-01 the inbox on the device', () => {
       local.set({ inbox: inboxItems(rows.map((each) => ({ ...each, is_read: 1 }))) }),
     );
     expect(screen.queryByText('Mark all as read')).toBeNull();
-    await press('Back');
+    // Alerts is a top-level screen now: the bar's Home goes back.
+    await press('Home');
     expect(screen.getByRole('button', { name: 'Alerts' })).toBeTruthy();
   });
 
@@ -193,7 +194,7 @@ describe('NOT-01 the inbox on the device', () => {
     expect(screen.getByText('Cash sent back for a recount')).toBeTruthy();
     expect(screen.queryByText('Decide this variance')).toBeNull();
     await press('See my shifts');
-    expect(screen.getByText(/Shifts/)).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
   });
 
   it('NOT-02 DEV-09 a held record is listed, and decided in the back office', async () => {

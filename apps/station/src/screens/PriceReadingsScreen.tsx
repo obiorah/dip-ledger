@@ -18,13 +18,18 @@ export function ReadingsDue({
   due: readonly { shift: ShiftState; changes: readonly PriceChangeState[] }[];
   onEnter: (shift: ShiftState) => void;
 }) {
-  return due.map(({ shift, changes }) => {
+  // NFR-16: one amber button at a time; the shifts after the first get the secondary look.
+  return due.map(({ shift, changes }, index) => {
     const names = [...new Set(changes.map(({ nozzle }) => nozzle.label))].join(', ');
     return (
       <View key={shift.id} accessibilityRole="alert" style={styles.notice}>
         <Text style={styles.label}>{t('readings.due')}</Text>
         <Text style={styles.note}>{t('readings.dueFor', { names })}</Text>
-        <Button title={t('readings.enter', { names })} onPress={() => onEnter(shift)} />
+        <Button
+          title={t('readings.enter', { names })}
+          variant={index === 0 ? 'primary' : 'secondary'}
+          onPress={() => onEnter(shift)}
+        />
       </View>
     );
   });

@@ -228,7 +228,11 @@ describe('PLT-04 joining with an invite code', () => {
     await join('abcd 2345', '2468');
     expect(api.redeemInvite).toHaveBeenCalledWith(DEVICE.credential, 'abcd 2345', '2468');
     expect(screen.getByText('Hello, Chidi')).toBeTruthy();
-    expect(screen.getByText('Your staff number is 0007.')).toBeTruthy();
+    // NFR-16 (S005): the staff number moved from the foot of Home to Settings.
+    expect(screen.queryByText('Your staff number is 0007.')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByText('Your staff number')).toBeTruthy();
+    expect(screen.getByText('0007')).toBeTruthy();
   });
 
   it('PLT-04 will not join until both PINs match', async () => {

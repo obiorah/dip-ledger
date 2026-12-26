@@ -7,13 +7,14 @@ import { t } from './i18n';
 import { clockWarning } from './sync/clock';
 import type { SyncSnapshot } from './sync/local-sync';
 import type { SyncResult } from './sync/sync-now';
-import { Button, ErrorText, colors, styles } from './ui';
+import { body } from './type';
+import { Button, ErrorText, colors } from './ui';
 
 /**
  * DEV-06 / NFR-01: whether the device is online, how many changes wait to upload and when it last
  * synced, with "Sync now". Syncing is automatic; the button only saves waiting for the next retry.
  * Work is saved on the device either way. NFR-16: the state has an icon as well as its words; work the
- * server refused is on the home's "Do now".
+ * server refused is under Needs you on Home.
  */
 export function SyncIndicator({
   sync,
@@ -55,40 +56,66 @@ export function SyncIndicator({
     : sync.connected
       ? 'cloud-check-outline'
       : 'cloud-off-outline';
+  const lit = sync.connected || syncing;
   return (
-    <View accessibilityLabel={t('sync.label')} style={{ gap: 4 }}>
+    <View accessibilityLabel={t('sync.label')} style={{ gap: 8 }}>
       <ErrorText>{clock}</ErrorText>
       <ErrorText>
         {sync.updateRequired
           ? t('sync.update', { version: APP_VERSION, needed: sync.updateRequired })
           : null}
       </ErrorText>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={[bar.row, { backgroundColor: lit ? colors.balancedTint : colors.lineSoft }]}>
         <MaterialCommunityIcons
           name={icon}
           size={24}
-          color={sync.connected || syncing ? colors.balanced : colors.slate}
+          color={lit ? colors.balanced : colors.slate}
         />
-        <Text accessibilityLiveRegion="polite" style={styles.label}>
-          {state}
-        </Text>
+        <View style={{ flex: 1 }}>
+          <Text accessibilityLiveRegion="polite" style={bar.state}>
+            {state}
+          </Text>
+          <Text style={bar.note}>
+            {sync.pending === 0
+              ? t('sync.uploaded')
+              : t(sync.pending === 1 ? 'sync.waitingOne' : 'sync.waitingMany', {
+                  count: sync.pending,
+                })}
+          </Text>
+          <Text style={bar.note}>
+            {sync.lastSyncedAt
+              ? t('sync.last', { at: formatLagos(sync.lastSyncedAt) })
+              : t('sync.never')}
+          </Text>
+        </View>
+        <Button
+          title={t('sync.now')}
+          variant="text"
+          slim
+          busy={busy}
+          onPress={() => void syncNow()}
+        />
       </View>
-      <Text style={styles.note}>
-        {sync.lastSyncedAt
-          ? t('sync.last', { at: formatLagos(sync.lastSyncedAt) })
-          : t('sync.never')}
-      </Text>
-      <Text style={styles.note}>
-        {sync.pending === 0
-          ? t('sync.uploaded')
-          : t(sync.pending === 1 ? 'sync.waitingOne' : 'sync.waitingMany', { count: sync.pending })}
-      </Text>
       <ErrorText>
         {failedSince?.lastSyncedAt === sync.lastSyncedAt && !busy && !sync.updateRequired
           ? t('sync.failed')
           : null}
       </ErrorText>
-      <Button title={t('sync.now')} variant="text" busy={busy} onPress={() => void syncNow()} />
     </View>
   );
 }
+
+/** NFR-16: the sync bar on Home: green tint online, grey offline, with Sync now at its end. */
+const bar = {
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 48,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+  },
+  state: { ...body(600), fontSize: 15, color: colors.ink },
+  note: { ...body(), fontSize: 14, color: colors.slate },
+} as const;

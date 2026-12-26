@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Keyboard,
   Pressable,
   ScrollView,
   StatusBar,
@@ -115,13 +116,15 @@ export function Screen({
   trailing?: ReactNode;
   children?: ReactNode;
 }) {
+  // A screen of the bottom bar has no back arrow: the bar takes it Home, and so does the Back key.
+  const barBelow = useBarBelow();
   const content = (
     <>
       {header}
       <Header
         title={title}
         subtitle={subtitle}
-        onBack={onBack}
+        onBack={barBelow ? undefined : onBack}
         backDisabled={backDisabled}
         backLabel={backLabel}
         trailing={trailing}
@@ -131,7 +134,7 @@ export function Screen({
   );
   if (!scroll) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, barBelow && styles.aboveBar]}>
         {content}
         {footer ? <View style={styles.footer}>{footer}</View> : null}
       </View>
@@ -140,7 +143,11 @@ export function Screen({
   const scrolled = (
     <ScrollView
       style={styles.scroll}
-      contentContainerStyle={[styles.scrollContent, footer ? styles.aboveFooter : null]}
+      contentContainerStyle={[
+        styles.scrollContent,
+        footer ? styles.aboveFooter : null,
+        barBelow && styles.aboveBar,
+      ]}
       keyboardShouldPersistTaps="handled"
     >
       {content}
@@ -150,7 +157,9 @@ export function Screen({
   return (
     <View style={styles.scroll}>
       {scrolled}
-      <View style={[styles.footer, styles.footerBar]}>{footer}</View>
+      <View style={[styles.footer, styles.footerBar, barBelow && styles.footerAboveBar]}>
+        {footer}
+      </View>
     </View>
   );
 }
@@ -324,19 +333,23 @@ export function pressBack(): boolean {
   return top !== undefined;
 }
 
-/** Puts `onPress` on the Back key while the control that shows it is enabled. */
-function useBackKey(onPress: () => void, disabled: boolean) {
+/**
+ * Puts `onPress` on the Back key while the control that shows it is enabled. `underneath` (the bottom bar)
+ * goes below every other: a Cancel on its screen runs first.
+ */
+function useBackKey(onPress: () => void, disabled: boolean, underneath = false) {
   const action = useRef(onPress);
   action.current = onPress;
   useEffect(() => {
     if (disabled) return undefined;
     const entry = { current: () => action.current() };
-    backActions.push(entry);
+    if (underneath) backActions.unshift(entry);
+    else backActions.push(entry);
     return () => {
       const at = backActions.indexOf(entry);
       if (at >= 0) backActions.splice(at, 1);
     };
-  }, [disabled]);
+  }, [disabled, underneath]);
 }
 
 /** A Back or Cancel button with words, such as Cancel on a form; the Back key does what it does. */
@@ -748,6 +761,96 @@ export function MessageHost() {
 }
 
 /**
+ * NFR-16: the bottom bar shows under this screen, so the screen has no back arrow and leaves the room at the
+ * bottom of the phone to the bar.
+ */
+const BarBelow = createContext(false);
+export const BarBelowProvider = BarBelow.Provider;
+
+/**
+ * NFR-16: the app draws edge to edge, so a white strip the height of the status bar sits over every
+ * screen; text that scrolls up goes under it instead of under the clock and the icons.
+ */
+export function StatusBarCover() {
+  return <View pointerEvents="none" style={styles.statusBarCover} />;
+}
+export function useBarBelow(): boolean {
+  return useContext(BarBelow);
+}
+
+export interface BarItem {
+  key: string;
+  title: string;
+  /** What a screen reader hears, such as "Alerts (2 new)". */
+  label?: string;
+  /** Drawn by the caller, in the colour it is given. */
+  icon: (color: string) => ReactNode;
+  count?: number;
+  onPress: () => void;
+}
+
+/** Whether the on-screen keyboard is open: the bottom bar hides while it is. */
+export function useKeyboardOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => setOpen(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setOpen(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  return open;
+}
+
+/** The bottom bar keeps clear of a 3-button navigation bar (48 dp) under it, and of the gesture bar. */
+export const BAR_NAV_ROOM = 48;
+
+/**
+ * NFR-16: the bottom bar of the screens a person moves between: Home, Sell, Shifts, Reports, Alerts, each
+ * with today's condition. The phone's Back key goes Home from any of them; on Home it does nothing.
+ */
+export function BottomBar({
+  items,
+  current,
+  onHome,
+}: {
+  items: readonly BarItem[];
+  current: string;
+  onHome: () => void;
+}) {
+  useBackKey(onHome, current === 'home', true);
+  return (
+    <View accessibilityRole="tablist" accessibilityLabel={t('bar.label')} style={styles.bar}>
+      {items.map((item) => {
+        const selected = item.key === current;
+        return (
+          <Pressable
+            key={item.key}
+            testID={`bar-${item.key}`}
+            accessibilityRole="button"
+            accessibilityLabel={item.label ?? item.title}
+            accessibilityState={{ selected }}
+            onPress={item.onPress}
+            style={({ pressed }) => [styles.barItem, pressed && styles.pressed]}
+          >
+            <View style={[styles.barPill, selected && styles.barPillOn]}>
+              {item.icon(selected ? colors.white : colors.ink)}
+            </View>
+            {item.count ? (
+              <View style={styles.barCount}>
+                <Text style={styles.barCountText}>{item.count}</Text>
+              </View>
+            ) : null}
+            <Text style={[styles.barText, selected && styles.barTextOn]}>{item.title}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
  * NFR-16: Android draws the app under its navigation bar, so the bottom of a screen keeps this much room.
  * It is more than the 3-button bar (48) and the gesture bar's touch area, so the last button never sits
  * where a tap sends the phone home. A fixed allowance, as the app has no inset library (native).
@@ -766,12 +869,63 @@ export const styles = StyleSheet.create({
     paddingBottom: NAV_BAR_ROOM,
   },
   scroll: { flex: 1, backgroundColor: colors.white },
+  statusBarCover: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: StatusBar.currentHeight ?? 24,
+    backgroundColor: colors.white,
+  },
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: STATUS_BAR_ROOM,
     paddingBottom: NAV_BAR_ROOM,
   },
   aboveFooter: { paddingBottom: 24 },
+  /** The bottom bar keeps the navigation room; the screen above it only needs a margin. */
+  aboveBar: { paddingBottom: 24 },
+  footerAboveBar: { paddingBottom: 12 },
+  bar: {
+    flexDirection: 'row',
+    paddingHorizontal: 6,
+    paddingTop: 6,
+    paddingBottom: 8 + BAR_NAV_ROOM,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  barItem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+    minHeight: 64,
+    paddingVertical: 4,
+  },
+  barPill: {
+    width: 60,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  barPillOn: { backgroundColor: colors.ink },
+  barText: { ...body(500), fontSize: 14, lineHeight: 20, color: colors.ink },
+  barTextOn: { ...body(600) },
+  barCount: {
+    position: 'absolute',
+    top: 0,
+    left: '50%',
+    marginLeft: 10,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    backgroundColor: colors.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  barCountText: { ...body(600), fontSize: 12, lineHeight: 20, color: colors.ink },
   footer: { gap: 10, marginTop: 'auto' },
   footerBar: {
     paddingHorizontal: 16,

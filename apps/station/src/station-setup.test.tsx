@@ -27,12 +27,12 @@ describe('SET-11 prices on the device', () => {
   it('SET-11 shows a banner for a pending price and switches at its time, without a connection', async () => {
     const fuel = pms(price(95_000n, null, -24), price(99_050n, null, 2));
     await render(<FuelPriceBoard fuel={fuel} stationId="s-1" clockOffsetMs={0} />);
-    expect(screen.getByText('₦950.00 / litre')).toBeTruthy();
+    expect(screen.getByLabelText('PMS (petrol) ₦950.00 / litre')).toBeTruthy();
     expect(screen.getByText(/^PMS \(petrol\) changes to ₦990\.50 at /)).toBeTruthy();
     await act(async () => {
       jest.advanceTimersByTime(2 * HOUR);
     });
-    expect(screen.getByText('₦990.50 / litre')).toBeTruthy();
+    expect(screen.getByLabelText('PMS (petrol) ₦990.50 / litre')).toBeTruthy();
     expect(screen.queryByText(/changes to/)).toBeNull();
   });
 
@@ -40,18 +40,18 @@ describe('SET-11 prices on the device', () => {
     // The device is an hour behind the server, so the price is already due.
     const fuel = pms(price(95_000n, null, -24), price(99_000n, null, 0.5));
     await render(<FuelPriceBoard fuel={fuel} stationId="s-1" clockOffsetMs={HOUR} />);
-    expect(screen.getByText('₦990.00 / litre')).toBeTruthy();
+    expect(screen.getByLabelText('PMS (petrol) ₦990.00 / litre')).toBeTruthy();
   });
 
   it('SET-10 returns to the company price when the station price ends', async () => {
     const fuel = pms(price(95_000n, null, -24), price(97_000n, 's-1', -1, 1));
     await render(<FuelPriceBoard fuel={fuel} stationId="s-1" clockOffsetMs={null} />);
-    expect(screen.getByText('₦970.00 / litre')).toBeTruthy();
+    expect(screen.getByLabelText('PMS (petrol) ₦970.00 / litre')).toBeTruthy();
     expect(screen.getByText(/changes to ₦950\.00/)).toBeTruthy();
     await act(async () => {
       jest.advanceTimersByTime(HOUR);
     });
-    expect(screen.getByText('₦950.00 / litre')).toBeTruthy();
+    expect(screen.getByLabelText('PMS (petrol) ₦950.00 / litre')).toBeTruthy();
   });
 
   it('SET-10 shows nothing before any price is set', async () => {

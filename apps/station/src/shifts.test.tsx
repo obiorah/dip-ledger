@@ -1,7 +1,7 @@
 import { firstName } from './screens/HomeScreen';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { color, font } from '@dip-ledger/ui';
-import { StyleSheet, type StyleProp, type TextStyle } from 'react-native';
+import { Keyboard, StyleSheet, type StyleProp, type TextStyle } from 'react-native';
 import {
   fuelSaleUpload,
   fuelSaleVoidUpload,
@@ -20,6 +20,7 @@ import { t } from './i18n';
 import { en } from './i18n/en';
 import { StationApp } from './StationApp';
 import { FACES } from './type';
+import { pressBack } from './ui';
 import { memoryStaffVault } from './staff-vault';
 import { memoryLocalSync, type SyncSnapshot } from './sync/local-sync';
 import {
@@ -799,7 +800,7 @@ describe('SHF-09 closing a shift on the device', () => {
       expected_cash_kobo: 6_500_000n,
     });
     // A manager closing someone else's shift stays signed in.
-    expect(screen.getByText('Shifts')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
   });
 
   it('SHF-09 lists the nozzles in the station order, however the shift stored them', async () => {
@@ -843,7 +844,7 @@ describe('SHF-09 closing a shift on the device', () => {
     // Closing asks for it first.
     expect(screen.getByText('Meters at the price change')).toBeTruthy();
     await press('Back');
-    expect(screen.getByText('Shifts')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
     await press(/^Close shift: /);
     await fireEvent.changeText(screen.getByLabelText(/^Meter of Pump 1 A at /), '1040');
     await press('Save readings');
@@ -965,7 +966,7 @@ describe('BR-SHF-05 the meters at a price change, on the device', () => {
     await typeMeter('1041');
     await press('Save readings');
     expect(local.saved[0]).toMatchObject({ createdBy: TUNDE, values: { meter: '1041' } });
-    expect(screen.getByText('Shifts')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
   });
 
   it('BR-SHF-05 an attendant is asked only about their own shift', async () => {
@@ -1752,6 +1753,65 @@ describe('PLT-05 the session ending during an open shift', () => {
     } finally {
       PINS['0003'] = kept;
       jest.useRealTimers();
+    }
+  });
+});
+
+describe('NFR-16 the bottom bar in the app', () => {
+  const bar = () =>
+    screen.queryAllByTestId(/^bar-/).map((item) => String(item.props.testID).slice('bar-'.length));
+
+  it('NFR-16 a manager has Home, Shifts, Reports and Alerts, and Back from Shifts goes Home', async () => {
+    await signedIn(MANAGER);
+    expect(bar()).toEqual(['home', 'shifts', 'reports', 'alerts']);
+    await press('Shifts');
+    expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
+    // A top-level screen has no Back arrow: the bar's Home, or the phone's Back key, goes Home.
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(await act(async () => pressBack())).toBe(true);
+    expect(screen.getByText('Hello, Tunde')).toBeTruthy();
+    await press('Shift reports');
+    await press('Home');
+    expect(screen.getByText('Hello, Tunde')).toBeTruthy();
+  });
+
+  it('NFR-16 SHF-02 an attendant gets Sell on the bar only with a selling shift; inner screens have none', async () => {
+    await signedIn(ATTENDANT);
+    expect(bar()).toEqual(['home', 'shifts', 'alerts']);
+    await press('Open a shift');
+    // Open a shift is an inner screen: no bar, a Back arrow.
+    expect(bar()).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+  });
+
+  it('NFR-16 SHF-02 with their shift open the attendant has Sell, and Record a sale opens it without the bar', async () => {
+    await signedIn(ATTENDANT, {
+      shifts: [shift({ nozzleIds: [A.id], openingMeters: { [A.id]: '1000.00' } })],
+    });
+    expect(bar()).toEqual(['home', 'sell', 'shifts', 'alerts']);
+    await press('Record a sale');
+    expect(bar()).toEqual([]);
+  });
+
+  it('NFR-16 the bar steps aside while the keyboard is up', async () => {
+    type Listener = () => void;
+    const listeners = new Map<string, Listener>();
+    const spy = jest.spyOn(Keyboard, 'addListener').mockImplementation(((
+      event: string,
+      listener: Listener,
+    ) => {
+      listeners.set(event, listener);
+      return { remove: () => listeners.delete(event) };
+    }) as never);
+    try {
+      await signedIn(MANAGER);
+      expect(bar()).not.toEqual([]);
+      await act(async () => listeners.get('keyboardDidShow')?.());
+      expect(bar()).toEqual([]);
+      await act(async () => listeners.get('keyboardDidHide')?.());
+      expect(bar()).toEqual(['home', 'shifts', 'reports', 'alerts']);
+    } finally {
+      spy.mockRestore();
     }
   });
 });

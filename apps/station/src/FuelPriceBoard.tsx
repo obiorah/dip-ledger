@@ -4,8 +4,8 @@ import { formatLagos } from './screens/NeedsAttentionScreen';
 import { usePriceClock } from './price-clock';
 import type { FuelPrices } from './sync/local-sync';
 import { t } from './i18n';
-import { body } from './type';
-import { colors, styles } from './ui';
+import { figures } from './type';
+import { SectionHeading, colors, styles } from './ui';
 
 /**
  * SET-10, SET-11: the station's fuel prices now, with a banner for each change still to come. A
@@ -51,19 +51,41 @@ export function FuelPriceBoard({
           </View>
         ) : null,
       )}
-      <Text style={styles.label}>{t('prices.now')}</Text>
-      {priced.map((row) => (
-        <View key={row.productId} accessible style={styles.figureRow}>
-          <Text style={{ ...body(), color: colors.ink, fontSize: 16 }}>{row.name}</Text>
-          {row.price ? (
-            <Text style={styles.figureStrong}>
-              {t('prices.perUnit', { price: formatNaira(row.price.priceKobo), unit: row.unit })}
-            </Text>
-          ) : (
-            <Text style={styles.note}>{t('prices.none')}</Text>
-          )}
-        </View>
-      ))}
+      <SectionHeading>{t('prices.now')}</SectionHeading>
+      <View style={board.grid}>
+        {priced.map((row) => {
+          const price = row.price ? formatNaira(row.price.priceKobo) : null;
+          return (
+            <View
+              key={row.productId}
+              accessible
+              accessibilityLabel={
+                price
+                  ? `${row.name} ${t('prices.perUnit', { price, unit: row.unit })}`
+                  : `${row.name} ${t('prices.none')}`
+              }
+              style={[styles.card, board.card]}
+            >
+              <Text style={styles.note}>{row.name}</Text>
+              {price ? (
+                <>
+                  <Text style={board.price}>₦{price}</Text>
+                  <Text style={styles.note}>{t('prices.per', { unit: row.unit })}</Text>
+                </>
+              ) : (
+                <Text style={styles.label}>{t('prices.none')}</Text>
+              )}
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 }
+
+/** NFR-16: a card a fuel, two to a row on a phone. */
+const board = {
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  card: { flexBasis: '45%', flexGrow: 1, padding: 14, gap: 4 },
+  price: { ...figures(600), fontSize: 19, lineHeight: 25, color: colors.ink },
+} as const;
