@@ -54,6 +54,21 @@ function recordKind(table: string): string {
 }
 
 /** Times are shown in Africa/Lagos (BR-NUM). */
+/** West Africa Time: UTC+1 all year, with no daylight saving. */
+const LAGOS_OFFSET_MS = 60 * 60 * 1000;
+
+/**
+ * The time of day in Lagos, such as "4:12 pm": a sale in the Sales list, an hour heading.
+ * Worked out by hand, because the phone's Intl prints "16:12" where Node prints "4:12 pm".
+ */
+export function formatLagosTime(at: Date): string {
+  const lagos = new Date(at.getTime() + LAGOS_OFFSET_MS);
+  const hours = lagos.getUTCHours();
+  const minutes = String(lagos.getUTCMinutes()).padStart(2, '0');
+  const hour = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hour}:${minutes} ${hours < 12 ? 'am' : 'pm'}`;
+}
+
 export function formatLagos(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;

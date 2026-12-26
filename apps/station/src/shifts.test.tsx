@@ -52,6 +52,7 @@ import {
   type TerminalState,
 } from './sync/reports';
 import { basisText } from './screens/CardTerminals';
+import { formatLagosTime } from './screens/NeedsAttentionScreen';
 import { enterPin } from './testing/pin';
 import { expectTouchTargets } from './testing/touch';
 
@@ -362,16 +363,16 @@ describe('SHF-03 recording a sale on the device', () => {
     await choose('Pump 1 A');
     await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '5000');
     expect(faceOf('= 5.263 litres')).toBe(FACES.figures600);
-    await press('Enter litres instead');
-    await fireEvent.changeText(screen.getByLabelText('Litres'), '10');
+    await choose('Litres');
+    await fireEvent.changeText(screen.getByLabelText('Amount in litres'), '10');
     expect(faceOf('= ₦9,500.00')).toBe(FACES.figures600);
   });
 
   it('SHF-03 SHF-04 by litres, with a reference that is never needed', async () => {
     const { local } = await signedIn(ATTENDANT, { shifts: [shift({ nozzleIds: [A.id] })] });
     await press('Sell');
-    await press('Enter litres instead');
-    await fireEvent.changeText(screen.getByLabelText('Litres'), '10.5');
+    await choose('Litres');
+    await fireEvent.changeText(screen.getByLabelText('Amount in litres'), '10.5');
     expect(screen.getByText('= ₦9,975.00')).toBeTruthy();
     await choose('Transfer');
     expect(isDisabled('button', 'Save sale · ₦9,975.00')).toBe(false);
@@ -474,6 +475,26 @@ describe('SHF-03 recording a sale on the device', () => {
     await press('Save sale · ₦5,000.00');
     expect(local.saved[0]!.values).toMatchObject({ unit_price_kobo: '100000' });
   });
+
+  it('SHF-03 NFR-16 three numbered steps, and the saved line stays until the next sale begins', async () => {
+    await signedIn(ATTENDANT, { shifts: [shift({ nozzleIds: [A.id] })] });
+    await press('Sell');
+    for (const step of ['1. Nozzle', '2. How much', '3. Paid by'])
+      expect(screen.getByRole('header', { name: step })).toBeTruthy();
+    // Naira or litres is a switch, Naira first.
+    expect(screen.getByRole('radio', { name: 'Naira' }).props.accessibilityState.checked).toBe(
+      true,
+    );
+    await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '950');
+    await choose('Cash');
+    await press('Save sale · ₦950.00');
+    const saved = /^Saved: Pump 1 A, 1 litres, ₦950\.00, Cash\.$/;
+    expect(screen.getByText(saved)).toBeTruthy();
+    // Still there while the next customer walks up; gone at the first touch of the next sale.
+    await choose('Litres');
+    expect(screen.queryByText(saved)).toBeNull();
+    expect(screen.getByLabelText('Amount in litres').props.value).toBe('');
+  });
 });
 
 describe('SHF-06 voiding a sale on the device', () => {
@@ -482,7 +503,7 @@ describe('SHF-06 voiding a sale on the device', () => {
     await press('Shifts');
     expect(screen.getByText('1 sale · ₦4,750.00')).toBeTruthy();
     await press(/^Sales of /);
-    await press(/^Void ₦4,750\.00$/);
+    await press(/ sale of ₦4,750\.00, /);
     return app;
   };
 
@@ -552,7 +573,7 @@ describe('SHF-06 voiding a sale on the device', () => {
     await approve();
     expect(local.saved).toHaveLength(1);
     network.up = false;
-    await press(/^Void ₦4,750\.00$/);
+    await press(/ sale of ₦4,750\.00, /);
     await choose('Wrong amount');
     await approve();
     // Offline the PIN is checked on the device, a slice at a time.
@@ -582,7 +603,91 @@ describe('SHF-06 voiding a sale on the device', () => {
     expect(screen.getByText('0 sales · ₦0.00')).toBeTruthy();
     await press(/^Sales of /);
     expect(screen.getByText('Voided: Wrong amount')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Void ₦/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: / sale of ₦/ })).toBeNull();
+  });
+
+  const mixed = () => [
+    sale(60_000, { id: uuid(41), method: 'card', amountKobo: 1_000_000n, reference: 'C-1' }),
+    sale(120_000, { id: uuid(42), method: 'cash', amountKobo: 250_000n }),
+    sale(7_100_000, { id: uuid(43), method: 'cash', voided: 'wrong_amount' }),
+    sale(7_200_000, { id: uuid(44), method: 'transfer', amountKobo: 333_333n }),
+  ];
+
+  it('SHF-06 the switch picks a method; the count and sum leave out voided sales and match Home', async () => {
+    await signedIn(MANAGER, { shifts: [shift({ sales: mixed() })] });
+    const home = takings(shift({ sales: mixed() }));
+    await press('Shifts');
+    await press(/^Sales of /);
+    // All: three sales that count, the voided one listed but not counted, as on Home to the kobo.
+    expect(home).toEqual({ count: 3, amountKobo: 1_583_333n });
+    expect(screen.getByText('3 sales')).toBeTruthy();
+    expect(screen.getByText('₦15,833.33')).toBeTruthy();
+    expect(screen.getByText('Voided: Wrong amount')).toBeTruthy();
+    expect(screen.getByText('Reference: C-1')).toBeTruthy();
+    // A screen reader hears the reference and the void, not only the sale.
+    expect(screen.getByLabelText(/^Card sale of ₦10,000\.00, .*, Reference: C-1$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Cash sale of .*, Voided: Wrong amount$/)).toBeTruthy();
+    await choose('Cash');
+    expect(screen.getByText('1 sale by cash')).toBeTruthy();
+    expect(screen.getAllByText('₦2,500.00')).toHaveLength(2);
+    expect(screen.queryByText('Reference: C-1')).toBeNull();
+    // The voided cash sale is still listed under Cash.
+    expect(screen.getByText('Voided: Wrong amount')).toBeTruthy();
+    await choose('Transfer');
+    expect(screen.getByText('1 sale by transfer')).toBeTruthy();
+    expect(screen.getAllByText('₦3,333.33')).toHaveLength(2);
+    await choose('All');
+    expect(screen.getByText('3 sales')).toBeTruthy();
+  });
+
+  it('SHF-06 sales are grouped by the hour, newest first, each heading with its count', async () => {
+    await signedIn(MANAGER, { shifts: [shift({ sales: mixed() })] });
+    await press('Shifts');
+    await press(/^Sales of /);
+    const hours = screen
+      .getAllByText(/^From /)
+      .map((each) => (each.props.children as string).replace(/\s/g, ' '));
+    expect(hours).toHaveLength(2);
+    // In Lagos (UTC+1): the two sales of the last minutes, from 9:00, then two from two hours ago; a
+    // voided sale is listed, so it is in its hour's count.
+    expect(hours).toEqual(['From 9:00 am', 'From 8:00 am']);
+    expect(screen.getAllByText('2 sales')).toHaveLength(2);
+  });
+
+  it('SHF-06 times read the same on the phone as in Node: Lagos time, 12-hour, am or pm', () => {
+    expect(formatLagosTime(new Date('2026-12-19T04:30:00Z'))).toBe('5:30 am');
+    expect(formatLagosTime(new Date('2026-12-19T11:05:00Z'))).toBe('12:05 pm');
+    expect(formatLagosTime(new Date('2026-12-19T13:09:00Z'))).toBe('2:09 pm');
+    expect(formatLagosTime(new Date('2026-12-19T23:15:00Z'))).toBe('12:15 am');
+  });
+
+  it('SHF-06 tapping the sale again, or Cancel, closes the void form', async () => {
+    const { local } = await open(ATTENDANT, 60_000);
+    expect(screen.getByText('Why void this sale?')).toBeTruthy();
+    await press(/ sale of ₦4,750\.00, /);
+    expect(screen.queryByText('Why void this sale?')).toBeNull();
+    await press(/ sale of ₦4,750\.00, /);
+    await choose('Wrong amount');
+    await press('Cancel');
+    expect(screen.queryByText('Why void this sale?')).toBeNull();
+    expect(local.saved).toHaveLength(0);
+  });
+
+  it('NFR-01 SHF-06 a shift of 600 sales opens its full list without drawing every row at once', async () => {
+    const many = Array.from({ length: 600 }, (_, n) =>
+      sale(n * 30_000, { id: uuid(1000 + n), method: n % 3 === 0 ? 'card' : 'cash' }),
+    );
+    await signedIn(MANAGER, { shifts: [shift({ sales: many })] });
+    await press('Shifts');
+    const started = performance.now();
+    await press(/^Sales of /);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(screen.getByText('600 sales')).toBeTruthy();
+    expect(screen.getByText('₦2,850,000.00')).toBeTruthy();
+    // A virtual list: the rows are drawn as they scroll in, not all 600 at once.
+    const drawn = screen.getAllByRole('button', { name: / sale of ₦/ }).length;
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThan(600);
   });
 });
 
