@@ -141,7 +141,11 @@ export function Screen({
     return (
       <View style={[styles.screen, barBelow && styles.aboveBar]}>
         {content}
-        {footer ? <View style={styles.footer}>{footer}</View> : null}
+        {footer ? (
+          <View testID="screen-footer" style={styles.footer}>
+            {footer}
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -162,7 +166,10 @@ export function Screen({
   return (
     <View style={styles.scroll}>
       {scrolled}
-      <View style={[styles.footer, styles.footerBar, barBelow && styles.footerAboveBar]}>
+      <View
+        testID="screen-footer"
+        style={[styles.footer, styles.footerBar, barBelow && styles.footerAboveBar]}
+      >
         {footer}
       </View>
     </View>
@@ -675,10 +682,15 @@ export function Line({
   sum?: boolean;
   /** Lines under the label, such as how a figure was worked out. */
   hint?: string | readonly string[];
-  /** The lines under the label are figures, such as "742.0 L at ₦950.00": IBM Plex Mono. */
-  hintFigures?: boolean;
+  /**
+   * The lines under the label are figures, such as "742.0 L at ₦950.00": IBM Plex Mono. One flag per line
+   * when only some are, such as the meters "1,052.5 to 1,092.5" over "at ₦950.00".
+   */
+  hintFigures?: boolean | readonly boolean[];
 }) {
   const hints = hint === undefined ? [] : typeof hint === 'string' ? [hint] : hint;
+  const figuresAt = (index: number) =>
+    typeof hintFigures === 'boolean' ? hintFigures : (hintFigures[index] ?? false);
   return (
     <View
       accessible
@@ -688,9 +700,9 @@ export function Line({
     >
       <View style={styles.lineLabel}>
         <Text style={[styles.lineText, sum && styles.lineTextSum]}>{label}</Text>
-        {hints.map((each) =>
+        {hints.map((each, index) =>
           each ? (
-            <Text key={each} style={[styles.note, hintFigures && styles.noteFigures]}>
+            <Text key={each} style={[styles.note, figuresAt(index) && styles.noteFigures]}>
               {each}
             </Text>
           ) : null,

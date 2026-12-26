@@ -79,6 +79,8 @@ export const products = pgTable(
     /** standard, zero_rated or exempt (BR-MRT-06). */
     vatStatus: text('vat_status').notNull(),
     trackExpiry: boolean('track_expiry').notNull().default(false),
+    /** POS-12: a mart item attendants may sell from their shift, such as a lubricant or a gas cylinder. */
+    forecourt: boolean('forecourt').notNull().default(false),
     /** SET-07: values of the tenant's custom fields, by field id. */
     customFields: jsonb('custom_fields').$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),

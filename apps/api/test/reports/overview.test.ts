@@ -13,6 +13,7 @@ import {
   type ApiClient,
   type World,
 } from '../support/world.js';
+import { minutesIntoOneDay, testNow } from '../support/clock.js';
 
 let app: INestApplication;
 let baseUrl: string;
@@ -27,8 +28,10 @@ let pms: string;
 let tankId: string;
 
 const MINUTE = 60_000;
-const start = Date.now() - 60 * MINUTE;
-const at = (minutes: number) => new Date(start + minutes * MINUTE);
+const start = testNow() - 60 * MINUTE;
+/** Minutes every record of the running test moves by, to keep them in one trading day (see minutesIntoOneDay). */
+let moved = 0;
+const at = (minutes: number) => new Date(start + (minutes + moved) * MINUTE);
 
 beforeAll(async () => {
   ({ app, baseUrl } = await bootApp());
@@ -37,6 +40,7 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 
 beforeEach(async () => {
+  moved = 0;
   world = await createWorld(adminUrl);
   owner = await signIn(baseUrl, world.owner.email, world.tenantId);
   managerWeb = await signIn(baseUrl, world.manager.email, world.tenantId);
@@ -130,6 +134,8 @@ const overview = (client: ApiClient, tradingDay?: string) =>
 
 describe('RPT-01 the day across the stations', () => {
   it('RPT-01 SHF-15 the totals equal the shift reports; an open shift adds what it has rung up so far', async () => {
+    // Minutes 0 to 24 in one trading day, whatever the hour: run between 06:36 and 07:00 Lagos they would cross 06:00.
+    moved = minutesIntoOneDay(start, 0, 24);
     // Closed and waiting: 100 l on A and 20.5 on B at ₦950 = ₦114,475, ₦9,500 by card and ₦9,500 by
     // transfer, counted ₦5,000 short.
     const first = await open(0, 'per_transaction', ['1000.50', '2000']);

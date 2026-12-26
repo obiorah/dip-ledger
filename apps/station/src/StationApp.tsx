@@ -40,6 +40,7 @@ import { ShiftScreen, shiftChip } from './screens/ShiftScreen';
 import { NotificationsScreen, targetOf, type InboxTarget } from './screens/NotificationsScreen';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
+import { visibleAttention } from './sync/attention-filter';
 import { PumpsScreen } from './screens/PumpsScreen';
 import { LockScreen } from './screens/LockScreen';
 import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
@@ -848,7 +849,10 @@ export function StationApp({
                     manages: may(phase.session, MANAGES_SHIFTS),
                     isOwner: may(phase.session, 'shift.variance.approve.tier2'),
                     shifts: data.shifts,
-                    attention: data.attention.length,
+                    attention: visibleAttention(data.attention, {
+                      userId: phase.session.userId,
+                      seesAll: may(phase.session, 'sync.attention.view'),
+                    }).length,
                     inbox: inboxOf(phase.session),
                     reports: data.reports,
                     terminals: data.terminals,
@@ -904,7 +908,10 @@ export function StationApp({
       case 'attention':
         return (
           <NeedsAttentionScreen
-            items={sync?.attention ?? []}
+            items={visibleAttention(sync?.attention ?? [], {
+              userId: phase.session.userId,
+              seesAll: may(phase.session, 'sync.attention.view'),
+            })}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
@@ -937,6 +944,7 @@ export function StationApp({
                 : []
             }
             nozzles={data.nozzles}
+            today={{ tradingDay: today, dayStart: data.tradingDayStart }}
             wholeStation={wholeStation}
             stepOf={(shift) =>
               varianceStep(
@@ -1091,6 +1099,7 @@ export function StationApp({
             key={shiftId}
             shift={shift}
             nozzles={data.nozzles}
+            today={{ tradingDay: tradingToday(), dayStart: data.tradingDayStart }}
             step={varianceStep(shift, session.userId, may(session, 'shift.variance.approve.tier2'))}
             report={report}
             card={card}

@@ -49,7 +49,8 @@ Reasons for differences:
   taller again, by its extra line.
 - **Line and total line** belong to the shared report body (`ReportBody`), which PR 6 redoes with the shift
   reports. Its meters still show as typed ("1052.50") and its litres as "0 litres"; PR 6 moves them to
-  `formatMeter` and `formatVolume`.
+  `formatMeter` and `formatVolume`. (Correction, 26 Dec: PR 6 left the old layout; the review fixes, part A,
+  move it to 05-review's Meters, Money and Counts and approvals, see `../review-a/compare.md`.)
 
 ## Against the mockups
 

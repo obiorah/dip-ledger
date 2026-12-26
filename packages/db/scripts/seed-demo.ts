@@ -79,6 +79,15 @@ export function demoBusiness(name: string): Business {
         pin: '1234',
         roles: [{ role: 'pump_attendant', station: 'ikeja' }],
       },
+      // P1.5: the mart till (POS-01 to POS-14).
+      {
+        id: demoId(slug, 'cashier'),
+        name: 'Kemi Adebayo',
+        email: null,
+        staffNumber: '0007',
+        pin: '8642',
+        roles: [{ role: 'mart_cashier', station: 'ikeja' }],
+      },
     ],
   };
 }

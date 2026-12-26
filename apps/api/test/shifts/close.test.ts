@@ -19,6 +19,7 @@ import {
   type Person,
   type World,
 } from '../support/world.js';
+import { minutesIntoOneDay, testNow } from '../support/clock.js';
 
 let app: INestApplication;
 let baseUrl: string;
@@ -33,8 +34,10 @@ let nozzleB: string;
 let pms: string;
 
 const MINUTE = 60_000;
-const start = Date.now() - 60 * MINUTE;
-const at = (minutes: number) => new Date(start + minutes * MINUTE);
+const start = testNow() - 60 * MINUTE;
+/** Minutes every record of the running test moves by, to keep them in one trading day (see minutesIntoOneDay). */
+let moved = 0;
+const at = (minutes: number) => new Date(start + (minutes + moved) * MINUTE);
 
 beforeAll(async () => {
   ({ app, baseUrl } = await bootApp());
@@ -43,6 +46,7 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 
 beforeEach(async () => {
+  moved = 0;
   world = await createWorld(adminUrl);
   owner = await signIn(baseUrl, world.owner.email, world.tenantId);
   managerWeb = await signIn(baseUrl, world.manager.email, world.tenantId);
@@ -1227,6 +1231,8 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
   });
 
   it('SHF-15 a closed shift leaves the devices when one opens two trading days later', async () => {
+    // Minutes 0 to 54 in one trading day, whatever the hour: run between 06:06 and 07:00 Lagos they would cross 06:00.
+    moved = minutesIntoOneDay(start, 0, 54);
     const shiftId = await open();
     await put('shift_closings', 50, closing(shiftId, '11447500'));
     const tradingDay = await dayOf(shiftId);
