@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { VarianceDecisionInput } from '@dip-ledger/contracts';
-import { formatMeter, formatNaira, formatQuantity, formatVolume } from '@dip-ledger/domain';
+import { formatMeter, formatNaira, formatVolume } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { CardReport, ReportState } from '../sync/reports';
 import {
@@ -28,8 +28,8 @@ import {
   type ChipTone,
 } from '../ui';
 import { CashFigures } from './CashFigures';
-import { formatLagosTime } from './NeedsAttentionScreen';
-import { unitName, unitShort } from './SellScreen';
+import { formatLagosIn, formatLagosTime } from './NeedsAttentionScreen';
+import { unitShort } from './SellScreen';
 import { ReportBody } from './ShiftReportScreen';
 import { nameOf, nozzlesOf } from './shiftText';
 
@@ -50,16 +50,24 @@ export function shiftChip(shift: ShiftState, step: Step): { tone: ChipTone; word
   }
 }
 
-/** "Pump 1 A, 6:02 am to 2:04 pm", or "… to now" while the shift is open. */
-export function shiftTimes(shift: ShiftState, nozzles: readonly NozzleState[]): string {
-  const from = formatLagosTime(shift.openedAt);
+/**
+ * "Pump 1 A, 6:02 am to 2:04 pm", or "… to now" while the shift is open. With `today`, a time on another
+ * trading day carries its date: "21 Dec, 10:37 pm to now".
+ */
+export function shiftTimes(
+  shift: ShiftState,
+  nozzles: readonly NozzleState[],
+  today?: { tradingDay: string; dayStart: string },
+): string {
+  const time = (at: Date) => (today ? formatLagosIn(at, today) : formatLagosTime(at));
+  const from = time(shift.openedAt);
   const last = shift.counts.at(-1);
   return shift.status === 'open' || !last
     ? t('home.toNow', { nozzles: nozzlesOf(shift, nozzles), time: from })
     : t('shifts.range', {
         nozzles: nozzlesOf(shift, nozzles),
         from,
-        to: formatLagosTime(last.declaredAt),
+        to: time(last.declaredAt),
       });
 }
 
@@ -86,10 +94,13 @@ export function ShiftScreen({
   onDecide,
   onRecount,
   onBack,
+  today,
 }: {
   shift: ShiftState;
   nozzles: readonly NozzleState[];
   step: Step;
+  /** The trading day now: a time on another day shows its date. */
+  today?: { tradingDay: string; dayStart: string };
   /** SHF-15: the counted shift's report, when this device holds it (who sees the station's reports). */
   report?: ReportState;
   /** The shift's own card terminals, for who may enter one. */
@@ -171,7 +182,7 @@ export function ShiftScreen({
       backDisabled={busy}
       scroll
       title={nameOf(shift.attendantName)}
-      subtitle={shiftTimes(shift, nozzles)}
+      subtitle={shiftTimes(shift, nozzles, today)}
       footer={footer}
     >
       <Card>
@@ -216,6 +227,7 @@ export function ShiftScreen({
           onEnter={onEnter}
           onShare={onShare}
           shareLook="secondary"
+          difference={false}
         />
       ) : (
         <Counts shift={shift} />
@@ -336,7 +348,8 @@ function Counts({ shift }: { shift: ShiftState }) {
           {shift.counts.length > 1 ? (
             <Text style={styles.label}>{t('variance.count', { number: index + 1 })}</Text>
           ) : null}
-          <CashFigures count={count} />
+          {/* The last count's difference is at the top of the screen already. */}
+          <CashFigures count={count} difference={index < shift.counts.length - 1} />
           {count.decision && !count.decision.approved ? (
             <Text style={styles.note}>
               {t('variance.rejected', { comment: count.decision.comment })}
@@ -347,8 +360,8 @@ function Counts({ shift }: { shift: ShiftState }) {
       {testedMilli(shift) > 0n ? (
         <Text style={styles.note}>
           {t('close.returned', {
-            litres: formatQuantity(testedMilli(shift)),
-            unit: unitName('litre'),
+            litres: formatVolume(testedMilli(shift)),
+            unit: unitShort('litre'),
           })}
         </Text>
       ) : null}

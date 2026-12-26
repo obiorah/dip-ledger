@@ -937,6 +937,7 @@ export function StationApp({
                 : []
             }
             nozzles={data.nozzles}
+            today={{ tradingDay: today, dayStart: data.tradingDayStart }}
             wholeStation={wholeStation}
             stepOf={(shift) =>
               varianceStep(
@@ -1091,6 +1092,7 @@ export function StationApp({
             key={shiftId}
             shift={shift}
             nozzles={data.nozzles}
+            today={{ tradingDay: tradingToday(), dayStart: data.tradingDayStart }}
             step={varianceStep(shift, session.userId, may(session, 'shift.variance.approve.tier2'))}
             report={report}
             card={card}
