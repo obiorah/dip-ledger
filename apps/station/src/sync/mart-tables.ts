@@ -6,6 +6,7 @@ import { column, Table } from '@powersync/react-native';
 
 /** The business's till settings (one row, the tenant's id). */
 const mart_settings = new Table({
+  tenant_id: column.text,
   till_opening_float_kobo: column.text,
   till_variance_tier1_kobo: column.text,
   till_variance_tier2_kobo: column.text,

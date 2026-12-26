@@ -92,7 +92,7 @@ streams:
   mart:
     auto_subscribe: true
     queries:
-      - SELECT id, till_opening_float_kobo, till_variance_tier1_kobo, till_variance_tier2_kobo, cashier_discount_limit_bp, cashier_return_limit_kobo FROM tenants AS mart_settings WHERE id = auth.parameter('tenant_id')
+      - SELECT id, id AS tenant_id, till_opening_float_kobo, till_variance_tier1_kobo, till_variance_tier2_kobo, cashier_discount_limit_bp, cashier_return_limit_kobo FROM tenants AS mart_settings WHERE id = auth.parameter('tenant_id')
       - SELECT id, tenant_id, code FROM stations AS mart_stations WHERE tenant_id = auth.parameter('tenant_id') AND id IN auth.parameter('station_ids')
       - SELECT id, tenant_id, forecourt FROM products AS mart_products WHERE tenant_id = auth.parameter('tenant_id')
       - SELECT id, tenant_id, station_id, page, position, product_id, unit_id FROM quick_keys WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids')
