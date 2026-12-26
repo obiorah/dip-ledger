@@ -1,4 +1,5 @@
 import { Text } from 'react-native';
+import { tradingDayOf } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { isHeld, type AttentionItem } from '../sync/outbox';
 import { Card, Screen, styles } from '../ui';
@@ -68,14 +69,23 @@ export function formatLagosTime(at: Date): string {
   return `${hour}:${minutes} ${hours < 12 ? 'am' : 'pm'}`;
 }
 
-export function formatLagos(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString('en-NG', {
-    timeZone: 'Africa/Lagos',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * A day and time in Lagos, such as "23 Dec, 8:16 pm", on screen and in the PDF. Worked out by hand, as
+ * `formatLagosTime` is, so every phone writes it the same way.
+ */
+export function formatLagos(at: string | Date): string {
+  const date = typeof at === 'string' ? new Date(at) : at;
+  if (Number.isNaN(date.getTime())) return String(at);
+  const lagos = new Date(date.getTime() + LAGOS_OFFSET_MS);
+  return `${lagos.getUTCDate()} ${MONTHS[lagos.getUTCMonth()]}, ${formatLagosTime(date)}`;
+}
+
+/**
+ * The time alone when it falls in trading day `day`, else with its date: a shift open since an earlier day
+ * reads "21 Dec, 10:37 pm to now", not "10:37 pm to now".
+ */
+export function formatLagosIn(at: Date, day: { tradingDay: string; dayStart: string }): string {
+  return tradingDayOf(at, day.dayStart) === day.tradingDay ? formatLagosTime(at) : formatLagos(at);
 }

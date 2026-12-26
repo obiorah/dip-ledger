@@ -51,16 +51,19 @@ export function LockScreen({
       subtitle={t('lock.who', { name: session.name, number: session.staffNumber })}
       footer={
         // 07-lock: Unlock is the fixed footer; a PIN has 4 to 6 digits, so nothing is sent by itself.
-        <Button
-          title={t('lock.unlock')}
-          busy={busy}
-          disabled={!isValidPin(pin)}
-          onPress={() => void unlock()}
-        />
+        // A wrong PIN's error stays in view above the button.
+        <>
+          <ErrorText>{error}</ErrorText>
+          <Button
+            title={t('lock.unlock')}
+            busy={busy}
+            disabled={!isValidPin(pin)}
+            onPress={() => void unlock()}
+          />
+        </>
       }
     >
       <PinEntry slots={[{ label: t('pin.pin'), value: pin, onChange: setPin }]} />
-      <ErrorText>{error}</ErrorText>
       <Button
         title={t('home.switchUser')}
         variant="secondary"

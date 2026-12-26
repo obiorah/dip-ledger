@@ -1,13 +1,19 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { formatNaira, formatQuantity, ROLE_KEYS, type RoleKey } from '@dip-ledger/domain';
+import {
+  formatMeter,
+  formatNaira,
+  formatVolume,
+  ROLE_KEYS,
+  type RoleKey,
+} from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { isUncharged, type CardReport, type ReportNozzle, type ReportState } from '../sync/reports';
-import { Button, ErrorText, Screen, styles } from '../ui';
-import { CardTerminals, Line } from './CardTerminals';
+import { Button, ErrorText, Line, Screen, SectionHeading, styles } from '../ui';
+import { CardTerminals } from './CardTerminals';
 import { CashFigures, varianceText } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
-import { unitName } from './SellScreen';
+import { unitShort } from './SellScreen';
 
 /** SHF-15: what one shift sold, how it was paid, and who accepted its cash. */
 export function ShiftReportScreen({
@@ -38,9 +44,10 @@ export function ShiftReportScreen({
 }
 
 /**
- * SHF-15: the figures of a counted shift, on the report and on the shift screen: each nozzle, the money,
- * every count and its decision, the shift's card terminals (with `card`, for who may enter one) and Share
- * as PDF.
+ * SHF-15 (station redesign, 05-review): the figures of a counted shift, on the report and on the shift
+ * screen. Meters: each nozzle with its litres, meters, price and value, then pump tests, not sold. Money: how
+ * the expected cash comes about and what was declared. Counts and approvals: every count and its decision.
+ * Then the shift's card terminals (with `card`, for who may enter one) and Share as PDF.
  */
 export function ReportBody({
   report,
@@ -48,6 +55,7 @@ export function ReportBody({
   onEnter,
   onShare,
   shareLook = 'primary',
+  difference = true,
 }: {
   report: ReportState;
   card?: CardReport;
@@ -55,6 +63,8 @@ export function ReportBody({
   onShare?: () => Promise<void>;
   /** NFR-16: secondary on the shift screen, where Approve is the one primary button. */
   shareLook?: 'primary' | 'secondary';
+  /** False on the shift screen, which shows the difference large at the top. */
+  difference?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,24 +84,44 @@ export function ReportBody({
           {text}
         </Text>
       ))}
-      {report.nozzles.map((nozzle) => (
-        <View key={nozzle.nozzleId} style={{ gap: 4 }}>
-          <Text style={[styles.label, { fontSize: 18 }]}>
-            {nozzle.label} · {nozzle.productName}
-          </Text>
-          {nozzleLines(nozzle).map(([label, value]) => (
-            <Line key={label} label={label} value={value} />
-          ))}
-        </View>
-      ))}
-      {report.latePriceReading ? <Text style={styles.note}>{t('close.late')}</Text> : null}
-      <CashFigures count={report.counts.at(-1)!} />
-      {isUncharged(report) ? <Text style={styles.note}>{t('report.uncharged')}</Text> : null}
-      {report.counts.map((count, index) => (
-        <Text key={count.id} style={styles.note}>
-          {countText(report, index)}
-        </Text>
-      ))}
+      <View>
+        <SectionHeading>{t('shift.meters')}</SectionHeading>
+        {report.nozzles.map((nozzle) => {
+          const prices = priceTexts(nozzle);
+          return (
+            <Line
+              key={nozzle.nozzleId}
+              label={nozzleName(nozzle)}
+              hint={[meterText(nozzle), ...prices]}
+              hintFigures={[true, ...prices.map(() => false)]}
+              value={
+                <View style={{ marginLeft: 'auto' }}>
+                  <Text style={styles.lineFigure}>{soldText(nozzle)}</Text>
+                  <Text style={styles.lineFigure}>₦{formatNaira(nozzle.valueKobo)}</Text>
+                </View>
+              }
+            />
+          );
+        })}
+        {testLines(report).map(([label, value]) => (
+          <Line key={value} label={label} value={value} />
+        ))}
+        {report.latePriceReading ? <Text style={styles.note}>{t('close.late')}</Text> : null}
+      </View>
+      <View>
+        <SectionHeading>{t('report.money')}</SectionHeading>
+        <CashFigures count={report.counts.at(-1)!} difference={difference} />
+        {isUncharged(report) ? <Text style={styles.note}>{t('report.uncharged')}</Text> : null}
+      </View>
+      <View>
+        <SectionHeading>{t('report.counts')}</SectionHeading>
+        {report.counts.map((count, index) => (
+          <View key={count.id} style={{ paddingVertical: 9, gap: 2 }}>
+            <Text style={styles.lineText}>{countLine(report, index)}</Text>
+            <Text style={styles.note}>{decisionText(report, index)}</Text>
+          </View>
+        ))}
+      </View>
       {card ? <CardTerminals card={card} onEnter={onEnter} /> : null}
       <ErrorText>{error}</ErrorText>
       {onShare ? (
@@ -138,54 +168,88 @@ export function workerText(
 
 export function timesText(report: ReportState): string {
   return t('report.times', {
-    from: formatLagos(report.openedAt.toISOString()),
-    to: formatLagos(report.closedAt.toISOString()),
+    from: formatLagos(report.openedAt),
+    to: formatLagos(report.closedAt),
   });
 }
 
-/** SHF-15: opening, closing, pump tests, litres sold, price and value, on screen and in the PDF. */
-export function nozzleLines(nozzle: ReportNozzle): [string, string][] {
-  const amount = (milli: bigint) => `${formatQuantity(milli)} ${unitName(nozzle.unit)}`;
-  const [only, ...more] = nozzle.prices;
-  return [
-    [t('report.opening'), nozzle.openingMeter],
-    [t('report.closing'), nozzle.closingMeter],
-    [t('report.tests'), amount(nozzle.testedMilli)],
-    [t('report.sold'), amount(nozzle.soldMilli)],
-    [
-      t('report.price'),
-      only && more.length === 0
-        ? `₦${formatNaira(only.priceKobo)}`
-        : nozzle.prices
-            .map((part) =>
-              t(part.estimated ? 'report.estimated' : 'report.at', {
-                quantity: amount(part.soldMilli),
-                price: formatNaira(part.priceKobo),
-              }),
-            )
-            .join('; '),
-    ],
-    [t('report.value'), `₦${formatNaira(nozzle.valueKobo)}`],
-  ];
+/** The nozzle's full name with its product: "Pump 1 A · Premium Motor Spirit". */
+export function nozzleName(nozzle: ReportNozzle): string {
+  return `${nozzle.label} · ${nozzle.productName}`;
 }
 
-/** SHF-12, SHF-15: one count of the cash and what was decided about it. */
-export function countText(report: ReportState, index: number): string {
+/** What the nozzle sold, by the meters and net of pump tests: "40.0 L". */
+export function soldText(nozzle: ReportNozzle): string {
+  return `${formatVolume(nozzle.soldMilli)} ${unitShort(nozzle.unit)}`;
+}
+
+/** The opening and closing meters: "1,052.5 to 1,092.5". */
+export function meterText(nozzle: ReportNozzle): string {
+  return t('report.meterRange', {
+    from: formatMeter(nozzle.openingMeter),
+    to: formatMeter(nozzle.closingMeter),
+  });
+}
+
+/**
+ * The price it sold at, "at ₦950.00", or one line per price after a price change (BR-SHF-05), "12.0 L at
+ * ₦950.00", with "(estimate)" where the meter at the change was entered late.
+ */
+export function priceTexts(nozzle: ReportNozzle): string[] {
+  const [only, ...more] = nozzle.prices;
+  if (!only) return [];
+  if (more.length === 0) {
+    return [
+      t(only.estimated ? 'report.atPriceEstimate' : 'report.atPrice', {
+        price: formatNaira(only.priceKobo),
+      }),
+    ];
+  }
+  return nozzle.prices.map((part) =>
+    t(part.estimated ? 'report.estimated' : 'report.at', {
+      quantity: `${formatVolume(part.soldMilli)} ${unitShort(nozzle.unit)}`,
+      price: formatNaira(part.priceKobo),
+    }),
+  );
+}
+
+/** BR-SHF-02: pump tests, not sold, in all, one line for each unit (LPG's kg are never added to litres). */
+export function testLines(report: ReportState): [string, string][] {
+  const byUnit = new Map<string, bigint>();
+  for (const nozzle of report.nozzles) {
+    byUnit.set(nozzle.unit, (byUnit.get(nozzle.unit) ?? 0n) + nozzle.testedMilli);
+  }
+  return [...byUnit].map(([unit, milli]) => [
+    t('report.testsLine'),
+    `${formatVolume(milli)} ${unitShort(unit)}`,
+  ]);
+}
+
+/** SHF-12, SHF-15: one count of the cash: "Count 1, 23 Dec, 2:04 pm: ₦1,239,000.00 declared. Short by …". */
+export function countLine(report: ReportState, index: number): string {
+  const count = report.counts[index]!;
+  return t('report.count', {
+    number: index + 1,
+    time: formatLagos(count.declaredAt),
+    amount: formatNaira(count.declaredCashKobo),
+    variance: varianceText(count.varianceKobo),
+  });
+}
+
+/** SHF-11, SHF-12: what was decided about a count, or that it waits. */
+export function decisionText(report: ReportState, index: number): string {
   const count = report.counts[index]!;
   const { decision } = count;
-  return [
-    t('report.count', {
-      number: index + 1,
-      time: formatLagos(count.declaredAt.toISOString()),
-      amount: formatNaira(count.declaredCashKobo),
-      variance: varianceText(count.varianceKobo),
-    }),
-    decision
-      ? t(decision.approved ? 'report.approved' : 'report.sentBack', {
-          // A decision made here has no name until the server's copy comes.
-          by: decision.byName ?? t('report.here'),
-          comment: decision.comment,
-        })
-      : t(count.band === 'automatic' ? 'report.automatic' : 'report.undecided'),
-  ].join(' ');
+  return decision
+    ? t(decision.approved ? 'report.approved' : 'report.sentBack', {
+        // A decision made here has no name until the server's copy comes.
+        by: decision.byName ?? t('report.here'),
+        comment: decision.comment,
+      })
+    : t(count.band === 'automatic' ? 'report.automatic' : 'report.undecided');
+}
+
+/** SHF-12, SHF-15: one count of the cash and what was decided about it, as one sentence. */
+export function countText(report: ReportState, index: number): string {
+  return [countLine(report, index), decisionText(report, index)].join(' ');
 }
