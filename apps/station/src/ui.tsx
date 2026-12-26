@@ -618,7 +618,16 @@ export function Difference({
   return (
     <View accessible accessibilityLabel={words} style={styles.difference}>
       {mark ? <Mark shape={mark} color={tint} size={Math.round(size * 0.82)} /> : null}
-      <Text style={[styles.differenceText, { color: tint, fontSize: size }]}>{words}</Text>
+      <Text
+        style={[
+          styles.differenceText,
+          // 24/30 as in the pack (measurements.json "review"), with no font padding added on Android.
+          { color: tint, fontSize: size },
+          large && { lineHeight: 30, includeFontPadding: false },
+        ]}
+      >
+        {words}
+      </Text>
     </View>
   );
 }
