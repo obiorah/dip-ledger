@@ -23,16 +23,22 @@ export function NeedsCard({
   needs,
   onShift,
   onSeeAll,
+  allStations = false,
 }: {
   needs: readonly Need[];
   onShift: (shiftId: string) => void;
   onSeeAll: () => void;
+  /** RPT-14: one station is picked, and Needs you still lists every station's. */
+  allStations?: boolean;
 }) {
   return (
     <section className="card needs" aria-labelledby="needs-you">
       <div className="head needs-head">
         <h2 id="needs-you">Needs you</h2>
-        <span className="sm muted">{needText(needs.length)}</span>
+        <span className="sm muted">
+          {needText(needs.length)}
+          {allStations ? ', at all stations' : ''}
+        </span>
       </div>
       {needs.length === 0 ? <p className="need-empty">{NOTHING_NEEDS_YOU}</p> : null}
       {needs.slice(0, NEEDS_ON_HOME).map((need) => (
