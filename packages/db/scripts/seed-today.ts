@@ -61,21 +61,21 @@ const sunrise: Pick<Business, 'id' | 'stations' | 'people'> = {
   people: [],
 };
 
-interface Nozzle {
+export interface Nozzle {
   id: string;
   label: string;
   productId: string;
   preset: 'PMS' | 'AGO';
   meterMl: bigint;
 }
-interface Price {
+export interface Price {
   productId: string;
   stationId: string | null;
   priceKobo: bigint;
   effectiveAt: Date;
   endsAt: Date | null;
 }
-interface Entry {
+export interface Entry {
   table: string;
   at: Date;
   data: Record<string, string>;
@@ -86,10 +86,10 @@ interface Entry {
 const litres = (n: number) => BigInt(n) * 1000n;
 const naira = (n: number) => BigInt(n) * 100n;
 /** A meter reading as the phone sends it: litres with two decimals. */
-const meterText = (ml: bigint) =>
+export const meterText = (ml: bigint) =>
   `${ml / 1000n}.${((ml % 1000n) / 10n).toString().padStart(2, '0')}`;
 
-function local(url: string, name: string) {
+export function local(url: string, name: string) {
   const host = new URL(url).hostname;
   if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(host))
     throw new Error(
@@ -364,7 +364,10 @@ export async function seedToday(db: TenantDatabase): Promise<void> {
 }
 
 /** The free nozzles of Ikeja in pump order; a pump with a PMS and an AGO nozzle is added while too few are free. */
-async function freeNozzles(tx: TenantTx, need: { pms: number; ago: boolean }): Promise<Nozzle[]> {
+export async function freeNozzles(
+  tx: TenantTx,
+  need: { pms: number; ago: boolean },
+): Promise<Nozzle[]> {
   for (let tries = 0; ; tries++) {
     const { rows } = await tx.execute<{
       id: string;
@@ -427,7 +430,7 @@ async function freeNozzles(tx: TenantTx, need: { pms: number; ago: boolean }): P
   }
 }
 
-async function pricesOf(tx: TenantTx): Promise<Price[]> {
+export async function pricesOf(tx: TenantTx): Promise<Price[]> {
   const { rows } = await tx.execute<{
     product_id: string;
     station_id: string | null;
@@ -447,12 +450,12 @@ async function pricesOf(tx: TenantTx): Promise<Price[]> {
 }
 
 /** DEV-05: a record id made as a device makes it, a UUIDv7 of when it was made. */
-function recordId(at: Date): string {
+export function recordId(at: Date): string {
   return uuidv7(at.getTime(), randomBytes(10));
 }
 
 /** PLT-05, DEV-02: the attendant signs in on the Ikeja tablet, then their records go up as the phone sends them. */
-async function upload(apiUrl: string, version: string, person: Person, entries: Entry[]) {
+export async function upload(apiUrl: string, version: string, person: Person, entries: Entry[]) {
   const headers = {
     'content-type': 'application/json',
     'x-device-credential': DEVICE_CREDENTIAL,
