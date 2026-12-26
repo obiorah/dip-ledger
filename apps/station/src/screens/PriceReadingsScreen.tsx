@@ -14,9 +14,12 @@ const keyOf = ({ nozzle, effectiveAt }: PriceChangeState) =>
 export function ReadingsDue({
   due,
   onEnter,
+  secondary = false,
 }: {
   due: readonly { shift: ShiftState; changes: readonly PriceChangeState[] }[];
   onEnter: (shift: ShiftState) => void;
+  /** On a screen whose own main button is amber (Record a sale), every button here is secondary. */
+  secondary?: boolean;
 }) {
   // NFR-16: one amber button at a time; the shifts after the first get the secondary look.
   return due.map(({ shift, changes }, index) => {
@@ -27,7 +30,7 @@ export function ReadingsDue({
         <Text style={styles.note}>{t('readings.dueFor', { names })}</Text>
         <Button
           title={t('readings.enter', { names })}
-          variant={index === 0 ? 'primary' : 'secondary'}
+          variant={index === 0 && !secondary ? 'primary' : 'secondary'}
           onPress={() => onEnter(shift)}
         />
       </View>
