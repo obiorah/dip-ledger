@@ -15,6 +15,7 @@ export function ShiftReportScreen({
   card,
   onEnter,
   onShare,
+  onSales,
   onBack,
 }: {
   report: ReportState;
@@ -23,6 +24,8 @@ export function ShiftReportScreen({
   onEnter?: (label: string, totalKobo: bigint) => Promise<unknown>;
   /** Makes a PDF and opens Android's share sheet. */
   onShare?: () => Promise<void>;
+  /** SHF-15: for a manager or owner, the shift's sales, for reading. */
+  onSales?: () => void;
   onBack: () => void;
 }) {
   return (
@@ -32,7 +35,13 @@ export function ShiftReportScreen({
       title={t('report.title')}
       subtitle={[workerText(report), timesText(report)].filter(Boolean).join(' · ')}
     >
-      <ReportBody report={report} card={card} onEnter={onEnter} onShare={onShare} />
+      <ReportBody
+        report={report}
+        card={card}
+        onEnter={onEnter}
+        onShare={onShare}
+        onSales={onSales}
+      />
     </Screen>
   );
 }
@@ -47,12 +56,15 @@ export function ReportBody({
   card,
   onEnter,
   onShare,
+  onSales,
   shareLook = 'primary',
 }: {
   report: ReportState;
   card?: CardReport;
   onEnter?: (label: string, totalKobo: bigint) => Promise<unknown>;
   onShare?: () => Promise<void>;
+  /** SHF-15: the shift's sales, for reading; beside the value by the meters, for information only. */
+  onSales?: () => void;
   /** NFR-16: secondary on the shift screen, where Approve is the one primary button. */
   shareLook?: 'primary' | 'secondary';
 }) {
@@ -93,6 +105,9 @@ export function ReportBody({
         </Text>
       ))}
       {card ? <CardTerminals card={card} onEnter={onEnter} /> : null}
+      {onSales ? (
+        <Button title={t('shiftSales.see')} variant="secondary" onPress={onSales} />
+      ) : null}
       <ErrorText>{error}</ErrorText>
       {onShare ? (
         <Button

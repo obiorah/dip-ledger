@@ -3,9 +3,11 @@ import {
   APP_VERSION_HEADER,
   DEVICE_REVOKED,
   shiftDay,
+  shiftSales,
   type DeviceStatus,
   type RegisteredDevice,
   type ShiftDay,
+  type ShiftSales,
   type SyncDecisions,
   type SyncToken,
   type SyncUploadEntry,
@@ -116,6 +118,11 @@ export interface StationApi {
    * day the phone no longer holds. Nothing of it is written to the phone's database.
    */
   shiftDay(token: string, stationId: string, tradingDay: string): Promise<ShiftDay>;
+  /**
+   * SHF-15 (ADR 0011): a page of a closed shift's sales, read live with the person's own sign-in. Nothing
+   * of it is written to the phone's database.
+   */
+  shiftSales(token: string, shiftId: string, offset: number): Promise<ShiftSales>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -232,6 +239,15 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
         }),
       );
       // Not the answer this app knows how to read, such as from a server of another version.
+      if (!answer.success) throw new ApiError(200, 'UNREADABLE_ANSWER', t('error.unknown'));
+      return answer.data;
+    },
+    async shiftSales(token, shiftId, offset) {
+      const answer = shiftSales.safeParse(
+        await call(`/shifts/${encodeURIComponent(shiftId)}/sales?offset=${offset}`, GET, {
+          authorization: `Bearer ${token}`,
+        }),
+      );
       if (!answer.success) throw new ApiError(200, 'UNREADABLE_ANSWER', t('error.unknown'));
       return answer.data;
     },

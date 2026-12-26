@@ -13,6 +13,7 @@ import {
   shiftRecountUpload,
   terminalTotalUpload,
   type ShiftDay,
+  type ShiftSales,
 } from '@dip-ledger/contracts';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { ApiError, NetworkError, type StaffSession, type StationApi } from './api';
@@ -53,6 +54,7 @@ import {
   type TerminalState,
 } from './sync/reports';
 import { basisText } from './screens/CardTerminals';
+import { salesLines, salesSummary } from './screens/ShiftSalesScreen';
 import { formatLagosTime } from './screens/NeedsAttentionScreen';
 import { enterPin } from './testing/pin';
 import { expectTouchTargets, tallness } from './testing/touch';
@@ -95,6 +97,7 @@ const MANAGER = person(TUNDE, '0002', 'Tunde Ajayi', [
   'fuel.sale.record',
   'shift.variance.approve.tier1',
   'pump.test.record',
+  'reports.station.view',
 ]);
 
 const OWNER = person(uuid(7), '0001', 'Adaeze Nwosu', [
@@ -225,7 +228,14 @@ async function signedIn(as: StaffSession, data: Partial<SyncSnapshot> = {}) {
       return { ...wireDay(), shifts: [], card: { ...wireDay().card, terminals: [] } };
     },
   );
-  const api = { signIn, signOut, shiftDay } as unknown as StationApi;
+  // SHF-15: a closed shift's sales, read live; a test gives the pages.
+  const shiftSales = jest.fn<Promise<ShiftSales>, [token: string, shiftId: string, offset: number]>(
+    async () => {
+      if (!network.up) throw new NetworkError();
+      throw new ApiError(404, 'NOT_FOUND', 'No such shift.');
+    },
+  );
+  const api = { signIn, signOut, shiftDay, shiftSales } as unknown as StationApi;
   const local = memoryLocalSync({ ...STATION_DATA, ...data });
   const clock = { now: NOW };
   const sharePdf = jest.fn<Promise<void>, [html: string, title: string]>(async () => undefined);
@@ -246,7 +256,7 @@ async function signedIn(as: StaffSession, data: Partial<SyncSnapshot> = {}) {
   await enterPin('PIN', PINS[as.staffNumber]!.pin);
   await press('Sign in');
   await screen.findByText(`Hello, ${firstName(as.name)}`);
-  return { clock, local, network, sharePdf, shiftDay, signIn, signOut };
+  return { clock, local, network, sharePdf, shiftDay, shiftSales, signIn, signOut };
 }
 
 const isDisabled = (role: 'button' | 'checkbox', name: string) =>
@@ -2439,5 +2449,143 @@ describe('NFR-16 Shifts and the shift screen', () => {
     expect(screen.getAllByText('Opening meter').length).toBeGreaterThan(0);
     await press('Share as PDF');
     expect(sharePdf).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** SHF-15: one page of a closed shift's sales as the server sends it. */
+const wireSales = (more: Partial<ShiftSales> = {}): ShiftSales => ({
+  shift: {
+    shiftId: uuid(21),
+    stationId: STATION,
+    stationName: 'Ikeja',
+    tradingDay: '2026-12-19',
+    attendantName: 'Musa Bello',
+    openedAt: new Date(NOW - 3_600_000).toISOString(),
+    closedAt: new Date(NOW - 300_000).toISOString(),
+    mode: 'per_transaction',
+    status: 'closed',
+  },
+  soFar: false,
+  rungUp: {
+    rungUpKobo: '950000',
+    cashKobo: '475000',
+    cardKobo: '475000',
+    transferKobo: '0',
+    count: 2,
+    voidedCount: 1,
+  },
+  declared: null,
+  metersKobo: '9500000',
+  sales: [
+    {
+      saleId: uuid(41),
+      soldAt: new Date(NOW - 1_200_000).toISOString(),
+      nozzle: 'Pump 1 A',
+      productName: 'PMS (petrol)',
+      unit: 'litre',
+      quantityMilli: '5000',
+      amountKobo: '475000',
+      method: 'cash',
+      reference: null,
+      voided: null,
+    },
+    {
+      saleId: uuid(42),
+      soldAt: new Date(NOW - 900_000).toISOString(),
+      nozzle: 'Pump 1 A',
+      productName: 'PMS (petrol)',
+      unit: 'litre',
+      quantityMilli: '5000',
+      amountKobo: '475000',
+      method: 'transfer',
+      reference: 'TRF-1',
+      voided: { reason: 'wrong_method', note: null, at: new Date(NOW - 800_000).toISOString() },
+    },
+  ],
+  nextOffset: null,
+  ...more,
+});
+
+describe('SHF-15 a shift’s sales after it stops being open, on the device', () => {
+  it('SHF-15 a waiting shift’s sales open from the phone, offline too, for reading only', async () => {
+    const { network } = await signedIn(MANAGER, {
+      shifts: [
+        shift({
+          status: 'pending_approval',
+          counts: [count(-500_000n)],
+          sales: [
+            sale(1_200_000),
+            sale(900_000, { id: uuid(32), method: 'card', voided: 'wrong_amount' }),
+          ],
+        }),
+      ],
+    });
+    network.up = false;
+    await press('Shifts');
+    await press(/, (Waiting for|Sent back)/);
+    await press('See sales');
+    expect(screen.getByText('For reading only')).toBeTruthy();
+    // Listed, voided one too; nothing to tap, nothing to void.
+    expect(screen.getByLabelText(/^Cash sale of ₦4,750\.00/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Card sale of ₦4,750\.00.*Voided: Wrong amount/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /sale of ₦/ })).toBeNull();
+    expect(screen.queryByText(t('sales.tip'))).toBeNull();
+    // The sum leaves the voided sale out: ₦4,750.00 on each row and as the sum, never ₦9,500.00.
+    expect(screen.getAllByText('₦4,750.00', { exact: false })).toHaveLength(3);
+    expect(screen.queryByText('₦9,500.00', { exact: false })).toBeNull();
+  });
+
+  it('SHF-15 an attendant is not offered another person’s waiting sales', async () => {
+    await signedIn(ATTENDANT, {
+      shifts: [shift({ status: 'pending_approval', counts: [count(-500_000n)], sales: [sale(1)] })],
+    });
+    await press('Shifts');
+    await press(/, (Waiting for|Sent back)/);
+    expect(screen.queryByRole('button', { name: 'See sales' })).toBeNull();
+  });
+
+  it('SHF-15 ADR 0011 a closed shift’s sales are read live with the person’s own sign-in, a page at a time; offline it needs the internet', async () => {
+    const { network, shiftSales } = await signedIn(MANAGER, { reports: [report()] });
+    shiftSales
+      .mockResolvedValueOnce(wireSales({ nextOffset: 2 }))
+      .mockResolvedValueOnce(wireSales({ sales: [], nextOffset: null }));
+    await press('Shift reports');
+    await press(/^Musa Bello, Pump attendant, Closed/);
+    await press('See sales');
+    await screen.findByText('Sales rung up');
+    expect(shiftSales).toHaveBeenCalledWith(MANAGER.token, uuid(21), 0);
+    expect(screen.getByText('Sales by the meters')).toBeTruthy();
+    expect(screen.getByText('₦9,500.00')).toBeTruthy();
+    expect(screen.getByText('₦95,000.00')).toBeTruthy();
+    expect(screen.getByText('2 sales, and 1 voided (listed, left out of the sums).')).toBeTruthy();
+    expect(
+      screen.getByLabelText(/^Transfer sale of ₦4,750\.00.*Voided: Wrong payment method/),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /sale of ₦/ })).toBeNull();
+    await press('Show more sales');
+    await waitFor(() => expect(shiftSales).toHaveBeenLastCalledWith(MANAGER.token, uuid(21), 2));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Show more sales' })).toBeNull(),
+    );
+
+    await press('Back');
+    network.up = false;
+    await press('See sales');
+    await screen.findByText('This needs the internet');
+  });
+
+  it('SHF-15 a totals shift says single sales were not recorded and shows the declared money', () => {
+    const totals = wireSales({
+      rungUp: null,
+      sales: [],
+      declared: { cashKobo: '6447500', cardKobo: '3000000', transferKobo: '2000000' },
+    });
+    expect(salesSummary(totals)).toBe(t('shiftSales.totalsMode'));
+    expect(salesLines(totals)).toEqual([
+      ['Sales by the meters', '₦95,000.00'],
+      ['Cash counted', '₦64,475.00'],
+      ['Card', '₦30,000.00'],
+      ['Transfer', '₦20,000.00'],
+    ]);
   });
 });
