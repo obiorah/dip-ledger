@@ -108,7 +108,7 @@ export function DayPicker({
 // days 48 high at 17 sp, 12 radius.
 const sheet = StyleSheet.create({
   ground: { flex: 1, justifyContent: 'flex-end' },
-  dim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(15, 30, 61, 0.5)' },
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: colors.ink, opacity: 0.5 },
   sheet: {
     backgroundColor: colors.white,
     borderTopLeftRadius: 20,
