@@ -70,6 +70,8 @@ import {
 import { barItems, type BarKey } from './bar';
 import { needsYou, type NeedItem } from './sync/needs-you';
 import { todaySoFar } from './sync/today';
+import { BarcodeScanner } from './till/BarcodeScanner';
+import { TillApp } from './till/TillApp';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -178,7 +180,8 @@ type Phase =
   | { kind: 'settings'; device: RegisteredDevice; session: StaffSession }
   /** PLT-07: an attendant closed their shift; it uploads, then they are signed out. */
   | { kind: 'ending'; device: RegisteredDevice; session: StaffSession }
-  | { kind: 'locked'; device: RegisteredDevice; session: StaffSession };
+  | { kind: 'locked'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'till'; device: RegisteredDevice; session: StaffSession };
 
 const OPEN_KINDS = [
   'home',
@@ -196,6 +199,7 @@ const OPEN_KINDS = [
   'report',
   'notifications',
   'settings',
+  'till',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
 const FORMS: readonly string[] = [
@@ -205,6 +209,7 @@ const FORMS: readonly string[] = [
   'shift',
   'price-readings',
   'pump-tests',
+  'till',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
 
@@ -988,6 +993,19 @@ export function StationApp({
             onBack={() => setPhase({ ...phase, kind: 'shifts' })}
           />
         );
+      case 'till':
+        return (
+          <TillApp
+            store={local?.till}
+            save={(table, values) => save(table, values, phase.session)}
+            device={phase.device}
+            session={phase.session}
+            clockOffsetMs={data.clockOffsetMs}
+            now={now}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+            Camera={BarcodeScanner}
+          />
+        );
       case 'sell':
         return (
           <SellScreen
@@ -1351,6 +1369,8 @@ export function StationApp({
     const items = barItems({
       synced: Boolean(local),
       sells: sellingShifts(data.shifts, session.userId).length > 0,
+      tills: may(session, 'mart.sale.record'),
+      onTill: () => setPhase({ kind: 'till', device, session }),
       mayShifts: may(session, 'shift.open'),
       mayReports: manages,
       deciding: manages

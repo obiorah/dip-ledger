@@ -14,6 +14,7 @@ import type { ReportState, TerminalState } from './reports';
 import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './shifts';
 import type { SyncResult } from './sync-now';
 import { checkWritable } from './writable';
+import type { TillStore } from '../till/till-store';
 
 // DEV-03: the station app's local database and its sync, as the screens see it. The real one is
 // PowerSync on SQLite (powersync.ts); tests and previews use memoryLocalSync.
@@ -133,6 +134,8 @@ export interface LocalSync {
   wipe(device: RegisteredDevice | null): Promise<void>;
   /** Calls `onChange` now and whenever the snapshot changes; returns the unsubscribe. */
   watch(onChange: (snapshot: SyncSnapshot) => void): () => void;
+  /** POS-01 to POS-14: the mart till; missing where there is none (older tests and previews). */
+  till?: TillStore;
 }
 
 /** For tests and previews: keeps everything in memory. */

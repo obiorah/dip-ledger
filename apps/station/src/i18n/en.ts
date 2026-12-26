@@ -1,5 +1,6 @@
 // L10N-01, NFR-17: the app's English strings. A language is a file like this one with the same keys;
 // `{name}` is filled in by `t`. Every screen takes its text from here.
+import { tillEn } from '../till/strings';
 
 export const en = {
   'common.back': 'Back',
@@ -478,4 +479,5 @@ export const en = {
   'sync.now': 'Sync now',
 
   'app.starting': 'Starting…',
+  ...tillEn,
 } as const;
