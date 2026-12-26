@@ -59,6 +59,15 @@ export function NotificationsScreen({
       subtitle={items.length === 0 ? t('inbox.none') : undefined}
     >
       {failed ? <Text style={styles.error}>{t('common.notSaved')}</Text> : null}
+      {/* Above the list, not below as in 18-alerts: a long list would bury it. */}
+      {unread.length > 0 ? (
+        <Button
+          title={t('inbox.readAll')}
+          variant="secondary"
+          disabled={busy}
+          onPress={() => void run(() => onRead(unread))}
+        />
+      ) : null}
       {items.map((item) => {
         const target = targetOf(item, mayDecide);
         const content = (
@@ -107,14 +116,6 @@ export function NotificationsScreen({
           </Pressable>
         );
       })}
-      {unread.length > 0 ? (
-        <Button
-          title={t('inbox.readAll')}
-          variant="secondary"
-          disabled={busy}
-          onPress={() => void run(() => onRead(unread))}
-        />
-      ) : null}
     </Screen>
   );
 }
