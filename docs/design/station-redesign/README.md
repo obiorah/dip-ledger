@@ -166,4 +166,6 @@ picker and its ADR; (7) the remaining screens; (8) the final walk through `CHECK
 Use the safe default and mark the place `TODO(PRD-GAP)`:
 
 1. How far back a phone may read reports. Default: any past day, one at a time, with internet.
-2. Whether a closed shift's single sales should be readable on the phone. Default: no; the report has the totals.
+2. Whether a closed shift's single sales should be readable on the phone. Answered on 26 December 2026 (SHF-15):
+   yes, for a manager, owner or accountant who can read the station's shift reports; live with internet for a
+   closed shift, offline for an open or waiting one (ADR 0011).
