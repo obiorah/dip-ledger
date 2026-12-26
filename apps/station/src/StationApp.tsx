@@ -601,6 +601,7 @@ export function StationApp({
     return (
       <ReadingsDue
         due={due}
+        secondary={from === 'sell'}
         onEnter={(shift) =>
           setPhase({ kind: 'price-readings', device, session, shiftId: shift.id, from })
         }

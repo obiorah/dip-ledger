@@ -266,6 +266,23 @@ describe('NFR-16 station home', () => {
     expect(screen.getByRole('button', { name: 'Enter meters: Pump 2 A' })).toBeTruthy();
   });
 
+  it('NFR-16 BR-SHF-05 on Record a sale the meters notice is secondary, so Save sale stays the one amber button', async () => {
+    await render(
+      <ReadingsDue
+        due={[
+          {
+            shift: { id: 'shift-1' } as ShiftState,
+            changes: [{ nozzle: { label: 'Pump 2 A' } } as PriceChangeState],
+          },
+        ]}
+        onEnter={noop}
+        secondary
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Enter meters: Pump 2 A' })).toBeTruthy();
+    expect(amberButtons()).toEqual([]);
+  });
+
   it('NFR-16 More follows the permissions: an attendant sees Settings and Switch user', async () => {
     await home({ permissions: ['shift.open', 'shift.close'] });
     expect(tiles()).toEqual(['settings', 'switch']);

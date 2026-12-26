@@ -92,6 +92,11 @@ and a card terminal total ₦12,000 below the card sales. Every time has already
 trading day adds nothing, and it changes nothing that is already there; when earlier shifts still hold the
 nozzles, it adds a pump. It refuses a database or API that is not on this machine.
 
+For a full walk of the station app, run `pnpm db:seed --walk` after `--today`, the same way. It adds Ngozi Eze (staff
+number 0015, PIN 5555) with a closed shift on most trading days since 1 Dec, for reports a month back, and today a
+shift over by ₦3,000 for the manager; Kemi Bello (0016, PIN 6666) open now with 600 sales; and the staff PIN 1010
+for the owner, Adaeze Nwosu (0001), so the owner can sign in on the phone.
+
 ## Commands
 
 | Command                          | What it does                                                                                                                |

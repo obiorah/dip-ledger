@@ -966,6 +966,8 @@ export const styles = StyleSheet.create({
     width: 60,
     height: 32,
     borderRadius: 16,
+    // A background from the start: Android drops the radius of a background added only once the tab is chosen.
+    backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
   },

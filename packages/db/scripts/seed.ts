@@ -13,6 +13,7 @@ import { demoBusiness, type Business, type Person } from './seed-demo.js';
 import { DEMO_SINCE, seedPerson } from './seed-people.js';
 import { seedMart, seedStationSetup } from './seed-setup.js';
 import { seedToday } from './seed-today.js';
+import { seedWalk } from './seed-walk.js';
 
 loadRootEnv();
 const db = createTenantDatabase(requireEnv('DATABASE_URL'), { max: 2 });
@@ -156,10 +157,11 @@ function chosenBusinesses(args: string[]): Business[] {
 
 const args = process.argv.slice(2);
 
-if (args.includes('--today')) {
-  // Never together with the normal seed or a --demo one.
+if (args.includes('--today') || args.includes('--walk')) {
+  // Never together with the normal seed or a --demo one. --walk runs after --today (seed-walk.ts).
   try {
-    await seedToday(db);
+    if (args.includes('--walk')) await seedWalk(db);
+    else await seedToday(db);
   } finally {
     await db.close();
   }
