@@ -1,9 +1,14 @@
 import {
   changeKobo,
   isSellableQuantity,
+  lineAmountKobo,
+  parseNaira,
   paymentsSettle,
+  percentDiscountKobo,
   quantityStepMilli,
+  saleDiscountNeedsManager,
   tillTotals,
+  type TillLineInput,
   type TillPayment,
   type TillPaymentMethod,
   type TillTotals,
@@ -22,6 +27,8 @@ export interface CartLine {
   quantityMilli: bigint;
   /** The shelf price when it was rung up, VAT included. */
   unitPriceKobo: bigint;
+  /** POS-06: taken off this line; missing in a sale parked before discounts. */
+  discountKobo?: bigint;
 }
 
 export interface CartPayment {
@@ -36,6 +43,10 @@ export interface CartPayment {
 export interface Cart {
   lines: CartLine[];
   payments: CartPayment[];
+  /** POS-06: taken off the whole sale, after the line discounts. */
+  saleDiscountKobo?: bigint;
+  /** POS-06: the manager whose PIN allowed the discounts as they are now. */
+  approvedBy?: string | null;
 }
 
 export const EMPTY_CART: Cart = { lines: [], payments: [] };
@@ -60,40 +71,114 @@ export function addItem(cart: Cart, item: TillItem, priceKobo: bigint, newId: ()
   );
   if (same) return setQuantity(cart, same.id, same.quantityMilli + ONE);
   return {
-    ...cart,
-    payments: [],
+    ...changed(cart),
     lines: [...cart.lines, { id: newId(), item, quantityMilli: ONE, unitPriceKobo: priceKobo }],
   };
 }
 
-/** POS-03: a new quantity; nothing, or less, takes the line off. A change clears the payments. */
+/**
+ * A change to what is sold clears the payments, and the manager's approval, which was for the sale
+ * as it was. A sale discount goes when it would be more than what is left to take it from.
+ */
+function changed(cart: Cart, lines = cart.lines): Cart {
+  const left = lines.reduce((sum, line) => sum + grossOf(line) - (line.discountKobo ?? 0n), 0n);
+  const sale = cart.saleDiscountKobo ?? 0n;
+  return {
+    lines,
+    payments: [],
+    saleDiscountKobo: sale > left ? 0n : sale,
+    approvedBy: null,
+  };
+}
+
+const grossOf = (line: CartLine) => lineAmountKobo(line.quantityMilli, line.unitPriceKobo);
+
+/**
+ * POS-03: a new quantity; nothing, or less, takes the line off. A change clears the payments. A line
+ * discount larger than the new line amount goes.
+ */
 export function setQuantity(cart: Cart, lineId: string, quantityMilli: bigint): Cart {
   const line = cart.lines.find((each) => each.id === lineId);
   if (!line) return cart;
   if (quantityMilli <= 0n) return removeLine(cart, lineId);
   if (!isSellableQuantity(quantityMilli, stepOf(line.item))) return cart;
-  return {
-    payments: [],
-    lines: cart.lines.map((each) => (each.id === lineId ? { ...each, quantityMilli } : each)),
-  };
+  return changed(
+    cart,
+    cart.lines.map((each) => {
+      if (each.id !== lineId) return each;
+      const next = { ...each, quantityMilli };
+      return (next.discountKobo ?? 0n) > grossOf(next) ? { ...next, discountKobo: 0n } : next;
+    }),
+  );
 }
 
 export function removeLine(cart: Cart, lineId: string): Cart {
-  return { payments: [], lines: cart.lines.filter((line) => line.id !== lineId) };
+  return changed(
+    cart,
+    cart.lines.filter((line) => line.id !== lineId),
+  );
 }
 
-/** POS-03, POS-13, BR-MRT-06: every line's amount and VAT, and the sale's total. */
-export function cartTotals(cart: Cart, vatRateBp: number): TillTotals {
-  return tillTotals(
-    cart.lines.map((line) => ({
-      quantityMilli: line.quantityMilli,
-      unitPriceKobo: line.unitPriceKobo,
-      lineDiscountKobo: 0n,
-      vatStatus: line.item.vatStatus,
-    })),
-    0n,
-    vatRateBp,
+/**
+ * POS-06: a discount as typed: "10%" is a share of the amount, anything else naira. Null when it is not
+ * one, or is more than the amount.
+ */
+export function parseDiscount(text: string, amountKobo: bigint): bigint | null {
+  const typed = text.trim();
+  const percent = typed.endsWith('%');
+  // Percent as typed in hundredths is basis points: "12.5" is 1250.
+  const value = parseNaira(percent ? typed.slice(0, -1) : typed);
+  if (value === null || value < 0n) return null;
+  if (percent && value > 10_000n) return null;
+  const kobo = percent ? percentDiscountKobo(amountKobo, Number(value)) : value;
+  return kobo > amountKobo ? null : kobo;
+}
+
+/** POS-06: a discount on one line; nothing takes it off. Null when it is more than the line. */
+export function setLineDiscount(cart: Cart, lineId: string, discountKobo: bigint): Cart | null {
+  const line = cart.lines.find((each) => each.id === lineId);
+  if (!line || discountKobo < 0n || discountKobo > grossOf(line)) return null;
+  return changed(
+    cart,
+    cart.lines.map((each) => (each.id === lineId ? { ...each, discountKobo } : each)),
   );
+}
+
+/** POS-06: a discount on the whole sale. Null when it is more than the lines come to. */
+export function setSaleDiscount(cart: Cart, discountKobo: bigint): Cart | null {
+  const left = cart.lines.reduce(
+    (sum, line) => sum + grossOf(line) - (line.discountKobo ?? 0n),
+    0n,
+  );
+  if (discountKobo < 0n || discountKobo > left) return null;
+  return { ...changed(cart), saleDiscountKobo: discountKobo };
+}
+
+/** POS-06: the manager's PIN was given for the discounts as they are now. */
+export function approveDiscounts(cart: Cart, managerId: string): Cart {
+  return { ...cart, approvedBy: managerId };
+}
+
+const lineInputs = (cart: Cart): TillLineInput[] =>
+  cart.lines.map((line) => ({
+    quantityMilli: line.quantityMilli,
+    unitPriceKobo: line.unitPriceKobo,
+    lineDiscountKobo: line.discountKobo ?? 0n,
+    vatStatus: line.item.vatStatus,
+  }));
+
+/**
+ * POS-06: whether the sale cannot be paid until a manager gives their PIN: a discount is above the
+ * cashier's limit and nobody has approved it. A manager at the till approves their own.
+ */
+export function discountsNeedManager(cart: Cart, limitBp: number): boolean {
+  if (cart.approvedBy) return false;
+  return saleDiscountNeedsManager(lineInputs(cart), cart.saleDiscountKobo ?? 0n, limitBp);
+}
+
+/** POS-03, POS-06, POS-13, BR-MRT-06: every line's amount, discount and VAT, and the sale's total. */
+export function cartTotals(cart: Cart, vatRateBp: number): TillTotals {
+  return tillTotals(lineInputs(cart), cart.saleDiscountKobo ?? 0n, vatRateBp);
 }
 
 const asPayments = (cart: Cart): TillPayment[] =>
@@ -173,7 +258,7 @@ export function saleColumns(cart: Cart): {
       quantity_milli: line.quantityMilli.toString(),
       unit_price_kobo: line.unitPriceKobo.toString(),
       price_source: 'retail',
-      line_discount_kobo: '0',
+      line_discount_kobo: (line.discountKobo ?? 0n).toString(),
       promotion_id: null,
       fuel_sale_id: null,
     })),

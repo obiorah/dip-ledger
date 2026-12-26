@@ -212,6 +212,24 @@ export function discountNeedsManager(
   return discountKobo * WHOLE_BP > amountKobo * BigInt(limitBp);
 }
 
+/**
+ * POS-06: whether a sale's discounts need a manager's PIN: a line's own discount against that line's
+ * amount, and the sale discount against what is left after the line discounts, each by the cashier's
+ * limit. Promotions are not discounts the cashier gives, so they never count here.
+ */
+export function saleDiscountNeedsManager(
+  inputs: readonly TillLineInput[],
+  saleDiscountKobo: bigint,
+  limitBp: number,
+): boolean {
+  const gross = inputs.map((line) => lineAmountKobo(line.quantityMilli, line.unitPriceKobo));
+  const lineOver = inputs.some((line, index) =>
+    discountNeedsManager(line.lineDiscountKobo, gross[index]!, limitBp),
+  );
+  const afterLines = sum(gross) - sum(inputs.map((line) => line.lineDiscountKobo));
+  return lineOver || discountNeedsManager(saleDiscountKobo, afterLines, limitBp);
+}
+
 /** POS-06: a percentage discount of an amount, in kobo, rounded half-up. */
 export function percentDiscountKobo(amountKobo: bigint, percentBp: number): bigint {
   return halfUp(amountKobo * BigInt(percentBp), WHOLE_BP);

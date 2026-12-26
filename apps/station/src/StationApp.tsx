@@ -1012,6 +1012,13 @@ export function StationApp({
             now={now}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
             Camera={BarcodeScanner}
+            checkManager={async (staffNumber, pin) => {
+              const manager = await staff.check(phase.device.credential, staffNumber, pin);
+              if (manager.mustChangePin) throw new Error(t('approve.mustChangePin'));
+              if (!may(manager, 'mart.discount.override'))
+                throw new Error(t('till.manager.notManager'));
+              return manager.userId;
+            }}
           />
         );
       case 'sell':

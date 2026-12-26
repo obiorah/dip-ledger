@@ -1,0 +1,291 @@
+import { Injectable, type OnModuleInit } from '@nestjs/common';
+import {
+  eq,
+  inArray,
+  martReturnLines,
+  martReturns,
+  martSaleLines,
+  martSalePayments,
+  martSales,
+  martSaleVoids,
+  sql,
+  stockLedger,
+  tenants,
+  type TenantTx,
+} from '@dip-ledger/db';
+import {
+  baseQuantityMilli,
+  formatNaira,
+  refundNeedsManager,
+  returnRefund,
+} from '@dip-ledger/domain';
+import { martReturnUpload, martSaleVoidUpload } from '@dip-ledger/contracts';
+import { AuditService } from '../audit/audit.service.js';
+import { newRecord, tradingDayAt } from '../forecourt/shifts/shift-records.js';
+import {
+  auditActorFor,
+  SyncHandlerRegistry,
+  SyncRejection,
+  type SyncContext,
+} from '../sync/sync-handlers.js';
+import { approverOf, openTill } from './till-records.js';
+
+type Void = (typeof martSaleVoidUpload)['_output'];
+type Return = (typeof martReturnUpload)['_output'];
+
+/**
+ * POS-09: voids and returns made on a device. Both are new records that reverse a sale; the sale itself
+ * never changes (hard rule 4). Each is checked again here, the manager's PIN included.
+ */
+@Injectable()
+export class TillReturnsService implements OnModuleInit {
+  constructor(
+    private readonly audit: AuditService,
+    private readonly handlers: SyncHandlerRegistry,
+  ) {}
+
+  onModuleInit(): void {
+    this.handlers.register('mart_sale_voids', {
+      permission: 'mart.void',
+      entitlement: 'mart.pos',
+      apply: (tx, entry, context) =>
+        this.void(tx, entry.id, newRecord(entry, martSaleVoidUpload), context),
+    });
+    this.handlers.register('mart_returns', {
+      permission: 'mart.return',
+      entitlement: 'mart.pos',
+      apply: (tx, entry, context) =>
+        this.return(tx, entry.id, newRecord(entry, martReturnUpload), context),
+    });
+  }
+
+  /**
+   * The sale, held until the transaction ends so a void and a return of it can't cross. Sales are
+   * append-only, so app_user may not take a row lock on them; an advisory lock on the sale's id does it.
+   */
+  private async saleOf(tx: TenantTx, saleId: string) {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`mart_sale:${saleId}`}))`);
+    const [sale] = await tx.select().from(martSales).where(eq(martSales.id, saleId));
+    if (!sale) throw new SyncRejection('NOT_FOUND', 'There is no such sale.');
+    const [voided] = await tx
+      .select({ id: martSaleVoids.id })
+      .from(martSaleVoids)
+      .where(eq(martSaleVoids.saleId, saleId));
+    if (voided) throw new SyncRejection('ALREADY_VOIDED', 'This sale is already voided.');
+    return sale;
+  }
+
+  /**
+   * POS-09: a whole sale undone in its own till while that till is open; its items go back into stock.
+   * TODO(PRD-GAP): the PRD gives mart voids no time window like SHF-06's; as the matrix makes a cashier's
+   * void "request only", every void by a cashier needs a manager's PIN.
+   */
+  private async void(tx: TenantTx, id: string, input: Void, context: SyncContext) {
+    const till = await openTill(tx, input.till_session_id, context);
+    const sale = await this.saleOf(tx, input.sale_id);
+    if (sale.tillSessionId !== till.id)
+      throw new SyncRejection(
+        'OTHER_TILL',
+        'A sale is voided only in its own till while it is open. Take it back as a return.',
+      );
+    const [returned] = await tx
+      .select({ id: martReturns.id })
+      .from(martReturns)
+      .where(eq(martReturns.saleId, sale.id));
+    if (returned)
+      throw new SyncRejection(
+        'ALREADY_RETURNED',
+        'Some of this sale came back already. Take the rest back as a return.',
+      );
+    const approvedBy = await approverOf(tx, 'mart.void', input.approved_by, true, context);
+    await tx.insert(martSaleVoids).values({
+      id,
+      tenantId: context.tenantId,
+      stationId: context.stationId,
+      tillSessionId: till.id,
+      saleId: sale.id,
+      reason: input.reason,
+      note: input.note,
+      createdBy: context.userId,
+      approvedBy,
+      voidedAt: context.deviceAt,
+      deviceId: context.deviceId,
+    });
+    // INV-01: what the sale took off the stock goes back on, line by line.
+    const lines = await tx
+      .select({
+        id: martSaleLines.id,
+        productId: martSaleLines.productId,
+        baseQuantityMilli: martSaleLines.baseQuantityMilli,
+      })
+      .from(martSaleLines)
+      .where(eq(martSaleLines.saleId, sale.id));
+    const tradingDay = await tradingDayAt(tx, context.deviceAt);
+    await tx.insert(stockLedger).values(
+      lines.map((line) => ({
+        tenantId: context.tenantId,
+        stationId: sale.stationId,
+        productId: line.productId,
+        quantityMilli: line.baseQuantityMilli,
+        entryType: 'sale_void',
+        sourceId: line.id,
+        occurredAt: context.deviceAt,
+        tradingDay,
+      })),
+    );
+    await this.audit.record(tx, auditActorFor(context), {
+      action: 'mart_sale.void',
+      entityType: 'mart_sale',
+      entityId: sale.id,
+      stationId: context.stationId,
+      reason: input.note ? `${input.reason}: ${input.note}` : input.reason,
+      before: { receiptNo: sale.receiptNo, totalKobo: sale.totalKobo.toString() },
+      after: { voidId: id, approvedBy },
+      deviceAt: context.deviceAt,
+    });
+  }
+
+  /**
+   * POS-09: goods brought back against a receipt, all or part of it, refunded from the till that takes
+   * them back, in cash or as the sale was paid. A saleable item goes back into stock here; a damaged one
+   * does not.
+   * TODO(PRD-GAP): a damaged return waits for P1.6's write-offs; until then it is only recorded, and the
+   * returns list shows it.
+   */
+  private async return(tx: TenantTx, id: string, input: Return, context: SyncContext) {
+    const till = await openTill(tx, input.till_session_id, context);
+    const sale = await this.saleOf(tx, input.sale_id);
+    const saleLines = await tx
+      .select()
+      .from(martSaleLines)
+      .where(eq(martSaleLines.saleId, sale.id));
+    const byId = new Map(saleLines.map((line) => [line.id, line]));
+    const earlier = await tx
+      .select({
+        saleLineId: martReturnLines.saleLineId,
+        quantity: sql<string>`sum(${martReturnLines.quantityMilli})`,
+      })
+      .from(martReturnLines)
+      .where(
+        inArray(
+          martReturnLines.saleLineId,
+          saleLines.map((line) => line.id),
+        ),
+      )
+      .groupBy(martReturnLines.saleLineId);
+    const returnedMilli = new Map(
+      earlier.map((row) => [row.saleLineId, BigInt(row.quantity ?? 0)]),
+    );
+
+    const lines = input.lines.map((line) => {
+      const sold = byId.get(line.sale_line_id);
+      if (!sold) throw new SyncRejection('NOT_FOUND', 'An item returned is not on this receipt.');
+      const already = returnedMilli.get(sold.id) ?? 0n;
+      const refund = returnRefund(
+        {
+          quantityMilli: sold.quantityMilli,
+          netKobo: sold.netKobo,
+          vatKobo: sold.vatKobo,
+          returnedMilli: already,
+        },
+        line.quantity_milli,
+      );
+      if (!refund)
+        throw new SyncRejection(
+          'TOO_MANY',
+          `More ${sold.unitName} would come back than were sold on this receipt.`,
+        );
+      returnedMilli.set(sold.id, already + line.quantity_milli);
+      return { line, sold, refund };
+    });
+    const refundKobo = lines.reduce((total, each) => total + each.refund.refundKobo, 0n);
+    const vatKobo = lines.reduce((total, each) => total + each.refund.vatKobo, 0n);
+    if (refundKobo !== input.refund_kobo)
+      throw new SyncRejection(
+        'TOTAL_MISMATCH',
+        `The items come back at ₦${formatNaira(refundKobo)}, not ₦${formatNaira(input.refund_kobo)}.`,
+      );
+    if (input.refund_method !== 'cash') {
+      const paid = await tx
+        .select({ method: martSalePayments.method })
+        .from(martSalePayments)
+        .where(eq(martSalePayments.saleId, sale.id));
+      if (!paid.some((payment) => payment.method === input.refund_method))
+        throw new SyncRejection('INVALID_RECORD', 'Refund in cash, or the way the sale was paid.');
+    }
+    const [tenant] = await tx.select({ limitKobo: tenants.cashierReturnLimitKobo }).from(tenants);
+    const approvedBy = await approverOf(
+      tx,
+      'mart.return',
+      input.approved_by,
+      refundNeedsManager(refundKobo, tenant!.limitKobo),
+      context,
+    );
+
+    const tradingDay = await tradingDayAt(tx, context.deviceAt);
+    await tx.insert(martReturns).values({
+      id,
+      tenantId: context.tenantId,
+      stationId: context.stationId,
+      tillSessionId: till.id,
+      saleId: sale.id,
+      reason: input.reason,
+      note: input.note,
+      refundMethod: input.refund_method,
+      refundKobo,
+      vatKobo,
+      createdBy: context.userId,
+      approvedBy,
+      returnedAt: context.deviceAt,
+      tradingDay,
+      deviceId: context.deviceId,
+    });
+    const rows = lines.map(({ line, sold, refund }) => ({
+      id: line.id,
+      tenantId: context.tenantId,
+      stationId: context.stationId,
+      tillSessionId: till.id,
+      returnId: id,
+      saleLineId: sold.id,
+      productId: sold.productId,
+      quantityMilli: line.quantity_milli,
+      baseQuantityMilli: baseQuantityMilli(line.quantity_milli, sold.factorMilli),
+      refundKobo: refund.refundKobo,
+      vatKobo: refund.vatKobo,
+      condition: line.condition,
+    }));
+    await tx.insert(martReturnLines).values(rows);
+    // INV-01: a saleable item is back on this station's shelf.
+    const back = rows.filter((row) => row.condition === 'saleable');
+    if (back.length > 0)
+      await tx.insert(stockLedger).values(
+        back.map((row) => ({
+          tenantId: context.tenantId,
+          stationId: context.stationId,
+          productId: row.productId,
+          quantityMilli: row.baseQuantityMilli,
+          entryType: 'return',
+          sourceId: row.id,
+          occurredAt: context.deviceAt,
+          tradingDay,
+        })),
+      );
+    await this.audit.record(tx, auditActorFor(context), {
+      action: 'mart.return',
+      entityType: 'mart_sale',
+      entityId: sale.id,
+      stationId: context.stationId,
+      reason: input.note ? `${input.reason}: ${input.note}` : input.reason,
+      before: null,
+      after: {
+        returnId: id,
+        receiptNo: sale.receiptNo,
+        refundKobo: refundKobo.toString(),
+        refundMethod: input.refund_method,
+        damaged: rows.filter((row) => row.condition === 'damaged').length,
+        approvedBy,
+      },
+      deviceAt: context.deviceAt,
+    });
+  }
+}

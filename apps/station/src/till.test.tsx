@@ -5,10 +5,30 @@ import { DEFAULT_VAT_RATE_BP, type PriceRecord } from '@dip-ledger/domain';
 import type { StaffSession } from './api';
 import type { SaveValues } from './sync/local-sync';
 import { expectTouchTargets } from './testing/touch';
-import { addItem, addPayment, cartTotals, EMPTY_CART, saleColumns, setQuantity } from './till/cart';
+import { enterPin } from './testing/pin';
+import {
+  addItem,
+  addPayment,
+  approveDiscounts,
+  cartTotals,
+  discountsNeedManager,
+  EMPTY_CART,
+  parseDiscount,
+  saleColumns,
+  setLineDiscount,
+  setQuantity,
+  setSaleDiscount,
+} from './till/cart';
 import { buildCatalogue, shelfPriceKobo, type ProductRow } from './till/catalogue';
 import { BurstDetector, scannedCode } from './till/scanner';
-import { memoryTillStore, type TillSnapshot, type TillState } from './till/till-store';
+import {
+  memoryTillStore,
+  type ReceiptForReturn,
+  type TillSaleState,
+  type TillSnapshot,
+  type TillState,
+} from './till/till-store';
+import { returnTotals, type CheckManager } from './till/TillReturns';
 import { pageCount, pageOf, TillApp, type BarcodeCamera } from './till/TillApp';
 import { MessageHost } from './ui';
 
@@ -16,6 +36,7 @@ const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0
 const STATION = uuid(1);
 const DEVICE = uuid(2);
 const CASHIER = uuid(3);
+const MANAGER = uuid(4);
 const NOW = Date.parse('2026-12-28T09:00:00Z');
 
 const device: RegisteredDevice = {
@@ -108,20 +129,27 @@ function setUp({
   session = cashier(),
   lastSeq = 0,
   Camera,
+  receipts = [],
 }: {
   till?: Partial<TillSnapshot>;
   session?: StaffSession;
   lastSeq?: number;
   Camera?: BarcodeCamera;
+  receipts?: ReceiptForReturn[];
 } = {}) {
-  const store = memoryTillStore(till, lastSeq);
+  const store = memoryTillStore(till, lastSeq, receipts);
   const saved: { table: string; values: Record<string, unknown> }[] = [];
   const save = async (table: string, values: SaveValues) => {
     const row = typeof values === 'function' ? values(new Date(NOW)) : values;
     saved.push({ table, values: row as Record<string, unknown> });
     return uuid(100 + saved.length);
   };
-  return { store, saved, save, session, Camera };
+  /** POS-06, POS-09: staff number 0002 with PIN 2468 is a manager of this station on this phone. */
+  const checkManager: CheckManager = async (staffNumber, pin) => {
+    if (staffNumber === '0002' && pin === '2468') return MANAGER;
+    throw new Error('Wrong staff number or PIN.');
+  };
+  return { store, saved, save, session, Camera, checkManager };
 }
 
 async function show(props: ReturnType<typeof setUp>, onBack = () => {}) {
@@ -136,6 +164,7 @@ async function show(props: ReturnType<typeof setUp>, onBack = () => {}) {
         now={() => NOW}
         onBack={onBack}
         Camera={props.Camera}
+        checkManager={props.checkManager}
       />
       <MessageHost />
     </>,
@@ -419,5 +448,259 @@ describe('the till screen', () => {
     await show(props);
     await press('Scan');
     expect(screen.getByText('Eva water 75cl')).toBeTruthy();
+  });
+});
+
+const SALE = uuid(30);
+const WATER_LINE = uuid(31);
+const BREAD_LINE = uuid(32);
+const soldToday: TillSaleState = {
+  id: SALE,
+  tillId: openTill.id,
+  receiptNo: 'IKJ-3-1',
+  totalKobo: 1_900_00n,
+  soldAt: '2026-12-28T08:30:00Z',
+  pending: false,
+  voided: false,
+  returned: false,
+};
+/** Two waters at ₦350 and a loaf at ₦1,200, paid in cash. */
+const receipt = (more: Partial<ReceiptForReturn> = {}): ReceiptForReturn => ({
+  saleId: SALE,
+  receiptNo: 'IKJ-3-1',
+  totalKobo: 1_900_00n,
+  soldAt: soldToday.soldAt,
+  pending: false,
+  voided: false,
+  methods: ['cash'],
+  lines: [
+    {
+      id: WATER_LINE,
+      productId: WATER,
+      name: 'Eva water 75cl',
+      unitName: 'bottle',
+      quantityMilli: 2000n,
+      netKobo: 700_00n,
+      vatKobo: 48_84n,
+      returnedMilli: 0n,
+    },
+    {
+      id: BREAD_LINE,
+      productId: BREAD,
+      name: 'Agege bread',
+      unitName: 'loaf',
+      quantityMilli: 1000n,
+      netKobo: 1_200_00n,
+      vatKobo: 0n,
+      returnedMilli: 0n,
+    },
+  ],
+  ...more,
+});
+const manager = () => cashier(['till.open', 'mart.sale.record', 'mart.discount.override']);
+
+describe('discounts, voids and returns', () => {
+  it('POS-06 a discount is naira or a percentage, and never more than what it comes off', () => {
+    expect(parseDiscount('10%', 350_00n)).toBe(35_00n);
+    expect(parseDiscount('12.5%', 1_000_00n)).toBe(125_00n);
+    expect(parseDiscount('50', 350_00n)).toBe(50_00n);
+    expect(parseDiscount('351', 350_00n)).toBeNull();
+    expect(parseDiscount('101%', 350_00n)).toBeNull();
+    expect(parseDiscount('ten', 350_00n)).toBeNull();
+  });
+
+  it('POS-06 line and sale discounts lower the total; one above the limit waits for a manager, and a change undoes the approval', () => {
+    const item = catalogue.byBarcode('6151100000011')!;
+    let cart = addItem(EMPTY_CART, item, 350_00n, () => uuid(50));
+    cart = addItem(cart, catalogue.byBarcode('6151100000028')!, 1_200_00n, () => uuid(51));
+    cart = setLineDiscount(cart, uuid(50), 50_00n)!;
+    cart = setSaleDiscount(cart, 100_00n)!;
+    expect(cartTotals(cart, DEFAULT_VAT_RATE_BP)).toMatchObject({
+      grossKobo: 1_550_00n,
+      discountKobo: 150_00n,
+      totalKobo: 1_400_00n,
+    });
+    expect(setLineDiscount(cart, uuid(50), 350_01n)).toBeNull();
+    expect(saleColumns(cart).lines[0]).toMatchObject({ line_discount_kobo: '5000' });
+    // ₦50 off ₦350 is 14%: above a 10% limit, within a 15% one.
+    expect(discountsNeedManager(cart, 1500)).toBe(false);
+    expect(discountsNeedManager(cart, 1000)).toBe(true);
+    const approved = approveDiscounts(cart, MANAGER);
+    expect(discountsNeedManager(approved, 1000)).toBe(false);
+    const changed = setQuantity(approved, uuid(51), 2000n);
+    expect(changed.approvedBy).toBeNull();
+    expect(discountsNeedManager(changed, 1000)).toBe(true);
+  });
+
+  it("POS-06 a cashier's discount above the limit waits for a manager's PIN, and the sale says who approved it", async () => {
+    const props = setUp();
+    await show(props);
+    await scan('6151100000011');
+    await press('Eva water 75cl, 1 bottle');
+    await press('Discount, Eva water 75cl');
+    await act(() =>
+      fireEvent.changeText(screen.getByLabelText('Discount (₦, or % such as 10%)'), '10%'),
+    );
+    await press('Apply discount');
+    expect(screen.getAllByText(/Discount −₦35\.00/).length).toBeGreaterThan(0);
+    await press(/Charge ₦315\.00/);
+    expect(
+      screen.getByText('A discount is above your limit. A manager approves it before payment.'),
+    ).toBeTruthy();
+    await act(() => fireEvent.changeText(screen.getByLabelText("Manager's staff number"), '0002'));
+    await enterPin("Manager's PIN", '1111');
+    await press('Approve');
+    expect(screen.getByText('Wrong staff number or PIN.')).toBeTruthy();
+    await enterPin("Manager's PIN", '2468');
+    await press('Approve');
+    await act(() => fireEvent.changeText(screen.getByLabelText('Cash handed over (₦)'), '315'));
+    await press('Add payment');
+    await press('Finish sale');
+    const sale = props.saved.find((each) => each.table === 'mart_sales')!.values;
+    expect(sale).toMatchObject({
+      total_kobo: '31500',
+      discount_kobo: '3500',
+      sale_discount_kobo: '0',
+      approved_by: MANAGER,
+    });
+    expect(JSON.parse(sale.lines as string)).toEqual([
+      expect.objectContaining({ line_discount_kobo: '3500' }),
+    ]);
+  });
+
+  it('POS-06 a manager at the till gives a discount on the sale without a PIN', async () => {
+    const props = setUp({ session: manager() });
+    await show(props);
+    await scan('6151100000028');
+    await press('Discount the sale');
+    await act(() =>
+      fireEvent.changeText(screen.getByLabelText('Discount (₦, or % such as 10%)'), '200'),
+    );
+    await press('Apply discount');
+    await press(/Charge ₦1,000\.00/);
+    expect(screen.getByText('Payment')).toBeTruthy();
+  });
+
+  it("POS-09 a cashier voids a sale of this till with a reason and a manager's PIN", async () => {
+    const props = setUp({ till: snapshot({ tills: [openTill], sales: [soldToday] }) });
+    await show(props);
+    await press('Sales and returns');
+    await press('Void IKJ-3-1');
+    await act(() => fireEvent.press(screen.getByRole('radio', { name: 'Customer left' })));
+    await act(() => fireEvent.changeText(screen.getByLabelText("Manager's staff number"), '0002'));
+    await enterPin("Manager's PIN", '2468');
+    await press('Void sale');
+    expect(props.saved).toEqual([
+      {
+        table: 'mart_sale_voids',
+        values: expect.objectContaining({
+          till_session_id: openTill.id,
+          sale_id: SALE,
+          reason: 'customer_left',
+          note: null,
+          approved_by: MANAGER,
+          created_by: CASHIER,
+        }),
+      },
+    ]);
+    expect(screen.getByText('Sale IKJ-3-1 voided. Its items are back in stock.')).toBeTruthy();
+  });
+
+  it('POS-09 a voided or returned sale offers no void', async () => {
+    const props = setUp({
+      till: snapshot({
+        tills: [openTill],
+        sales: [
+          { ...soldToday, voided: true },
+          { ...soldToday, id: uuid(33), receiptNo: 'IKJ-3-2', returned: true },
+        ],
+      }),
+    });
+    await show(props);
+    await press('Sales and returns');
+    expect(screen.getByText('Voided')).toBeTruthy();
+    expect(screen.getByText('Some came back')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Void/ })).toBeNull();
+  });
+
+  it('POS-09 a refund is worked out line by line, as the server does', () => {
+    expect(returnTotals(receipt(), { [WATER_LINE]: 1000n, [BREAD_LINE]: 1000n })).toEqual({
+      refundKobo: 1_550_00n,
+      vatKobo: 24_42n,
+    });
+  });
+
+  it("POS-09 part of a receipt comes back damaged, refunded in cash with a manager's PIN", async () => {
+    const props = setUp({ receipts: [receipt()] });
+    await show(props);
+    await press('Sales and returns');
+    await press('Take a return');
+    await act(() => fireEvent.changeText(screen.getByLabelText('Receipt number'), 'ikj-3-1'));
+    await press('Find receipt');
+    await press('One more, Eva water 75cl');
+    await act(() => fireEvent.press(screen.getByRole('radio', { name: 'Damaged' })));
+    await act(() => fireEvent.press(screen.getByRole('radio', { name: 'Faulty' })));
+    expect(screen.queryByRole('radio', { name: 'Card' })).toBeNull();
+    await act(() => fireEvent.changeText(screen.getByLabelText("Manager's staff number"), '0002'));
+    await enterPin("Manager's PIN", '2468');
+    await press('Refund ₦350.00');
+    const saved = props.saved.find((each) => each.table === 'mart_returns')!.values;
+    expect(saved).toMatchObject({
+      till_session_id: openTill.id,
+      sale_id: SALE,
+      reason: 'faulty',
+      refund_method: 'cash',
+      refund_kobo: '35000',
+      vat_kobo: '2442',
+      approved_by: MANAGER,
+    });
+    expect(JSON.parse(saved.lines as string)).toEqual([
+      expect.objectContaining({
+        sale_line_id: WATER_LINE,
+        quantity_milli: '1000',
+        condition: 'damaged',
+      }),
+    ]);
+  });
+
+  it('POS-09 a return within the limit, or by a manager, needs no PIN; nothing comes back twice', async () => {
+    const props = setUp({
+      session: manager(),
+      receipts: [
+        receipt({
+          lines: receipt().lines.map((line) => ({
+            ...line,
+            returnedMilli: line.quantityMilli - 1000n,
+          })),
+        }),
+      ],
+    });
+    await show(props);
+    await press('Sales and returns');
+    await press('Take a return');
+    await act(() => fireEvent.changeText(screen.getByLabelText('Receipt number'), 'IKJ-3-1'));
+    await press('Find receipt');
+    await press('One more, Eva water 75cl');
+    expect(screen.getByRole('button', { name: 'One more, Eva water 75cl' })).toBeDisabled();
+    await act(() => fireEvent.press(screen.getByRole('radio', { name: 'Changed their mind' })));
+    await press('Refund ₦350.00');
+    expect(props.saved.map((each) => each.table)).toEqual(['mart_returns']);
+  });
+
+  it('POS-09 a receipt not yet on the server, or not on this phone, cannot come back yet', async () => {
+    const props = setUp({ receipts: [receipt({ pending: true })] });
+    await show(props);
+    await press('Sales and returns');
+    await press('Take a return');
+    await act(() => fireEvent.changeText(screen.getByLabelText('Receipt number'), 'IKJ-3-1'));
+    await press('Find receipt');
+    expect(
+      screen.getByText(
+        'Sale IKJ-3-1 has not reached the server yet. Void it, or wait until it uploads.',
+      ),
+    ).toBeTruthy();
+    await act(() => fireEvent.changeText(screen.getByLabelText('Receipt number'), 'IKJ-9-9'));
+    await press('Find receipt');
+    expect(screen.getByText(/Receipt IKJ-9-9 is not on this phone/)).toBeTruthy();
   });
 });

@@ -76,6 +76,36 @@ export interface TillSaleState {
   soldAt: string;
   /** Not yet uploaded. */
   pending: boolean;
+  /** POS-09: voided, here or on the server. */
+  voided: boolean;
+  /** POS-09: some of it came back. */
+  returned: boolean;
+}
+
+/** POS-09: a line of a receipt, with how much of it came back already. */
+export interface ReceiptLine {
+  id: string;
+  productId: string;
+  name: string;
+  unitName: string;
+  quantityMilli: bigint;
+  netKobo: bigint;
+  vatKobo: bigint;
+  returnedMilli: bigint;
+}
+
+/** POS-09: a receipt found to take goods back against. */
+export interface ReceiptForReturn {
+  saleId: string;
+  receiptNo: string;
+  totalKobo: bigint;
+  soldAt: string;
+  /** Not yet on the server: its lines are not known here, so it cannot come back yet. */
+  pending: boolean;
+  voided: boolean;
+  lines: ReceiptLine[];
+  /** How it was paid; a refund goes back in cash or one of these. */
+  methods: string[];
 }
 
 export interface ParkedSale {
@@ -147,6 +177,9 @@ export const TILL_TABLES = [
   'quick_keys',
   'till_sessions',
   'mart_sales',
+  'mart_sale_voids',
+  'mart_returns',
+  'mart_return_lines',
   'parked_sales',
   'till_device',
 ];
@@ -216,7 +249,9 @@ export function tillReader(db: TillDb) {
     );
     const sales = await db.getAll<Record<string, string | null>>(
       `SELECT s.id, s.till_session_id, s.receipt_no, s.total_kobo, s.sold_at,
-              EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || s.id || '%') AS pending
+              EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || s.id || '%') AS pending,
+              EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = s.id) AS voided,
+              EXISTS (SELECT 1 FROM mart_returns r WHERE r.sale_id = s.id) AS returned
          FROM mart_sales s
          JOIN till_sessions t ON t.id = s.till_session_id
         WHERE t.station_id = ? AND ifnull(t.status, 'open') <> 'closed'
@@ -268,6 +303,8 @@ export function tillReader(db: TillDb) {
         totalKobo: big(row.total_kobo),
         soldAt: row.sold_at ?? '',
         pending: Boolean(Number(row.pending)),
+        voided: Boolean(Number(row.voided)),
+        returned: Boolean(Number(row.returned)),
       })),
       parked: parked.map((row) => ({
         id: row.id!,
@@ -303,6 +340,77 @@ function parseRates(text: string | null): VatRate[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * POS-09: a receipt on this device, by its number, as a return needs it. What came back counts the
+ * server's return lines, and this device's returns not yet back from the server by their own lines.
+ * TODO(PRD-GAP): a receipt of another station, or of a till the device no longer keeps, is not here;
+ * the PRD does not say whether such a return is taken online. It is refused for now.
+ */
+export async function findReceipt(
+  db: Pick<TillDb, 'getAll'>,
+  receiptNo: string,
+): Promise<ReceiptForReturn | null> {
+  const [sale] = await db.getAll<Record<string, string | number | null>>(
+    `SELECT s.id, s.receipt_no, s.total_kobo, s.sold_at,
+            EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || s.id || '%') AS pending,
+            EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = s.id) AS voided
+       FROM mart_sales s WHERE upper(s.receipt_no) = upper(?) LIMIT 1`,
+    [receiptNo.trim()],
+  );
+  if (!sale) return null;
+  const saleId = String(sale.id);
+  const lines = await db.getAll<Record<string, string | number | null>>(
+    `SELECT l.id, l.product_id, p.name, l.unit_name, l.quantity_milli, l.net_kobo, l.vat_kobo
+       FROM mart_sale_lines l LEFT JOIN products p ON p.id = l.product_id
+      WHERE l.sale_id = ? ORDER BY l.line_no`,
+    [saleId],
+  );
+  const back = await db.getAll<{ sale_line_id: string; quantity_milli: string }>(
+    'SELECT sale_line_id, quantity_milli FROM mart_return_lines WHERE sale_line_id IN (SELECT id FROM mart_sale_lines WHERE sale_id = ?)',
+    [saleId],
+  );
+  const own = await db.getAll<{ lines: string | null }>(
+    `SELECT r.lines FROM mart_returns r WHERE r.sale_id = ? AND r.lines IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM mart_return_lines x WHERE x.return_id = r.id)`,
+    [saleId],
+  );
+  const returned = new Map<string, bigint>();
+  const add = (lineId: string, quantity: unknown) =>
+    returned.set(lineId, (returned.get(lineId) ?? 0n) + big(quantity));
+  back.forEach((row) => add(row.sale_line_id, row.quantity_milli));
+  for (const row of own) {
+    try {
+      const parsed = JSON.parse(row.lines!) as { sale_line_id: string; quantity_milli: string }[];
+      parsed.forEach((line) => add(line.sale_line_id, line.quantity_milli));
+    } catch {
+      // A row that does not parse was never uploaded by this app.
+    }
+  }
+  const methods = await db.getAll<{ method: string }>(
+    'SELECT DISTINCT method FROM mart_sale_payments WHERE sale_id = ?',
+    [saleId],
+  );
+  return {
+    saleId,
+    receiptNo: String(sale.receipt_no ?? ''),
+    totalKobo: big(sale.total_kobo),
+    soldAt: String(sale.sold_at ?? ''),
+    pending: Boolean(Number(sale.pending)) || lines.length === 0,
+    voided: Boolean(Number(sale.voided)),
+    lines: lines.map((row) => ({
+      id: String(row.id),
+      productId: String(row.product_id),
+      name: String(row.name ?? ''),
+      unitName: String(row.unit_name ?? ''),
+      quantityMilli: big(row.quantity_milli),
+      netKobo: big(row.net_kobo),
+      vatKobo: big(row.vat_kobo),
+      returnedMilli: returned.get(String(row.id)) ?? 0n,
+    })),
+    methods: methods.map((row) => row.method),
+  };
 }
 
 /** POS-08: keeps what the sync token said about this device; called whenever a token comes. */
@@ -384,6 +492,8 @@ export interface TillStore {
     at: Date;
   }): Promise<'parked' | 'full'>;
   unpark(id: string): Promise<void>;
+  /** POS-09: a receipt on this device by its number; null when there is none. */
+  receipt(receiptNo: string): Promise<ReceiptForReturn | null>;
 }
 
 /** The real one, on the device's PowerSync database. */
@@ -409,11 +519,16 @@ export function sqliteTillStore(db: TillDb): TillStore {
     takeReceiptNumber: (stationCode) => takeReceiptNumber(db, stationCode),
     park: (sale) => parkSale(db, newId(), sale),
     unpark: (id) => unparkSale(db, id),
+    receipt: (receiptNo) => findReceipt(db, receiptNo),
   };
 }
 
 /** For tests and previews: keeps the till in memory. */
-export function memoryTillStore(initial: Partial<TillSnapshot> = {}, lastSeq = 0) {
+export function memoryTillStore(
+  initial: Partial<TillSnapshot> = {},
+  lastSeq = 0,
+  receipts: ReceiptForReturn[] = [],
+) {
   let snapshot: TillSnapshot = { ...EMPTY_TILL, ...initial };
   let seq = lastSeq;
   const listeners = new Set<(snapshot: TillSnapshot) => void>();
@@ -456,6 +571,10 @@ export function memoryTillStore(initial: Partial<TillSnapshot> = {}, lastSeq = 0
     },
     async unpark(id: string) {
       store.set({ parked: snapshot.parked.filter((p) => p.id !== id) });
+    },
+    async receipt(receiptNo: string) {
+      const wanted = receiptNo.trim().toUpperCase();
+      return receipts.find((each) => each.receiptNo.toUpperCase() === wanted) ?? null;
     },
   };
   return store;

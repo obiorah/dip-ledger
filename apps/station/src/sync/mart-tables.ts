@@ -160,6 +160,8 @@ const mart_returns = new Table(
     approved_by: column.text,
     returned_at: column.text,
     trading_day: column.text,
+    /** POS-09: the lines as uploaded; the device's own until the server's mart_return_lines come. */
+    lines: column.text,
   },
   { indexes: { sale: ['sale_id'], till: ['till_session_id'] }, trackMetadata: true },
 );

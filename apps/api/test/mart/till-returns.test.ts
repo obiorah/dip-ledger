@@ -1,0 +1,369 @@
+// POS-06, POS-09, INV-01, ROLE-03: discounts, voids and returns uploaded by a device, the manager's PIN
+// checked again on the server.
+import { randomUUID } from 'node:crypto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { cash, deviceClient, line, openTill, put, rows, sale, tillWorld } from './till-world.js';
+
+const shared = tillWorld();
+let { baseUrl, world, water, bread } = shared;
+beforeEach(() => {
+  ({ baseUrl, world, water, bread } = shared);
+});
+
+/** The manager signs in on the cashier's device, as SHF-06 asks of an approver. */
+const managerOnDevice = () => deviceClient(baseUrl, world, world.manager);
+const stock = (sourceIds: string[]) =>
+  rows<{ quantity_milli: string; entry_type: string }>(
+    `SELECT quantity_milli, entry_type FROM stock_ledger
+      WHERE tenant_id = $1 AND source_id = ANY($2::uuid[]) ORDER BY quantity_milli`,
+    [world.tenantId, sourceIds],
+  );
+
+/** A till with one sale in it: two waters and a loaf, paid in cash. */
+async function soldTill(more: { payments?: object[] } = {}) {
+  const tillId = await openTill(0);
+  const waters = line(water, '2000', '107500');
+  const loaf = line(bread, '1000', '120000');
+  const sold = await put(
+    'mart_sales',
+    2,
+    sale(tillId, 1, [waters, loaf], more.payments ?? [cash('335000')], '335000'),
+  );
+  expect(sold).toMatchObject({ status: 'applied' });
+  return { tillId, saleId: sold.id, waters, loaf };
+}
+
+describe('discounts', () => {
+  it('POS-06 a discount within the cashier limit needs no PIN and lowers the total', async () => {
+    await rows('UPDATE tenants SET cashier_discount_limit_bp = 1000 WHERE id = $1');
+    const tillId = await openTill(0);
+    const result = await put(
+      'mart_sales',
+      1,
+      sale(
+        tillId,
+        1,
+        [line(water, '1000', '107500', { line_discount_kobo: '10000' })],
+        [cash('97500')],
+        '97500',
+      ),
+    );
+    expect(result).toMatchObject({ status: 'applied' });
+    const [stored] = await rows<{ discount_kobo: string; total_kobo: string; approved_by: null }>(
+      'SELECT discount_kobo, total_kobo, approved_by FROM mart_sales WHERE id = $1',
+      [result.id],
+    );
+    expect(stored).toEqual({ discount_kobo: '10000', total_kobo: '97500', approved_by: null });
+    const [audit] = await rows<{ action: string }>(
+      `SELECT action FROM audit_log WHERE tenant_id = $1 AND entity_id = $2`,
+      [world.tenantId, result.id],
+    );
+    expect(audit).toEqual({ action: 'mart_sale.discount' });
+  });
+
+  it("POS-06 a discount above the limit needs a manager's PIN and records who approved it", async () => {
+    const tillId = await openTill(0);
+    const body = (seq: number, approvedBy: string | null) =>
+      sale(tillId, seq, [line(water, '1000', '107500')], [cash('100000')], '100000', {
+        sale_discount_kobo: '7500',
+        approved_by: approvedBy,
+      });
+    expect(await put('mart_sales', 1, body(1, null))).toMatchObject({
+      status: 'rejected',
+      code: 'MANAGER_PIN_REQUIRED',
+    });
+    // ROLE-03: the cashier cannot name themselves.
+    expect(await put('mart_sales', 2, body(2, world.attendant.userId))).toMatchObject({
+      status: 'rejected',
+      code: 'NOT_A_MANAGER',
+    });
+    // A manager who has never signed in on this phone cannot have typed a PIN on it.
+    expect(await put('mart_sales', 3, body(3, world.manager.userId))).toMatchObject({
+      status: 'rejected',
+      code: 'NOT_A_MANAGER',
+    });
+    await managerOnDevice();
+    const approved = await put('mart_sales', 4, body(4, world.manager.userId));
+    expect(approved).toMatchObject({ status: 'applied' });
+    const [stored] = await rows<{ approved_by: string; total_kobo: string }>(
+      'SELECT approved_by, total_kobo FROM mart_sales WHERE id = $1',
+      [approved.id],
+    );
+    expect(stored).toEqual({ approved_by: world.manager.userId, total_kobo: '100000' });
+  });
+
+  it('POS-06 a manager selling at the till approves their own discount', async () => {
+    const managerDevice = await managerOnDevice();
+    const till = await put(
+      'till_sessions',
+      0,
+      { cashier_id: world.manager.userId, opening_float_kobo: '0' },
+      world.manager,
+      managerDevice,
+    );
+    expect(till).toMatchObject({ status: 'applied' });
+    const result = await put(
+      'mart_sales',
+      1,
+      {
+        ...sale(
+          till.id,
+          1,
+          [line(water, '1000', '107500', { line_discount_kobo: '57500' })],
+          [cash('50000')],
+          '50000',
+        ),
+      },
+      world.manager,
+      managerDevice,
+    );
+    expect(result).toMatchObject({ status: 'applied' });
+    const [stored] = await rows<{ approved_by: string }>(
+      'SELECT approved_by FROM mart_sales WHERE id = $1',
+      [result.id],
+    );
+    expect(stored).toEqual({ approved_by: world.manager.userId });
+  });
+
+  it('POS-06 a discount larger than what it comes off is refused', async () => {
+    await managerOnDevice();
+    const tillId = await openTill(0);
+    const result = await put(
+      'mart_sales',
+      1,
+      sale(
+        tillId,
+        1,
+        [line(water, '1000', '107500', { line_discount_kobo: '107501' })],
+        [cash('0')],
+        '0',
+        { approved_by: world.manager.userId },
+      ),
+    );
+    expect(result).toMatchObject({ status: 'rejected', code: 'INVALID_RECORD' });
+  });
+});
+
+describe('mart_sale_voids', () => {
+  it("POS-09 a void needs a manager's PIN, puts the stock back and is audited", async () => {
+    const { tillId, saleId, waters, loaf } = await soldTill();
+    const voidOf = (approvedBy: string | null) => ({
+      till_session_id: tillId,
+      sale_id: saleId,
+      reason: 'mistake',
+      note: null,
+      approved_by: approvedBy,
+    });
+    expect(await put('mart_sale_voids', 3, voidOf(null))).toMatchObject({
+      status: 'rejected',
+      code: 'MANAGER_PIN_REQUIRED',
+    });
+    await managerOnDevice();
+    expect(await put('mart_sale_voids', 4, voidOf(world.manager.userId))).toMatchObject({
+      status: 'applied',
+    });
+    expect(await stock([waters.id, loaf.id])).toEqual([
+      { quantity_milli: '-2000', entry_type: 'sale' },
+      { quantity_milli: '-1000', entry_type: 'sale' },
+      { quantity_milli: '1000', entry_type: 'sale_void' },
+      { quantity_milli: '2000', entry_type: 'sale_void' },
+    ]);
+    const [sold] = await rows<{ total_kobo: string }>(
+      'SELECT total_kobo FROM mart_sales WHERE id = $1',
+      [saleId],
+    );
+    expect(sold).toEqual({ total_kobo: '335000' });
+    const [audit] = await rows<{ reason: string }>(
+      `SELECT reason FROM audit_log WHERE tenant_id = $1 AND action = 'mart_sale.void'`,
+    );
+    expect(audit).toEqual({ reason: 'mistake' });
+    expect(await put('mart_sale_voids', 5, voidOf(world.manager.userId))).toMatchObject({
+      status: 'rejected',
+      code: 'ALREADY_VOIDED',
+    });
+  });
+
+  it('POS-09 a void of another till or a sale partly returned is refused', async () => {
+    await managerOnDevice();
+    const { tillId, saleId, waters } = await soldTill();
+    const returned = await put('mart_returns', 3, {
+      till_session_id: tillId,
+      sale_id: saleId,
+      reason: 'faulty',
+      note: null,
+      refund_method: 'cash',
+      refund_kobo: '107500',
+      approved_by: world.manager.userId,
+      lines: JSON.stringify([
+        {
+          id: randomUUID(),
+          sale_line_id: waters.id,
+          quantity_milli: '1000',
+          condition: 'saleable',
+        },
+      ]),
+    });
+    expect(returned).toMatchObject({ status: 'applied' });
+    expect(
+      await put('mart_sale_voids', 4, {
+        till_session_id: tillId,
+        sale_id: saleId,
+        reason: 'mistake',
+        note: null,
+        approved_by: world.manager.userId,
+      }),
+    ).toMatchObject({ status: 'rejected', code: 'ALREADY_RETURNED' });
+
+    const [other] = await rows<{ id: string }>(
+      `UPDATE till_sessions SET status = 'closed' WHERE id = $2 AND tenant_id = $1
+       RETURNING id`,
+      [world.tenantId, tillId],
+    );
+    expect(other).toBeDefined();
+    const next = await openTill(5);
+    expect(
+      await put('mart_sale_voids', 6, {
+        till_session_id: next,
+        sale_id: saleId,
+        reason: 'mistake',
+        note: null,
+        approved_by: world.manager.userId,
+      }),
+    ).toMatchObject({ status: 'rejected', code: 'OTHER_TILL' });
+  });
+});
+
+describe('mart_returns', () => {
+  const returnOf = (
+    tillId: string,
+    saleId: string,
+    lines: object[],
+    refund: string,
+    more: object = {},
+  ) => ({
+    till_session_id: tillId,
+    sale_id: saleId,
+    reason: 'faulty',
+    note: null,
+    refund_method: 'cash',
+    refund_kobo: refund,
+    approved_by: null,
+    lines: JSON.stringify(lines),
+    ...more,
+  });
+  const back = (saleLineId: string, quantity: string, condition = 'saleable') => ({
+    id: randomUUID(),
+    sale_line_id: saleLineId,
+    quantity_milli: quantity,
+    condition,
+  });
+
+  it('POS-09 part of a receipt comes back: refunded exactly, saleable to stock, damaged not', async () => {
+    await managerOnDevice();
+    const { tillId, saleId, waters, loaf } = await soldTill();
+    const water1 = back(waters.id, '1000');
+    const loaf1 = back(loaf.id, '1000', 'damaged');
+    const result = await put(
+      'mart_returns',
+      3,
+      returnOf(tillId, saleId, [water1, loaf1], '227500', { approved_by: world.manager.userId }),
+    );
+    expect(result).toMatchObject({ status: 'applied' });
+    const [stored] = await rows<{ refund_kobo: string; vat_kobo: string; approved_by: string }>(
+      'SELECT refund_kobo, vat_kobo, approved_by FROM mart_returns WHERE id = $1',
+      [result.id],
+    );
+    // BR-MRT-06: ₦1,075 of water at 7.5% holds ₦75 of VAT; bread is zero-rated.
+    expect(stored).toEqual({
+      refund_kobo: '227500',
+      vat_kobo: '7500',
+      approved_by: world.manager.userId,
+    });
+    expect(await stock([water1.id, loaf1.id])).toEqual([
+      { quantity_milli: '1000', entry_type: 'return' },
+    ]);
+    // The rest of the water can still come back, but not more than was sold.
+    expect(
+      await put(
+        'mart_returns',
+        4,
+        returnOf(tillId, saleId, [back(waters.id, '2000')], '215000', {
+          approved_by: world.manager.userId,
+        }),
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'TOO_MANY' });
+    expect(
+      await put(
+        'mart_returns',
+        5,
+        returnOf(tillId, saleId, [back(waters.id, '1000')], '107500', {
+          approved_by: world.manager.userId,
+        }),
+      ),
+    ).toMatchObject({ status: 'applied' });
+  });
+
+  it('POS-09 a refund that does not add up, or in a way the sale was not paid, is refused', async () => {
+    await managerOnDevice();
+    const { tillId, saleId, waters } = await soldTill();
+    const signed = { approved_by: world.manager.userId };
+    expect(
+      await put(
+        'mart_returns',
+        3,
+        returnOf(tillId, saleId, [back(waters.id, '1000')], '107499', signed),
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'TOTAL_MISMATCH' });
+    expect(
+      await put(
+        'mart_returns',
+        4,
+        returnOf(tillId, saleId, [back(waters.id, '1000')], '107500', {
+          ...signed,
+          refund_method: 'transfer',
+        }),
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'INVALID_RECORD' });
+    expect(
+      await put(
+        'mart_returns',
+        5,
+        returnOf(tillId, saleId, [back(randomUUID(), '1000')], '107500', signed),
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'NOT_FOUND' });
+  });
+
+  it("POS-09 a refund above the cashier's return limit needs a manager's PIN", async () => {
+    const { tillId, saleId, waters } = await soldTill();
+    expect(
+      await put('mart_returns', 3, returnOf(tillId, saleId, [back(waters.id, '1000')], '107500')),
+    ).toMatchObject({ status: 'rejected', code: 'MANAGER_PIN_REQUIRED' });
+    await rows('UPDATE tenants SET cashier_return_limit_kobo = 200000 WHERE id = $1');
+    expect(
+      await put('mart_returns', 4, returnOf(tillId, saleId, [back(waters.id, '1000')], '107500')),
+    ).toMatchObject({ status: 'applied' });
+  });
+
+  it('POS-09 a voided sale cannot come back as a return', async () => {
+    await managerOnDevice();
+    const { tillId, saleId, waters } = await soldTill();
+    expect(
+      await put('mart_sale_voids', 3, {
+        till_session_id: tillId,
+        sale_id: saleId,
+        reason: 'customer_left',
+        note: null,
+        approved_by: world.manager.userId,
+      }),
+    ).toMatchObject({ status: 'applied' });
+    expect(
+      await put(
+        'mart_returns',
+        4,
+        returnOf(tillId, saleId, [back(waters.id, '1000')], '107500', {
+          approved_by: world.manager.userId,
+        }),
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'ALREADY_VOIDED' });
+  });
+});
