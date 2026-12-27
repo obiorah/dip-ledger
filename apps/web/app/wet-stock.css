@@ -29,10 +29,10 @@
 
 /*
  * WET-12: the trend. Gain and loss are a diverging pair checked with the dataviz validator against the white
- * card (CVD ΔE 22.7, contrast at least 3:1); the limit is a dashed line in the secondary text colour.
+ * card (the brand's raised ink against its over red: CVD ΔE 16.7, contrast at least 3:1); the limit is a dashed line in the secondary text colour.
  */
 .trend {
-  --trend-gain: #1757ac;
+  --trend-gain: var(--dl-ink-raised);
   --trend-loss: var(--dl-status-over);
   padding: 14px 0;
   border-top: 1px solid var(--dl-line-soft);
@@ -181,7 +181,7 @@
   background: var(--dl-surface);
   border: 1px solid var(--dl-line);
   border-radius: var(--dl-radius-sm);
-  box-shadow: 0 4px 14px rgb(15 30 61 / 12%);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--dl-ink) 12%, transparent);
 }
 
 .trend-days {
