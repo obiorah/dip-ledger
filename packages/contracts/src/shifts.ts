@@ -406,6 +406,11 @@ export const shiftReport = shiftVersion.extend({
   card: cardCheckItem,
   /** SHF-03 (ADR 0007 item 4): sales the device made at another price than the one in force then. */
   priceCorrected: z.array(priceCorrectedSale),
+  /**
+   * POS-12: what its forecourt shop sales took, by method, voided sales left out; kobo. Its card sales are in
+   * `card.cardSalesKobo`. Missing from an older server.
+   */
+  shop: z.object({ cashKobo: digits, cardKobo: digits, transferKobo: digits }).optional(),
   /** SHF-17: the versions this one replaced, oldest first. */
   earlier: z.array(shiftVersion),
 });

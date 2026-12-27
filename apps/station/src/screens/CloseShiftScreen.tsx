@@ -44,6 +44,7 @@ import {
 } from '../ui';
 import { formatLagos } from './NeedsAttentionScreen';
 import { unitShort } from './SellScreen';
+import type { ShopTakings } from '../till/shop-takings';
 
 /** What the person agreed to. Card and transfer are null when the shift's sales say them. */
 export interface ShiftCount {
@@ -107,6 +108,8 @@ export function CloseShiftScreen({
   onBack,
   now = Date.now,
   martCashKobo: forecourtCashKobo = 0n,
+  martCardKobo = 0n,
+  martTransferKobo = 0n,
 }: {
   shift: ShiftState;
   nozzles: readonly NozzleState[];
@@ -121,6 +124,9 @@ export function CloseShiftScreen({
   now?: () => number;
   /** POS-12: the cash of the shift's forecourt mart sales, as this device knows it. */
   martCashKobo?: bigint;
+  /** POS-12: its shop card and transfer sales; in totals mode the slip's totals include them. */
+  martCardKobo?: bigint;
+  martTransferKobo?: bigint;
 }) {
   const last = shift.counts[shift.counts.length - 1] ?? null;
   const totalsMode = shift.mode === 'totals';
@@ -149,8 +155,17 @@ export function CloseShiftScreen({
     notesReadable && coinsKobo !== null ? countedCashKobo(noteCounts, coinsKobo) : null;
   const anyNotes = coins.trim() !== '' || Object.values(notes).some((text) => text !== '');
   const declaredCashKobo = byNotes ? (anyNotes ? counted : null) : parseNaira(cash);
+  // POS-12: the slip's totals include the shop's sales; only the rest is the fuel's.
+  const fuelPart = (text: string, shopKobo: bigint) => {
+    const slip = parseNaira(text);
+    return slip === null || slip < shopKobo ? null : slip - shopKobo;
+  };
+  const belowShop = (text: string, shopKobo: bigint) => {
+    const slip = parseNaira(text);
+    return slip !== null && slip < shopKobo;
+  };
   const entered = totalsMode
-    ? { cardKobo: parseNaira(card), transferKobo: parseNaira(transfer) }
+    ? { cardKobo: fuelPart(card, martCardKobo), transferKobo: fuelPart(transfer, martTransferKobo) }
     : null;
   const metersReady = last !== null || held.every((nozzle) => METER.test(meters[nozzle.id] ?? ''));
   const badAmount = [card, transfer, ...(byNotes ? [coins] : [cash])].some(
@@ -375,12 +390,18 @@ export function CloseShiftScreen({
                 value={card}
                 onChangeText={setCard}
               />
+              <ShopPart text={card} shopKobo={martCardKobo} below={belowShop(card, martCardKobo)} />
               <Field
                 label={t('close.transfer')}
                 keyboardType="decimal-pad"
                 maxLength={16}
                 value={transfer}
                 onChangeText={setTransfer}
+              />
+              <ShopPart
+                text={transfer}
+                shopKobo={martTransferKobo}
+                below={belowShop(transfer, martTransferKobo)}
               />
             </>
           ) : null}
@@ -457,7 +478,14 @@ export function CloseShiftScreen({
           {badAmount ? <ErrorText>{t('close.badAmount')}</ErrorText> : null}
         </>
       ) : null}
-      {step === 'check' && review ? <Figures {...review} shift={shift} held={held} /> : null}
+      {step === 'check' && review ? (
+        <Figures
+          {...review}
+          shift={shift}
+          held={held}
+          shop={{ cashKobo: 0n, cardKobo: martCardKobo, transferKobo: martTransferKobo }}
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -468,11 +496,13 @@ function Figures({
   sold,
   shift,
   held,
+  shop,
 }: {
   count: ShiftCount;
   sold: NozzleResult[];
   shift: ShiftState;
   held: readonly NozzleState[];
+  shop?: ShopTakings;
 }) {
   const last = shift.counts.at(-1) ?? null;
   const nonCash =
@@ -539,8 +569,27 @@ function Figures({
         {martCashKobo !== 0n ? <Line label={t('cash.mart')} value={naira(martCashKobo)} /> : null}
         <Line sum label={t('cash.expected')} value={naira(count.expectedCashKobo)} />
         <Line label={t('cash.declared')} value={naira(count.declaredCashKobo)} />
+        {shop && shop.cardKobo !== 0n ? (
+          <Line label={t('cash.martCard')} value={naira(shop.cardKobo)} />
+        ) : null}
+        {shop && shop.transferKobo !== 0n ? (
+          <Line label={t('cash.martTransfer')} value={naira(shop.transferKobo)} />
+        ) : null}
       </View>
     </>
+  );
+}
+
+/** POS-12: under a slip total, the shop's part of it; a total below the shop's sales is refused. */
+function ShopPart({ text, shopKobo, below }: { text: string; shopKobo: bigint; below: boolean }) {
+  if (shopKobo === 0n) return null;
+  const amount = formatNaira(shopKobo);
+  return (
+    <Text style={styles.note} accessibilityLiveRegion={below ? 'polite' : undefined}>
+      {below && text.trim() !== ''
+        ? t('close.belowShop', { amount })
+        : t('close.shopPart', { amount })}
+    </Text>
   );
 }
 

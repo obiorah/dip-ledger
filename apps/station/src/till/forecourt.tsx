@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentProps } from 'react';
 import { CloseShiftScreen } from '../screens/CloseShiftScreen';
+import { NO_SHOP_TAKINGS, type ShopTakings } from './shop-takings';
 import type { TillState, TillStore } from './till-store';
 
 // POS-12: what the shift screens need of the forecourt till, kept here so they add only a line or two.
@@ -15,14 +16,29 @@ export function forecourtCashOf(tills: readonly TillState[], shiftId: string): b
 export function ForecourtCloseShift({
   till,
   ...props
-}: Omit<ComponentProps<typeof CloseShiftScreen>, 'martCashKobo'> & {
+}: Omit<
+  ComponentProps<typeof CloseShiftScreen>,
+  'martCashKobo' | 'martCardKobo' | 'martTransferKobo'
+> & {
   till: TillStore | undefined;
 }) {
   const shiftId = props.shift.id;
-  const [martCashKobo, setMartCashKobo] = useState(0n);
+  const [shop, setShop] = useState<ShopTakings>(NO_SHOP_TAKINGS);
   useEffect(
-    () => till?.watch((snapshot) => setMartCashKobo(forecourtCashOf(snapshot.tills, shiftId))),
+    () =>
+      till?.watch((snapshot) => {
+        const open = { ...NO_SHOP_TAKINGS, cashKobo: forecourtCashOf(snapshot.tills, shiftId) };
+        if (!till.shopTakings) return setShop(open);
+        void till.shopTakings(shiftId).then(setShop, () => setShop(open));
+      }),
     [till, shiftId],
   );
-  return <CloseShiftScreen {...props} martCashKobo={martCashKobo} />;
+  return (
+    <CloseShiftScreen
+      {...props}
+      martCashKobo={shop.cashKobo}
+      martCardKobo={shop.cardKobo}
+      martTransferKobo={shop.transferKobo}
+    />
+  );
 }

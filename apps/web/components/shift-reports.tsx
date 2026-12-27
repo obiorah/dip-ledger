@@ -16,6 +16,7 @@ import { naira, unitLabel } from '../lib/setup';
 import { formatLagos } from '../lib/time';
 import { SeePhotos } from './shift-photos';
 import { SeeSales } from './shift-sales';
+import { shopCashOf, shopNonCashLines, type ShopTakings } from './shop-takings';
 import { varianceText } from './shifts';
 import { Card, Chip, DataTable, type ChipTone, type Column } from './ui';
 
@@ -252,7 +253,7 @@ function Report({
             <strong>These figures are being corrected.</strong> <ReopenedText version={shift} />
           </p>
         ) : null}
-        <Figures version={shift} uncharged={shift.status === 'closed'} />
+        <Figures version={shift} uncharged={shift.status === 'closed'} shop={shift.shop} />
         {shift.priceCorrected.length > 0 ? <PriceCorrected sales={shift.priceCorrected} /> : null}
         <SeeSales shiftId={shift.shiftId} />
         <SeePhotos
@@ -398,8 +399,18 @@ function meterColumns(): readonly Column<ShiftReportNozzle>[] {
 const METERS = meterColumns();
 
 /** The meters and the money of one version of a closing. */
-function Figures({ version, uncharged }: { version: ShiftVersion; uncharged: boolean }) {
+function Figures({
+  version,
+  uncharged,
+  shop,
+}: {
+  version: ShiftVersion;
+  uncharged: boolean;
+  shop?: ShopTakings;
+}) {
   const last = version.declarations.at(-1);
+  // POS-12: the shop's cash is in the expected cash, so the lines add up; its card and transfer are apart.
+  const shopCash = last ? shopCashOf(last) : 0n;
   return (
     <>
       <DataTable
@@ -422,9 +433,11 @@ function Figures({ version, uncharged }: { version: ShiftVersion; uncharged: boo
               ['Sales by the meters', last.expectedSalesKobo],
               ['Card', last.cardKobo],
               ['Transfer', last.transferKobo],
+              ...(shopCash !== 0n ? [['Plus shop sales in cash', shopCash.toString()]] : []),
               ['Expected cash', last.expectedCashKobo],
               ['Declared cash', last.declaredCashKobo],
-            ] as const
+              ...shopNonCashLines(shop),
+            ] as [string, string][]
           ).map(([label, kobo]) => (
             <Line key={label} label={label} className="num">
               {naira(kobo)}
@@ -557,10 +570,22 @@ function CorrectionForm({
         </div>
       ))}
       <div className="form-pair">
-        {input('Card (₦)', typed.card, (card) => setTyped({ ...typed, card }))}
-        {input('Transfer (₦)', typed.transfer, (transfer) => setTyped({ ...typed, transfer }))}
+        {input('Card, fuel only (₦)', typed.card, (card) => setTyped({ ...typed, card }))}
+        {input('Transfer, fuel only (₦)', typed.transfer, (transfer) =>
+          setTyped({ ...typed, transfer }),
+        )}
         {input('Cash counted (₦)', typed.cash, (cash) => setTyped({ ...typed, cash }))}
       </div>
+      {/* POS-12: the shop's sales are the till's own records, so they are not typed here. */}
+      {shopNonCashLines(shift.shop).length > 0 ? (
+        <p className="muted sm">
+          Card and transfer here are the fuel sales only. The shop’s are counted apart:{' '}
+          {shopNonCashLines(shift.shop)
+            .map(([label, kobo]) => `${label.toLowerCase()} ${naira(kobo)}`)
+            .join(', ')}
+          .
+        </p>
+      ) : null}
       <div className="form-row">
         <button type="submit" className="btn">
           Save the correction

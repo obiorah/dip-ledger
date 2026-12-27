@@ -3,6 +3,7 @@
 // POS-02, POS-06, POS-11: the parts of the Mart page: the day's tills and a till's panel, the quick keys,
 // and the till limits. Built from the web redesign's parts (ui.tsx), like Shifts.
 import { useCallback, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { formatNaira } from '@dip-ledger/domain';
 import type {
   PromotionInput,
@@ -53,6 +54,9 @@ const BAND_TEXT: Record<string, string> = {
   owner: 'An owner decides',
 };
 
+/** POS-12: a forecourt till is not counted on its own; its sales are in the shift's count. */
+const FORECOURT_TILL = 'Forecourt, counted with the shift';
+
 /** POS-11: the day's tills at one station. */
 export function TillTable({
   tills,
@@ -67,6 +71,7 @@ export function TillTable({
     {
       label: 'Status',
       cell: (till) => {
+        if (till.shiftId) return <Chip tone="closed">{FORECOURT_TILL}</Chip>;
         const status = tillStatus(till);
         return <Chip tone={status.tone}>{status.label}</Chip>;
       },
@@ -75,7 +80,12 @@ export function TillTable({
     { label: 'Sold', figure: true, cell: (till) => naira(till.salesKobo) },
     {
       label: 'Difference',
-      cell: (till) => <Difference varianceKobo={till.count?.varianceKobo ?? null} />,
+      cell: (till) =>
+        till.shiftId ? (
+          <Link href={`/shifts?shift=${till.shiftId}`}>See the shift</Link>
+        ) : (
+          <Difference varianceKobo={till.count?.varianceKobo ?? null} />
+        ),
     },
     {
       label: 'Open',
@@ -234,12 +244,21 @@ export function TillPanel({
     >
       {till ? (
         <>
-          <div className="shift-box">
-            <Difference varianceKobo={last?.varianceKobo ?? null} className="diff-big" />
-            <p className="muted sm">
-              <Chip tone={tillStatus(till).tone}>{tillStatus(till).label}</Chip>
+          {till.shiftId ? (
+            <p>
+              <Chip tone="closed">{FORECOURT_TILL}</Chip>{' '}
+              <Link href={`/shifts?shift=${till.shiftId}`}>
+                Its cash is in the shift&rsquo;s count. See the shift
+              </Link>
             </p>
-          </div>
+          ) : (
+            <div className="shift-box">
+              <Difference varianceKobo={last?.varianceKobo ?? null} className="diff-big" />
+              <p className="muted sm">
+                <Chip tone={tillStatus(till).tone}>{tillStatus(till).label}</Chip>
+              </p>
+            </div>
+          )}
           {problem ? (
             <ErrorNote>
               <p>{problem}</p>

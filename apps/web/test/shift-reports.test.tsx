@@ -316,6 +316,43 @@ describe('shift reports', () => {
     expect(() => correctionInput({ ...typed, cash: 'a lot' })).toThrow('the cash in naira');
   });
 
+  it('POS-12 SHF-15 gives the shop sales in cash, by card and by transfer on their own lines', () => {
+    // ₦1,075 of shop cash expected on top of the fuel's ₦90,650; ₦2,000 of shop sales by card.
+    const [declaration] = report().declarations;
+    const shop = report({
+      declarations: [{ ...declaration!, expectedCashKobo: '9172500', declaredCashKobo: '8672500' }],
+      shop: { cashKobo: '107500', cardKobo: '200000', transferKobo: '0' },
+    });
+    const page = html({ shifts: [shop] });
+    expect(page).toMatch(/Plus shop sales in cash.*₦1,075\.00/);
+    expect(page).toMatch(/Shop sales by card.*₦2,000\.00/);
+    expect(page).not.toContain('Shop sales by transfer');
+    expect(html()).not.toContain('Shop sales');
+  });
+
+  it('POS-12 SHF-17 the correction form says its card and transfer are the fuel’s, with the shop’s beside them', () => {
+    const reopened = {
+      reason: 'Meter misread',
+      at: '2026-12-20T08:00:00Z',
+      byName: 'Adaeze Nwosu',
+    };
+    const page = html({
+      mayCorrect: true,
+      shifts: [
+        report({
+          status: 'reopened',
+          reopened,
+          shop: { cashKobo: '0', cardKobo: '200000', transferKobo: '0' },
+        }),
+      ],
+    });
+    expect(page).toContain('Card, fuel only (₦)');
+    expect(page).toContain('Transfer, fuel only (₦)');
+    expect(page).toMatch(
+      /Card and transfer here are the fuel sales only\..*shop sales by card ₦2,000\.00/,
+    );
+  });
+
   it('SHF-15 says when shifts of the day are still open', () => {
     expect(html({ openShifts: 2, shifts: [] })).toContain('2 shifts of this day are still open');
   });
