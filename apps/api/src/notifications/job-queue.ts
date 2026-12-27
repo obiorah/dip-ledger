@@ -11,8 +11,9 @@ export interface Job {
   /**
    * NOT-01: send what is pending; ask Expo what became of its messages. SHF-14: look for shifts open too
    * long, and come back for the next.
+   * NOT-03 (P1.4): look at the tanks and devices, and come back for the next reminder.
    */
-  name: 'deliver' | 'receipts' | 'check';
+  name: 'deliver' | 'receipts' | 'check' | 'tanks';
   tenantId: string;
   delayMs?: number;
   /** A job with the same id that has not finished yet makes this one unnecessary. */

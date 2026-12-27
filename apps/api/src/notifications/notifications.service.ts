@@ -172,6 +172,27 @@ export class NotificationsService {
       .map(([userId]) => userId);
   }
 
+  /** The holders of a permission, for any station, from one read of the staff. */
+  async holdersByStation(
+    tx: TenantTx,
+    permission: Permission,
+  ): Promise<(stationId: string) => string[]> {
+    const staff = [...(await this.staff(tx))];
+    return (stationId) =>
+      staff
+        .filter(([, assignments]) => effectiveGrant(assignments, permission, stationId))
+        .map(([userId]) => userId);
+  }
+
+  /** The active staff with one of these roles at the station itself. */
+  async withRoles(tx: TenantTx, stationId: string, roles: readonly string[]): Promise<string[]> {
+    return [...(await this.staff(tx))]
+      .filter(([, assignments]) =>
+        assignments.some((each) => roles.includes(each.role) && each.stationId === stationId),
+      )
+      .map(([userId]) => userId);
+  }
+
   private async staff(tx: TenantTx): Promise<Map<string, RoleAssignment[]>> {
     const rows = await tx
       .select({
@@ -191,11 +212,18 @@ export class NotificationsService {
   /** After a commit that may have raised something: has the worker send it. */
   announce(tenantId: string): void {
     this.jobs.add({ name: 'deliver', tenantId });
+    this.checkTanks(tenantId);
+  }
+
+  /** NOT-03, NOT-06: has the worker look at the tanks and devices after something was recorded. */
+  checkTanks(tenantId: string): void {
+    this.jobs.add({ name: 'tanks', tenantId });
   }
 
   /** SHF-14: has the worker look at the tenant's open shifts. */
   checkShifts(tenantId: string): void {
     this.jobs.add({ name: 'check', tenantId, id: `check-${tenantId}` });
+    this.checkTanks(tenantId);
   }
 
   async inbox(auth: TenantAuth): Promise<NotificationInbox> {
@@ -236,7 +264,8 @@ export class NotificationsService {
           stationId: notification.stationId,
           entityType: notification.entityType,
           entityId: notification.entityId,
-          tradingDay: tradingDay ?? null,
+          // P1.4: a tank alert carries the day it is about.
+          tradingDay: tradingDay ?? notification.params.tradingDay ?? null,
           meterGapMl: meterGapOf(notification.type, notification.params),
           meterNozzle:
             notification.type === 'meter_anomaly' ? (notification.params.nozzle ?? null) : null,

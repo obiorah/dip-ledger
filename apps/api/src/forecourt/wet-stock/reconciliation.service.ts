@@ -59,7 +59,7 @@ export class ReconciliationService {
   }
 }
 
-async function reconcile(tx: TenantTx, stationId: string, tradingDay: string) {
+export async function reconcile(tx: TenantTx, stationId: string, tradingDay: string) {
   const tankRows = await tx
     .select({
       id: tanks.id,

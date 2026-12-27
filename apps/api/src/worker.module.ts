@@ -15,6 +15,7 @@ import { DeliveryService } from './notifications/delivery.service.js';
 import { JOBS_QUEUE, jobsCaptured, redisUrl, type Job } from './notifications/job-queue.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PushService } from './notifications/push.service.js';
+import { TankAlertsService } from './notifications/tank-alerts.service.js';
 
 /** Takes jobs off the queue and runs them. */
 @Injectable()
@@ -56,6 +57,7 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     JobRunner,
     ReceiptMailer,
     ReceiptEmailRunner,
+    TankAlertsService,
   ],
   exports: [DeliveryService],
 })
