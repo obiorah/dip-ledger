@@ -10,6 +10,7 @@ import { STARTER_CATEGORIES } from '@dip-ledger/domain';
 import { withClient } from '@dip-ledger/db/testing';
 import { client, deviceSignIn, leaks, type ApiClient, type World } from '../support/world.js';
 import { createForecourt } from './fixtures.js';
+import { martRoutes } from './mart-routes.js';
 
 export interface TwoTenants {
   app: INestApplication;
@@ -1496,6 +1497,7 @@ export const ROUTES: Record<string, RouteEntry> = {
         clean(await env.ownerA.post('/notifications/push/off', { endpoint }), env.b, 'push off'),
       ),
   },
+  ...martRoutes({ clean, refused, unchanged }),
 };
 
 /** Runs it with the address of a browser B's owner gets push messages in, which must stay as it was. */

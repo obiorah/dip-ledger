@@ -1,0 +1,137 @@
+import { z } from 'zod';
+
+// POS-02, POS-06, POS-11: what the back office sends for the mart: a station's quick keys, the till's
+// limits, and a decision on a till's cash difference. Amounts are strings of kobo.
+
+const id = z.guid('An id is missing');
+const kobo = z.string().regex(/^\d{1,15}$/, 'Use an amount of zero or more');
+
+/** POS-02: up to 48 quick keys a station, 12 a page. */
+export const QUICK_KEY_PAGES = 4;
+export const QUICK_KEYS_PER_PAGE = 12;
+
+export const quickKey = z.object({
+  page: z.number().int().min(1).max(QUICK_KEY_PAGES),
+  position: z.number().int().min(1).max(QUICK_KEYS_PER_PAGE),
+  productId: id,
+  /** A pack of the item, or null for its base unit. */
+  unitId: id.nullable(),
+});
+export type QuickKeyInput = z.infer<typeof quickKey>;
+
+/** POS-02: a station's whole set of quick keys; it replaces the set before it. */
+export const quickKeysInput = z
+  .object({
+    stationId: id,
+    keys: z.array(quickKey).max(QUICK_KEY_PAGES * QUICK_KEYS_PER_PAGE),
+  })
+  .refine(
+    ({ keys }) => new Set(keys.map((key) => `${key.page}:${key.position}`)).size === keys.length,
+    { path: ['keys'], message: 'Two keys are in the same place' },
+  );
+export type QuickKeysInput = z.infer<typeof quickKeysInput>;
+
+export const stationQuery = z.object({ stationId: id });
+
+/** POS-01, POS-06, POS-09, POS-11, BR-MRT-04: the till's own settings. */
+export const tillSettingsInput = z
+  .object({
+    tillOpeningFloatKobo: kobo,
+    /** POS-06: the largest line discount a cashier gives alone, in basis points (100 is 1%). */
+    cashierDiscountLimitBp: z.number().int().min(0).max(10_000),
+    /** POS-09: the largest refund a cashier gives alone. */
+    cashierReturnLimitKobo: kobo,
+    tillVarianceTier1Kobo: kobo,
+    tillVarianceTier2Kobo: kobo,
+  })
+  .refine(
+    ({ tillVarianceTier1Kobo: first, tillVarianceTier2Kobo: second }) =>
+      BigInt(first) <= BigInt(second),
+    {
+      path: ['tillVarianceTier2Kobo'],
+      message: 'The owner limit can’t be below the manager limit',
+    },
+  );
+export type TillSettings = z.infer<typeof tillSettingsInput>;
+
+/** POS-11: the tills of a station's trading day. */
+export const tillDayQuery = z.object({
+  stationId: id,
+  tradingDay: z.iso.date('Use a date'),
+});
+
+/** POS-11, BR-MRT-04: accept a till's last count, or send it back to be counted again. */
+export const tillDecisionInput = z.object({
+  closingId: id,
+  decision: z.enum(['accept', 'recount']),
+  comment: z.string().trim().min(1, 'Say why').max(300),
+});
+export type TillDecisionInput = z.infer<typeof tillDecisionInput>;
+
+/** One till of the day, as the back office lists it. */
+export interface TillSummary {
+  id: string;
+  stationId: string;
+  cashierId: string;
+  cashierName: string | null;
+  status: 'open' | 'pending_approval' | 'closed';
+  openedAt: string;
+  tradingDay: string;
+  openingFloatKobo: string;
+  sales: number;
+  /** What the till sold, less voided sales. */
+  salesKobo: string;
+  /** The last count, or null before the till is counted. */
+  count: TillCount | null;
+}
+
+export interface TillCount {
+  id: string;
+  attempt: number;
+  cashSalesKobo: string;
+  cashRefundsKobo: string;
+  openingFloatKobo: string;
+  cardKobo: string;
+  transferKobo: string;
+  expectedCashKobo: string;
+  declaredCashKobo: string;
+  varianceKobo: string;
+  /** automatic, manager or owner. */
+  band: string;
+  closedAt: string;
+  countedBy: string | null;
+  decision: {
+    decision: 'accept' | 'recount';
+    comment: string;
+    by: string | null;
+    at: string;
+  } | null;
+}
+
+/** One sale of a till, for its panel. */
+export interface TillSaleRow {
+  id: string;
+  receiptNo: string;
+  soldAt: string;
+  totalKobo: string;
+  discountKobo: string;
+  vatKobo: string;
+  methods: string[];
+  voided: boolean;
+}
+
+export interface TillDetail extends TillSummary {
+  stationName: string;
+  counts: TillCount[];
+  saleRows: TillSaleRow[];
+  returnsKobo: string;
+}
+
+/** POS-02: a station's quick keys, and the mart items that may go on one. */
+export interface QuickKeySet {
+  stationId: string;
+  keys: (QuickKeyInput & { name: string; unitName: string })[];
+  items: { id: string; name: string; unit: string; packs: { id: string; name: string }[] }[];
+  /** Whether this person may change them (station managers may only look). */
+  mayEdit: boolean;
+}

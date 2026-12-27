@@ -11,3 +11,4 @@ export * from './overview.js';
 export * from './mart.js';
 export * from './shift-sales.js';
 export * from './wet-stock.js';
+export * from './mart-office.js';
