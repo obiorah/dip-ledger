@@ -6,6 +6,7 @@ import {
   type PriceRecord,
   type VarianceBand,
   type VarianceThresholds,
+  type ReceiptData,
   type VatRate,
 } from '@dip-ledger/domain';
 import {
@@ -18,12 +19,15 @@ import {
 import { newId } from '../sync/ids';
 import { inOrder } from '../sync/in-order';
 import { cartFromJson, cartToJson, type Cart } from './cart';
+import type { PrinterChoice } from './printer';
+import { NO_HEADER, readHeader, savedReceipt, type ReceiptHeader } from './receipt-data';
 
 // POS-01 to POS-05, POS-08, POS-10, POS-14: the till's view of the device's database. It reads the synced
 // mart tables itself, so the fuel screens' snapshot (powersync.ts) stays as it is, and keeps two tables
 // that never leave the device: the parked sales and this device's receipt numbering.
 
 const DEVICE_ROW = 'device';
+const PRINTER_ROW = 'printer';
 
 /** What the sync token tells the till (contracts' syncToken.mart). */
 export interface TillDeviceInfo {
@@ -189,6 +193,10 @@ export interface TillSnapshot {
   catalogue: TillCatalogue;
   /** Every mart price that can apply here, future ones included. */
   prices: PriceRecord[];
+  /** POS-07: the business and station a receipt names. */
+  header: ReceiptHeader;
+  /** POS-07: the printer this phone uses; null when none was chosen. */
+  printer: PrinterChoice | null;
 }
 
 export const EMPTY_TILL: TillSnapshot = {
@@ -208,6 +216,8 @@ export const EMPTY_TILL: TillSnapshot = {
   quickKeys: [],
   catalogue: buildCatalogue([], [], []),
   prices: [],
+  header: NO_HEADER,
+  printer: null,
 };
 
 /** The tables whose change reads the till again. */
@@ -233,6 +243,8 @@ export const TILL_TABLES = [
   'till_decisions',
   'parked_sales',
   'till_device',
+  'tenants',
+  'till_printer',
 ];
 
 const big = (value: unknown, fallback = 0n): bigint => {
@@ -351,8 +363,21 @@ export function tillReader(db: TillDb) {
         WHERE p.kind = 'mart' AND (r.station_id IS NULL OR r.station_id = ?)`,
       [stationId],
     );
+    const [printer] = await db.getAll<Record<string, string | number | null>>(
+      'SELECT address, name, paper, logo FROM till_printer WHERE id = ?',
+      [PRINTER_ROW],
+    );
     return {
       stationId,
+      header: await readHeader(db, stationId),
+      printer: printer?.address
+        ? {
+            address: String(printer.address),
+            name: String(printer.name ?? printer.address),
+            paper: Number(printer.paper) === 80 ? 80 : 58,
+            logo: printer.logo === null ? null : String(printer.logo),
+          }
+        : null,
       settings: settings
         ? {
             openingFloatKobo: big(settings.till_opening_float_kobo),
@@ -616,6 +641,18 @@ export async function unparkSale(db: TillDb, id: string) {
   await db.writeTransaction((tx) => tx.execute('DELETE FROM parked_sales WHERE id = ?', [id]));
 }
 
+/** POS-07: keeps the printer this phone uses, or forgets it. */
+export async function choosePrinter(db: TillDb, choice: PrinterChoice | null) {
+  await db.writeTransaction(async (tx) => {
+    await tx.execute('DELETE FROM till_printer WHERE id = ?', [PRINTER_ROW]);
+    if (!choice) return;
+    await tx.execute(
+      'INSERT INTO till_printer (id, address, name, paper, logo) VALUES (?, ?, ?, ?, ?)',
+      [PRINTER_ROW, choice.address, choice.name, choice.paper, choice.logo],
+    );
+  });
+}
+
 /** The till's reads and its device-only writes, as the till screens see them. */
 export interface TillStore {
   /** Calls `onChange` now and whenever the till's tables change; returns the unsubscribe. */
@@ -632,6 +669,10 @@ export interface TillStore {
   unpark(id: string): Promise<void>;
   /** POS-09: a receipt on this device by its number; null when there is none. */
   receipt(receiptNo: string): Promise<ReceiptForReturn | null>;
+  /** POS-07: a sale of this phone as its receipt, for a reprint; null when it is not here. */
+  savedReceipt(saleId: string, snapshot: TillSnapshot): Promise<ReceiptData | null>;
+  /** POS-07. */
+  choosePrinter(choice: PrinterChoice | null): Promise<void>;
 }
 
 /** The real one, on the device's PowerSync database. */
@@ -658,6 +699,9 @@ export function sqliteTillStore(db: TillDb): TillStore {
     park: (sale) => parkSale(db, newId(), sale),
     unpark: (id) => unparkSale(db, id),
     receipt: (receiptNo) => findReceipt(db, receiptNo),
+    savedReceipt: (saleId, snapshot) =>
+      savedReceipt(db, saleId, snapshot.catalogue, snapshot.vatRates, snapshot.header),
+    choosePrinter: (choice) => choosePrinter(db, choice),
   };
 }
 
@@ -666,6 +710,7 @@ export function memoryTillStore(
   initial: Partial<TillSnapshot> = {},
   lastSeq = 0,
   receipts: ReceiptForReturn[] = [],
+  saved: Record<string, ReceiptData> = {},
 ) {
   let snapshot: TillSnapshot = { ...EMPTY_TILL, ...initial };
   let seq = lastSeq;
@@ -713,6 +758,12 @@ export function memoryTillStore(
     async receipt(receiptNo: string) {
       const wanted = receiptNo.trim().toUpperCase();
       return receipts.find((each) => each.receiptNo.toUpperCase() === wanted) ?? null;
+    },
+    async savedReceipt(saleId: string) {
+      return saved[saleId] ?? null;
+    },
+    async choosePrinter(choice: PrinterChoice | null) {
+      store.set({ printer: choice });
     },
   };
   return store;

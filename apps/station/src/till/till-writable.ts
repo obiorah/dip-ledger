@@ -29,6 +29,8 @@ export const TILL_WRITABLE: Readonly<Record<string, readonly string[]>> = {
     'device_id',
   ],
   barcode_links: ['product_id', 'code'],
+  // POS-07.
+  receipt_emails: ['sale_id', 'email'],
   // POS-09.
   mart_sale_voids: [
     'till_session_id',

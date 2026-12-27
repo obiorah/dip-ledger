@@ -168,4 +168,36 @@ export const tillEn = {
   'till.decide.own': 'This is your own till. Someone else must decide.',
   'till.decide.accepted': 'Difference accepted. {name}’s till is closed.',
   'till.decide.sentBackDone': '{name} will count the till again.',
+
+  'till.print.button': 'Printer',
+  'till.print.title': 'Receipt printer',
+  'till.print.newApp':
+    'This needs the new app. Sales still save; email the receipt from Sales and returns.',
+  'till.print.none': 'No printer chosen. Sales still save without a printed receipt.',
+  'till.print.chosen': '{name} · {paper} mm paper',
+  'till.print.find': 'Find paired printers',
+  'till.print.noneFound':
+    'No paired printer. Pair it in Bluetooth settings (its PIN is often 0000 or 1234), then come back.',
+  'till.print.noPermission': 'Allow Bluetooth for Dip Ledger to use a printer.',
+  'till.print.pair': 'Open Bluetooth settings',
+  'till.print.paper': 'Paper width',
+  'till.print.mm': '{paper} mm',
+  'till.print.use': 'Use this printer',
+  'till.print.saved': 'Receipts print on {name}.',
+  'till.print.noLogo':
+    'The logo could not be fetched; receipts print without it. Choose the printer again when online.',
+  'till.print.test': 'Print a test receipt',
+  'till.print.testSent': 'Test receipt sent to the printer.',
+  'till.print.forget': 'Stop printing',
+  'till.print.failed':
+    'The receipt did not print. The sale is saved: reprint it from Sales and returns.',
+  'till.print.reprint': 'Reprint',
+  'till.print.reprinted': 'Receipt {receipt} sent to the printer.',
+  'till.print.notHere': 'This receipt is not on this phone.',
+  'till.print.choose': 'Choose a printer first, from the Printer button on the till.',
+  'till.email.label': 'Email the receipt (optional)',
+  'till.email.bad': 'Type an email address, such as ada@example.com, or leave it empty.',
+  'till.email.button': 'Email',
+  'till.email.send': 'Send receipt',
+  'till.email.queued': 'Receipt {receipt} will be emailed once the sale uploads.',
 } as const;

@@ -8,6 +8,7 @@ import {
   parseNaira,
   parseQuantity,
   vatRateAt,
+  type ReceiptData,
   type TillPaymentMethod,
 } from '@dip-ledger/domain';
 import type { StaffSession } from '../api';
@@ -49,6 +50,10 @@ import {
   type Cart,
 } from './cart';
 import { AmountField } from './fields';
+import { fetchLogo as fetchTenantLogo } from './logo';
+import { loadPrinter, printReceipt, type ReceiptPrinter } from './printer';
+import { cartReceipt, receiptEmail } from './receipt-data';
+import { TillPrinter } from './TillPrinter';
 import { BurstDetector, scannedCode } from './scanner';
 import {
   tillPhase,
@@ -88,6 +93,10 @@ export interface TillAppProps {
   Camera?: BarcodeCamera;
   /** POS-06, POS-09: a manager's staff number and PIN, checked on this phone as SHF-06's. */
   checkManager?: CheckManager;
+  /** POS-07: the Bluetooth printer, loaded only when used; null when this app build lacks it. */
+  printer?: ReceiptPrinter | null;
+  /** POS-07: the business's logo as base64, fetched once when a printer is chosen. */
+  fetchLogo?: (token: string) => Promise<string | null>;
 }
 
 /** POS-02: quick keys to a page: three across, four down. */
@@ -234,7 +243,8 @@ type View_ =
   | { kind: 'approve' }
   | { kind: 'sales' }
   | { kind: 'return' }
-  | { kind: 'close' };
+  | { kind: 'close' }
+  | { kind: 'printer' };
 
 function Sell({
   store,
@@ -248,6 +258,8 @@ function Sell({
   onBack,
   Camera,
   checkManager = noManager,
+  printer = loadPrinter(),
+  fetchLogo = fetchTenantLogo,
   decideButton,
 }: TillAppProps & {
   store: TillStore;
@@ -337,6 +349,30 @@ function Sell({
         />
       </Screen>
     );
+  /** POS-07: prints in the background; a failed print never blocks or undoes a sale. */
+  const print = (data: ReceiptData) => {
+    const choice = snapshot.printer;
+    if (!printer || !choice) return false;
+    printReceipt(printer, choice, data).catch(() => showMessage(t('till.print.failed')));
+    return true;
+  };
+  /** POS-13: the receipt goes by email once the sale is on the server (the worker sends it). */
+  const email = (saleId: string, address: string) =>
+    save('receipt_emails', { sale_id: saleId, email: address });
+
+  if (view.kind === 'printer')
+    return (
+      <TillPrinter
+        printer={printer}
+        choice={snapshot.printer}
+        header={snapshot.header}
+        cashierName={session.name}
+        now={at}
+        fetchLogo={() => fetchLogo(session.token)}
+        onChoose={(choice) => store.choosePrinter(choice)}
+        onBack={() => setView({ kind: 'sell' })}
+      />
+    );
   if (view.kind === 'sales')
     return (
       <TillSales
@@ -359,6 +395,17 @@ function Sell({
         }}
         onReturn={() => setView({ kind: 'return' })}
         onBack={() => setView({ kind: 'sell' })}
+        onReprint={async (sale) => {
+          if (!printer || !snapshot.printer) return showMessage(t('till.print.choose'));
+          const data = await store.savedReceipt(sale.id, snapshot);
+          if (!data) return showMessage(t('till.print.notHere'));
+          print(data);
+          showMessage(t('till.print.reprinted', { receipt: sale.receiptNo }));
+        }}
+        onEmail={async (sale, address) => {
+          await email(sale.id, address);
+          showMessage(t('till.email.queued', { receipt: sale.receiptNo }));
+        }}
       />
     );
   if (view.kind === 'return')
@@ -471,7 +518,7 @@ function Sell({
         vatRateBp={vatRateBp}
         onChange={setCart}
         onBack={() => setView({ kind: 'sell' })}
-        onFinish={async () => {
+        onFinish={async (address) => {
           // POS-08: the number is taken first, so two sales never share one.
           const code = snapshot.stationCode;
           const number = code ? await store.takeReceiptNumber(code) : null;
@@ -479,7 +526,8 @@ function Sell({
           const sold = cartTotals(cart, vatRateBp);
           const columns = saleColumns(cart);
           const change = cartChangeKobo(cart);
-          await save('mart_sales', (when) => ({
+          let soldAt = at();
+          const saleId = await save('mart_sales', (when) => ({
             till_session_id: till.id,
             receipt_no: number.receiptNo,
             receipt_seq: number.seq,
@@ -493,14 +541,33 @@ function Sell({
             gross_kobo: sold.grossKobo.toString(),
             discount_kobo: sold.discountKobo.toString(),
             vat_kobo: sold.vatKobo.toString(),
-            sold_at: when.toISOString(),
+            sold_at: (soldAt = when).toISOString(),
             created_by: session.userId,
             device_id: device.deviceId,
           }));
-          showMessage(
+          print(
+            cartReceipt(cart, sold, {
+              receiptNo: number.receiptNo,
+              soldAt,
+              cashierName: session.name,
+              header: snapshot.header,
+            }),
+          );
+          // The sale is saved: an email that fails to save is only a lost email, said so.
+          let emailed = false;
+          if (address)
+            emailed = await email(saleId, address).then(
+              () => true,
+              () => false,
+            );
+          const done =
             change > 0n
               ? t('till.sold', { receipt: number.receiptNo, change: naira(change) })
-              : t('till.soldNoChange', { receipt: number.receiptNo }),
+              : t('till.soldNoChange', { receipt: number.receiptNo });
+          showMessage(
+            !address
+              ? done
+              : `${done} ${emailed ? t('till.email.queued', { receipt: number.receiptNo }) : t('common.notSaved')}`,
           );
           setCart(EMPTY_CART);
           setView({ kind: 'sell' });
@@ -633,6 +700,13 @@ function Sell({
         variant="text"
         onPress={() => setView({ kind: 'sales' })}
       />
+      {cart.lines.length === 0 ? (
+        <Button
+          title={t('till.print.button')}
+          variant="text"
+          onPress={() => setView({ kind: 'printer' })}
+        />
+      ) : null}
       {cart.lines.length === 0 ? (
         <Button
           title={t('till.close.button')}
@@ -904,9 +978,11 @@ function Pay({
   vatRateBp: number;
   onChange: (cart: Cart) => void;
   onBack: () => void;
-  onFinish: () => Promise<void>;
+  /** POS-13: with the address typed for this receipt, or null. */
+  onFinish: (email: string | null) => Promise<void>;
 }) {
   const due = dueKobo(cart, vatRateBp);
+  const [email, setEmail] = useState('');
   const [method, setMethod] = useState<TillPaymentMethod>('cash');
   const [amount, setAmount] = useState(naira(due > 0n ? due : 0n));
   const [reference, setReference] = useState('');
@@ -942,9 +1018,11 @@ function Pay({
             title={t('till.pay.finish')}
             busy={busy}
             onPress={async () => {
+              const address = receiptEmail(email);
+              if (address === false) return setError(t('till.email.bad'));
               setBusy(true);
               try {
-                await onFinish();
+                await onFinish(address);
               } catch {
                 setError(t('common.notSaved'));
               } finally {
@@ -1007,7 +1085,20 @@ function Pay({
             <Field label={t('till.pay.reference')} value={reference} onChangeText={setReference} />
           ) : null}
         </>
-      ) : null}
+      ) : (
+        <Field
+          label={t('till.email.label')}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+          maxLength={254}
+          value={email}
+          onChangeText={(next) => {
+            setEmail(next);
+            setError(null);
+          }}
+        />
+      )}
       <ErrorText>{error}</ErrorText>
     </Screen>
   );

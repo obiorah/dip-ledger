@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
-import { DEFAULT_VAT_RATE_BP, type PriceRecord } from '@dip-ledger/domain';
+import { DEFAULT_VAT_RATE_BP, type PriceRecord, type ReceiptData } from '@dip-ledger/domain';
 import type { StaffSession } from './api';
 import type { SaveValues } from './sync/local-sync';
 import { expectTouchTargets } from './testing/touch';
@@ -34,6 +34,7 @@ import {
 } from './till/till-store';
 import { returnTotals, type CheckManager } from './till/TillReturns';
 import { pageCount, pageOf, TillApp, type BarcodeCamera } from './till/TillApp';
+import type { PrinterChoice, ReceiptPrinter } from './till/printer';
 import { MessageHost } from './ui';
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -136,14 +137,20 @@ function setUp({
   lastSeq = 0,
   Camera,
   receipts = [],
+  printer = null,
+  savedReceipts = {},
+  fetchLogo = async () => null,
 }: {
   till?: Partial<TillSnapshot>;
   session?: StaffSession;
   lastSeq?: number;
   Camera?: BarcodeCamera;
   receipts?: ReceiptForReturn[];
+  printer?: ReceiptPrinter | null;
+  savedReceipts?: Record<string, ReceiptData>;
+  fetchLogo?: (token: string) => Promise<string | null>;
 } = {}) {
-  const store = memoryTillStore(till, lastSeq, receipts);
+  const store = memoryTillStore(till, lastSeq, receipts, savedReceipts);
   const saved: { table: string; values: Record<string, unknown> }[] = [];
   const save = async (table: string, values: SaveValues) => {
     const row = typeof values === 'function' ? values(new Date(NOW)) : values;
@@ -155,7 +162,7 @@ function setUp({
     if (staffNumber === '0002' && pin === '2468') return MANAGER;
     throw new Error('Wrong staff number or PIN.');
   };
-  return { store, saved, save, session, Camera, checkManager };
+  return { store, saved, save, session, Camera, checkManager, printer, fetchLogo };
 }
 
 async function show(props: ReturnType<typeof setUp>, onBack = () => {}) {
@@ -171,6 +178,8 @@ async function show(props: ReturnType<typeof setUp>, onBack = () => {}) {
         onBack={onBack}
         Camera={props.Camera}
         checkManager={props.checkManager}
+        printer={props.printer}
+        fetchLogo={props.fetchLogo}
       />
       <MessageHost />
     </>,
@@ -943,5 +952,207 @@ describe('closing the till', () => {
     await show(other);
     expect(screen.getByText('Open the till')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Tills waiting/ })).toBeNull();
+  });
+});
+
+/** POS-07: a printer that keeps what it was sent, or fails like a printer that is off. */
+function fakePrinter(fail = false) {
+  const sent: { address: string; text: string }[] = [];
+  const printer: ReceiptPrinter = {
+    paired: async () => [
+      { name: 'XP-58', address: '00:11:22:33:44:55' },
+      { name: 'XP-80', address: '66:77:88:99:AA:BB' },
+    ],
+    print: async (address, bytes) => {
+      if (fail) throw new Error('not connected');
+      sent.push({ address, text: Buffer.from(bytes).toString('latin1') });
+    },
+    rasterLogo: async (image, paper) => Uint8Array.from([paper, image.length]),
+    openSettings: async () => {},
+  };
+  return { printer, sent };
+}
+const XP58: PrinterChoice = { address: '00:11:22:33:44:55', name: 'XP-58', paper: 58, logo: null };
+
+async function sellOneWater(email?: string) {
+  await scan('6151100000011');
+  await press(/Charge ₦350\.00/);
+  await act(() => fireEvent.changeText(screen.getByLabelText('Cash handed over (₦)'), '500'));
+  await press('Add payment');
+  if (email !== undefined)
+    await act(() =>
+      fireEvent.changeText(screen.getByLabelText('Email the receipt (optional)'), email),
+    );
+  await press('Finish sale');
+}
+
+describe('receipts', () => {
+  it('POS-07 POS-08 a finished sale prints its receipt, in NGN, on the chosen printer', async () => {
+    const { printer, sent } = fakePrinter();
+    const props = setUp({ till: snapshot({ tills: [openTill], printer: XP58 }), printer });
+    await show(props);
+    await sellOneWater();
+    expect(props.saved.map((each) => each.table)).toEqual(['mart_sales']);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.address).toBe(XP58.address);
+    expect(sent[0]!.text).toContain('IKJ-3-1');
+    expect(sent[0]!.text).toContain('Eva water 75cl');
+    expect(sent[0]!.text).toContain('Ada Cashier');
+    expect(sent[0]!.text).toMatch(/TOTAL +NGN 350\.00/);
+    expect(sent[0]!.text).toMatch(/Change +NGN 150\.00/);
+    expect(sent[0]!.text).not.toContain('REPRINT');
+  });
+
+  it('POS-07 a failed print never blocks the sale; it says to reprint', async () => {
+    const { printer } = fakePrinter(true);
+    const props = setUp({ till: snapshot({ tills: [openTill], printer: XP58 }), printer });
+    await show(props);
+    await sellOneWater();
+    expect(props.saved.map((each) => each.table)).toEqual(['mart_sales']);
+    expect(
+      await screen.findByText(
+        'The receipt did not print. The sale is saved: reprint it from Sales and returns.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('Scan an item, search, or tap a quick key.')).toBeTruthy();
+  });
+
+  it('POS-07 with no printer chosen, or a build without the library, the sale still saves', async () => {
+    const props = setUp();
+    await show(props);
+    await sellOneWater();
+    expect(props.saved.map((each) => each.table)).toEqual(['mart_sales']);
+    expect(screen.getByText('Sale IKJ-3-1 saved. Change ₦150.00.')).toBeTruthy();
+    await press('Printer');
+    expect(
+      screen.getByText(
+        'This needs the new app. Sales still save; email the receipt from Sales and returns.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('POS-07 the cashier picks a paired printer and its paper width; the logo is made ready once', async () => {
+    const { printer, sent } = fakePrinter();
+    const logos: string[] = [];
+    const props = setUp({
+      printer,
+      fetchLogo: async (token) => {
+        logos.push(token);
+        return 'aGVsbG8=';
+      },
+    });
+    await show(props);
+    await press('Printer');
+    expect(
+      screen.getByText('No printer chosen. Sales still save without a printed receipt.'),
+    ).toBeTruthy();
+    await press('Find paired printers');
+    await act(() => fireEvent.press(screen.getByRole('radio', { name: /XP-80/ })));
+    await act(() => fireEvent.press(screen.getByRole('radio', { name: '80 mm' })));
+    await press('Use this printer');
+    expect(logos).toEqual(['token']);
+    expect(props.store.snapshot.printer).toEqual({
+      address: '66:77:88:99:AA:BB',
+      name: 'XP-80',
+      paper: 80,
+      logo: 'UAg=',
+    });
+    expect(screen.getByText('XP-80 · 80 mm paper')).toBeTruthy();
+    await press('Print a test receipt');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain('TEST');
+    await press('Stop printing');
+    expect(props.store.snapshot.printer).toBeNull();
+  });
+
+  it('POS-13 an address typed at payment is queued with the sale, for that receipt only', async () => {
+    const props = setUp();
+    await show(props);
+    await sellOneWater('  ada@example.com ');
+    expect(props.saved.map((each) => each.table)).toEqual(['mart_sales', 'receipt_emails']);
+    expect(props.saved[1]!.values).toEqual({ sale_id: uuid(101), email: 'ada@example.com' });
+    expect(
+      screen.getByText(
+        'Sale IKJ-3-1 saved. Change ₦150.00. Receipt IKJ-3-1 will be emailed once the sale uploads.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('POS-13 a mistyped address stops the sale until it is fixed or cleared', async () => {
+    const props = setUp();
+    await show(props);
+    await sellOneWater('ada@');
+    expect(props.saved).toEqual([]);
+    expect(
+      screen.getByText('Type an email address, such as ada@example.com, or leave it empty.'),
+    ).toBeTruthy();
+    await act(() =>
+      fireEvent.changeText(screen.getByLabelText('Email the receipt (optional)'), ''),
+    );
+    await press('Finish sale');
+    expect(props.saved.map((each) => each.table)).toEqual(['mart_sales']);
+  });
+
+  it('POS-07 POS-13 a sale is reprinted, marked REPRINT, or emailed from Sales and returns', async () => {
+    const { printer, sent } = fakePrinter();
+    const stored: ReceiptData = {
+      businessName: 'Ebuka Energy',
+      stationName: 'Ikeja',
+      receiptNo: 'IKJ-3-1',
+      soldAt: new Date(soldToday.soldAt),
+      cashierName: 'Ada Cashier',
+      items: [],
+      grossKobo: 1_900_00n,
+      discountKobo: 0n,
+      totalKobo: 1_900_00n,
+      vatKobo: 0n,
+      payments: [{ method: 'cash', amountKobo: 1_900_00n }],
+      reprint: true,
+    };
+    const props = setUp({
+      till: snapshot({ tills: [openTill], sales: [soldToday], printer: XP58 }),
+      printer,
+      savedReceipts: { [SALE]: stored },
+    });
+    await show(props);
+    await press('Sales and returns');
+    await press('Reprint IKJ-3-1');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain('REPRINT');
+    expect(sent[0]!.text).toContain('IKJ-3-1');
+    await press('Email IKJ-3-1');
+    await act(() =>
+      fireEvent.changeText(screen.getByLabelText('Email the receipt (optional)'), 'nope'),
+    );
+    await press('Send receipt');
+    expect(
+      screen.getByText('Type an email address, such as ada@example.com, or leave it empty.'),
+    ).toBeTruthy();
+    await act(() =>
+      fireEvent.changeText(
+        screen.getByLabelText('Email the receipt (optional)'),
+        'ada@example.com',
+      ),
+    );
+    await press('Send receipt');
+    expect(props.saved).toEqual([
+      { table: 'receipt_emails', values: { sale_id: SALE, email: 'ada@example.com' } },
+    ]);
+    expect(screen.getByText('Receipt IKJ-3-1 will be emailed once the sale uploads.')).toBeTruthy();
+  });
+
+  it('POS-07 a reprint asks for a printer first, and says when the receipt is not on this phone', async () => {
+    const { printer, sent } = fakePrinter();
+    const props = setUp({ till: snapshot({ tills: [openTill], sales: [soldToday] }), printer });
+    await show(props);
+    await press('Sales and returns');
+    await press('Reprint IKJ-3-1');
+    expect(
+      screen.getByText('Choose a printer first, from the Printer button on the till.'),
+    ).toBeTruthy();
+    await act(() => props.store.choosePrinter(XP58));
+    await press('Reprint IKJ-3-1');
+    expect(screen.getByText('This receipt is not on this phone.')).toBeTruthy();
+    expect(sent).toEqual([]);
   });
 });
