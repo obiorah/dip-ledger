@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   averageCosts,
+  dayDips,
   deliveredUnitCostMillikobo,
   deliveryCheck,
+  dipThatCounts,
   dipVolume,
   isBelowLowLevel,
   isNegativeStock,
@@ -62,6 +64,53 @@ describe('dips (BR-WET-01)', () => {
     expect(dipVolume([], 10)).toEqual({ ok: false, reason: 'no_chart' });
     expect(dipVolume(chart, 10.5)).toEqual({ ok: false, reason: 'not_a_dip' });
     expect(dipVolume(chart, -1)).toEqual({ ok: false, reason: 'not_a_dip' });
+  });
+});
+
+describe("the day's dips (WET-02)", () => {
+  const dip = (
+    id: string,
+    tankId: string,
+    purpose: string,
+    tradingDay: string,
+    dippedAt: string,
+  ) => ({
+    id,
+    tankId,
+    purpose,
+    tradingDay,
+    dippedAt,
+  });
+  const dips = [
+    dip('a', 't1', 'opening', '2026-12-27', '2026-12-27T05:10:00Z'),
+    dip('b', 't1', 'opening', '2026-12-27', '2026-12-27T05:20:00Z'),
+    dip('c', 't1', 'check', '2026-12-27', '2026-12-27T09:00:00Z'),
+    dip('d', 't1', 'closing', '2026-12-26', '2026-12-27T04:50:00Z'),
+    dip('e', 't2', 'opening', '2026-12-27', '2026-12-27T05:05:00Z'),
+  ];
+
+  it('WET-02 a dip taken again counts instead of the earlier one', () => {
+    expect(dipThatCounts(dips, 't1', '2026-12-27', 'opening')?.id).toBe('b');
+    expect(dipThatCounts([...dips].reverse(), 't1', '2026-12-27', 'opening')?.id).toBe('b');
+  });
+
+  it('WET-02 a check dip, or one of another day, is not the opening or closing dip', () => {
+    expect(dipThatCounts(dips, 't1', '2026-12-27', 'closing')).toBeNull();
+    expect(dipThatCounts(dips, 't1', '2026-12-26', 'closing')?.id).toBe('d');
+  });
+
+  it('WET-02 lists every active tank, with null where a dip is missing (never estimated)', () => {
+    expect(
+      dayDips(['t1', 't2', 't3'], dips, '2026-12-27').map(({ tankId, opening, closing }) => [
+        tankId,
+        opening?.id ?? null,
+        closing?.id ?? null,
+      ]),
+    ).toEqual([
+      ['t1', 'b', null],
+      ['t2', 'e', null],
+      ['t3', null, null],
+    ]);
   });
 });
 

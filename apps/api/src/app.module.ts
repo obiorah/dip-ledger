@@ -10,6 +10,7 @@ import { SetupModule } from './setup/setup.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { SyncModule } from './sync/sync.module.js';
+import { WetStockModule } from './forecourt/wet-stock/wet-stock.module.js';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { SyncModule } from './sync/sync.module.js';
     ReportsModule,
     InboxModule,
     MartModule,
+    WetStockModule,
   ],
   controllers: [AppController],
 })

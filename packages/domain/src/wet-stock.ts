@@ -49,6 +49,49 @@ export function dipVolume(chart: readonly CalibrationRow[], dipMm: number): DipV
   return { ok: true, volumeMilli: last.volumeMilli };
 }
 
+/** WET-02: the dips that make a tank's day. */
+export type DayDipPurpose = 'opening' | 'closing';
+
+/** The parts of a dip that say which one counts. */
+export interface DipTaken {
+  tankId: string;
+  purpose: string;
+  tradingDay: string;
+  /** ISO time. */
+  dippedAt: string;
+}
+
+/**
+ * WET-02: the dip of a tank, day and purpose that counts. Taken again, a dip is a new record and the latest
+ * counts (dips are never changed, hard rule 4). Null when none was taken: "Dip missing", never estimated.
+ */
+export function dipThatCounts<T extends DipTaken>(
+  dips: readonly T[],
+  tankId: string,
+  tradingDay: string,
+  purpose: DayDipPurpose,
+): T | null {
+  let latest: T | null = null;
+  for (const dip of dips) {
+    if (dip.tankId !== tankId || dip.tradingDay !== tradingDay || dip.purpose !== purpose) continue;
+    if (!latest || Date.parse(dip.dippedAt) >= Date.parse(latest.dippedAt)) latest = dip;
+  }
+  return latest;
+}
+
+/** WET-02: each active tank's opening and closing dip of the day, or null where it is missing. */
+export function dayDips<T extends DipTaken>(
+  tankIds: readonly string[],
+  dips: readonly T[],
+  tradingDay: string,
+): { tankId: string; opening: T | null; closing: T | null }[] {
+  return tankIds.map((tankId) => ({
+    tankId,
+    opening: dipThatCounts(dips, tankId, tradingDay, 'opening'),
+    closing: dipThatCounts(dips, tankId, tradingDay, 'closing'),
+  }));
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Low level (WET-10) and ullage (WET-05).
 // ---------------------------------------------------------------------------------------------------

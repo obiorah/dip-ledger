@@ -74,6 +74,8 @@ import { needsYou, type NeedItem } from './sync/needs-you';
 import { todaySoFar } from './sync/today';
 import { BarcodeScanner } from './till/BarcodeScanner';
 import { TillApp } from './till/TillApp';
+import { DipsScreen, openingDipsDue } from './wet-stock/DipsScreen';
+import { useWetStock } from './wet-stock/wet-stock-store';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -157,6 +159,8 @@ type Phase =
       from: 'home' | 'sell' | 'shifts' | 'close-shift' | 'shift';
     }
   | { kind: 'pump-tests'; device: RegisteredDevice; session: StaffSession }
+  /** WET-01, WET-02: the station's tanks and their dips. */
+  | { kind: 'dips'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
   | {
       kind: 'reports';
@@ -215,6 +219,7 @@ const OPEN_KINDS = [
   'notifications',
   'settings',
   'till',
+  'dips',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
 const FORMS: readonly string[] = [
@@ -225,6 +230,7 @@ const FORMS: readonly string[] = [
   'price-readings',
   'pump-tests',
   'till',
+  'dips',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
 
@@ -549,6 +555,7 @@ export function StationApp({
     return local.save(table, values, session.userId);
   };
   const data = sync ?? EMPTY_SNAPSHOT;
+  const wetStock = useWetStock(local?.wetStock);
 
   // BR-SHF-05: renders again when a price changes, to ask for the meters at that moment.
   const stationId = 'device' in phase ? phase.device.stationId : '';
@@ -867,6 +874,12 @@ export function StationApp({
             onSell={() => setPhase({ ...phase, kind: 'sell' })}
             onPumpTests={() => setPhase({ ...phase, kind: 'pump-tests' })}
             onSettings={() => setPhase({ ...phase, kind: 'settings' })}
+            onDips={
+              local?.wetStock && may(phase.session, 'tank.dip.record')
+                ? () => setPhase({ ...phase, kind: 'dips' })
+                : undefined
+            }
+            dipsDue={openingDipsDue(wetStock, tradingToday())}
             notice={readingsNotice(phase, 'home')}
             noticeCount={readingsDue(phase.session).length}
             needs={
@@ -1234,6 +1247,32 @@ export function StationApp({
           />
         );
       }
+      case 'dips':
+        return (
+          <DipsScreen
+            snapshot={wetStock}
+            tradingDayStart={data.tradingDayStart}
+            clockOffsetMs={data.clockOffsetMs}
+            now={now}
+            onSave={(dip) =>
+              save(
+                'dips',
+                (at) => ({
+                  tank_id: dip.tankId,
+                  purpose: dip.purpose,
+                  dip_mm: dip.dipMm,
+                  water_mm: dip.waterMm,
+                  // BR-WET-01: shown until the server's row, with its own figure, comes down.
+                  volume_milli: dip.volumeMilli.toString(),
+                  dipped_at: at.toISOString(),
+                  trading_day: tradingDayOf(at, data.tradingDayStart),
+                }),
+                phase.session,
+              )
+            }
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
       case 'pump-tests':
         return (
           <PumpTestsScreen

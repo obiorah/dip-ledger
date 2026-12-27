@@ -15,6 +15,7 @@ import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './s
 import type { SyncResult } from './sync-now';
 import { checkWritable } from './writable';
 import type { TillStore } from '../till/till-store';
+import type { WetStockStore } from '../wet-stock/wet-stock-store';
 
 // DEV-03: the station app's local database and its sync, as the screens see it. The real one is
 // PowerSync on SQLite (powersync.ts); tests and previews use memoryLocalSync.
@@ -136,6 +137,8 @@ export interface LocalSync {
   watch(onChange: (snapshot: SyncSnapshot) => void): () => void;
   /** POS-01 to POS-14: the mart till; missing where there is none (older tests and previews). */
   till?: TillStore;
+  /** WET-01 to WET-13: tanks, dips and deliveries; missing where there is none (older tests and previews). */
+  wetStock?: WetStockStore;
 }
 
 /** For tests and previews: keeps everything in memory. */
