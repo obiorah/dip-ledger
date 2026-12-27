@@ -1,5 +1,6 @@
 import {
   DEFAULT_TILL_THRESHOLDS,
+  DEFAULT_TRADING_DAY_START,
   MAX_PARKED_SALES,
   nextReceiptSeq,
   receiptNumber,
@@ -18,7 +19,13 @@ import {
 } from './catalogue';
 import { newId } from '../sync/ids';
 import { inOrder } from '../sync/in-order';
-import { cartFromJson, cartToJson, type Cart } from './cart';
+import {
+  cartFromJson,
+  cartToJson,
+  type Cart,
+  type FuelSaleOffer,
+  type StationPromotion,
+} from './cart';
 import type { PrinterChoice } from './printer';
 import { NO_HEADER, readHeader, savedReceipt, type ReceiptHeader } from './receipt-data';
 
@@ -197,6 +204,12 @@ export interface TillSnapshot {
   header: ReceiptHeader;
   /** POS-07: the printer this phone uses; null when none was chosen. */
   printer: PrinterChoice | null;
+  /** POS-06: the station's promotions not stopped, running or not. */
+  promotions: StationPromotion[];
+  /** POS-06: this station's fuel sales on the phone, newest first, for a free item with fuel. */
+  fuelSales: (FuelSaleOffer & { tradingDay: string })[];
+  /** The business's trading-day start, "06:00". */
+  dayStart: string;
 }
 
 export const EMPTY_TILL: TillSnapshot = {
@@ -218,6 +231,9 @@ export const EMPTY_TILL: TillSnapshot = {
   prices: [],
   header: NO_HEADER,
   printer: null,
+  promotions: [],
+  fuelSales: [],
+  dayStart: DEFAULT_TRADING_DAY_START,
 };
 
 /** The tables whose change reads the till again. */
@@ -245,6 +261,11 @@ export const TILL_TABLES = [
   'till_device',
   'tenants',
   'till_printer',
+  'promotions',
+  'fuel_sales',
+  'fuel_sale_voids',
+  'shifts',
+  'mart_sale_lines',
 ];
 
 const big = (value: unknown, fallback = 0n): bigint => {
@@ -367,6 +388,27 @@ export function tillReader(db: TillDb) {
       'SELECT address, name, paper, logo FROM till_printer WHERE id = ?',
       [PRINTER_ROW],
     );
+    const promotions = await db.getAll<Record<string, string | null>>(
+      `SELECT id, kind, name, product_id, buy_quantity_milli, free_product_id, free_quantity_milli,
+              min_fuel_kobo, starts_at, ends_at
+         FROM promotions WHERE station_id = ? ORDER BY starts_at`,
+      [stationId],
+    );
+    // POS-06: fuel sales of shifts kept sale by sale, not voided. Used: one of this phone's sales, or
+    // one the server sent down, already gave a free item for it.
+    const fuel = await db.getAll<Record<string, string | number | null>>(
+      `SELECT f.id, f.amount_kobo, f.sold_at, s.trading_day,
+              (EXISTS (SELECT 1 FROM mart_sale_lines l WHERE l.fuel_sale_id = f.id)
+               OR EXISTS (SELECT 1 FROM mart_sales m WHERE m.lines LIKE '%' || f.id || '%')) AS used
+         FROM fuel_sales f JOIN shifts s ON s.id = f.shift_id
+        WHERE f.station_id = ? AND s.mode = 'per_transaction'
+          AND NOT EXISTS (SELECT 1 FROM fuel_sale_voids v WHERE v.sale_id = f.id)
+        ORDER BY f.sold_at DESC LIMIT 200`,
+      [stationId],
+    );
+    const [tenant] = await db.getAll<{ day_start: string | null }>(
+      'SELECT trading_day_start AS day_start FROM tenants LIMIT 1',
+    );
     return {
       stationId,
       header: await readHeader(db, stationId),
@@ -448,6 +490,27 @@ export function tillReader(db: TillDb) {
         effectiveAt: new Date(String(row.effective_at)),
         endsAt: row.ends_at ? new Date(String(row.ends_at)) : null,
       })),
+      promotions: promotions.map((row) => ({
+        id: row.id!,
+        name: row.name ?? '',
+        kind: row.kind === 'fuel_free_item' ? 'fuel_free_item' : 'buy_x_get_y',
+        productId: row.product_id ?? null,
+        buyQuantityMilli: row.buy_quantity_milli ? big(row.buy_quantity_milli) : null,
+        freeProductId: row.free_product_id ?? '',
+        freeQuantityMilli: big(row.free_quantity_milli),
+        minFuelKobo: row.min_fuel_kobo ? big(row.min_fuel_kobo) : null,
+        startsAt: new Date(String(row.starts_at)),
+        endsAt: new Date(String(row.ends_at)),
+        cancelledAt: null,
+      })),
+      fuelSales: fuel.map((row) => ({
+        id: String(row.id),
+        amountKobo: big(row.amount_kobo),
+        soldAt: String(row.sold_at ?? ''),
+        tradingDay: String(row.trading_day ?? ''),
+        used: Boolean(Number(row.used)),
+      })),
+      dayStart: tenant?.day_start ?? DEFAULT_TRADING_DAY_START,
     };
   };
 }

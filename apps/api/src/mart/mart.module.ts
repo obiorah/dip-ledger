@@ -3,6 +3,7 @@ import { SyncModule } from '../sync/sync.module.js';
 import { BarcodeLinksService } from './barcode-links.service.js';
 import { MartOfficeController } from './mart-office.controller.js';
 import { MartOfficeService } from './mart-office.service.js';
+import { MartPromotionsService } from './mart-promotions.service.js';
 import { ReceiptEmailQueue } from './receipt-email-queue.js';
 import { ReceiptEmailsService } from './receipt-emails.service.js';
 import { TillCloseService } from './till-close.service.js';
@@ -16,6 +17,7 @@ import { TillSalesService } from './till-sales.service.js';
   controllers: [MartOfficeController],
   providers: [
     MartOfficeService,
+    MartPromotionsService,
     TillSalesService,
     TillReturnsService,
     TillCloseService,

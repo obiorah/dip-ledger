@@ -7,17 +7,22 @@ import type { SaveValues } from './sync/local-sync';
 import { expectTouchTargets } from './testing/touch';
 import { enterPin } from './testing/pin';
 import {
+  addFuelFreeItem,
   addItem,
   addPayment,
+  applyPromotions,
   approveDiscounts,
   cartTotals,
   discountsNeedManager,
   EMPTY_CART,
+  fuelSalesFor,
   parseDiscount,
   saleColumns,
   setLineDiscount,
   setQuantity,
   setSaleDiscount,
+  type FreeItemOf,
+  type StationPromotion,
 } from './till/cart';
 import { buildCatalogue, shelfPriceKobo, type ProductRow } from './till/catalogue';
 import { BurstDetector, scannedCode } from './till/scanner';
@@ -1154,5 +1159,180 @@ describe('receipts', () => {
     await press('Reprint IKJ-3-1');
     expect(screen.getByText('This receipt is not on this phone.')).toBeTruthy();
     expect(sent).toEqual([]);
+  });
+});
+
+describe('promotions at the till', () => {
+  const WATER_WEEK = uuid(60);
+  const FUEL_BREAD = uuid(61);
+  const running = {
+    startsAt: new Date('2026-12-01T00:00:00Z'),
+    endsAt: new Date('2027-01-01T00:00:00Z'),
+    cancelledAt: null,
+  };
+  const buy3: StationPromotion = {
+    id: WATER_WEEK,
+    name: 'Water week',
+    kind: 'buy_x_get_y',
+    productId: WATER,
+    buyQuantityMilli: 3000n,
+    freeProductId: BREAD,
+    freeQuantityMilli: 1000n,
+    minFuelKobo: null,
+    ...running,
+  };
+  const withFuel: StationPromotion = {
+    id: FUEL_BREAD,
+    name: 'Bread with fuel',
+    kind: 'fuel_free_item',
+    productId: null,
+    buyQuantityMilli: null,
+    freeProductId: BREAD,
+    freeQuantityMilli: 1000n,
+    minFuelKobo: 5_000_00n,
+    ...running,
+  };
+  const freeItemOf: FreeItemOf = (productId) => {
+    const item = catalogue.item(productId, null);
+    return item
+      ? { item, priceKobo: shelfPriceKobo(prices, item, STATION, new Date(NOW)) ?? 0n }
+      : null;
+  };
+  let n = 70;
+  const ids = () => uuid(n++);
+  const water = catalogue.byBarcode('6151100000011')!;
+
+  it('POS-06 buy-X-get-Y puts the free item in for each whole lot bought, at nothing, and keeps it in step', () => {
+    let cart = addItem(EMPTY_CART, water, 350_00n, () => uuid(50));
+    cart = setQuantity(cart, uuid(50), 2000n);
+    expect(applyPromotions(cart, [buy3], freeItemOf, ids)).toBe(cart);
+    cart = applyPromotions(setQuantity(cart, uuid(50), 3000n), [buy3], freeItemOf, ids);
+    expect(cart.lines).toHaveLength(2);
+    const free = cart.lines[1]!;
+    expect(free).toMatchObject({
+      promotionId: WATER_WEEK,
+      quantityMilli: 1000n,
+      discountKobo: 1_200_00n,
+    });
+    expect(cartTotals(cart, DEFAULT_VAT_RATE_BP).totalKobo).toBe(1_050_00n);
+    // Nothing more to change: the same sale comes back.
+    expect(applyPromotions(cart, [buy3], freeItemOf, ids)).toBe(cart);
+    // Seven bottles earn two loaves, on the same line.
+    cart = applyPromotions(setQuantity(cart, uuid(50), 7000n), [buy3], freeItemOf, ids);
+    expect(cart.lines[1]).toMatchObject({ id: free.id, quantityMilli: 2000n });
+    // A pack of twelve is twelve bottles: four more loaves.
+    cart = applyPromotions(
+      addItem(cart, catalogue.item(WATER, CRATE)!, 4_000_00n, () => uuid(51)),
+      [buy3],
+      freeItemOf,
+      ids,
+    );
+    expect(cart.lines.find((line) => line.promotionId)).toMatchObject({ quantityMilli: 6000n });
+    // The free line is not the cashier's to change, and is no discount the cashier gave.
+    expect(setQuantity(cart, free.id, 9000n)).toBe(cart);
+    expect(setLineDiscount(cart, free.id, 0n)).toBeNull();
+    expect(discountsNeedManager(cart, 0)).toBe(false);
+    expect(saleColumns(cart).lines.find((line) => line.promotion_id)).toMatchObject({
+      product_id: BREAD,
+      unit_id: null,
+      line_discount_kobo: '720000',
+      fuel_sale_id: null,
+    });
+    // A promotion stopped before the sale is paid takes its free item away.
+    expect(applyPromotions(cart, [], freeItemOf, ids).lines.some((line) => line.promotionId)).toBe(
+      false,
+    );
+  });
+
+  it('POS-06 a fuel sale above the amount earns the free item once; exactly the amount does not', () => {
+    const offers = [
+      { id: uuid(80), amountKobo: 5_000_00n, soldAt: '2026-12-28T08:30:00Z', used: false },
+      { id: uuid(81), amountKobo: 5_000_01n, soldAt: '2026-12-28T08:40:00Z', used: false },
+      { id: uuid(82), amountKobo: 9_000_00n, soldAt: '2026-12-28T08:50:00Z', used: true },
+    ];
+    expect(fuelSalesFor(EMPTY_CART, withFuel, offers).map((each) => each.id)).toEqual([uuid(81)]);
+    const cart = addFuelFreeItem(EMPTY_CART, withFuel, offers[1]!, freeItemOf, ids)!;
+    expect(saleColumns(cart).lines[0]).toMatchObject({
+      promotion_id: FUEL_BREAD,
+      fuel_sale_id: uuid(81),
+      line_discount_kobo: '120000',
+    });
+    expect(cartTotals(cart, DEFAULT_VAT_RATE_BP).totalKobo).toBe(0n);
+    expect(fuelSalesFor(cart, withFuel, offers)).toEqual([]);
+    expect(addFuelFreeItem(cart, withFuel, offers[1]!, freeItemOf, ids)).toBeNull();
+    expect(addFuelFreeItem(EMPTY_CART, withFuel, offers[0]!, freeItemOf, ids)).toBeNull();
+  });
+
+  it('POS-06 the till gives the free item by itself and saves it with its promotion', async () => {
+    const props = setUp({ till: snapshot({ tills: [openTill], promotions: [buy3] }) });
+    await show(props);
+    await scan('6151100000011');
+    await scan('6151100000011');
+    await scan('6151100000011');
+    expect(screen.getByText('Free')).toBeTruthy();
+    expect(screen.getByText('1 loaf free · Water week')).toBeTruthy();
+    await press(/Charge ₦1,050\.00/);
+    await act(() => fireEvent.changeText(screen.getByLabelText('Cash handed over (₦)'), '1050'));
+    await press('Add payment');
+    await press('Finish sale');
+    const sale = props.saved.find((each) => each.table === 'mart_sales')!.values;
+    expect(sale).toMatchObject({ total_kobo: '105000', approved_by: null });
+    expect(JSON.parse(sale.lines as string)).toEqual([
+      expect.objectContaining({ product_id: WATER, quantity_milli: '3000', promotion_id: null }),
+      expect.objectContaining({
+        product_id: BREAD,
+        quantity_milli: '1000',
+        line_discount_kobo: '120000',
+        promotion_id: WATER_WEEK,
+      }),
+    ]);
+  });
+
+  it("POS-06 a free item with fuel: the cashier picks one of today's fuel sales that earns it", async () => {
+    const props = setUp({
+      till: snapshot({
+        tills: [openTill],
+        promotions: [withFuel],
+        fuelSales: [
+          {
+            id: uuid(81),
+            amountKobo: 6_000_00n,
+            soldAt: '2026-12-28T08:40:00Z',
+            used: false,
+            tradingDay: '2026-12-28',
+          },
+          // Yesterday's, and one too small, earn nothing.
+          {
+            id: uuid(83),
+            amountKobo: 9_000_00n,
+            soldAt: '2026-12-27T08:40:00Z',
+            used: false,
+            tradingDay: '2026-12-27',
+          },
+          {
+            id: uuid(84),
+            amountKobo: 4_000_00n,
+            soldAt: '2026-12-28T08:45:00Z',
+            used: false,
+            tradingDay: '2026-12-28',
+          },
+        ],
+      }),
+    });
+    await show(props);
+    await scan('6151100000011');
+    await press('Free with fuel');
+    expect(screen.getAllByRole('button', { name: /Fuel sale/ })).toHaveLength(1);
+    await press(/Fuel sale ₦6,000\.00/);
+    expect(screen.getByText('1 loaf free · Bread with fuel')).toBeTruthy();
+    await press(/Charge ₦350\.00/);
+    await act(() => fireEvent.changeText(screen.getByLabelText('Cash handed over (₦)'), '350'));
+    await press('Add payment');
+    await press('Finish sale');
+    const sale = props.saved.find((each) => each.table === 'mart_sales')!.values;
+    expect(JSON.parse(sale.lines as string)[1]).toMatchObject({
+      promotion_id: FUEL_BREAD,
+      fuel_sale_id: uuid(81),
+    });
   });
 });

@@ -48,6 +48,7 @@ import {
   type SyncContext,
   type SyncFlag,
 } from '../sync/sync-handlers.js';
+import { checkFreeLines } from './till-promotions.js';
 import { approverOf, managesHere, openTill, vatRateBpAt } from './till-records.js';
 
 type Opening = (typeof tillOpening)['_output'];
@@ -166,11 +167,16 @@ export class TillSalesService implements OnModuleInit {
   ): Promise<SyncFlag | undefined> {
     await openTill(tx, input.till_session_id, context);
     await this.checkReceipt(tx, input, context);
-    // POS-06: promotions come with their setting-up on the web (P1.5, PR 6).
-    if (input.lines.some((line) => line.promotion_id || line.fuel_sale_id))
-      throw new SyncRejection('NOT_SUPPORTED', 'This app version cannot take promotions yet.');
-
     const items = await this.itemsOf(tx, input, context);
+    const tradingDay = await tradingDayAt(tx, context.deviceAt);
+    // POS-06: a free item is one a running promotion gives, in what this sale or a fuel sale earns.
+    await checkFreeLines(
+      tx,
+      input.lines,
+      new Map(input.lines.map((line) => [line.id, items.get(line.id)!.factorMilli])),
+      context,
+      tradingDay,
+    );
     const rateBp = await vatRateBpAt(tx, context.deviceAt);
     const lines = input.lines.map((line) => {
       const item = items.get(line.id)!;
@@ -187,6 +193,7 @@ export class TillSalesService implements OnModuleInit {
       unitPriceKobo: line.unit_price_kobo,
       lineDiscountKobo: line.line_discount_kobo,
       vatStatus: item.vatStatus,
+      free: line.promotion_id !== null,
     }));
     const totals = totalsOf(inputs, input.sale_discount_kobo, rateBp);
     // POS-06: above the cashier's limit a manager allows it, with their PIN on the device.
@@ -213,7 +220,6 @@ export class TillSalesService implements OnModuleInit {
     if (payments.some((payment) => changeKobo(payment) === null))
       throw new SyncRejection('INVALID_RECORD', 'Less cash was handed over than it pays.');
 
-    const tradingDay = await tradingDayAt(tx, context.deviceAt);
     const common = {
       tenantId: context.tenantId,
       stationId: context.stationId,
@@ -263,7 +269,10 @@ export class TillSalesService implements OnModuleInit {
         promotionId: line.promotion_id,
         fuelSaleId: line.fuel_sale_id,
         priceInForceKobo:
-          line.price_source === 'retail' && item.priceKobo !== line.unit_price_kobo
+          // A free item costs nothing whatever its price, so it is never a price to correct.
+          line.price_source === 'retail' &&
+          !line.promotion_id &&
+          item.priceKobo !== line.unit_price_kobo
             ? item.priceKobo
             : null,
       };
@@ -404,7 +413,7 @@ export class TillSalesService implements OnModuleInit {
         throw new SyncRejection('NOT_FOUND', `${product.name} is not sold in that pack.`);
       const price = packPriceAt(priceRows, product.id, context, unit ?? null);
       // POS-03: the shelf price is the one in force; an item with none can only be sold at a typed price.
-      if (!price && line.price_source === 'retail')
+      if (!price && line.price_source === 'retail' && !line.promotion_id)
         throw new SyncRejection('NO_PRICE', `${product.name} has no price yet.`);
       items.set(line.id, {
         name: product.name,

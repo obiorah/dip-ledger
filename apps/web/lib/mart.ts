@@ -1,9 +1,12 @@
 // POS-02, POS-06, POS-11: the Mart page's sums and words, kept apart from the page so they can be tested.
-import { formatNaira, parseNaira } from '@dip-ledger/domain';
+import { formatNaira, formatQuantity, parseNaira, parseQuantity } from '@dip-ledger/domain';
+import { lagosInstant } from './time';
 import {
   QUICK_KEY_PAGES,
   QUICK_KEYS_PER_PAGE,
   type QuickKeyInput,
+  type PromotionInput,
+  type PromotionRow,
   type QuickKeySet,
   type TillSettings,
   type TillSummary,
@@ -122,4 +125,78 @@ export function tillLimitsText(settings: TillSettings): string {
     `A till closes by itself up to ${naira(settings.tillVarianceTier1Kobo)} of difference; ` +
     `a station manager approves up to ${naira(settings.tillVarianceTier2Kobo)}; above that, an owner.`
   );
+}
+
+// ---------------------------------------------------------------------------------------------------
+// POS-06: promotions
+
+/** A promotion's state at `now`: running, not started yet, over, or stopped early. */
+export function promotionStatus(
+  row: Pick<PromotionRow, 'startsAt' | 'endsAt' | 'cancelledAt'>,
+  now: Date = new Date(),
+): { tone: 'open' | 'wait' | 'closed' | 'stale'; label: string; running: boolean } {
+  if (row.cancelledAt) return { tone: 'stale', label: 'Stopped', running: false };
+  const at = now.getTime();
+  if (at < Date.parse(row.startsAt)) return { tone: 'wait', label: 'Coming', running: false };
+  if (at >= Date.parse(row.endsAt)) return { tone: 'closed', label: 'Ended', running: false };
+  return { tone: 'open', label: 'Running', running: true };
+}
+
+const amountOf = (milli: string, unit: string | null) =>
+  `${formatQuantity(BigInt(milli))}${unit ? ` ${unit}` : ''}`;
+
+/** The offer in words: "Buy 3 bottle of Water, get 1 loaf of Bread free". */
+export function promotionOffer(row: PromotionRow): string {
+  const free = `${amountOf(row.freeQuantityMilli, row.freeBaseUnit)} of ${row.freeProductName} free`;
+  if (row.kind === 'buy_x_get_y')
+    return `Buy ${amountOf(row.buyQuantityMilli ?? '0', row.productBaseUnit)} of ${row.productName ?? 'an item'}, get ${free}`;
+  return `A fuel sale above ${naira(row.minFuelKobo ?? '0')} gets ${free}`;
+}
+
+/** The promotion form as typed. */
+export interface PromotionForm {
+  kind: PromotionInput['kind'];
+  name: string;
+  productId: string;
+  buy: string;
+  freeProductId: string;
+  free: string;
+  minFuel: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+const quantity = (text: string, label: string) => {
+  const value = parseQuantity(text.trim());
+  if (value === null || value <= 0n) throw new Error(`Enter ${label} above zero.`);
+  return value.toString();
+};
+
+/** POS-06: the form as the API takes it. Throws a sentence the form shows when a field is wrong. */
+export function promotionInputOf(stationId: string, form: PromotionForm): PromotionInput {
+  if (!form.name.trim()) throw new Error('Give the promotion a name.');
+  if (!form.freeProductId) throw new Error('Choose the free item.');
+  const buyXGetY = form.kind === 'buy_x_get_y';
+  if (buyXGetY && !form.productId) throw new Error('Choose the item to buy.');
+  let minFuelKobo: string | null = null;
+  if (!buyXGetY) {
+    const kobo = parseNaira(form.minFuel.trim());
+    if (kobo === null || kobo < 0n) throw new Error('Enter the fuel amount in naira.');
+    minFuelKobo = kobo.toString();
+  }
+  const startsAt = lagosInstant(form.startsAt);
+  const endsAt = lagosInstant(form.endsAt);
+  if (Date.parse(endsAt) <= Date.parse(startsAt)) throw new Error('It must end after it starts.');
+  return {
+    stationId,
+    kind: form.kind,
+    name: form.name.trim(),
+    productId: buyXGetY ? form.productId : null,
+    buyQuantityMilli: buyXGetY ? quantity(form.buy, 'how many to buy') : null,
+    freeProductId: form.freeProductId,
+    freeQuantityMilli: quantity(form.free, 'how many are free'),
+    minFuelKobo,
+    startsAt,
+    endsAt,
+  };
 }

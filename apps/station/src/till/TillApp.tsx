@@ -7,6 +7,8 @@ import {
   formatQuantity,
   parseNaira,
   parseQuantity,
+  promotionRunning,
+  tradingDayOf,
   vatRateAt,
   type ReceiptData,
   type TillPaymentMethod,
@@ -31,8 +33,10 @@ import {
 } from '../ui';
 import { shelfPriceKobo, type TillItem } from './catalogue';
 import {
+  addFuelFreeItem,
   addItem,
   addPayment,
+  applyPromotions,
   approveDiscounts,
   cartChangeKobo,
   cartSettled,
@@ -40,6 +44,7 @@ import {
   discountsNeedManager,
   dueKobo,
   EMPTY_CART,
+  fuelSalesFor,
   removeLine,
   removePayment,
   saleColumns,
@@ -48,6 +53,7 @@ import {
   setSaleDiscount,
   stepOf,
   type Cart,
+  type FreeItemOf,
 } from './cart';
 import { AmountField } from './fields';
 import { fetchLogo as fetchTenantLogo } from './logo';
@@ -244,7 +250,8 @@ type View_ =
   | { kind: 'sales' }
   | { kind: 'return' }
   | { kind: 'close' }
-  | { kind: 'printer' };
+  | { kind: 'printer' }
+  | { kind: 'fuelFree' };
 
 function Sell({
   store,
@@ -276,6 +283,19 @@ function Sell({
   const vatRateBp = vatRateAt(snapshot.vatRates, at());
   const stationId = snapshot.stationId!;
   const { catalogue } = snapshot;
+  /** POS-06: the promotions running now, and a free item at its shelf price (nothing when it has none). */
+  const running = snapshot.promotions.filter((each) => promotionRunning(each, at()));
+  const freeItemOf: FreeItemOf = (productId) => {
+    const item = catalogue.item(productId, null);
+    if (!item) return null;
+    return { item, priceKobo: shelfPriceKobo(snapshot.prices, item, stationId, at()) ?? 0n };
+  };
+  // POS-06 buy-X-get-Y: the free items follow what is bought, after every change to the sale.
+  const promoted = applyPromotions(cart, running, freeItemOf, newId);
+  useEffect(() => {
+    if (promoted !== cart) setCart(promoted);
+  }, [promoted, cart]);
+  const fuelPromotions = running.filter((each) => each.kind === 'fuel_free_item');
 
   /** POS-02, POS-03: one of an item at its shelf price. */
   const ring = (item: TillItem) => {
@@ -480,6 +500,55 @@ function Sell({
         onBack={() => setView({ kind: 'sell' })}
       />
     );
+  if (view.kind === 'fuelFree') {
+    // TODO(PRD-GAP): POS-06 free item with fuel: today's fuel sales at this station on this phone, of
+    // shifts kept sale by sale; the server checks the sale again and that it earns only one.
+    const today = tradingDayOf(at(), snapshot.dayStart);
+    const offers = snapshot.fuelSales.filter(
+      (each) => tradingDayOf(new Date(each.soldAt), snapshot.dayStart) === today,
+    );
+    return (
+      <Screen
+        title={t('till.free.title')}
+        subtitle={t('till.free.subtitle')}
+        onBack={() => setView({ kind: 'sell' })}
+      >
+        {fuelPromotions.map((promotion) => {
+          const earning = fuelSalesFor(cart, promotion, offers);
+          return (
+            <Card key={promotion.id}>
+              <Text style={ui.label}>
+                {t('till.free.promotion', {
+                  name: promotion.name,
+                  amount: naira(promotion.minFuelKobo ?? 0n),
+                })}
+              </Text>
+              {earning.length === 0 ? <Text style={ui.note}>{t('till.free.none')}</Text> : null}
+              {earning.map((offer) => (
+                <Button
+                  key={offer.id}
+                  title={t('till.free.sale', {
+                    amount: naira(offer.amountKobo),
+                    at: formatLagosTime(new Date(offer.soldAt)),
+                  })}
+                  variant="secondary"
+                  slim
+                  onPress={() => {
+                    const next = addFuelFreeItem(cart, promotion, offer, freeItemOf, newId);
+                    if (!next) return showMessage(t('till.free.notSold'));
+                    setCart(next);
+                    const added = next.lines[next.lines.length - 1]!;
+                    showMessage(t('till.free.added', { name: added.item.name }));
+                    setView({ kind: 'sell' });
+                  }}
+                />
+              ))}
+            </Card>
+          );
+        })}
+      </Screen>
+    );
+  }
   if (view.kind === 'parked')
     return (
       <Screen
@@ -690,6 +759,13 @@ function Sell({
         </View>
       ) : null}
 
+      {fuelPromotions.length > 0 ? (
+        <Button
+          title={t('till.free.button')}
+          variant="text"
+          onPress={() => setView({ kind: 'fuelFree' })}
+        />
+      ) : null}
       {parkedHere.length > 0 ? (
         <Button
           title={t('till.parked', { count: parkedHere.length })}
@@ -719,34 +795,46 @@ function Sell({
       {decideButton}
 
       {cart.lines.length === 0 ? <Text style={ui.note}>{t('till.empty')}</Text> : null}
-      {cart.lines.map((line, index) => (
-        <CartRow
-          key={line.id}
-          name={line.item.name}
-          unit={line.item.unitName}
-          step={stepOf(line.item)}
-          quantityMilli={line.quantityMilli}
-          priceKobo={line.unitPriceKobo}
-          amountKobo={totals.lines[index]?.netKobo ?? 0n}
-          discountKobo={line.discountKobo ?? 0n}
-          onDiscount={() => setView({ kind: 'discount', lineId: line.id })}
-          open={selected === line.id}
-          onToggle={() => setSelected(selected === line.id ? null : line.id)}
-          onQuantity={(quantity) => {
-            const next = setQuantity(cart, line.id, quantity);
-            if (next === cart && quantity > 0n)
-              return showMessage(
-                t('till.badQuantity', {
-                  name: line.item.name,
-                  step: formatQuantity(stepOf(line.item)),
-                  unit: line.item.unitName,
-                }),
-              );
-            setCart(next);
-          }}
-          onRemove={() => setCart(removeLine(cart, line.id))}
-        />
-      ))}
+      {cart.lines.map((line, index) =>
+        line.promotionId ? (
+          <FreeRow
+            key={line.id}
+            name={line.item.name}
+            unit={line.item.unitName}
+            quantityMilli={line.quantityMilli}
+            promotion={snapshot.promotions.find((each) => each.id === line.promotionId)?.name ?? ''}
+            // A buy-X-get-Y item follows what is bought; one with fuel the cashier may take off.
+            onRemove={line.fuelSaleId ? () => setCart(removeLine(cart, line.id)) : undefined}
+          />
+        ) : (
+          <CartRow
+            key={line.id}
+            name={line.item.name}
+            unit={line.item.unitName}
+            step={stepOf(line.item)}
+            quantityMilli={line.quantityMilli}
+            priceKobo={line.unitPriceKobo}
+            amountKobo={totals.lines[index]?.netKobo ?? 0n}
+            discountKobo={line.discountKobo ?? 0n}
+            onDiscount={() => setView({ kind: 'discount', lineId: line.id })}
+            open={selected === line.id}
+            onToggle={() => setSelected(selected === line.id ? null : line.id)}
+            onQuantity={(quantity) => {
+              const next = setQuantity(cart, line.id, quantity);
+              if (next === cart && quantity > 0n)
+                return showMessage(
+                  t('till.badQuantity', {
+                    name: line.item.name,
+                    step: formatQuantity(stepOf(line.item)),
+                    unit: line.item.unitName,
+                  }),
+                );
+              setCart(next);
+            }}
+            onRemove={() => setCart(removeLine(cart, line.id))}
+          />
+        ),
+      )}
       {cart.lines.length > 0 ? (
         <Button
           title={
@@ -867,6 +955,44 @@ function ItemRow({
           />
         ))}
       </View>
+    </Card>
+  );
+}
+
+/** POS-06: a promotion's free item: nothing to pay, no quantity to change. */
+function FreeRow({
+  name,
+  unit,
+  quantityMilli,
+  promotion,
+  onRemove,
+}: {
+  name: string;
+  unit: string;
+  quantityMilli: bigint;
+  promotion: string;
+  onRemove?: () => void;
+}) {
+  return (
+    <Card>
+      <Line
+        label={name}
+        value={t('till.free.value')}
+        hint={t('till.free.hint', {
+          quantity: formatQuantity(quantityMilli),
+          unit,
+          name: promotion,
+        })}
+      />
+      {onRemove ? (
+        <Button
+          title={t('till.remove')}
+          label={`${t('till.remove')}, ${name}`}
+          variant="destructive"
+          slim
+          onPress={onRemove}
+        />
+      ) : null}
     </Card>
   );
 }

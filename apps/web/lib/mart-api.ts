@@ -1,5 +1,7 @@
 // POS-02, POS-06, POS-11: the back office's calls for the mart. createApi (api.ts) gives them its `json`.
 import type {
+  PromotionInput,
+  PromotionRow,
   QuickKeySet,
   QuickKeysInput,
   TillDecisionInput,
@@ -25,5 +27,11 @@ export function martApi(json: Json) {
     till: (tillId: string) => json<TillDetail>('GET', `/mart/tills/${tillId}`),
     decideTill: (tillId: string, input: TillDecisionInput) =>
       json<void>('POST', `/mart/tills/${tillId}/decision`, input),
+    promotions: (stationId: string) =>
+      json<PromotionRow[]>('GET', `/mart/promotions?stationId=${encodeURIComponent(stationId)}`),
+    createPromotion: (input: PromotionInput) =>
+      json<PromotionRow>('POST', '/mart/promotions', input),
+    stopPromotion: (promotionId: string) =>
+      json<PromotionRow>('POST', `/mart/promotions/${promotionId}/stop`),
   };
 }
