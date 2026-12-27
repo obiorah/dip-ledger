@@ -1,0 +1,192 @@
+/* WET-04 to WET-12: the Tanks and Deliveries pages and the Tanks card on Home. Uses the tokens of globals.css. */
+
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px 24px;
+  margin: 0 0 18px;
+}
+
+.facts dd {
+  margin: 2px 0 0;
+}
+
+.form-title {
+  margin: 18px 0 4px;
+  font-size: 16px;
+}
+
+/*
+ * WET-12: the trend. Gain and loss are a diverging pair checked with the dataviz validator against the white
+ * card (CVD ΔE 22.7, contrast at least 3:1); the limit is a dashed line in the secondary text colour.
+ */
+.trend {
+  --trend-gain: #1757ac;
+  --trend-loss: var(--dl-status-over);
+  padding: 14px 0;
+  border-top: 1px solid var(--dl-line-soft);
+}
+
+.trend:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.trend-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trend-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  color: var(--dl-slate);
+}
+
+.trend-legend .key {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  vertical-align: -1px;
+  border-radius: 3px;
+}
+
+.trend-legend .key.gain {
+  background: var(--trend-gain);
+}
+
+.trend-legend .key.loss {
+  background: var(--trend-loss);
+}
+
+.trend-legend .key.missing {
+  height: 4px;
+  vertical-align: 3px;
+  background: var(--dl-line-strong);
+}
+
+.trend-legend .key.limit {
+  width: 16px;
+  height: 0;
+  vertical-align: 3px;
+  border-top: 1.5px dashed var(--dl-slate);
+  border-radius: 0;
+}
+
+.trend-plot {
+  display: flex;
+  gap: 8px;
+}
+
+.trend-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 52px;
+  text-align: right;
+}
+
+.trend-frame {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.trend-frame svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.trend-frame .zero {
+  stroke: var(--dl-line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.trend-frame .limit {
+  stroke: var(--dl-slate);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.trend-frame .hit {
+  fill: transparent;
+}
+
+.trend-frame .col {
+  outline: none;
+}
+
+.trend-frame .col.on .hit,
+.trend-frame .col:focus-visible .hit {
+  fill: var(--dl-line-soft);
+}
+
+.trend-frame .bar.gain {
+  fill: var(--trend-gain);
+}
+
+.trend-frame .bar.loss {
+  fill: var(--trend-loss);
+}
+
+.trend-frame .bar.missing {
+  fill: var(--dl-line-strong);
+}
+
+/* A day not final yet (a shift open, or today): a lighter column, and the words say so. */
+.trend-frame .bar.not-final {
+  opacity: 0.45;
+}
+
+.trend-tip {
+  position: absolute;
+  top: -8px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--dl-surface);
+  border: 1px solid var(--dl-line);
+  border-radius: var(--dl-radius-sm);
+  box-shadow: 0 4px 14px rgb(15 30 61 / 12%);
+}
+
+.trend-days {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 0 60px;
+}
+
+@media print {
+  .trend-tip {
+    display: none;
+  }
+}
