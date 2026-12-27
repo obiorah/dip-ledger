@@ -52,6 +52,12 @@ import {
   type SyncContext,
   type SyncFlag,
 } from '../sync/sync-handlers.js';
+import {
+  checkForecourtItems,
+  checkForecourtOpening,
+  FORECOURT_SALE,
+  need,
+} from './forecourt-till.js';
 import { checkFreeLines } from './till-promotions.js';
 import { cashierLimitsAt } from './till-limits.js';
 import { approverOf, managesHere, openTill, vatRateBpAt } from './till-records.js';
@@ -68,14 +74,15 @@ export class TillSalesService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    // POS-12: a forecourt till needs fuel.sale.record, not till.open; each handler checks which it is.
     this.handlers.register('till_sessions', {
-      permission: 'till.open',
+      permission: null,
       entitlement: 'mart.pos',
       apply: (tx, entry, context) =>
         this.open(tx, entry.id, newRecord(entry, tillOpening), context),
     });
     this.handlers.register('mart_sales', {
-      permission: 'mart.sale.record',
+      permission: null,
       entitlement: 'mart.pos',
       apply: (tx, entry, context) =>
         this.sell(tx, entry.id, newRecord(entry, martSaleUpload), context),
@@ -84,6 +91,46 @@ export class TillSalesService implements OnModuleInit {
 
   /** POS-01: a till with its opening float, one per cashier per device at a time. */
   private async open(tx: TenantTx, id: string, input: Opening, context: SyncContext) {
+    const shiftId = input.shift_id;
+    // POS-12: a forecourt till is the shift's, one per shift.
+    if (shiftId) await checkForecourtOpening(tx, { ...input, shift_id: shiftId }, context);
+    else await this.checkMartOpening(tx, input, context);
+    const tradingDay = await tradingDayAt(tx, context.deviceAt);
+    const nameOf = await namesOf(tx, [input.cashier_id]);
+    await tx.insert(tillSessions).values({
+      id,
+      tenantId: context.tenantId,
+      stationId: context.stationId,
+      cashierId: input.cashier_id,
+      cashierName: nameOf(input.cashier_id),
+      openingFloatKobo: input.opening_float_kobo,
+      openedAt: context.deviceAt,
+      tradingDay,
+      createdBy: context.userId,
+      deviceId: context.deviceId,
+      shiftId,
+    });
+    await this.leaveDevices(tx, context.stationId, tradingDay);
+    await this.audit.record(tx, auditActorFor(context), {
+      action: 'till.open',
+      entityType: 'till_session',
+      entityId: id,
+      stationId: context.stationId,
+      before: null,
+      after: {
+        cashierId: input.cashier_id,
+        openingFloatKobo: input.opening_float_kobo.toString(),
+        openedAt: context.deviceAt.toISOString(),
+        tradingDay,
+        ...(shiftId ? { shiftId } : {}),
+      },
+      deviceAt: context.deviceAt,
+    });
+  }
+
+  /** POS-01, ROLE-02: a mart till, one per cashier per device at a time. */
+  private async checkMartOpening(tx: TenantTx, input: Opening, context: SyncContext) {
+    need(context, 'till.open');
     if (input.cashier_id !== context.userId) {
       // ROLE-02: a manager opens a till for a cashier of this station; a cashier only their own.
       if (!managesHere(context.assignments, 'till.open', context.stationId))
@@ -103,6 +150,7 @@ export class TillSalesService implements OnModuleInit {
           eq(tillSessions.cashierId, input.cashier_id),
           eq(tillSessions.deviceId, context.deviceId),
           sql`${tillSessions.status} <> 'closed'`,
+          isNull(tillSessions.shiftId),
         ),
       );
     if (held)
@@ -110,35 +158,6 @@ export class TillSalesService implements OnModuleInit {
         'TILL_ALREADY_OPEN',
         'This cashier already has a till open on this device.',
       );
-    const tradingDay = await tradingDayAt(tx, context.deviceAt);
-    const nameOf = await namesOf(tx, [input.cashier_id]);
-    await tx.insert(tillSessions).values({
-      id,
-      tenantId: context.tenantId,
-      stationId: context.stationId,
-      cashierId: input.cashier_id,
-      cashierName: nameOf(input.cashier_id),
-      openingFloatKobo: input.opening_float_kobo,
-      openedAt: context.deviceAt,
-      tradingDay,
-      createdBy: context.userId,
-      deviceId: context.deviceId,
-    });
-    await this.leaveDevices(tx, context.stationId, tradingDay);
-    await this.audit.record(tx, auditActorFor(context), {
-      action: 'till.open',
-      entityType: 'till_session',
-      entityId: id,
-      stationId: context.stationId,
-      before: null,
-      after: {
-        cashierId: input.cashier_id,
-        openingFloatKobo: input.opening_float_kobo.toString(),
-        openedAt: context.deviceAt.toISOString(),
-        tradingDay,
-      },
-      deviceAt: context.deviceAt,
-    });
   }
 
   /**
@@ -170,7 +189,11 @@ export class TillSalesService implements OnModuleInit {
     input: Sale,
     context: SyncContext,
   ): Promise<SyncFlag | undefined> {
-    await openTill(tx, input.till_session_id, context);
+    const till = await openTill(tx, input.till_session_id, context);
+    if (till.shiftId) {
+      need(context, FORECOURT_SALE);
+      await checkForecourtItems(tx, input.lines);
+    } else need(context, 'mart.sale.record');
     await this.checkReceipt(tx, input, context);
     const items = await this.itemsOf(tx, input, context);
     const tradingDay = await tradingDayAt(tx, context.deviceAt);
