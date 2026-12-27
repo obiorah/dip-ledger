@@ -27,13 +27,17 @@ beforeEach(() => {
   mail.sent.length = 0;
 });
 
-async function soldAndAsked(email = ' ada@example.com ') {
+/** Each sale takes the next receipt number: a number the server has already is the same sale (POS-08). */
+let seq = 0;
+
+async function soldAndAsked(email = 'ada@example.com') {
   const tillId = await openTill();
+  seq += 1;
   const lines = [line(water, '2000', '107500'), line(bread, '1000', '120000')];
   const sold = await put(
     'mart_sales',
     5,
-    sale(tillId, 1, lines, [cash('335000', '400000')], '335000'),
+    sale(tillId, seq, lines, [cash('335000', '400000')], '335000'),
   );
   expect(sold).toMatchObject({ status: 'applied' });
   const asked = await put('receipt_emails', 6, { sale_id: sold.id, email });
@@ -58,7 +62,7 @@ describe('receipt_emails', () => {
     expect(mail.sent).toHaveLength(1);
     const [message] = mail.sent;
     expect(message!.to).toBe('ada@example.com');
-    const receiptNo = `${stationCode}-${deviceCode}-1`;
+    const receiptNo = `${stationCode}-${deviceCode}-${seq}`;
     expect(message!.subject).toContain(receiptNo);
     expect(message!.text).toContain(receiptNo);
     expect(message!.text).toContain('Eva water 75cl');

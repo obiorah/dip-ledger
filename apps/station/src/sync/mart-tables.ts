@@ -234,7 +234,10 @@ const barcode_links = new Table(
  * POS-07: a receipt the customer asked for by email. Upload only, so an address never goes to other
  * phones; the worker sends it once the sale is on the server.
  */
-const receipt_emails = new Table({ sale_id: column.text, email: column.text }, { trackMetadata: true });
+const receipt_emails = new Table(
+  { sale_id: column.text, email: column.text },
+  { trackMetadata: true },
+);
 
 /** Spread into the station's schema (powersync.ts). */
 export const MART_TABLES = {

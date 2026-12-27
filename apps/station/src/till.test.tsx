@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { DEFAULT_VAT_RATE_BP, type PriceRecord, type ReceiptData } from '@dip-ledger/domain';
 import type { StaffSession } from './api';
@@ -942,7 +942,7 @@ describe('closing the till', () => {
     await show(owner);
     await press('Tills waiting (1)');
     expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
-    screen.unmount();
+    await cleanup();
 
     const other = setUp({
       till: snapshot({
@@ -965,7 +965,7 @@ function fakePrinter(fail = false) {
     ],
     print: async (address, bytes) => {
       if (fail) throw new Error('not connected');
-      sent.push({ address, text: Buffer.from(bytes).toString('latin1') });
+      sent.push({ address, text: String.fromCharCode(...bytes) });
     },
     rasterLogo: async (image, paper) => Uint8Array.from([paper, image.length]),
     openSettings: async () => {},

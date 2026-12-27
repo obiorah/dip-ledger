@@ -3,9 +3,13 @@ import { ESCPOS, printableText, receiptBytes } from './escpos';
 import { base64ToBytes, bytesToBase64, printableReceipt } from './printer';
 import { receiptEmail } from './receipt-data';
 
-const text = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
-const has = (bytes: Uint8Array, part: readonly number[]) =>
-  text(bytes).includes(Buffer.from(part).toString('latin1'));
+const text = (bytes: Uint8Array | readonly number[]) => String.fromCharCode(...bytes);
+const ascii = (words: string) => [...words].map((char) => char.charCodeAt(0));
+/** A line as the paper shows it: without the ESC/POS commands in it. */
+const printed = (line: string) =>
+  // eslint-disable-next-line no-control-regex
+  line.replace(/\x1b@|\x1b[tadE][\s\S]|\x1d![\s\S]|\x1dVB[\s\S]/g, '').replace(/[\x00-\x1f]/g, '');
+const has = (bytes: Uint8Array, part: readonly number[]) => text(bytes).includes(text(part));
 
 const sale: ReceiptData = {
   businessName: 'Ebuka Energy',
@@ -37,7 +41,7 @@ describe('ESC/POS receipt bytes', () => {
   it('POS-07 a receipt starts with init and the ASCII code page and ends with a feed and a cut', () => {
     const bytes = receiptBytes([{ text: 'Hello', align: 'left' }]);
     expect([...bytes.slice(0, 5)]).toEqual([...ESCPOS.init, ...ESCPOS.codePage]);
-    expect([...bytes.slice(-7)]).toEqual([...ESCPOS.alignLeft, ...ESCPOS.feed(4), ...ESCPOS.cut]);
+    expect([...bytes.slice(-10)]).toEqual([...ESCPOS.alignLeft, ...ESCPOS.feed(4), ...ESCPOS.cut]);
     expect(text(bytes)).toContain('Hello\n');
   });
 
@@ -50,11 +54,11 @@ describe('ESC/POS receipt bytes', () => {
       ...ESCPOS.alignCentre,
       ...ESCPOS.boldOn,
       ...ESCPOS.large,
-      ...Buffer.from('Ebuka Energy'),
+      ...ascii('Ebuka Energy'),
       ...ESCPOS.normal,
       ...ESCPOS.boldOff,
       0x0a,
-      ...Buffer.from('Ikeja'),
+      ...ascii('Ikeja'),
     ];
     expect(has(bytes, all)).toBe(true);
   });
@@ -67,7 +71,7 @@ describe('ESC/POS receipt bytes', () => {
   it('POS-07 the logo, when the printer has one, comes first and centred', () => {
     const logo = Uint8Array.from([0x1d, 0x76, 0x30, 0x00, 0x01, 0x00, 0x01, 0x00, 0xff]);
     const bytes = receiptBytes([{ text: 'Ebuka', align: 'center' }], { logo });
-    expect([...bytes.slice(5, 7 + logo.length)]).toEqual([...ESCPOS.alignCentre, ...logo]);
+    expect([...bytes.slice(5, 8 + logo.length)]).toEqual([...ESCPOS.alignCentre, ...logo]);
   });
 
   it('POS-07 58 mm paper gets 32 columns and 80 mm 48, both in NGN, with the stored logo', () => {
@@ -83,7 +87,7 @@ describe('ESC/POS receipt bytes', () => {
       Math.max(
         ...text(bytes)
           .split('\n')
-          .map((line) => line.replace(/[\x00-\x1f]/g, '').length),
+          .map((line: string) => printed(line).length),
       );
     expect(longest(narrow)).toBeLessThanOrEqual(32);
     expect(longest(wide)).toBeLessThanOrEqual(48);
@@ -100,7 +104,7 @@ describe('ESC/POS receipt bytes', () => {
   it('POS-07 base64 goes both ways', () => {
     const bytes = Uint8Array.from([0, 1, 2, 250, 251, 252, 253, 254, 255]);
     expect(base64ToBytes(bytesToBase64(bytes))).toEqual(bytes);
-    expect(bytesToBase64(Uint8Array.from(Buffer.from('Man')))).toBe('TWFu');
+    expect(bytesToBase64(Uint8Array.from(ascii('Man')))).toBe('TWFu');
   });
 
   it('POS-13 an emailed receipt takes one trimmed address or none', () => {

@@ -169,6 +169,8 @@ export function TillSales({
   onVoid,
   onReturn,
   onBack,
+  onReprint,
+  onEmail,
 }: {
   tillId: string;
   sales: readonly TillSaleState[];
