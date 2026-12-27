@@ -24,6 +24,7 @@ import type { ReceiptHeader } from './receipt-data';
 
 // POS-07: choosing the phone's receipt printer. Pairing itself is done in Android's Bluetooth settings;
 // here the cashier picks a paired one and its paper width. The logo is made ready now, while online.
+// TODO(PRD-GAP): POS-07 says nothing of a logo changed later; it prints once the printer is chosen again.
 
 /** A short receipt to check the printer, its width and the logo. */
 export function testReceipt(header: ReceiptHeader, cashierName: string, at: Date): ReceiptData {

@@ -395,6 +395,8 @@ function Sell({
         }}
         onReturn={() => setView({ kind: 'return' })}
         onBack={() => setView({ kind: 'sell' })}
+        // TODO(PRD-GAP): POS-07 does not say how far back a reprint goes. The phone reprints the sales of
+        // the open till (what it holds); an older receipt can still be emailed from the web later (P1.5 PR 6).
         onReprint={async (sale) => {
           if (!printer || !snapshot.printer) return showMessage(t('till.print.choose'));
           const data = await store.savedReceipt(sale.id, snapshot);
