@@ -53,7 +53,7 @@ export interface TillDb {
   getAll<T>(sql: string, params?: unknown[]): Promise<T[]>;
   writeTransaction<T>(run: (tx: TillTx) => Promise<T>): Promise<T>;
   onChangeWithCallback(
-    handler: { onChange: () => void },
+    handler: { onChange: (event?: { changedTables: string[] }) => void },
     options: { tables: string[]; signal: AbortSignal },
   ): void;
 }
@@ -277,20 +277,35 @@ const big = (value: unknown, fallback = 0n): bigint => {
   }
 };
 
-/** Builds the catalogue again only when its tables changed. */
+/** POS-02, POS-04: the tables the catalogue is built from. */
+export const CATALOGUE_TABLES = [
+  'products',
+  'mart_products',
+  'product_units',
+  'barcodes',
+  'barcode_links',
+];
+
+/** A table PowerSync names in a change, as the app's schema names it. */
+const tableName = (name: string) => name.replace(/^ps_data(_local)?__/, '');
+
+/**
+ * Reads the till. The catalogue is built again only after a change to one of its tables (`changed`), so a
+ * rename, a VAT status, a pack size, an archive or a moved barcode reaches an open till at once, and a
+ * sale does not rebuild 3,000 items.
+ */
 export function tillReader(db: TillDb) {
-  let catalogue: { key: string; value: TillCatalogue } | null = null;
+  let version = 0;
+  let catalogue: { version: number; value: TillCatalogue } | null = null;
+
+  /** A change PowerSync reported; no list of tables means anything may have changed. */
+  const changed = (tables?: string[]) => {
+    if (!tables || tables.some((name) => CATALOGUE_TABLES.includes(tableName(name)))) version += 1;
+  };
 
   const readCatalogue = async () => {
-    const [count] = await db.getAll<{ key: string }>(
-      `SELECT (SELECT count(*) || ':' || ifnull(max(id), '') FROM products) || '/' ||
-              (SELECT count(*) || ':' || ifnull(max(id), '') FROM product_units) || '/' ||
-              (SELECT count(*) || ':' || ifnull(max(id), '') FROM barcodes) || '/' ||
-              (SELECT count(*) FROM barcode_links) || '/' ||
-              (SELECT count(*) FROM mart_products WHERE forecourt = 1) AS key`,
-    );
-    const key = count?.key ?? '';
-    if (catalogue?.key === key) return catalogue.value;
+    const built = version;
+    if (catalogue?.version === built) return catalogue.value;
     const [products, units, barcodes] = await Promise.all([
       db.getAll<ProductRow>(
         `SELECT p.id, p.name, p.sku, p.unit, p.vat_status, m.forecourt, p.archived_at
@@ -305,11 +320,11 @@ export function tillReader(db: TillDb) {
       ),
     ]);
     const value = buildCatalogue(products, units, barcodes);
-    catalogue = { key, value };
+    if (!catalogue || catalogue.version < built) catalogue = { version: built, value };
     return value;
   };
 
-  return async function read(): Promise<TillSnapshot> {
+  const read = async function read(): Promise<TillSnapshot> {
     // The device's own station: it downloads only that one (DEV-08).
     const [here] = await db.getAll<{ id: string }>('SELECT id FROM stations LIMIT 1');
     if (!here) return EMPTY_TILL;
@@ -333,7 +348,6 @@ export function tillReader(db: TillDb) {
     );
     const sales = await db.getAll<Record<string, string | null>>(
       `SELECT s.id, s.till_session_id, s.receipt_no, s.total_kobo, s.sold_at,
-              EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || s.id || '%') AS pending,
               EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = s.id) AS voided,
               EXISTS (SELECT 1 FROM mart_returns r WHERE r.sale_id = s.id) AS returned
          FROM mart_sales s
@@ -394,12 +408,10 @@ export function tillReader(db: TillDb) {
          FROM promotions WHERE station_id = ? ORDER BY starts_at`,
       [stationId],
     );
-    // POS-06: fuel sales of shifts kept sale by sale, not voided. Used: one of this phone's sales, or
-    // one the server sent down, already gave a free item for it.
+    // POS-06: fuel sales of shifts kept sale by sale, not voided, and whether a sale not voided already
+    // gave a free item for one.
     const fuel = await db.getAll<Record<string, string | number | null>>(
-      `SELECT f.id, f.amount_kobo, f.sold_at, s.trading_day,
-              (EXISTS (SELECT 1 FROM mart_sale_lines l WHERE l.fuel_sale_id = f.id)
-               OR EXISTS (SELECT 1 FROM mart_sales m WHERE m.lines LIKE '%' || f.id || '%')) AS used
+      `SELECT f.id, f.amount_kobo, f.sold_at, s.trading_day
          FROM fuel_sales f JOIN shifts s ON s.id = f.shift_id
         WHERE f.station_id = ? AND s.mode = 'per_transaction'
           AND NOT EXISTS (SELECT 1 FROM fuel_sale_voids v WHERE v.sale_id = f.id)
@@ -409,6 +421,8 @@ export function tillReader(db: TillDb) {
     const [tenant] = await db.getAll<{ day_start: string | null }>(
       'SELECT trading_day_start AS day_start FROM tenants LIMIT 1',
     );
+    const queued = await queuedIds(db);
+    const usedFuel = fuel.length === 0 ? new Set<string>() : await usedFuelSales(db);
     return {
       stationId,
       header: await readHeader(db, stationId),
@@ -464,7 +478,7 @@ export function tillReader(db: TillDb) {
         receiptNo: row.receipt_no ?? '',
         totalKobo: big(row.total_kobo),
         soldAt: row.sold_at ?? '',
-        pending: Boolean(Number(row.pending)),
+        pending: queued.has(row.id!.toLowerCase()),
         voided: Boolean(Number(row.voided)),
         returned: Boolean(Number(row.returned)),
       })),
@@ -508,11 +522,56 @@ export function tillReader(db: TillDb) {
         amountKobo: big(row.amount_kobo),
         soldAt: String(row.sold_at ?? ''),
         tradingDay: String(row.trading_day ?? ''),
-        used: Boolean(Number(row.used)),
+        used: usedFuel.has(String(row.id).toLowerCase()),
       })),
       dayStart: tenant?.day_start ?? DEFAULT_TRADING_DAY_START,
     };
   };
+  return Object.assign(read, { changed });
+}
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * POS-14: every id named by a change still waiting to upload, read once. A sale is pending while any of
+ * them names it. One pass over the queue, not a search of it for each sale, so a long offline day stays
+ * quick.
+ */
+export async function queuedIds(db: Pick<TillDb, 'getAll'>): Promise<Set<string>> {
+  const rows = await db.getAll<{ data: string | null }>('SELECT data FROM ps_crud');
+  const ids = new Set<string>();
+  for (const row of rows)
+    for (const match of (row.data ?? '').matchAll(UUID)) ids.add(match[0].toLowerCase());
+  return ids;
+}
+
+/**
+ * POS-06, POS-09: the fuel sales that already gave a free item, on a sale not voided: the server's lines,
+ * and this phone's own sales until their lines come down. A voided sale gives its fuel sale back; a
+ * return does not.
+ */
+export async function usedFuelSales(db: Pick<TillDb, 'getAll'>): Promise<Set<string>> {
+  const rows = await db.getAll<{ fuel_sale_id: string | null; lines: string | null }>(
+    `SELECT l.fuel_sale_id, NULL AS lines FROM mart_sale_lines l
+      WHERE l.fuel_sale_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = l.sale_id)
+     UNION ALL
+     SELECT NULL AS fuel_sale_id, m.lines FROM mart_sales m
+      WHERE m.lines LIKE '%"fuel_sale_id":"%'
+        AND NOT EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = m.id)`,
+  );
+  const used = new Set<string>();
+  for (const row of rows) {
+    if (row.fuel_sale_id) used.add(row.fuel_sale_id.toLowerCase());
+    if (!row.lines) continue;
+    try {
+      for (const line of JSON.parse(row.lines) as { fuel_sale_id?: string | null }[])
+        if (line.fuel_sale_id) used.add(line.fuel_sale_id.toLowerCase());
+    } catch {
+      // A row that does not parse was never written by this app.
+    }
+  }
+  return used;
 }
 
 /**
@@ -580,7 +639,6 @@ export async function findReceipt(
 ): Promise<ReceiptForReturn | null> {
   const [sale] = await db.getAll<Record<string, string | number | null>>(
     `SELECT s.id, s.receipt_no, s.total_kobo, s.sold_at,
-            EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || s.id || '%') AS pending,
             EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = s.id) AS voided
        FROM mart_sales s WHERE upper(s.receipt_no) = upper(?) LIMIT 1`,
     [receiptNo.trim()],
@@ -623,7 +681,7 @@ export async function findReceipt(
     receiptNo: String(sale.receipt_no ?? ''),
     totalKobo: big(sale.total_kobo),
     soldAt: String(sale.sold_at ?? ''),
-    pending: Boolean(Number(sale.pending)) || lines.length === 0,
+    pending: (await queuedIds(db)).has(saleId.toLowerCase()) || lines.length === 0,
     voided: Boolean(Number(sale.voided)),
     lines: lines.map((row) => ({
       id: String(row.id),
@@ -752,7 +810,15 @@ export function sqliteTillStore(db: TillDb): TillStore {
       );
       emit();
       const abort = new AbortController();
-      db.onChangeWithCallback({ onChange: emit }, { tables: TILL_TABLES, signal: abort.signal });
+      db.onChangeWithCallback(
+        {
+          onChange: (event) => {
+            read.changed(event?.changedTables);
+            emit();
+          },
+        },
+        { tables: TILL_TABLES, signal: abort.signal },
+      );
       return () => {
         live = false;
         abort.abort();
