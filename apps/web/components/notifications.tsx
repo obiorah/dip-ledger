@@ -12,6 +12,13 @@ import { Card, Chip, Empty } from './ui';
  * The page a notification is about, for someone who may open it. A shift's opens its panel on Shifts
  * (README section 7), for someone who may decide and, unless it is a count to decide, read its figures.
  */
+const TANK_ALERTS = new Set<string>([
+  'tank_low_level',
+  'tank_negative_stock',
+  'wetstock_variance',
+  'dip_missing',
+]);
+
 export function pageFor(
   me: Me,
   { type, stationId, entityType, entityId, tradingDay }: NotificationItem,
@@ -27,7 +34,20 @@ export function pageFor(
   )
     return `/shifts?shift=${entityId}`;
   if (toDecide) return null;
+  // NOT-03 (P1.4): a silent device opens Devices, where it is seen and revoked.
+  if (type === 'device_not_synced')
+    return can(me, 'device.register', stationId) ? '/devices' : null;
   if (!reports) return null;
+  const station = stationId ? `station=${encodeURIComponent(stationId)}` : '';
+  // WET-04: a short delivery opens Deliveries at its station, where its claim is.
+  if (type === 'delivery_short') return `/deliveries${station ? `?${station}` : ''}`;
+  // WET-02, WET-07, WET-10, BR-WET-07: a tank alert opens Tanks at its station, on its trading day.
+  if (TANK_ALERTS.has(type)) {
+    const query = new URLSearchParams();
+    if (stationId) query.set('station', stationId);
+    if (tradingDay) query.set('day', tradingDay);
+    return `/tanks${query.size > 0 ? `?${query.toString()}` : ''}`;
+  }
   // README section 7: a report opens at its station, and on the trading day of the shift it is about.
   const query = new URLSearchParams();
   if (stationId) query.set('station', stationId);
