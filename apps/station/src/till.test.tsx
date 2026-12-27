@@ -1580,6 +1580,21 @@ describe('the forecourt till (POS-12)', () => {
     expect(screen.queryByRole('button', { name: 'Take a return' })).toBeNull();
   });
 
+  it('POS-12 a second phone in the same shift opens its own till, not the other phone’s', async () => {
+    const props = setUp({
+      till: snapshot({ tills: [{ ...forecourtTill, deviceId: uuid(73) }], catalogue: atForecourt }),
+      session: attendant,
+      forecourtShiftId: SHIFT,
+    });
+    await show(props);
+    expect(props.saved).toEqual([
+      {
+        table: 'till_sessions',
+        values: expect.objectContaining({ shift_id: SHIFT, device_id: DEVICE }),
+      },
+    ]);
+  });
+
   it('POS-12 POS-01 the mart till leaves a forecourt till alone', async () => {
     const props = setUp({ till: snapshot({ tills: [forecourtTill] }) });
     await show(props);
