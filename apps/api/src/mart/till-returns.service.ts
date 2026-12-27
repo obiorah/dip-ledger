@@ -10,7 +10,6 @@ import {
   martSaleVoids,
   sql,
   stockLedger,
-  tenants,
   type TenantTx,
 } from '@dip-ledger/db';
 import {
@@ -28,6 +27,7 @@ import {
   SyncRejection,
   type SyncContext,
 } from '../sync/sync-handlers.js';
+import { cashierLimitsAt } from './till-limits.js';
 import { approverOf, openTill } from './till-records.js';
 
 type Void = (typeof martSaleVoidUpload)['_output'];
@@ -155,6 +155,13 @@ export class TillReturnsService implements OnModuleInit {
   private async return(tx: TenantTx, id: string, input: Return, context: SyncContext) {
     const till = await openTill(tx, input.till_session_id, context);
     const sale = await this.saleOf(tx, input.sale_id);
+    // TODO(PRD-GAP): may a receipt from another station of the business be returned here? Until the PRD
+    // says, only this station's: its stock and its cash are this station's.
+    if (sale.stationId !== context.stationId)
+      throw new SyncRejection(
+        'OTHER_STATION',
+        'This receipt is from another station. Return it there.',
+      );
     const saleLines = await tx
       .select()
       .from(martSaleLines)
@@ -213,12 +220,13 @@ export class TillReturnsService implements OnModuleInit {
       if (!paid.some((payment) => payment.method === input.refund_method))
         throw new SyncRejection('INVALID_RECORD', 'Refund in cash, or the way the sale was paid.');
     }
-    const [tenant] = await tx.select({ limitKobo: tenants.cashierReturnLimitKobo }).from(tenants);
+    // POS-09: the limit in force when the goods came back.
+    const { returnLimitKobo } = await cashierLimitsAt(tx, context.deviceAt);
     const approvedBy = await approverOf(
       tx,
       'mart.return',
       input.approved_by,
-      refundNeedsManager(refundKobo, tenant!.limitKobo),
+      refundNeedsManager(refundKobo, returnLimitKobo),
       context,
     );
 

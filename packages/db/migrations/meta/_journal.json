@@ -211,6 +211,13 @@
       "when": 1798324032348,
       "tag": "0029_wet_stock",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798350209447,
+      "tag": "0030_mart_fuel_sale_index",
+      "breakpoints": true
     }
   ]
 }

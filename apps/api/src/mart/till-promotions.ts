@@ -4,15 +4,20 @@ import {
   fuelSales,
   fuelSaleVoids,
   inArray,
+  isNull,
   martSaleLines,
+  martSales,
+  martSaleVoids,
   promotions,
   shifts,
+  sql,
   type TenantTx,
 } from '@dip-ledger/db';
 import {
   BASE_FACTOR_MILLI,
   baseQuantityMilli,
   buyXGetYFreeMilli,
+  formatNaira,
   fuelSaleEarnsFreeItem,
   lineAmountKobo,
   promotionRunning,
@@ -31,6 +36,10 @@ type Line = (typeof martSaleUpload)['_output']['lines'][number];
  *   TODO(PRD-GAP): the PRD does not say how a fuel purchase is shown at the till. The cashier picks the
  *   fuel sale from today's at the station; each counts once, and shifts kept in totals mode have none.
  * A promotion stopped after an offline sale still covers it: it was running when the sale was made.
+ *
+ * Two offline phones may give a free item on the same fuel sale, or on one voided before the phone heard.
+ * The goods and the money have changed hands by then, so the sale is applied, and each such free item is
+ * returned as a note for the managers' "Needs attention". What an honest phone cannot make is refused.
  */
 export async function checkFreeLines(
   tx: TenantTx,
@@ -39,11 +48,11 @@ export async function checkFreeLines(
   factorOf: ReadonlyMap<string, bigint>,
   context: SyncContext,
   tradingDay: string,
-): Promise<void> {
+): Promise<string[]> {
   if (lines.some((line) => line.fuel_sale_id && !line.promotion_id))
     throw new SyncRejection('INVALID_RECORD', 'A fuel sale gives a free item only by a promotion.');
   const freeLines = lines.filter((line) => line.promotion_id);
-  if (freeLines.length === 0) return;
+  if (freeLines.length === 0) return [];
 
   const ids = [...new Set(freeLines.map((line) => line.promotion_id!))];
   const found = await tx
@@ -91,12 +100,15 @@ export async function checkFreeLines(
   const withFuel = freeLines.filter(
     (line) => promotionOf.get(line.promotion_id!)!.kind === 'fuel_free_item',
   );
-  if (withFuel.length === 0) return;
+  if (withFuel.length === 0) return [];
   if (withFuel.some((line) => !line.fuel_sale_id))
     throw new SyncRejection('INVALID_RECORD', 'A free item with fuel needs its fuel sale.');
   const fuelIds = withFuel.map((line) => line.fuel_sale_id!);
   if (new Set(fuelIds).size !== fuelIds.length)
     throw new SyncRejection('FUEL_SALE_USED', 'A fuel sale gives one free item at most.');
+  // Two sales on one fuel sale are checked one after the other, so the second sees the first.
+  for (const fuelId of [...fuelIds].sort())
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`fuel_sale:${fuelId}`}))`);
   const sales = await tx
     .select({
       id: fuelSales.id,
@@ -114,13 +126,18 @@ export async function checkFreeLines(
     .from(fuelSaleVoids)
     .where(inArray(fuelSaleVoids.saleId, fuelIds));
   const voidOf = new Map(voided.map((each) => [each.saleId, each.voidedAt]));
+  // POS-09: a mart sale voided gives its fuel sale back; a return does not.
   const used = await tx
-    .select({ fuelSaleId: martSaleLines.fuelSaleId })
+    .select({ fuelSaleId: martSaleLines.fuelSaleId, receiptNo: martSales.receiptNo })
     .from(martSaleLines)
-    .where(inArray(martSaleLines.fuelSaleId, fuelIds));
-  if (used.length > 0)
-    throw new SyncRejection('FUEL_SALE_USED', 'That fuel sale has already given its free item.');
+    .innerJoin(martSales, eq(martSales.id, martSaleLines.saleId))
+    .leftJoin(martSaleVoids, eq(martSaleVoids.saleId, martSales.id))
+    .where(and(inArray(martSaleLines.fuelSaleId, fuelIds), isNull(martSaleVoids.id)));
+  const usedOn = new Map<string, string[]>();
+  for (const row of used)
+    usedOn.set(row.fuelSaleId!, [...(usedOn.get(row.fuelSaleId!) ?? []), row.receiptNo]);
 
+  const notes: string[] = [];
   for (const line of withFuel) {
     const promotion = asPromotion(promotionOf.get(line.promotion_id!)!);
     const sale = saleOf.get(line.fuel_sale_id!);
@@ -129,9 +146,6 @@ export async function checkFreeLines(
         'FUEL_SALE_NOT_FOUND',
         'The fuel sale is not one of today’s at this station.',
       );
-    const voidedAt = voidOf.get(sale.id);
-    if (voidedAt && voidedAt.getTime() <= context.deviceAt.getTime())
-      throw new SyncRejection('FUEL_SALE_NOT_FOUND', 'That fuel sale was voided.');
     if (!fuelSaleEarnsFreeItem(promotion, sale.amountKobo))
       throw new SyncRejection(
         'PROMOTION_NOT_EARNED',
@@ -142,7 +156,15 @@ export async function checkFreeLines(
         'PROMOTION_NOT_EARNED',
         'This sale gives more free items than the fuel sale earns.',
       );
+    const fuel = `the ₦${formatNaira(sale.amountKobo)} fuel sale`;
+    const before = usedOn.get(sale.id);
+    if (before)
+      notes.push(`${fuel} had already given its free item on receipt ${before.join(', ')}`);
+    const voidedAt = voidOf.get(sale.id);
+    if (voidedAt && voidedAt.getTime() <= context.deviceAt.getTime())
+      notes.push(`${fuel} was voided before this sale`);
   }
+  return notes;
 }
 
 export function asPromotion(row: typeof promotions.$inferSelect): Promotion {

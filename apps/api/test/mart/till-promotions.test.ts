@@ -6,7 +6,18 @@ import type { PromotionRow } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { signIn } from '../support/world.js';
 import { createForecourt } from '../tenancy/fixtures.js';
-import { at, cash, line, openTill, put, read, rows, sale, tillWorld } from './till-world.js';
+import {
+  at,
+  cash,
+  deviceClient,
+  line,
+  openTill,
+  put,
+  read,
+  rows,
+  sale,
+  tillWorld,
+} from './till-world.js';
 
 const shared = tillWorld();
 let { baseUrl, world, owner, water, bread } = shared;
@@ -306,7 +317,24 @@ describe('free items at the till', () => {
           '107500',
         ),
       );
-      expect(again).toMatchObject({ status: 'rejected', code: 'FUEL_SALE_USED' });
+      // Two offline phones gave it: the goods and money changed hands, so the sale stands, flagged.
+      expect(again).toMatchObject({ status: 'applied', code: 'FREE_ITEM_TO_CHECK' });
+      const receipts = await rows<{ receipt_no: string }>(
+        `SELECT receipt_no FROM mart_sales WHERE id = ANY($1::uuid[]) ORDER BY receipt_seq`,
+        [[first.id, again.id]],
+      );
+      expect(again.reason).toContain(`receipt ${receipts[0]!.receipt_no}`);
+      expect(again.reason).toContain(`receipt ${receipts[1]!.receipt_no}`);
+      const [stock] = await rows<{ count: string }>(
+        `SELECT count(*)::text AS count FROM stock_ledger WHERE product_id = $1`,
+        [bread],
+      );
+      expect(stock!.count).toBe('2');
+      const attention = await owner.get('/sync/attention');
+      const flagged = (await read<{ recordId: string; code: string }[]>(attention)).find(
+        (item) => item.recordId === again.id,
+      );
+      expect(flagged).toMatchObject({ code: 'FREE_ITEM_TO_CHECK' });
 
       const exact = await fuelSale('500000');
       const small = await put(
@@ -321,6 +349,129 @@ describe('free items at the till', () => {
         ),
       );
       expect(small).toMatchObject({ status: 'rejected', code: 'PROMOTION_NOT_EARNED' });
+    });
+
+    it('POS-06 a free item with fuel on its own is a ₦0 sale with no payment; ₦0 paid on more is refused', async () => {
+      const promotion = await breadWithFuel();
+      const fuel = await fuelSale('1000000');
+      const tillId = await openTill();
+      const alone = await put(
+        'mart_sales',
+        5,
+        sale(tillId, 1, [free(promotion.id, { fuel_sale_id: fuel })], [], '0'),
+      );
+      expect(alone).toMatchObject({ status: 'applied' });
+      expect(alone.code).toBeUndefined();
+      const [stock] = await rows<{ quantity_milli: string; entry_type: string }>(
+        `SELECT quantity_milli::text, entry_type FROM stock_ledger WHERE product_id = $1`,
+        [bread],
+      );
+      expect(stock).toEqual({ quantity_milli: '-1000', entry_type: 'sale' });
+      const unpaid = await put(
+        'mart_sales',
+        6,
+        sale(tillId, 2, [line(water, '1000', '107500')], [], '107500'),
+      );
+      expect(unpaid).toMatchObject({ status: 'rejected', code: 'PAYMENTS_MISMATCH' });
+    });
+
+    it('POS-06 POS-09 a voided sale gives its fuel sale back; a return does not', async () => {
+      const promotion = await breadWithFuel();
+      const fuel = await fuelSale('1000000');
+      const tillId = await openTill();
+      const mistake = await put(
+        'mart_sales',
+        5,
+        sale(tillId, 1, [free(promotion.id, { fuel_sale_id: fuel })], [], '0'),
+      );
+      await deviceClient(baseUrl, world, world.manager);
+      expect(
+        await put('mart_sale_voids', 6, {
+          till_session_id: tillId,
+          sale_id: mistake.id,
+          reason: 'mistake',
+          note: null,
+          approved_by: world.manager.userId,
+        }),
+      ).toMatchObject({ status: 'applied' });
+      const waterLine = line(water, '1000', '107500');
+      const again = await put(
+        'mart_sales',
+        7,
+        sale(
+          tillId,
+          2,
+          [waterLine, free(promotion.id, { fuel_sale_id: fuel })],
+          [cash('107500')],
+          '107500',
+        ),
+      );
+      expect(again).toMatchObject({ status: 'applied' });
+      expect(again.code).toBeUndefined();
+      expect(
+        await put('mart_returns', 8, {
+          till_session_id: tillId,
+          sale_id: again.id,
+          reason: 'faulty',
+          note: null,
+          refund_method: 'cash',
+          refund_kobo: '107500',
+          approved_by: world.manager.userId,
+          lines: JSON.stringify([
+            {
+              id: randomUUID(),
+              sale_line_id: waterLine.id,
+              quantity_milli: '1000',
+              condition: 'saleable',
+            },
+          ]),
+        }),
+      ).toMatchObject({ status: 'applied' });
+      const third = await put(
+        'mart_sales',
+        9,
+        sale(tillId, 3, [free(promotion.id, { fuel_sale_id: fuel })], [], '0'),
+      );
+      expect(third).toMatchObject({ status: 'applied', code: 'FREE_ITEM_TO_CHECK' });
+    });
+
+    it('POS-06 a fuel sale voided before the free item was given: the sale stands, flagged', async () => {
+      const promotion = await breadWithFuel();
+      const fuel = await fuelSale('1000000');
+      await rows(
+        `INSERT INTO fuel_sale_voids (id, tenant_id, station_id, shift_id, sale_id, reason, voided_at,
+           created_by, approved_by)
+         VALUES ($1, $2, $3, $4, $5, 'wrong_amount', $6, $7, $8)`,
+        [
+          randomUUID(),
+          world.tenantId,
+          world.stationId,
+          shiftId,
+          fuel,
+          at(2),
+          world.attendant.userId,
+          world.manager.userId,
+        ],
+      );
+      const tillId = await openTill();
+      const given = await put(
+        'mart_sales',
+        5,
+        sale(
+          tillId,
+          1,
+          [line(water, '1000', '107500'), free(promotion.id, { fuel_sale_id: fuel })],
+          [cash('107500')],
+          '107500',
+        ),
+      );
+      expect(given).toMatchObject({ status: 'applied', code: 'FREE_ITEM_TO_CHECK' });
+      expect(given.reason).toContain('was voided before this sale');
+      const [stock] = await rows<{ count: string }>(
+        `SELECT count(*)::text AS count FROM stock_ledger WHERE product_id IN ($1, $2)`,
+        [water, bread],
+      );
+      expect(stock!.count).toBe('2');
     });
 
     it('POS-06 a free item with fuel needs a fuel sale of a shift kept sale by sale', async () => {

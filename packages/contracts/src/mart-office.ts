@@ -200,3 +200,38 @@ export interface PromotionRow {
   /** Free items given so far. */
   givenCount: number;
 }
+
+/** POS-09: an older receipt, looked up on the server when the phone no longer holds it. */
+export const receiptQuery = z.object({
+  stationId: id,
+  receiptNo: z.string().trim().min(1, 'Type the receipt number').max(40),
+});
+
+const thousandths = z.string().regex(/^\d{1,18}$/);
+/** POS-09: what a return needs of that receipt. Amounts and quantities are strings of kobo and thousandths. */
+export const receiptForReturn = z.object({
+  saleId: id,
+  receiptNo: z.string(),
+  totalKobo: kobo,
+  soldAt: z.string(),
+  voided: z.boolean(),
+  lines: z.array(
+    z.object({
+      id,
+      productId: id,
+      name: z.string(),
+      unitName: z.string(),
+      /** Thousandths of the base unit in one of `unitName`. */
+      factorMilli: thousandths,
+      quantityMilli: thousandths,
+      netKobo: kobo,
+      vatKobo: kobo,
+      returnedMilli: thousandths,
+      /** POS-06: the promotion that made it free, and whether it came with a fuel sale. */
+      promotionId: id.nullable(),
+      withFuel: z.boolean(),
+    }),
+  ),
+  methods: z.array(z.string()),
+});
+export type ReceiptForReturnAnswer = z.infer<typeof receiptForReturn>;

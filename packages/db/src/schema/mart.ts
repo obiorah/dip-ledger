@@ -182,7 +182,10 @@ export const martSaleLines = pgTable(
     vatRateBp: integer('vat_rate_bp').notNull(),
     vatKobo: kobo('vat_kobo').notNull(),
     promotionId: uuid('promotion_id'),
-    /** POS-06: the fuel sale a free item was given with; each fuel sale gives one at most. */
+    /**
+     * POS-06: the fuel sale a free item was given with. Each gives one at most, but two offline phones
+     * may both give one: the second sale is kept and listed for the managers, so this is not unique.
+     */
     fuelSaleId: uuid('fuel_sale_id'),
     /** The server's price in force at sold_at, when it differs from the price charged. */
     priceInForceKobo: kobo('price_in_force_kobo'),
@@ -195,7 +198,7 @@ export const martSaleLines = pgTable(
       table.saleId,
       table.id,
     ),
-    uniqueIndex('mart_sale_lines_fuel_sale_key')
+    index('mart_sale_lines_fuel_sale_idx')
       .on(table.tenantId, table.fuelSaleId)
       .where(sql`${table.fuelSaleId} IS NOT NULL`),
     foreignKey({

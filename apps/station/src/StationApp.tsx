@@ -1071,6 +1071,11 @@ export function StationApp({
             now={now}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
             Camera={BarcodeScanner}
+            serverReceipt={
+              isOfflineSession(phase.session) || !phase.session.token
+                ? undefined
+                : (no) => api.martReceipt(phase.session.token, phase.device.stationId, no)
+            }
             checkManager={async (staffNumber, pin) => {
               const manager = await staff.check(phase.device.credential, staffNumber, pin);
               if (manager.mustChangePin) throw new Error(t('approve.mustChangePin'));

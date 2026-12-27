@@ -10,6 +10,7 @@ import {
   type ReceiptData,
   type VatRate,
 } from '@dip-ledger/domain';
+import type { ReceiptForReturnAnswer } from '@dip-ledger/contracts';
 import {
   buildCatalogue,
   type BarcodeRow,
@@ -53,7 +54,7 @@ export interface TillDb {
   getAll<T>(sql: string, params?: unknown[]): Promise<T[]>;
   writeTransaction<T>(run: (tx: TillTx) => Promise<T>): Promise<T>;
   onChangeWithCallback(
-    handler: { onChange: () => void },
+    handler: { onChange: (event?: { changedTables: string[] }) => void },
     options: { tables: string[]; signal: AbortSignal },
   ): void;
 }
@@ -147,10 +148,15 @@ export interface ReceiptLine {
   productId: string;
   name: string;
   unitName: string;
+  /** Thousandths of the base unit in one of `unitName`. */
+  factorMilli: bigint;
   quantityMilli: bigint;
   netKobo: bigint;
   vatKobo: bigint;
   returnedMilli: bigint;
+  /** POS-06: the promotion that made it free, and whether it came with a fuel sale. */
+  promotionId: string | null;
+  withFuel: boolean;
 }
 
 /** POS-09: a receipt found to take goods back against. */
@@ -277,20 +283,35 @@ const big = (value: unknown, fallback = 0n): bigint => {
   }
 };
 
-/** Builds the catalogue again only when its tables changed. */
+/** POS-02, POS-04: the tables the catalogue is built from. */
+export const CATALOGUE_TABLES = [
+  'products',
+  'mart_products',
+  'product_units',
+  'barcodes',
+  'barcode_links',
+];
+
+/** A table PowerSync names in a change, as the app's schema names it. */
+const tableName = (name: string) => name.replace(/^ps_data(_local)?__/, '');
+
+/**
+ * Reads the till. The catalogue is built again only after a change to one of its tables (`changed`), so a
+ * rename, a VAT status, a pack size, an archive or a moved barcode reaches an open till at once, and a
+ * sale does not rebuild 3,000 items.
+ */
 export function tillReader(db: TillDb) {
-  let catalogue: { key: string; value: TillCatalogue } | null = null;
+  let version = 0;
+  let catalogue: { version: number; value: TillCatalogue } | null = null;
+
+  /** A change PowerSync reported; no list of tables means anything may have changed. */
+  const changed = (tables?: string[]) => {
+    if (!tables || tables.some((name) => CATALOGUE_TABLES.includes(tableName(name)))) version += 1;
+  };
 
   const readCatalogue = async () => {
-    const [count] = await db.getAll<{ key: string }>(
-      `SELECT (SELECT count(*) || ':' || ifnull(max(id), '') FROM products) || '/' ||
-              (SELECT count(*) || ':' || ifnull(max(id), '') FROM product_units) || '/' ||
-              (SELECT count(*) || ':' || ifnull(max(id), '') FROM barcodes) || '/' ||
-              (SELECT count(*) FROM barcode_links) || '/' ||
-              (SELECT count(*) FROM mart_products WHERE forecourt = 1) AS key`,
-    );
-    const key = count?.key ?? '';
-    if (catalogue?.key === key) return catalogue.value;
+    const built = version;
+    if (catalogue?.version === built) return catalogue.value;
     const [products, units, barcodes] = await Promise.all([
       db.getAll<ProductRow>(
         `SELECT p.id, p.name, p.sku, p.unit, p.vat_status, m.forecourt, p.archived_at
@@ -305,11 +326,11 @@ export function tillReader(db: TillDb) {
       ),
     ]);
     const value = buildCatalogue(products, units, barcodes);
-    catalogue = { key, value };
+    if (!catalogue || catalogue.version < built) catalogue = { version: built, value };
     return value;
   };
 
-  return async function read(): Promise<TillSnapshot> {
+  const read = async function read(): Promise<TillSnapshot> {
     // The device's own station: it downloads only that one (DEV-08).
     const [here] = await db.getAll<{ id: string }>('SELECT id FROM stations LIMIT 1');
     if (!here) return EMPTY_TILL;
@@ -333,7 +354,6 @@ export function tillReader(db: TillDb) {
     );
     const sales = await db.getAll<Record<string, string | null>>(
       `SELECT s.id, s.till_session_id, s.receipt_no, s.total_kobo, s.sold_at,
-              EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || s.id || '%') AS pending,
               EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = s.id) AS voided,
               EXISTS (SELECT 1 FROM mart_returns r WHERE r.sale_id = s.id) AS returned
          FROM mart_sales s
@@ -394,12 +414,10 @@ export function tillReader(db: TillDb) {
          FROM promotions WHERE station_id = ? ORDER BY starts_at`,
       [stationId],
     );
-    // POS-06: fuel sales of shifts kept sale by sale, not voided. Used: one of this phone's sales, or
-    // one the server sent down, already gave a free item for it.
+    // POS-06: fuel sales of shifts kept sale by sale, not voided, and whether a sale not voided already
+    // gave a free item for one.
     const fuel = await db.getAll<Record<string, string | number | null>>(
-      `SELECT f.id, f.amount_kobo, f.sold_at, s.trading_day,
-              (EXISTS (SELECT 1 FROM mart_sale_lines l WHERE l.fuel_sale_id = f.id)
-               OR EXISTS (SELECT 1 FROM mart_sales m WHERE m.lines LIKE '%' || f.id || '%')) AS used
+      `SELECT f.id, f.amount_kobo, f.sold_at, s.trading_day
          FROM fuel_sales f JOIN shifts s ON s.id = f.shift_id
         WHERE f.station_id = ? AND s.mode = 'per_transaction'
           AND NOT EXISTS (SELECT 1 FROM fuel_sale_voids v WHERE v.sale_id = f.id)
@@ -409,6 +427,8 @@ export function tillReader(db: TillDb) {
     const [tenant] = await db.getAll<{ day_start: string | null }>(
       'SELECT trading_day_start AS day_start FROM tenants LIMIT 1',
     );
+    const queued = await queuedIds(db);
+    const usedFuel = fuel.length === 0 ? new Set<string>() : await usedFuelSales(db);
     return {
       stationId,
       header: await readHeader(db, stationId),
@@ -464,7 +484,7 @@ export function tillReader(db: TillDb) {
         receiptNo: row.receipt_no ?? '',
         totalKobo: big(row.total_kobo),
         soldAt: row.sold_at ?? '',
-        pending: Boolean(Number(row.pending)),
+        pending: queued.has(row.id!.toLowerCase()),
         voided: Boolean(Number(row.voided)),
         returned: Boolean(Number(row.returned)),
       })),
@@ -508,11 +528,56 @@ export function tillReader(db: TillDb) {
         amountKobo: big(row.amount_kobo),
         soldAt: String(row.sold_at ?? ''),
         tradingDay: String(row.trading_day ?? ''),
-        used: Boolean(Number(row.used)),
+        used: usedFuel.has(String(row.id).toLowerCase()),
       })),
       dayStart: tenant?.day_start ?? DEFAULT_TRADING_DAY_START,
     };
   };
+  return Object.assign(read, { changed });
+}
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * POS-14: every id named by a change still waiting to upload, read once. A sale is pending while any of
+ * them names it. One pass over the queue, not a search of it for each sale, so a long offline day stays
+ * quick.
+ */
+export async function queuedIds(db: Pick<TillDb, 'getAll'>): Promise<Set<string>> {
+  const rows = await db.getAll<{ data: string | null }>('SELECT data FROM ps_crud');
+  const ids = new Set<string>();
+  for (const row of rows)
+    for (const match of (row.data ?? '').matchAll(UUID)) ids.add(match[0].toLowerCase());
+  return ids;
+}
+
+/**
+ * POS-06, POS-09: the fuel sales that already gave a free item, on a sale not voided: the server's lines,
+ * and this phone's own sales until their lines come down. A voided sale gives its fuel sale back; a
+ * return does not.
+ */
+export async function usedFuelSales(db: Pick<TillDb, 'getAll'>): Promise<Set<string>> {
+  const rows = await db.getAll<{ fuel_sale_id: string | null; lines: string | null }>(
+    `SELECT l.fuel_sale_id, NULL AS lines FROM mart_sale_lines l
+      WHERE l.fuel_sale_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = l.sale_id)
+     UNION ALL
+     SELECT NULL AS fuel_sale_id, m.lines FROM mart_sales m
+      WHERE m.lines LIKE '%"fuel_sale_id":"%'
+        AND NOT EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = m.id)`,
+  );
+  const used = new Set<string>();
+  for (const row of rows) {
+    if (row.fuel_sale_id) used.add(row.fuel_sale_id.toLowerCase());
+    if (!row.lines) continue;
+    try {
+      for (const line of JSON.parse(row.lines) as { fuel_sale_id?: string | null }[])
+        if (line.fuel_sale_id) used.add(line.fuel_sale_id.toLowerCase());
+    } catch {
+      // A row that does not parse was never written by this app.
+    }
+  }
+  return used;
 }
 
 /**
@@ -571,8 +636,7 @@ function parseRates(text: string | null): VatRate[] {
 /**
  * POS-09: a receipt on this device, by its number, as a return needs it. What came back counts the
  * server's return lines, and this device's returns not yet back from the server by their own lines.
- * TODO(PRD-GAP): a receipt of another station, or of a till the device no longer keeps, is not here;
- * the PRD does not say whether such a return is taken online. It is refused for now.
+ * An older receipt, of a till the device no longer keeps, is looked up on the server (receiptToReturn).
  */
 export async function findReceipt(
   db: Pick<TillDb, 'getAll'>,
@@ -580,7 +644,6 @@ export async function findReceipt(
 ): Promise<ReceiptForReturn | null> {
   const [sale] = await db.getAll<Record<string, string | number | null>>(
     `SELECT s.id, s.receipt_no, s.total_kobo, s.sold_at,
-            EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || s.id || '%') AS pending,
             EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = s.id) AS voided
        FROM mart_sales s WHERE upper(s.receipt_no) = upper(?) LIMIT 1`,
     [receiptNo.trim()],
@@ -588,7 +651,8 @@ export async function findReceipt(
   if (!sale) return null;
   const saleId = String(sale.id);
   const lines = await db.getAll<Record<string, string | number | null>>(
-    `SELECT l.id, l.product_id, p.name, l.unit_name, l.quantity_milli, l.net_kobo, l.vat_kobo
+    `SELECT l.id, l.product_id, p.name, l.unit_name, l.factor_milli, l.quantity_milli, l.net_kobo,
+            l.vat_kobo, l.promotion_id, l.fuel_sale_id
        FROM mart_sale_lines l LEFT JOIN products p ON p.id = l.product_id
       WHERE l.sale_id = ? ORDER BY l.line_no`,
     [saleId],
@@ -597,23 +661,13 @@ export async function findReceipt(
     'SELECT sale_line_id, quantity_milli FROM mart_return_lines WHERE sale_line_id IN (SELECT id FROM mart_sale_lines WHERE sale_id = ?)',
     [saleId],
   );
-  const own = await db.getAll<{ lines: string | null }>(
-    `SELECT r.lines FROM mart_returns r WHERE r.sale_id = ? AND r.lines IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM mart_return_lines x WHERE x.return_id = r.id)`,
-    [saleId],
+  const returned = await ownReturned(db, saleId);
+  back.forEach((row) =>
+    returned.set(
+      row.sale_line_id,
+      (returned.get(row.sale_line_id) ?? 0n) + big(row.quantity_milli),
+    ),
   );
-  const returned = new Map<string, bigint>();
-  const add = (lineId: string, quantity: unknown) =>
-    returned.set(lineId, (returned.get(lineId) ?? 0n) + big(quantity));
-  back.forEach((row) => add(row.sale_line_id, row.quantity_milli));
-  for (const row of own) {
-    try {
-      const parsed = JSON.parse(row.lines!) as { sale_line_id: string; quantity_milli: string }[];
-      parsed.forEach((line) => add(line.sale_line_id, line.quantity_milli));
-    } catch {
-      // A row that does not parse was never uploaded by this app.
-    }
-  }
   const methods = await db.getAll<{ method: string }>(
     'SELECT DISTINCT method FROM mart_sale_payments WHERE sale_id = ?',
     [saleId],
@@ -623,19 +677,93 @@ export async function findReceipt(
     receiptNo: String(sale.receipt_no ?? ''),
     totalKobo: big(sale.total_kobo),
     soldAt: String(sale.sold_at ?? ''),
-    pending: Boolean(Number(sale.pending)) || lines.length === 0,
+    pending: (await queuedIds(db)).has(saleId.toLowerCase()) || lines.length === 0,
     voided: Boolean(Number(sale.voided)),
     lines: lines.map((row) => ({
       id: String(row.id),
       productId: String(row.product_id),
       name: String(row.name ?? ''),
       unitName: String(row.unit_name ?? ''),
+      factorMilli: row.factor_milli === null ? 1000n : big(row.factor_milli),
       quantityMilli: big(row.quantity_milli),
       netKobo: big(row.net_kobo),
       vatKobo: big(row.vat_kobo),
       returnedMilli: returned.get(String(row.id)) ?? 0n,
+      promotionId: row.promotion_id === null ? null : String(row.promotion_id),
+      withFuel: row.fuel_sale_id !== null,
     })),
     methods: methods.map((row) => row.method),
+  };
+}
+
+/** POS-09: what this device's own returns of a sale, not yet back from the server, take back, by line. */
+async function ownReturned(db: Pick<TillDb, 'getAll'>, saleId: string) {
+  const own = await db.getAll<{ lines: string | null }>(
+    `SELECT r.lines FROM mart_returns r WHERE r.sale_id = ? AND r.lines IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM mart_return_lines x WHERE x.return_id = r.id)`,
+    [saleId],
+  );
+  const returned = new Map<string, bigint>();
+  for (const row of own) {
+    try {
+      const parsed = JSON.parse(row.lines!) as { sale_line_id: string; quantity_milli: string }[];
+      for (const line of parsed)
+        returned.set(
+          line.sale_line_id,
+          (returned.get(line.sale_line_id) ?? 0n) + big(line.quantity_milli),
+        );
+    } catch {
+      // A row that does not parse was never uploaded by this app.
+    }
+  }
+  return returned;
+}
+
+/** POS-09: an older receipt read from the server; null when the server has none at this station. */
+export type ServerReceipt = (receiptNo: string) => Promise<ReceiptForReturnAnswer | null>;
+
+/**
+ * POS-09: a receipt on this device, or else, when `server` is given (signed in online), on the server.
+ * What this device's unsent returns of it take back is counted too.
+ */
+export async function receiptToReturn(
+  db: Pick<TillDb, 'getAll'>,
+  receiptNo: string,
+  server?: ServerReceipt,
+): Promise<ReceiptForReturn | null> {
+  const here = await findReceipt(db, receiptNo);
+  if (here || !server) return here;
+  const answer = await server(receiptNo.trim());
+  if (!answer) return null;
+  return fromServer(answer, await ownReturned(db, answer.saleId));
+}
+
+/** POS-09: the server's answer as the return screen reads a receipt. */
+export function fromServer(
+  answer: ReceiptForReturnAnswer,
+  own: Map<string, bigint> = new Map(),
+): ReceiptForReturn {
+  return {
+    saleId: answer.saleId,
+    receiptNo: answer.receiptNo,
+    totalKobo: BigInt(answer.totalKobo),
+    soldAt: answer.soldAt,
+    pending: false,
+    voided: answer.voided,
+    lines: answer.lines.map((line) => ({
+      id: line.id,
+      productId: line.productId,
+      name: line.name,
+      unitName: line.unitName,
+      factorMilli: BigInt(line.factorMilli),
+      quantityMilli: BigInt(line.quantityMilli),
+      netKobo: BigInt(line.netKobo),
+      vatKobo: BigInt(line.vatKobo),
+      returnedMilli: BigInt(line.returnedMilli) + (own.get(line.id) ?? 0n),
+      promotionId: line.promotionId,
+      withFuel: line.withFuel,
+    })),
+    methods: answer.methods,
   };
 }
 
@@ -730,8 +858,11 @@ export interface TillStore {
     at: Date;
   }): Promise<'parked' | 'full'>;
   unpark(id: string): Promise<void>;
-  /** POS-09: a receipt on this device by its number; null when there is none. */
-  receipt(receiptNo: string): Promise<ReceiptForReturn | null>;
+  /**
+   * POS-09: a receipt on this device by its number, or else on the server when `server` is given;
+   * null when there is none.
+   */
+  receipt(receiptNo: string, server?: ServerReceipt): Promise<ReceiptForReturn | null>;
   /** POS-07: a sale of this phone as its receipt, for a reprint; null when it is not here. */
   savedReceipt(saleId: string, snapshot: TillSnapshot): Promise<ReceiptData | null>;
   /** POS-07. */
@@ -752,7 +883,15 @@ export function sqliteTillStore(db: TillDb): TillStore {
       );
       emit();
       const abort = new AbortController();
-      db.onChangeWithCallback({ onChange: emit }, { tables: TILL_TABLES, signal: abort.signal });
+      db.onChangeWithCallback(
+        {
+          onChange: (event) => {
+            read.changed(event?.changedTables);
+            emit();
+          },
+        },
+        { tables: TILL_TABLES, signal: abort.signal },
+      );
       return () => {
         live = false;
         abort.abort();
@@ -761,7 +900,7 @@ export function sqliteTillStore(db: TillDb): TillStore {
     takeReceiptNumber: (stationCode) => takeReceiptNumber(db, stationCode),
     park: (sale) => parkSale(db, newId(), sale),
     unpark: (id) => unparkSale(db, id),
-    receipt: (receiptNo) => findReceipt(db, receiptNo),
+    receipt: (receiptNo, server) => receiptToReturn(db, receiptNo, server),
     savedReceipt: (saleId, snapshot) =>
       savedReceipt(db, saleId, snapshot.catalogue, snapshot.vatRates, snapshot.header),
     choosePrinter: (choice) => choosePrinter(db, choice),
@@ -818,9 +957,12 @@ export function memoryTillStore(
     async unpark(id: string) {
       store.set({ parked: snapshot.parked.filter((p) => p.id !== id) });
     },
-    async receipt(receiptNo: string) {
+    async receipt(receiptNo: string, server?: ServerReceipt) {
       const wanted = receiptNo.trim().toUpperCase();
-      return receipts.find((each) => each.receiptNo.toUpperCase() === wanted) ?? null;
+      const here = receipts.find((each) => each.receiptNo.toUpperCase() === wanted);
+      if (here || !server) return here ?? null;
+      const answer = await server(receiptNo.trim());
+      return answer ? fromServer(answer) : null;
     },
     async savedReceipt(saleId: string) {
       return saved[saleId] ?? null;

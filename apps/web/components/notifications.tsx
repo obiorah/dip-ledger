@@ -3,6 +3,7 @@ import type { NotificationItem, ShiftApproval } from '@dip-ledger/contracts';
 import { tradingDayOf } from '@dip-ledger/domain';
 import type { Me } from '../lib/api';
 import type { PushState } from '../lib/push';
+import { tillPage } from '../lib/mart';
 import { can } from '../lib/session';
 import { formatClock, formatLagos } from '../lib/time';
 import { decideText, decideTitle, meterTitle } from './needs';
@@ -18,6 +19,8 @@ export function pageFor(
 ): string | null {
   if (entityType === 'sync_upload')
     return can(me, 'sync.attention.decide', stationId) ? '/attention' : null;
+  if (entityType === 'till_session')
+    return tillPage(can(me, 'reports.station.view', stationId), stationId, entityId);
   const toDecide = type === 'approval_requested' || type === 'variance_above_tier2';
   const reports = can(me, 'reports.station.view', stationId);
   if (

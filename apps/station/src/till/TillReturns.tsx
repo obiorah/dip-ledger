@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { TILL_RETURN_REASONS, TILL_VOID_REASONS } from '@dip-ledger/contracts';
 import {
+  buyXGetYFreeMilli,
   formatNaira,
   formatQuantity,
   isValidPin,
@@ -9,6 +10,7 @@ import {
   returnRefund,
   type TillPaymentMethod,
 } from '@dip-ledger/domain';
+import type { StationPromotion } from './cart';
 import { ApiError, messageFor } from '../api';
 import { t } from '../i18n';
 import { PinEntry } from '../pin-pad';
@@ -31,7 +33,13 @@ import {
 import { AmountField } from './fields';
 import { parseDiscount } from './cart';
 import { receiptEmail } from './receipt-data';
-import type { ReceiptForReturn, ReceiptLine, TillSaleState, TillStore } from './till-store';
+import type {
+  ReceiptForReturn,
+  ReceiptLine,
+  ServerReceipt,
+  TillSaleState,
+  TillStore,
+} from './till-store';
 
 // POS-06, POS-09: the manager's PIN at the till, discounts, voids and returns. Each is saved on the
 // device and checked again on the server, the PIN included.
@@ -414,6 +422,54 @@ export function returnTotals(
   return { refundKobo, vatKobo };
 }
 
+/** POS-06, POS-09: a free item the customer keeps that the goods coming back no longer earn. */
+export interface FreeItemToAsk {
+  lineId: string;
+  name: string;
+  unitName: string;
+  quantityMilli: bigint;
+}
+
+/**
+ * POS-06, POS-09: the buy-X-get-Y free items a return takes the reason away from. The goods left after
+ * it earn fewer free items, by the promotion's own rule, than the customer keeps. It is a note only:
+ * the cashier asks for them back, and the return goes on either way.
+ */
+// TODO(PRD-GAP): POS-09 is silent on a return that un-earns a free item. Meanwhile the cashier is asked
+// to get it back and nothing blocks the refund; the free item is not taken off the refund.
+export function freeItemsToAsk(
+  receipt: ReceiptForReturn,
+  back: Readonly<Record<string, bigint>>,
+  promotions: readonly StationPromotion[],
+): FreeItemToAsk[] {
+  const kept = (line: ReceiptLine) => left(line) - (back[line.id] ?? 0n);
+  const asks: FreeItemToAsk[] = [];
+  for (const free of receipt.lines) {
+    if (!free.promotionId || free.withFuel || kept(free) <= 0n) continue;
+    // A promotion stopped since is no longer on the phone: its rule is unknown, so nothing is asked.
+    const promotion = promotions.find((each) => each.id === free.promotionId);
+    if (!promotion || promotion.kind !== 'buy_x_get_y' || !promotion.productId) continue;
+    const bought = receipt.lines.filter(
+      (line) => !line.promotionId && line.productId === promotion.productId,
+    );
+    if (!bought.some((line) => (back[line.id] ?? 0n) > 0n)) continue;
+    const boughtMilli = bought.reduce(
+      (sum, line) => sum + (kept(line) * line.factorMilli) / ONE,
+      0n,
+    );
+    const earned = buyXGetYFreeMilli(promotion, boughtMilli);
+    const extra = (kept(free) * free.factorMilli) / ONE - earned;
+    if (extra <= 0n) continue;
+    asks.push({
+      lineId: free.id,
+      name: free.name,
+      unitName: free.unitName,
+      quantityMilli: (extra * ONE) / free.factorMilli,
+    });
+  }
+  return asks;
+}
+
 /**
  * POS-09: goods back against a receipt on this phone, all or part of it, refunded in cash or as the
  * sale was paid; a manager's PIN above the cashier's return limit.
@@ -425,8 +481,14 @@ export function ReturnScreen({
   checkManager,
   onSave,
   onBack,
+  server,
+  promotions = [],
 }: {
   store: Pick<TillStore, 'receipt'>;
+  /** POS-06: the station's promotions, to see a free item a return no longer earns. */
+  promotions?: readonly StationPromotion[];
+  /** POS-09: an older receipt from the server; left out when signed in offline. */
+  server?: ServerReceipt;
   returnLimitKobo: bigint;
   isManager: boolean;
   checkManager: CheckManager;
@@ -447,8 +509,17 @@ export function ReturnScreen({
     const wanted = number.trim();
     if (!wanted) return;
     setError(null);
-    const found = await store.receipt(wanted);
-    if (!found) return setError(t('till.return.notFound', { receipt: wanted }));
+    let found: ReceiptForReturn | null;
+    try {
+      found = await store.receipt(wanted, server);
+    } catch {
+      // The server could not be reached: an older receipt needs a connection.
+      return setError(t('till.return.needsConnection', { receipt: wanted }));
+    }
+    if (!found)
+      return setError(
+        t(server ? 'till.return.notFound' : 'till.return.needsConnection', { receipt: wanted }),
+      );
     if (found.voided) return setError(t('till.return.voided', { receipt: found.receiptNo }));
     if (found.pending) return setError(t('till.return.pending', { receipt: found.receiptNo }));
     if (found.lines.every((line) => left(line) <= 0n))
@@ -494,6 +565,7 @@ export function ReturnScreen({
   const totals = returnTotals(receipt, back);
   const chosen = receipt.lines.filter((line) => (back[line.id] ?? 0n) > 0n);
   const ready = chosen.length > 0 && reason !== null && (reason !== 'other' || note.trim() !== '');
+  const asks = freeItemsToAsk(receipt, back, promotions);
   const needsManager = !isManager && refundNeedsManager(totals.refundKobo, returnLimitKobo);
   const methods: TillPaymentMethod[] = [
     'cash',
@@ -633,6 +705,17 @@ export function ReturnScreen({
           {t('till.return.refund')} ₦{naira(totals.refundKobo)}
         </Text>
       </Notice>
+      {asks.map((ask) => (
+        <Notice key={ask.lineId}>
+          <Text style={ui.body}>
+            {t('till.return.freeBack', {
+              quantity: formatQuantity(ask.quantityMilli),
+              unit: ask.unitName,
+              name: ask.name,
+            })}
+          </Text>
+        </Notice>
+      ))}
       {chosen.length === 0 ? <Text style={ui.note}>{t('till.return.nothing')}</Text> : null}
       {needsManager ? (
         <ManagerPin

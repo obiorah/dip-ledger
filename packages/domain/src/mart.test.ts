@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { notificationText } from './notifications.js';
 import {
   amountDueKobo,
   baseQuantityMilli,
@@ -238,10 +239,18 @@ describe('sale totals and discounts (POS-03, POS-05, POS-06, POS-13)', () => {
     expect(paymentsSettle(214_000n, payments)).toBe(true);
     expect(paymentsSettle(214_000n, payments.slice(0, 1))).toBe(false);
     expect(amountDueKobo(214_000n, payments.slice(0, 1))).toBe(114_000n);
-    expect(paymentsSettle(0n, [])).toBe(false);
+    expect(paymentsSettle(100n, [])).toBe(false);
     expect(changeKobo({ method: 'cash', amountKobo: 14_000n, tenderedKobo: 20_000n })).toBe(6_000n);
     expect(changeKobo({ method: 'cash', amountKobo: 14_000n, tenderedKobo: 10_000n })).toBeNull();
     expect(changeKobo({ method: 'card', amountKobo: 14_000n })).toBe(0n);
+  });
+
+  it('POS-06 a ₦0 sale of free items alone needs no payment; ₦0 paid on any other total does not settle it', () => {
+    expect(paymentsSettle(0n, [])).toBe(true);
+    expect(paymentsSettle(1n, [])).toBe(false);
+    expect(paymentsSettle(0n, [{ method: 'cash', amountKobo: 100n, tenderedKobo: 100n }])).toBe(
+      false,
+    );
   });
 });
 
@@ -387,5 +396,37 @@ describe('promotions (POS-06)', () => {
     expect(fuelSaleEarnsFreeItem(withFuel, 1_000_000n)).toBe(false);
     expect(fuelSaleEarnsFreeItem(withFuel, 1_000_001n)).toBe(true);
     expect(fuelSaleEarnsFreeItem(buy3Get1, 5_000_000n)).toBe(false);
+  });
+});
+
+describe('till notifications', () => {
+  it('POS-11 NOT-03 a till difference is told about as a till, with no amount or name in the push text', () => {
+    const asked = notificationText('approval_requested', {
+      record: 'till',
+      person: 'Ada Obi',
+      varianceKobo: '-250000',
+      station: 'Lekki',
+    });
+    expect(asked).toEqual({
+      title: 'Till difference to approve',
+      body: 'A counted till at Lekki waits for your decision.',
+      detail: 'Ada Obi’s till is short by ₦2,500.00.',
+    });
+    expect(notificationText('variance_above_tier2', { record: 'till' }).title).toBe(
+      'Large till difference',
+    );
+    expect(
+      notificationText('approval_decided', {
+        record: 'till',
+        decision: 'reject',
+        decidedBy: 'Bayo',
+        comment: 'Count again',
+        varianceKobo: '500',
+      }),
+    ).toEqual({
+      title: 'Till sent back for a recount',
+      body: 'The cash of a till must be counted again.',
+      detail: 'The till is over by ₦5.00. Bayo wrote: Count again',
+    });
   });
 });

@@ -5,10 +5,21 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { cash, deviceClient, line, openTill, put, rows, sale, tillWorld } from './till-world.js';
 
 const shared = tillWorld();
-let { baseUrl, world, water, bread } = shared;
+let { baseUrl, world, water, bread, owner } = shared;
 beforeEach(() => {
-  ({ baseUrl, world, water, bread } = shared);
+  ({ baseUrl, world, water, bread, owner } = shared);
 });
+
+/** The owner changes the cashier's limits on the web, now: after the offline sales of these tests. */
+async function changeLimits(limits: { discountBp?: number; returnKobo?: string }) {
+  const now = (await (await owner.get('/mart/settings')).json()) as Record<string, unknown>;
+  const response = await owner.patch('/mart/settings', {
+    ...now,
+    ...(limits.discountBp === undefined ? {} : { cashierDiscountLimitBp: limits.discountBp }),
+    ...(limits.returnKobo === undefined ? {} : { cashierReturnLimitKobo: limits.returnKobo }),
+  });
+  expect(response.status).toBe(200);
+}
 
 /** The manager signs in on the cashier's device, as SHF-06 asks of an approver. */
 const managerOnDevice = () => deviceClient(baseUrl, world, world.manager);
@@ -90,6 +101,36 @@ describe('discounts', () => {
       [approved.id],
     );
     expect(stored).toEqual({ approved_by: world.manager.userId, total_kobo: '100000' });
+  });
+
+  it('POS-06 a discount is judged by the limit in force when the sale was made, not when it uploads', async () => {
+    const tillId = await openTill(0);
+    // 7.0% off at minute 1, while the limit was 0; the owner raises it to 10% before the phone uploads.
+    const body = (seq: number) =>
+      sale(tillId, seq, [line(water, '1000', '107500')], [cash('100000')], '100000', {
+        sale_discount_kobo: '7500',
+        approved_by: null,
+      });
+    await changeLimits({ discountBp: 1000 });
+    expect(await put('mart_sales', 1, body(1))).toMatchObject({
+      status: 'rejected',
+      code: 'MANAGER_PIN_REQUIRED',
+    });
+  });
+
+  it('POS-06 a discount within the limit when the sale was made stands though the limit was lowered since', async () => {
+    await rows('UPDATE tenants SET cashier_discount_limit_bp = 1000 WHERE id = $1');
+    const tillId = await openTill(0);
+    await changeLimits({ discountBp: 0 });
+    const result = await put(
+      'mart_sales',
+      1,
+      sale(tillId, 1, [line(water, '1000', '107500')], [cash('100000')], '100000', {
+        sale_discount_kobo: '7500',
+        approved_by: null,
+      }),
+    );
+    expect(result).toMatchObject({ status: 'applied' });
   });
 
   it('POS-06 a manager selling at the till approves their own discount', async () => {
@@ -341,6 +382,24 @@ describe('mart_returns', () => {
     await rows('UPDATE tenants SET cashier_return_limit_kobo = 200000 WHERE id = $1');
     expect(
       await put('mart_returns', 4, returnOf(tillId, saleId, [back(waters.id, '1000')], '107500')),
+    ).toMatchObject({ status: 'applied' });
+  });
+
+  it('POS-09 a refund is judged by the return limit in force when the goods came back', async () => {
+    const { tillId, saleId, waters } = await soldTill();
+    // Above the limit of 0 at minute 3; the owner raises it to ₦2,000 before the phone uploads.
+    await changeLimits({ returnKobo: '200000' });
+    expect(
+      await put('mart_returns', 3, returnOf(tillId, saleId, [back(waters.id, '1000')], '107500')),
+    ).toMatchObject({ status: 'rejected', code: 'MANAGER_PIN_REQUIRED' });
+  });
+
+  it('POS-09 a refund within the limit when it was made stands though the limit was lowered since', async () => {
+    await rows('UPDATE tenants SET cashier_return_limit_kobo = 200000 WHERE id = $1');
+    const { tillId, saleId, waters } = await soldTill();
+    await changeLimits({ returnKobo: '0' });
+    expect(
+      await put('mart_returns', 3, returnOf(tillId, saleId, [back(waters.id, '1000')], '107500')),
     ).toMatchObject({ status: 'applied' });
   });
 
