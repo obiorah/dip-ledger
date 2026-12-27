@@ -81,6 +81,7 @@ describe('ROLE-06 showing only what the user may do', () => {
     const accountant = me({ permissions: { 'reports.station.view': 'all' } });
     expect(PAGES.filter((page) => can(accountant, page.permission)).map((p) => p.href)).toEqual([
       '/shift-reports',
+      '/mart',
     ]);
   });
 
