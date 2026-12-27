@@ -55,6 +55,12 @@ export type TillMethod = (typeof TILL_METHODS)[number];
 /** POS-06: a price from the shelf; a manual price needs the catalogue permission (Phase 2: others). */
 export const LINE_PRICE_SOURCES = ['retail', 'manual'] as const;
 
+/**
+ * POS-06: the code of a sale applied although its free item with fuel needs a look: its fuel sale had
+ * already given one on a sale not voided, or was voided before it. Listed in "Needs attention".
+ */
+export const FREE_ITEM_TO_CHECK = 'FREE_ITEM_TO_CHECK';
+
 /** POS-09, NFR-22: why a sale is voided. Ends with "other", which needs a typed reason. */
 export const TILL_VOID_REASONS = ['mistake', 'customer_left', 'payment_failed', 'other'] as const;
 /** POS-09, NFR-22: why goods came back. */
@@ -113,7 +119,8 @@ export const martSaleUpload = z.object({
     z.array(martSaleLineUpload).min(1, 'A sale needs an item').max(200).refine(eachIdOnce),
   ),
   payments: json.pipe(
-    z.array(martSalePaymentUpload).min(1, 'A sale needs a payment').max(10).refine(eachIdOnce),
+    // POS-06: none only for a ₦0 sale of free items; the server checks they add up to the total.
+    z.array(martSalePaymentUpload).max(10).refine(eachIdOnce),
   ),
 });
 

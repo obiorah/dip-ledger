@@ -9,6 +9,7 @@ import { Card, DataTable, type Column } from './ui';
 export function attentionStatus(item: AttentionItem): string {
   if (item.status === 'rejected') return 'Refused';
   // SHF-03 (ADR 0007 item 4): kept, valued at the price in force, and shown here for the manager.
+  if (item.status === 'applied' && item.code === 'FREE_ITEM_TO_CHECK') return 'Free item to check';
   if (item.status === 'applied')
     return item.code === 'PRICE_CORRECTED' ? 'Price corrected' : 'Applied';
   return item.fromRevokedDevice ? 'Held: from a removed device' : 'Held for approval';
