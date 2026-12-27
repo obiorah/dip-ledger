@@ -79,6 +79,41 @@ function refusesDelivery(
   };
 }
 
+/** A tank of B's at its first station, with its own tolerance, straight into B's rows. */
+async function tankOfB({ adminUrl, b }: TwoTenants) {
+  const tankId = randomUUID();
+  const tankName = `B tank ${tankId.slice(0, 8)}`;
+  const productId = await withClient(adminUrl, async (admin) => {
+    const product = await admin.query<{ id: string }>(
+      `SELECT id FROM products WHERE tenant_id = $1 AND preset_key = 'PMS'`,
+      [b.tenantId],
+    );
+    await admin.query(
+      `INSERT INTO tanks (id, tenant_id, station_id, product_id, name, capacity_milli)
+       VALUES ($1, $2, $3, $4, $5, 33000000)`,
+      [tankId, b.tenantId, b.stationId, product.rows[0]!.id, tankName],
+    );
+    await admin.query(
+      `INSERT INTO wetstock_tolerances (id, tenant_id, station_id, tank_id, product_id, tolerance_bp, set_by)
+       VALUES ($1, $2, $3, $4, $5, 777, $6)`,
+      [randomUUID(), b.tenantId, b.stationId, tankId, product.rows[0]!.id, b.owner.userId],
+    );
+    return product.rows[0]!.id;
+  });
+  return { tankId, tankName, productId };
+}
+
+/** How many tolerances B has set: an attempt by A must not add one. */
+async function tolerancesOfB({ adminUrl, b }: TwoTenants) {
+  return withClient(adminUrl, async (admin) => {
+    const { rows } = await admin.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM wetstock_tolerances WHERE tenant_id = $1`,
+      [b.tenantId],
+    );
+    return rows[0]!.n;
+  });
+}
+
 export const WET_STOCK_ROUTES: Record<string, RouteEntry> = {
   // WET-03, WET-06: A asks for B's station by id, and for its own: neither shows B's delivery.
   'GET /deliveries': {
@@ -165,4 +200,72 @@ export const WET_STOCK_ROUTES: Record<string, RouteEntry> = {
       }),
     ],
   ),
+  // WET-07, WET-08: A asks for the day of B's station, and of its own: neither names B's tank.
+  'GET /wet-stock/reconciliation': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const { tankId, tankName } = await tankOfB(env);
+      const today = new Date().toISOString().slice(0, 10);
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.managerA]) {
+        const what = 'GET /wet-stock/reconciliation';
+        const theirs = await caller.get(
+          `/wet-stock/reconciliation?stationId=${env.b.stationId}&tradingDay=${today}`,
+        );
+        const text = await theirs.text();
+        if (theirs.status !== 404)
+          failures.push(`${what} of B's station: expected 404, got ${theirs.status}`);
+        const own = await caller.get(
+          `/wet-stock/reconciliation?stationId=${env.a.stationId}&tradingDay=${today}`,
+        );
+        const ownText = await own.text();
+        if (own.status !== 200) failures.push(`${what} of A's station: got ${own.status}`);
+        for (const reply of [text, ownText]) {
+          failures.push(...leaks(reply, env.b).map((leak) => `${what}: ${leak}`));
+          if (reply.includes(tankId) || reply.includes(tankName))
+            failures.push(`${what}: names B's tank`);
+        }
+      }
+      return failures;
+    },
+  },
+  // WET-09: A's owner lists only A's fuels and tanks.
+  'GET /wet-stock/tolerances': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const { tankId, tankName, productId } = await tankOfB(env);
+      const what = 'GET /wet-stock/tolerances';
+      const own = await env.ownerA.get('/wet-stock/tolerances');
+      const text = await own.text();
+      const failures: string[] = [];
+      if (own.status !== 200) failures.push(`${what}: got ${own.status}`);
+      failures.push(...leaks(text, env.b).map((leak) => `${what}: ${leak}`));
+      if (text.includes(tankId) || text.includes(tankName) || text.includes(productId))
+        failures.push(`${what}: names B's tank or fuel`);
+      return failures;
+    },
+  },
+  // WET-09: A's owner sets no tolerance on B's fuel or tank.
+  'POST /wet-stock/tolerances': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const { tankId, productId } = await tankOfB(env);
+      const before = await tolerancesOfB(env);
+      const what = 'POST /wet-stock/tolerances';
+      const failures: string[] = [];
+      for (const body of [
+        { productId, toleranceBp: 900 },
+        { productId, tankId, toleranceBp: 900 },
+      ]) {
+        const response = await env.ownerA.post('/wet-stock/tolerances', body);
+        const text = await response.text();
+        if (response.status !== 404)
+          failures.push(`${what}: expected 404, got ${response.status} ${text.slice(0, 200)}`);
+        failures.push(...leaks(text, env.b).map((leak) => `${what}: ${leak}`));
+      }
+      const after = await tolerancesOfB(env);
+      if (before !== after) failures.push(`${what}: B's tolerances changed: ${before} -> ${after}`);
+      return failures;
+    },
+  },
 };
