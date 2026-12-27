@@ -77,6 +77,8 @@ export const RETURN_CONDITIONS = ['saleable', 'damaged'] as const;
 export const tillOpening = z.object({
   cashier_id: id,
   opening_float_kobo: amount,
+  /** POS-12: a forecourt till, of the attendant's own open shift; left out for a mart till. */
+  shift_id: id.nullish().transform((value) => value ?? null),
 });
 
 /** POS-03: one line of a sale as rung up. */

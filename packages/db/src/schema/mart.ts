@@ -14,6 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { products, productUnits } from './setup.js';
+import { shifts } from './shifts.js';
 import { memberships, stations } from './staff.js';
 import { tenants } from './tenants.js';
 
@@ -66,6 +67,11 @@ export const tillSessions = pgTable(
     receivedAt: at('received_at').notNull().defaultNow(),
     /** Set when devices no longer need a closed till and its sales; only their download depends on it. */
     offDeviceAt: at('off_device_at'),
+    /**
+     * POS-12: the attendant's shift a forecourt till sells for, from the shift screen. Its cash is counted
+     * with the shift's, so it has no count of its own. Null for a mart till.
+     */
+    shiftId: uuid('shift_id'),
   },
   (table) => [
     unique('till_sessions_tenant_id_station_id_id_key').on(
@@ -76,7 +82,16 @@ export const tillSessions = pgTable(
     // POS-01: one till per cashier per device at a time.
     uniqueIndex('till_sessions_one_open_key')
       .on(table.tenantId, table.cashierId, table.deviceId)
-      .where(sql`${table.status} <> 'closed'`),
+      .where(sql`${table.status} <> 'closed' AND ${table.shiftId} IS NULL`),
+    // POS-12: one forecourt till per shift.
+    uniqueIndex('till_sessions_shift_key')
+      .on(table.tenantId, table.shiftId)
+      .where(sql`${table.shiftId} IS NOT NULL`),
+    foreignKey({
+      name: 'till_sessions_shift_fk',
+      columns: [table.tenantId, table.stationId, table.shiftId],
+      foreignColumns: [shifts.tenantId, shifts.stationId, shifts.id],
+    }),
     foreignKey({
       name: 'till_sessions_station_fk',
       columns: [table.tenantId, table.stationId],
