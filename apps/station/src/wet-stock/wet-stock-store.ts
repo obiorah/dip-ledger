@@ -101,7 +101,10 @@ export interface DeliveryDraft {
   tanks: DraftTank[];
 }
 
-/** WET-13: another station's tank a transfer can go to (names only). */
+/**
+ * WET-13: another station's tank a transfer can go to (names only). Read live from the server while
+ * online and never written to the device: DEV-08 keeps other stations' data off it.
+ */
 export interface TransferTarget {
   tankId: string;
   tankName: string;
@@ -116,6 +119,10 @@ export interface TransferState {
   /** Sent from this station; a transfer between two of its own tanks is both. */
   outgoing: boolean;
   incoming: boolean;
+  /** Null for one made here that the server has not sent back yet: this station. */
+  fromStationId: string | null;
+  toStationId: string;
+  /** Empty when the station or tank is another station's and its name is not known on the device. */
   fromStationName: string;
   fromTankId: string;
   fromTankName: string;
@@ -149,7 +156,7 @@ export interface WetStockSnapshot {
   draft: DeliveryDraft | null;
   /** WET-13: transfers from and to this station still on the device, newest first. */
   transfers: TransferState[];
-  /** WET-13: the business's other stations' tanks. */
+  /** WET-13: the business's other stations' tanks, once read from the server; see `withTargets`. */
   targets: TransferTarget[];
 }
 
@@ -178,8 +185,6 @@ export const WET_STOCK_WATCHED = [
   'delivery_drafts',
   'tank_transfers',
   'tank_transfer_arrivals',
-  'transfer_stations',
-  'transfer_tanks',
 ];
 
 export interface WetStockStore {
@@ -260,13 +265,6 @@ interface TransferRow {
   arrived_at: string | null;
   arrival_pending: number;
 }
-interface TargetRow {
-  id: string;
-  name: string;
-  station_id: string;
-  product_id: string;
-  station_name: string;
-}
 
 interface DipRow {
   id: string;
@@ -334,9 +332,8 @@ export async function readWetStock(db: WetStockDb): Promise<WetStockSnapshot> {
     db.getAll<{ draft: string }>('SELECT draft FROM delivery_drafts LIMIT 1'),
   ]);
   // WET-13: a transfer made here has no station until the server's copy comes down.
-  const [transferRows, targetRows] = await Promise.all([
-    db.getAll<TransferRow>(
-      `SELECT t.id, t.station_id, t.to_station_id, t.from_tank_id, t.to_tank_id, t.product_id,
+  const transferRows = await db.getAll<TransferRow>(
+    `SELECT t.id, t.station_id, t.to_station_id, t.from_tank_id, t.to_tank_id, t.product_id,
               CAST(t.sent_milli AS TEXT) AS sent_milli, t.truck_no, t.driver_name, t.sent_at,
               EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || t.id || '%') AS pending,
               a.id AS arrival_id, CAST(a.received_milli AS TEXT) AS received_milli, a.arrived_at,
@@ -346,23 +343,12 @@ export async function readWetStock(db: WetStockDb): Promise<WetStockSnapshot> {
         WHERE t.station_id = ? OR t.station_id IS NULL OR t.to_station_id = ?
         ORDER BY t.sent_at DESC
         LIMIT 20`,
-      [stationId, stationId],
-    ),
-    db.getAll<TargetRow>(
-      `SELECT k.id, k.name, k.station_id, k.product_id, s.name AS station_name
-         FROM transfer_tanks k JOIN transfer_stations s ON s.id = k.station_id
-        WHERE k.station_id <> ?
-        ORDER BY s.name, k.name`,
-      [stationId],
-    ),
-  ]);
-  const ownTank = (id: string) => tankRows.find((row) => row.id === id)?.name;
-  const target = (id: string) => targetRows.find((row) => row.id === id);
+    [stationId, stationId],
+  );
+  // Only this station's names are on the device; `withTargets` adds the others' when online.
   const stationName = (id: string | null) =>
-    id === null || id === stationId
-      ? (here.name ?? '')
-      : (targetRows.find((row) => row.station_id === id)?.station_name ?? '');
-  const tankName = (id: string) => ownTank(id) ?? target(id)?.name ?? '';
+    id === null || id === stationId ? (here.name ?? '') : '';
+  const tankName = (id: string) => tankRows.find((row) => row.id === id)?.name ?? '';
   return {
     stationId,
     tanks: tankRows.map((row) => ({
@@ -419,6 +405,8 @@ export async function readWetStock(db: WetStockDb): Promise<WetStockSnapshot> {
         id: row.id,
         outgoing: row.station_id === null || row.station_id === stationId,
         incoming: row.to_station_id === stationId,
+        fromStationId: row.station_id,
+        toStationId: row.to_station_id,
         fromStationName: stationName(row.station_id),
         fromTankId: row.from_tank_id,
         fromTankName: tankName(row.from_tank_id),
@@ -440,12 +428,31 @@ export async function readWetStock(db: WetStockDb): Promise<WetStockSnapshot> {
               }
             : null,
       })),
-    targets: targetRows.map((row) => ({
-      tankId: row.id,
-      tankName: row.name,
-      stationId: row.station_id,
-      stationName: row.station_name,
-      productId: row.product_id,
+    targets: [],
+  };
+}
+
+/**
+ * WET-13: the snapshot with the other stations' tanks read from the server, and their names on the
+ * transfers that came from them or go to them.
+ */
+export function withTargets(
+  snapshot: WetStockSnapshot,
+  targets: readonly TransferTarget[],
+): WetStockSnapshot {
+  const station = (id: string | null, known: string) =>
+    known || (targets.find((target) => target.stationId === id)?.stationName ?? '');
+  const tank = (id: string, known: string) =>
+    known || (targets.find((target) => target.tankId === id)?.tankName ?? '');
+  return {
+    ...snapshot,
+    targets: [...targets],
+    transfers: snapshot.transfers.map((transfer) => ({
+      ...transfer,
+      fromStationName: station(transfer.fromStationId, transfer.fromStationName),
+      fromTankName: tank(transfer.fromTankId, transfer.fromTankName),
+      toStationName: station(transfer.toStationId, transfer.toStationName),
+      toTankName: tank(transfer.toTankId, transfer.toTankName),
     })),
   };
 }

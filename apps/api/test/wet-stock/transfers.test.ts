@@ -426,4 +426,32 @@ describe('transfers between tanks (WET-13)', () => {
       await rows('SELECT count(*)::int AS n FROM tank_transfers WHERE tenant_id = $1'),
     ).toEqual([{ n: 0 }]);
   });
+
+  it("WET-13 DEV-08 a sending device reads the other stations' tanks live, names only", async () => {
+    const far = await newTank('Far tank', world.otherStationId);
+    const gone = await newTank('Old tank', world.otherStationId);
+    await rows('UPDATE tanks SET archived_at = now() WHERE id = $1', [gone]);
+    const answer = await manager.get(`/transfers/targets?stationId=${world.stationId}`);
+    expect(answer.status).toBe(200);
+    expect(await read(answer)).toEqual({
+      targets: [
+        {
+          tankId: far,
+          tankName: 'Far tank',
+          stationId: world.otherStationId,
+          stationName: 'Other',
+          productId: pms,
+        },
+      ],
+    });
+
+    // Only for a station where the caller receives stock.
+    const attendant = await deviceClient(baseUrl, world, world.attendant);
+    expect((await attendant.get(`/transfers/targets?stationId=${world.stationId}`)).status).toBe(
+      403,
+    );
+    expect((await manager.get(`/transfers/targets?stationId=${world.otherStationId}`)).status).toBe(
+      404,
+    );
+  });
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { transferArrivalUpload, transferUpload } from '@dip-ledger/contracts';
 import { MessageHost } from '../ui';
 import { recordArrival, sendTransfer, type NewArrival, type NewTransfer } from './transfer-saves';
@@ -7,6 +7,7 @@ import {
   EMPTY_WET_STOCK,
   type TankState,
   type TransferState,
+  type TransferTarget,
   type WetStockSnapshot,
 } from './wet-stock-store';
 
@@ -40,9 +41,12 @@ const incoming: TransferState = {
   id: uuid(50),
   outgoing: false,
   incoming: true,
-  fromStationName: 'Lekki',
+  fromStationId: OTHER_STATION,
+  toStationId: STATION,
+  // Another station's names are not on the device: they come with the targets read from the server.
+  fromStationName: '',
   fromTankId: FAR_TANK,
-  fromTankName: 'Far tank',
+  fromTankName: '',
   toStationName: 'Ikeja',
   toTankId: TANK_2,
   toTankName: 'Tank 2',
@@ -59,25 +63,32 @@ const snapshotWith = (transfers: TransferState[] = []): WetStockSnapshot => ({
   ...EMPTY_WET_STOCK,
   stationId: STATION,
   tanks: [tankOf(TANK_1, 'Tank 1'), tankOf(TANK_2, 'Tank 2'), tankOf(AGO_TANK, 'Tank 3', AGO)],
-  targets: [
-    {
-      tankId: FAR_TANK,
-      tankName: 'Far tank',
-      stationId: OTHER_STATION,
-      stationName: 'Lekki',
-      productId: PMS,
-    },
-  ],
   transfers,
 });
 
-async function transferScreen(snapshot: WetStockSnapshot) {
+const FAR_TARGETS: TransferTarget[] = [
+  {
+    tankId: FAR_TANK,
+    tankName: 'Far tank',
+    stationId: OTHER_STATION,
+    stationName: 'Lekki',
+    productId: PMS,
+  },
+];
+
+/** The screen, with the other stations' tanks read by `loadTargets` (none given: signed in offline). */
+async function transferScreen(
+  snapshot: WetStockSnapshot,
+  // null: no internet, so no loader at all.
+  loadTargets: (() => Promise<TransferTarget[]>) | null = async () => FAR_TARGETS,
+) {
   const sent: NewTransfer[] = [];
   const arrived: NewArrival[] = [];
   await render(
     <>
       <TransferScreen
         snapshot={snapshot}
+        loadTargets={loadTargets ?? undefined}
         onSend={async (transfer) => void sent.push(transfer)}
         onArrive={async (arrival) => void arrived.push(arrival)}
         onBack={() => undefined}
@@ -85,6 +96,8 @@ async function transferScreen(snapshot: WetStockSnapshot) {
       <MessageHost />
     </>,
   );
+  // The read from the server answers.
+  await act(async () => undefined);
   return { sent, arrived };
 }
 
@@ -173,6 +186,35 @@ describe('transfers between tanks', () => {
         after: { dipMm: 699, volumeMilli: 6_990_000n },
       },
     ]);
+  });
+
+  it("WET-13 DEV-08 without the internet a transfer goes only to this station's tanks", async () => {
+    await transferScreen(snapshotWith([incoming]), null);
+    // Another station's names were never on the device.
+    expect(screen.getByText('Another station → Ikeja · Tank 2')).toBeTruthy();
+    await press('Send fuel to another tank');
+    await choose('Tank 1');
+    expect(
+      screen.getByText(
+        'Tanks of other stations are listed only with the internet. Only this station’s tanks are shown.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Far tank' })).toBeNull();
+    expect(screen.getAllByRole('radio', { name: 'Tank 2' })).toHaveLength(2);
+  });
+
+  it('WET-13 says so when the other stations cannot be read', async () => {
+    await transferScreen(snapshotWith(), async () => {
+      throw new Error('offline');
+    });
+    await press('Send fuel to another tank');
+    await choose('Tank 1');
+    expect(
+      screen.getByText(
+        'Tanks of other stations are listed only with the internet. Only this station’s tanks are shown.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Far tank' })).toBeNull();
   });
 
   it('WET-13 WET-05 an arrival is refused above the room the tank had', async () => {

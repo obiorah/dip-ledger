@@ -120,15 +120,6 @@ const tank_transfer_arrivals = new Table(
   { trackMetadata: true },
 );
 
-/** WET-13: the business's stations and tanks a transfer can go to, or come from (names only). */
-const transfer_stations = new Table({ tenant_id: column.text, name: column.text });
-const transfer_tanks = new Table({
-  tenant_id: column.text,
-  station_id: column.text,
-  product_id: column.text,
-  name: column.text,
-});
-
 export const WET_STOCK_TABLES = {
   dips,
   deliveries,
@@ -137,6 +128,4 @@ export const WET_STOCK_TABLES = {
   delivery_drafts,
   tank_transfers,
   tank_transfer_arrivals,
-  transfer_stations,
-  transfer_tanks,
 };

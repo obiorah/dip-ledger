@@ -119,6 +119,42 @@ export const WET_STOCK_ROUTES: Record<string, RouteEntry> = {
       }),
     ],
   ),
+  // WET-13: A asks where a transfer from B's station can go, and from its own: neither names B's tanks.
+  'GET /transfers/targets': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const tankId = randomUUID();
+      const tankName = `B far tank ${tankId.slice(0, 8)}`;
+      await withClient(env.adminUrl, async (admin) => {
+        const product = await admin.query<{ id: string }>(
+          `SELECT id FROM products WHERE tenant_id = $1 AND preset_key = 'PMS'`,
+          [env.b.tenantId],
+        );
+        await admin.query(
+          `INSERT INTO tanks (id, tenant_id, station_id, product_id, name, capacity_milli)
+           VALUES ($1, $2, $3, $4, $5, 33000000)`,
+          [tankId, env.b.tenantId, env.b.otherStationId, product.rows[0]!.id, tankName],
+        );
+      });
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.managerA]) {
+        const what = 'GET /transfers/targets';
+        const theirs = await caller.get(`/transfers/targets?stationId=${env.b.stationId}`);
+        const text = await theirs.text();
+        if (theirs.status !== 404)
+          failures.push(`${what} of B's station: expected 404, got ${theirs.status}`);
+        const own = await caller.get(`/transfers/targets?stationId=${env.a.stationId}`);
+        const ownText = await own.text();
+        if (own.status !== 200) failures.push(`${what} of A's station: got ${own.status}`);
+        for (const reply of [text, ownText]) {
+          failures.push(...leaks(reply, env.b).map((leak) => `${what}: ${leak}`));
+          if (reply.includes(tankId) || reply.includes(tankName))
+            failures.push(`${what}: names B's tank`);
+        }
+      }
+      return failures;
+    },
+  },
   // WET-04: A's owner settles no claim of B's.
   'POST /deliveries/claims/:claimId/decision': refusesDelivery(
     'POST /deliveries/claims/:claimId/decision',

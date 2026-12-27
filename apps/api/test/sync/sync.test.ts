@@ -1306,13 +1306,6 @@ describe('sync config (DEV-08, ADR 0003)', () => {
       }
       // SET-10: company prices belong to no station.
       if (table === 'prices' && /\bstation_id IS NULL$/.test(query)) continue;
-      // WET-13: the names of the business's open stations and tanks, to send a transfer to; nothing else of them.
-      if (/ AS transfer_(stations|tanks) /.test(query)) {
-        expect(query, query).toMatch(
-          /^SELECT id, tenant_id, (station_id, product_id, )?name FROM (stations AS transfer_stations|tanks AS transfer_tanks) WHERE tenant_id = auth\.parameter\('tenant_id'\) AND archived_at IS NULL$/,
-        );
-        continue;
-      }
       // WET-13: a transfer reaches the receiving station too, and its arrival only there.
       if (
         (table === 'tank_transfers' || table === 'tank_transfer_arrivals') &&

@@ -291,3 +291,21 @@ export const transferArrivalUpload = z
     message: 'The dips before and after must be different',
     path: ['after_dip_id'],
   });
+
+/** WET-13: GET /transfers/targets — the other stations' tanks a transfer from `stationId` can go to. */
+export const transferTargetsQuery = z.object({ stationId: id }).strict();
+export type TransferTargetsQuery = z.infer<typeof transferTargetsQuery>;
+
+/** Names only, read live by the sending device and never stored on it (DEV-08). */
+export const transferTargets = z.object({
+  targets: z.array(
+    z.object({
+      tankId: id,
+      tankName: z.string(),
+      stationId: id,
+      stationName: z.string(),
+      productId: id,
+    }),
+  ),
+});
+export type TransferTargets = z.infer<typeof transferTargets>;

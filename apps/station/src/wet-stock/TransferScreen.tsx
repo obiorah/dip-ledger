@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { dipVolume, formatVolume } from '@dip-ledger/domain';
 import { t } from '../i18n';
@@ -22,7 +22,22 @@ import {
 import { DipProblem } from './DeliveryScreen';
 import { parseMm } from './DipsScreen';
 import type { NewArrival, NewTransfer } from './transfer-saves';
-import type { TankState, TransferState, WetStockSnapshot } from './wet-stock-store';
+import {
+  withTargets,
+  type TankState,
+  type TransferState,
+  type TransferTarget,
+  type WetStockSnapshot,
+} from './wet-stock-store';
+
+/** Whether the other stations' tanks have been read from the server. */
+type Away = 'loading' | 'loaded' | 'unavailable';
+
+/** A station and tank as shown; another station's names are known only once read from the server. */
+function placeOf(station: string, tank: string): string {
+  const where = station || t('wet.transfer.otherStation');
+  return tank ? t('wet.transfer.place', { station: where, tank }) : where;
+}
 
 /** WET-13: transfers on their way to this station that it has not recorded the arrival of. */
 export function transfersToReceive(snapshot: WetStockSnapshot): TransferState[] {
@@ -43,16 +58,43 @@ function dipOf(tank: TankState | undefined, text: string) {
  * the server works them out again from its charts.
  */
 export function TransferScreen({
-  snapshot,
+  snapshot: local,
+  loadTargets,
   onSend,
   onArrive,
   onBack,
 }: {
   snapshot: WetStockSnapshot;
+  /**
+   * Reads the other stations' tanks from the server; missing while signed in offline. DEV-08 keeps them
+   * off the device, so without the internet a transfer can go only to a tank of this station.
+   */
+  loadTargets?: () => Promise<TransferTarget[]>;
   onSend: (transfer: NewTransfer) => Promise<void>;
   onArrive: (arrival: NewArrival) => Promise<void>;
   onBack: () => void;
 }) {
+  const [targets, setTargets] = useState<TransferTarget[] | null>(null);
+  const [away, setAway] = useState<Away>(loadTargets ? 'loading' : 'unavailable');
+  useEffect(() => {
+    if (!loadTargets) return;
+    let current = true;
+    loadTargets().then(
+      (read) => {
+        if (!current) return;
+        setTargets(read);
+        setAway('loaded');
+      },
+      () => {
+        if (current) setAway('unavailable');
+      },
+    );
+    return () => {
+      current = false;
+    };
+    // Read once, when the screen opens: the parent passes a new function on every render.
+  }, []);
+  const snapshot = targets ? withTargets(local, targets) : local;
   const [view, setView] = useState<
     { kind: 'list' } | { kind: 'send' } | { kind: 'arrive'; id: string }
   >({ kind: 'list' });
@@ -63,6 +105,7 @@ export function TransferScreen({
     return (
       <SendForm
         snapshot={snapshot}
+        away={away}
         onSend={async (transfer) => {
           await onSend(transfer);
           setView({ kind: 'list' });
@@ -133,14 +176,8 @@ function TransferLines({ transfer, unit }: { transfer: TransferState; unit: stri
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Text style={[styles.body, { flex: 1 }]}>
           {t('wet.transfer.route', {
-            from: t('wet.transfer.place', {
-              station: transfer.fromStationName,
-              tank: transfer.fromTankName,
-            }),
-            to: t('wet.transfer.place', {
-              station: transfer.toStationName,
-              tank: transfer.toTankName,
-            }),
+            from: placeOf(transfer.fromStationName, transfer.fromTankName),
+            to: placeOf(transfer.toStationName, transfer.toTankName),
           })}
         </Text>
         {transfer.pending || arrival?.pending ? (
@@ -207,10 +244,12 @@ function targetsFor(snapshot: WetStockSnapshot, from: TankState | undefined): Ta
 
 function SendForm({
   snapshot,
+  away,
   onSend,
   onBack,
 }: {
   snapshot: WetStockSnapshot;
+  away: Away;
   onSend: (transfer: NewTransfer) => Promise<void>;
   onBack: () => void;
 }) {
@@ -302,7 +341,13 @@ function SendForm({
             }}
           />
         ) : null}
-        {from && targets.length === 0 ? (
+        {from && away === 'loading' ? (
+          <Text style={styles.note}>{t('wet.transfer.lookingAway')}</Text>
+        ) : null}
+        {from && away === 'unavailable' ? (
+          <Text style={styles.note}>{t('wet.transfer.awayOffline')}</Text>
+        ) : null}
+        {from && away !== 'loading' && targets.length === 0 ? (
           <Text style={styles.note}>
             {t('wet.transfer.noTargets', { product: from.productName })}
           </Text>

@@ -116,6 +116,10 @@ export const wetEn = {
   'wet.transfer.from': 'From tank',
   'wet.transfer.to': 'To tank',
   'wet.transfer.here': 'This station',
+  'wet.transfer.otherStation': 'Another station',
+  'wet.transfer.lookingAway': 'Looking up the tanks of the other stations…',
+  'wet.transfer.awayOffline':
+    'Tanks of other stations are listed only with the internet. Only this station’s tanks are shown.',
   'wet.transfer.noTargets': 'There is no other tank of {product} to send to.',
   'wet.transfer.byRoad': 'It goes by road to another station: the truck and driver are needed.',
   'wet.transfer.truckNo': 'Truck number',

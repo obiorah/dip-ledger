@@ -1338,6 +1338,12 @@ export function StationApp({
         return (
           <TransferScreen
             snapshot={wetStock}
+            loadTargets={
+              isOfflineSession(phase.session)
+                ? undefined
+                : async () =>
+                    (await api.transferTargets(phase.session.token, phase.device.stationId)).targets
+            }
             onSend={async (transfer) => {
               if (!local?.wetStock) throw new Error(t('wet.noLocal'));
               await sendTransfer({
