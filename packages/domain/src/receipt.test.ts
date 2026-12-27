@@ -76,7 +76,7 @@ describe('receipt layout (POS-07, POS-13)', () => {
     expect(lines[0]).toBe('Okafor Energy');
     expect(lines).toContain('Aba Road');
     expect(lines).toContain('Receipt            SA1B2C3D-7-42');
-    expect(lines).toContain('Date           27 Dec 2026 14:05');
+    expect(lines).toContain('Date' + ' '.repeat(8) + '27 Dec 2026, 2:05 pm');
     expect(lines).toContain('Cashier                Ngozi Eze');
     expect(lines).toContain('Malta Guinness 33cl');
     expect(lines).toContain('  2 bottle x 500.00     1,000.00');
@@ -152,10 +152,42 @@ describe('receipt layout (POS-07, POS-13)', () => {
     expect(text).toContain('\nReceipt            SA1B2C3D-7-42\n');
   });
 
+  it('POS-06 a free item with fuel on its own prints the item, its promotion and a total of 0', () => {
+    const lines = texts(
+      sale({
+        items: [
+          {
+            name: 'Bread',
+            unitName: 'loaf',
+            quantityMilli: 1000n,
+            unitPriceKobo: 120_000n,
+            grossKobo: 120_000n,
+            discountKobo: 120_000n,
+            netKobo: 0n,
+            vatRateBp: 0,
+            vatKobo: 0n,
+            promotion: 'Bread with fuel',
+          },
+        ],
+        grossKobo: 120_000n,
+        discountKobo: 120_000n,
+        totalKobo: 0n,
+        vatKobo: 0n,
+        payments: [],
+      }),
+    );
+    expect(lines).toContain('Bread');
+    expect(lines.some((line) => /^ {2}Bread with fuel/.test(line))).toBe(true);
+    expect(lines.some((line) => /^TOTAL +NGN 0\.00$/.test(line))).toBe(true);
+    expect(lines.some((line) => /^(Cash|Card|Transfer) /.test(line))).toBe(false);
+  });
+
   it('POS-13 VAT rates and Lagos times are written as people read them', () => {
     expect(vatRateText(750)).toBe('7.5%');
     expect(vatRateText(1000)).toBe('10%');
     expect(vatRateText(1025)).toBe('10.25%');
-    expect(receiptTime(new Date('2026-12-31T23:30:00Z'))).toBe('1 Jan 2027 00:30');
+    expect(receiptTime(new Date('2026-12-31T23:30:00Z'))).toBe('1 Jan 2027, 12:30 am');
+    expect(receiptTime(new Date('2026-12-27T11:05:00Z'))).toBe('27 Dec 2026, 12:05 pm');
+    expect(receiptTime(new Date('2026-12-27T13:05:00Z'))).toBe('27 Dec 2026, 2:05 pm');
   });
 });
