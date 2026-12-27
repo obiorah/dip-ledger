@@ -52,7 +52,8 @@ export type IconName =
   | 'close'
   | 'cash'
   | 'gauge'
-  | 'card';
+  | 'card'
+  | 'basket';
 
 export interface Page {
   href: string;
@@ -118,6 +119,14 @@ export const PAGES: readonly Page[] = [
     permission: 'audit.log.view',
     group: 'records',
     icon: 'list',
+  },
+  // POS-02, POS-06, POS-11: the mart's tills, quick keys and till limits.
+  {
+    href: '/mart',
+    label: 'Mart',
+    permission: 'reports.station.view',
+    group: 'operations',
+    icon: 'basket',
   },
 ];
 

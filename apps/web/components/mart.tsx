@@ -1,0 +1,510 @@
+'use client';
+
+// POS-02, POS-06, POS-11: the parts of the Mart page: the day's tills and a till's panel, the quick keys,
+// and the till limits. Built from the web redesign's parts (ui.tsx), like Shifts.
+import { useCallback, useState, type FormEvent } from 'react';
+import { formatNaira } from '@dip-ledger/domain';
+import type {
+  QuickKeySet,
+  TillCount,
+  TillDetail,
+  TillSettings,
+  TillSummary,
+} from '@dip-ledger/contracts';
+import {
+  QUICK_KEY_PAGES,
+  QUICK_KEYS_PER_PAGE,
+  draftOf,
+  keyLabel,
+  keysOf,
+  naira,
+  percentText,
+  placeOf,
+  tillLimitsText,
+  tillSettingsOf,
+  tillStatus,
+  type DraftKey,
+} from '../lib/mart';
+import { formatLagos } from '../lib/time';
+import { api } from './api-client';
+import {
+  Card,
+  Chip,
+  DataTable,
+  Difference,
+  ErrorNote,
+  Loading,
+  LoadError,
+  Panel,
+  Switch,
+  type Column,
+} from './ui';
+import { errorText, useData } from './useData';
+
+const BAND_TEXT: Record<string, string> = {
+  automatic: 'Within the automatic limit',
+  manager: 'A station manager decides',
+  owner: 'An owner decides',
+};
+
+/** POS-11: the day's tills at one station. */
+export function TillTable({
+  tills,
+  onOpen,
+}: {
+  tills: readonly TillSummary[];
+  onOpen: (till: TillSummary) => void;
+}) {
+  const columns: Column<TillSummary>[] = [
+    { label: 'Cashier', title: true, cell: (till) => till.cashierName ?? 'Unknown' },
+    { label: 'Opened', cell: (till) => formatLagos(till.openedAt) },
+    {
+      label: 'Status',
+      cell: (till) => {
+        const status = tillStatus(till);
+        return <Chip tone={status.tone}>{status.label}</Chip>;
+      },
+    },
+    {
+      label: 'Sales',
+      figure: true,
+      cell: (till) => (
+        <>
+          {naira(till.salesKobo)}{' '}
+          <span className="muted sm">
+            ({till.sales} {till.sales === 1 ? 'sale' : 'sales'})
+          </span>
+        </>
+      ),
+    },
+    {
+      label: 'Difference',
+      cell: (till) => <Difference varianceKobo={till.count?.varianceKobo ?? null} />,
+    },
+    {
+      label: 'Open',
+      action: true,
+      cell: (till) => (
+        <button type="button" className="btn alt sm" onClick={() => onOpen(till)}>
+          Details
+        </button>
+      ),
+    },
+  ];
+  return (
+    <DataTable
+      caption="Tills"
+      columns={columns}
+      rows={tills}
+      rowKey={(till) => till.id}
+      empty="No till was opened at this station on this day. A till that waits for a decision shows here every day until it is decided."
+    />
+  );
+}
+
+function CountLines({ count }: { count: TillCount }) {
+  const line = (label: string, kobo: string, sign = '') => (
+    <div className="line">
+      <span>{label}</span>
+      <span className="r num">
+        {sign}
+        {naira(kobo)}
+      </span>
+    </div>
+  );
+  return (
+    <div className="lines">
+      {line('Opening float', count.openingFloatKobo)}
+      {line('Cash sales', count.cashSalesKobo, '+ ')}
+      {line('Cash refunds', count.cashRefundsKobo, '− ')}
+      <div className="line sum">
+        <span>Expected cash</span>
+        <span className="r num">{naira(count.expectedCashKobo)}</span>
+      </div>
+      {line('Cash counted', count.declaredCashKobo)}
+      {line('Card', count.cardKobo)}
+      {line('Transfer', count.transferKobo)}
+    </div>
+  );
+}
+
+function countText(count: TillCount): string {
+  const counted = `Count ${count.attempt} by ${count.countedBy ?? 'Unknown'}, ${formatLagos(count.closedAt)}`;
+  if (!count.decision) return `${counted}. ${BAND_TEXT[count.band] ?? ''}`;
+  const what = count.decision.decision === 'accept' ? 'Accepted' : 'Sent back for recount';
+  return `${counted}. ${what} by ${count.decision.by ?? 'Unknown'}, ${formatLagos(count.decision.at)}: ${count.decision.comment}`;
+}
+
+/** POS-11, BR-SHF-08: accept the difference, or send the till back for a recount. Both need a comment. */
+function TillDecision({
+  onDecide,
+}: {
+  onDecide: (decision: 'accept' | 'recount', comment: string) => Promise<void>;
+}) {
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const missing = !comment.trim();
+  const decide = async (decision: 'accept' | 'recount') => {
+    if (missing || busy) return;
+    setBusy(true);
+    try {
+      await onDecide(decision, comment.trim());
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void decide('accept');
+  };
+  return (
+    <form className="decide" onSubmit={submit}>
+      <label htmlFor="till-comment">
+        Comment <span className="muted">(needed for both choices)</span>
+      </label>
+      <input
+        id="till-comment"
+        className="field"
+        placeholder="What did you find?"
+        required
+        maxLength={300}
+        value={comment}
+        onChange={(event) => setComment(event.target.value)}
+      />
+      <div className="buttons">
+        <button type="submit" className="btn" disabled={missing || busy}>
+          Accept difference
+        </button>
+        <button
+          type="button"
+          className="btn alt"
+          disabled={missing || busy}
+          onClick={() => void decide('recount')}
+        >
+          Send back for recount
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** POS-11: one till: its counts, its sales and, while it waits, the decision. */
+export function TillPanel({
+  tillId,
+  mayDecide,
+  onClose,
+  onDecided,
+}: {
+  tillId: string | null;
+  /** Whether this person holds the approval permission at the till's station; the server checks the band. */
+  mayDecide: (stationId: string) => boolean;
+  onClose: () => void;
+  onDecided: (text: string) => void;
+}) {
+  const load = useCallback(
+    () => (tillId ? api.mart.till(tillId) : Promise.resolve(null)),
+    [tillId],
+  );
+  const { data, loadFailed, reload } = useData<TillDetail | null>(load);
+  const [problem, setProblem] = useState<string | null>(null);
+  const till = data && data.id === tillId ? data : null;
+  const last = till?.counts.at(-1) ?? null;
+  const waiting = till?.status === 'pending_approval' && last !== null && !last.decision;
+
+  const decide = async (decision: 'accept' | 'recount', comment: string) => {
+    if (!till || !last) return;
+    setProblem(null);
+    try {
+      await api.mart.decideTill(till.id, { closingId: last.id, decision, comment });
+      onDecided(
+        decision === 'accept'
+          ? 'Difference accepted. The till is closed.'
+          : 'Sent back. The cashier counts again on the station app.',
+      );
+    } catch (error) {
+      setProblem(errorText(error));
+    }
+  };
+
+  return (
+    <Panel
+      open={tillId !== null}
+      onClose={() => {
+        setProblem(null);
+        onClose();
+      }}
+      title={till ? `Till of ${till.cashierName ?? 'Unknown'}` : 'Till'}
+      sub={till ? `${till.stationName}, opened ${formatLagos(till.openedAt)}` : undefined}
+    >
+      {till ? (
+        <>
+          <div className="shift-box">
+            <Difference varianceKobo={last?.varianceKobo ?? null} className="diff-big" />
+            <p className="muted sm">
+              <Chip tone={tillStatus(till).tone}>{tillStatus(till).label}</Chip>
+            </p>
+          </div>
+          {problem ? (
+            <ErrorNote>
+              <p>{problem}</p>
+            </ErrorNote>
+          ) : null}
+          {waiting && mayDecide(till.stationId) ? <TillDecision onDecide={decide} /> : null}
+          {last ? <CountLines count={last} /> : <p className="muted">Not counted yet.</p>}
+          {till.counts.length > 0 ? (
+            <>
+              <h3>Counts</h3>
+              {till.counts.map((count) => (
+                <div key={count.id} className="line count-line">
+                  <span>
+                    <Difference varianceKobo={count.varianceKobo} />
+                    <span className="muted sm block">{countText(count)}</span>
+                  </span>
+                </div>
+              ))}
+            </>
+          ) : null}
+          <h3>Sales</h3>
+          <p className="muted sm">
+            {till.sales} {till.sales === 1 ? 'sale' : 'sales'} for {naira(till.salesKobo)}
+            {BigInt(till.returnsKobo) > 0n ? `; returns ${naira(till.returnsKobo)}` : ''}.
+          </p>
+          {till.saleRows.map((sale) => (
+            <div key={sale.id} className="line">
+              <span>
+                {sale.receiptNo}
+                {sale.voided ? <span className="muted"> (voided)</span> : null}
+                <span className="muted sm block">
+                  {formatLagos(sale.soldAt)} · {sale.methods.join(', ')}
+                  {BigInt(sale.discountKobo) > 0n ? ` · discount ${naira(sale.discountKobo)}` : ''}
+                  {` · VAT ${naira(sale.vatKobo)}`}
+                </span>
+              </span>
+              <span className={sale.voided ? 'r num muted' : 'r num'}>{naira(sale.totalKobo)}</span>
+            </div>
+          ))}
+        </>
+      ) : loadFailed ? (
+        <LoadError onRetry={reload}>The till could not be loaded.</LoadError>
+      ) : (
+        <Loading lines={6} label="Loading the till" />
+      )}
+    </Panel>
+  );
+}
+
+/** POS-02: a station's quick keys, four pages of twelve. Only someone who sets up the station changes them. */
+export function QuickKeysEditor({
+  set,
+  onSave,
+}: {
+  set: QuickKeySet;
+  onSave: (keys: ReturnType<typeof keysOf>) => void;
+}) {
+  const [draft, setDraft] = useState(() => draftOf(set));
+  const [page, setPage] = useState(1);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [pick, setPick] = useState<DraftKey>({ productId: '', unitId: null });
+  const item = set.items.find((each) => each.id === pick.productId);
+
+  const choose = (position: number) => {
+    setChosen(position);
+    setPick(draft.get(placeOf(page, position)) ?? { productId: '', unitId: null });
+  };
+  const put = (key: DraftKey | null) => {
+    if (chosen === null) return;
+    const next = new Map(draft);
+    if (key) next.set(placeOf(page, chosen), key);
+    else next.delete(placeOf(page, chosen));
+    setDraft(next);
+    setChosen(null);
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (pick.productId) put(pick);
+  };
+
+  return (
+    <Card
+      title="Quick keys"
+      sub={
+        set.mayEdit
+          ? 'Choose a key, then the item and pack it sells. The station app shows the keys after its next sync.'
+          : 'Only someone who sets up the station changes the keys.'
+      }
+      actions={
+        set.mayEdit ? (
+          <button type="button" className="btn" onClick={() => onSave(keysOf(draft))}>
+            Save keys
+          </button>
+        ) : null
+      }
+    >
+      <Switch
+        label="Page"
+        value={String(page)}
+        onChange={(value) => {
+          setPage(Number(value));
+          setChosen(null);
+        }}
+        options={Array.from({ length: QUICK_KEY_PAGES }, (_, i) => ({
+          value: String(i + 1),
+          label: `Page ${i + 1}`,
+        }))}
+      />
+      <ol className="key-grid" aria-label={`Quick keys, page ${page}`}>
+        {Array.from({ length: QUICK_KEYS_PER_PAGE }, (_, i) => {
+          const position = i + 1;
+          const key = draft.get(placeOf(page, position));
+          const label = key ? keyLabel(set, key) : null;
+          const body = label ? (
+            <>
+              <span>{label.name}</span>
+              <span className="muted sm">{label.unit}</span>
+            </>
+          ) : (
+            <span className="muted">Empty</span>
+          );
+          return (
+            <li key={position}>
+              {set.mayEdit ? (
+                <button
+                  type="button"
+                  className="key"
+                  aria-pressed={chosen === position}
+                  aria-label={`Key ${position}: ${label ? `${label.name}, ${label.unit}` : 'empty'}`}
+                  onClick={() => choose(position)}
+                >
+                  {body}
+                </button>
+              ) : (
+                <div className="key">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {set.mayEdit && chosen !== null ? (
+        <form className="limits" onSubmit={submit}>
+          <label>
+            Item for key {chosen}
+            <select
+              className="field"
+              value={pick.productId}
+              onChange={(event) => setPick({ productId: event.target.value, unitId: null })}
+            >
+              <option value="">Choose an item</option>
+              {set.items.map((each) => (
+                <option key={each.id} value={each.id}>
+                  {each.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {item && item.packs.length > 0 ? (
+            <label>
+              Sold as
+              <select
+                className="field"
+                value={pick.unitId ?? ''}
+                onChange={(event) => setPick({ ...pick, unitId: event.target.value || null })}
+              >
+                <option value="">{item.unit}</option>
+                {item.packs.map((pack) => (
+                  <option key={pack.id} value={pack.id}>
+                    {pack.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <div className="buttons">
+            <button type="submit" className="btn" disabled={!pick.productId}>
+              Put on the key
+            </button>
+            {draft.has(placeOf(page, chosen)) ? (
+              <button type="button" className="btn alt" onClick={() => put(null)}>
+                Clear the key
+              </button>
+            ) : null}
+          </div>
+        </form>
+      ) : null}
+      {set.items.length === 0 ? (
+        <p className="muted sm">
+          No mart items yet. Add them on Products, then come back to put them on keys.
+        </p>
+      ) : null}
+    </Card>
+  );
+}
+
+/** POS-01, POS-06, POS-09, BR-MRT-04: the till's float, the cashier's limits and the difference limits. */
+export function TillLimitsForm({
+  settings,
+  mayChange,
+  onSave,
+}: {
+  settings: TillSettings;
+  mayChange: boolean;
+  onSave: (settings: TillSettings) => void;
+}) {
+  const text = (kobo: string) => formatNaira(BigInt(kobo));
+  const [form, setForm] = useState({
+    float: text(settings.tillOpeningFloatKobo),
+    discount: percentText(settings.cashierDiscountLimitBp),
+    returns: text(settings.cashierReturnLimitKobo),
+    tier1: text(settings.tillVarianceTier1Kobo),
+    tier2: text(settings.tillVarianceTier2Kobo),
+  });
+  const [problem, setProblem] = useState<string | null>(null);
+  const field = (key: keyof typeof form, label: string) => (
+    <label>
+      {label}
+      <input
+        className="field num"
+        required
+        inputMode="decimal"
+        disabled={!mayChange}
+        value={form[key]}
+        onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+      />
+    </label>
+  );
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setProblem(null);
+    try {
+      onSave(tillSettingsOf(form));
+    } catch (error) {
+      setProblem(errorText(error));
+    }
+  };
+  return (
+    <Card
+      className="limits-card"
+      title="Till limits"
+      sub={`For every station. ${tillLimitsText(settings)} Tills already closed keep the limits they were closed with.`}
+    >
+      {problem ? (
+        <ErrorNote>
+          <p>{problem}</p>
+        </ErrorNote>
+      ) : null}
+      <form onSubmit={submit} className="limits">
+        {field('float', 'Opening float a till starts with (₦)')}
+        {field('discount', 'A cashier gives a discount alone up to (%)')}
+        {field('returns', 'A cashier gives a refund alone up to (₦)')}
+        {field('tier1', 'A till closes by itself up to (₦)')}
+        {field('tier2', 'A station manager approves up to (₦)')}
+        {mayChange ? (
+          <button type="submit" className="btn">
+            Save till limits
+          </button>
+        ) : (
+          <p className="muted sm">Only someone who manages the business settings changes these.</p>
+        )}
+      </form>
+    </Card>
+  );
+}

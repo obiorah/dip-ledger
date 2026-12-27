@@ -20,6 +20,7 @@ const PATHS: Record<IconName, string> = {
   cash: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
   gauge: 'M4 18a9 9 0 1 1 16 0M12 14l4-5',
   card: 'M3 5h18v14H3zM3 10h18M7 15h3',
+  basket: 'M3 9h18l-2 11H5zM8 9l4-6 4 6M9 13v3M15 13v3',
 };
 
 export function Icon({ name, size = 19 }: { name: IconName; size?: number }) {
