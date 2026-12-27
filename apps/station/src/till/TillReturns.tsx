@@ -30,6 +30,7 @@ import {
 } from '../ui';
 import { AmountField } from './fields';
 import { parseDiscount } from './cart';
+import { receiptEmail } from './receipt-data';
 import type { ReceiptForReturn, ReceiptLine, TillSaleState, TillStore } from './till-store';
 
 // POS-06, POS-09: the manager's PIN at the till, discounts, voids and returns. Each is saved on the
@@ -168,6 +169,8 @@ export function TillSales({
   onVoid,
   onReturn,
   onBack,
+  onReprint,
+  onEmail,
 }: {
   tillId: string;
   sales: readonly TillSaleState[];
@@ -181,8 +184,14 @@ export function TillSales({
   ) => Promise<void>;
   onReturn: () => void;
   onBack: () => void;
+  /** POS-07: prints the sale's receipt again, marked REPRINT. */
+  onReprint?: (sale: TillSaleState) => Promise<void>;
+  /** POS-13: emails the sale's receipt to an address used for that receipt only. */
+  onEmail?: (sale: TillSaleState, email: string) => Promise<void>;
 }) {
   const [voiding, setVoiding] = useState<string | null>(null);
+  const [emailing, setEmailing] = useState<string | null>(null);
+  const [email, setEmail] = useState('');
   const [reason, setReason] = useState<VoidReason | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -203,6 +212,47 @@ export function TillSales({
       setBusy(false);
     }
   };
+
+  const send = async (sale: TillSaleState) => {
+    if (!onEmail) return;
+    const address = receiptEmail(email);
+    if (!address) return setError(t('till.email.bad'));
+    setBusy(true);
+    setError(null);
+    try {
+      await onEmail(sale, address);
+      setEmailing(null);
+    } catch (failure) {
+      setError(failed(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const emailForm = (sale: TillSaleState) => (
+    <View style={local.form}>
+      <Field
+        label={t('till.email.label')}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoCorrect={false}
+        maxLength={254}
+        value={email}
+        onChangeText={(next) => {
+          setEmail(next);
+          setError(null);
+        }}
+      />
+      <Button title={t('till.email.send')} busy={busy} onPress={() => void send(sale)} />
+      <ErrorText>{error}</ErrorText>
+      <Button
+        title={t('common.cancel')}
+        variant="secondary"
+        disabled={busy}
+        onPress={() => setEmailing(null)}
+      />
+    </View>
+  );
 
   const form = (sale: TillSaleState) => (
     <View style={local.form}>
@@ -277,20 +327,50 @@ export function TillSales({
             />
             {voiding === sale.id ? (
               form(sale)
-            ) : !sale.voided && !sale.returned ? (
-              <Button
-                title={t('till.void.button')}
-                label={`${t('till.void.button')} ${sale.receiptNo}`}
-                variant="secondary"
-                slim
-                onPress={() => {
-                  setVoiding(sale.id);
-                  setReason(null);
-                  setNote('');
-                  setError(null);
-                }}
-              />
-            ) : null}
+            ) : emailing === sale.id ? (
+              emailForm(sale)
+            ) : (
+              <View style={local.actions}>
+                {!sale.voided && !sale.returned ? (
+                  <Button
+                    title={t('till.void.button')}
+                    label={`${t('till.void.button')} ${sale.receiptNo}`}
+                    variant="secondary"
+                    slim
+                    onPress={() => {
+                      setVoiding(sale.id);
+                      setEmailing(null);
+                      setReason(null);
+                      setNote('');
+                      setError(null);
+                    }}
+                  />
+                ) : null}
+                {onReprint && !sale.voided ? (
+                  <Button
+                    title={t('till.print.reprint')}
+                    label={`${t('till.print.reprint')} ${sale.receiptNo}`}
+                    variant="secondary"
+                    slim
+                    onPress={() => void onReprint(sale)}
+                  />
+                ) : null}
+                {onEmail && !sale.voided ? (
+                  <Button
+                    title={t('till.email.button')}
+                    label={`${t('till.email.button')} ${sale.receiptNo}`}
+                    variant="secondary"
+                    slim
+                    onPress={() => {
+                      setEmailing(sale.id);
+                      setVoiding(null);
+                      setEmail('');
+                      setError(null);
+                    }}
+                  />
+                ) : null}
+              </View>
+            )}
           </Card>
         );
       })}
@@ -569,6 +649,7 @@ export function ReturnScreen({
 
 const local = StyleSheet.create({
   form: { gap: 8, marginTop: 8 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   row: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   grow: { flex: 1, textAlign: 'center' },
   refund: { fontSize: 22, color: colors.ink, fontWeight: '700' },

@@ -23,4 +23,13 @@ export const till_device = new Table(
   { localOnly: true },
 );
 
-export const TILL_LOCAL_TABLES = { parked_sales, till_device };
+/**
+ * POS-07: the receipt printer paired with this phone: its Bluetooth address, the paper width (58 or 80)
+ * and the tenant's logo made ready for it (the printer's raster bytes, base64). One row; local only.
+ */
+export const till_printer = new Table(
+  { address: column.text, name: column.text, paper: column.integer, logo: column.text },
+  { localOnly: true },
+);
+
+export const TILL_LOCAL_TABLES = { parked_sales, till_device, till_printer };

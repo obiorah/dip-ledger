@@ -10,6 +10,7 @@ import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { DatabaseModule } from './database/database.module.js';
 import { MailService } from './mail/mail.service.js';
+import { ReceiptEmailRunner, ReceiptMailer } from './mart/receipt-mailer.js';
 import { DeliveryService } from './notifications/delivery.service.js';
 import { JOBS_QUEUE, jobsCaptured, redisUrl, type Job } from './notifications/job-queue.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
@@ -48,7 +49,14 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
 /** The background jobs, for apps/worker: the same services as the API, without its HTTP routes. */
 @Module({
   imports: [DatabaseModule, NotificationsModule],
-  providers: [MailService, PushService, DeliveryService, JobRunner],
+  providers: [
+    MailService,
+    PushService,
+    DeliveryService,
+    JobRunner,
+    ReceiptMailer,
+    ReceiptEmailRunner,
+  ],
   exports: [DeliveryService],
 })
 export class JobsModule {}
