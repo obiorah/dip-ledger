@@ -272,6 +272,10 @@ export class SyncUploadService {
     }
     const handler = this.registry.get(entry.table);
     if (!handler) return refuse('UNKNOWN_TABLE', `${entry.table} is not synced`);
+    // ROLE-02, DEV-09: the permission this entry needs, the same for the roles then and now.
+    const needs = handler.permissionOf
+      ? { ...handler, permission: await handler.permissionOf(tx, entry) }
+      : handler;
     const madeAt = new Date(entry.createdAt);
     const creator = await this.creator(tx, uploader, entry.createdBy, madeAt, sessionRoles);
     if (!creator) {
@@ -285,13 +289,13 @@ export class SyncUploadService {
     // held when it was made (createdAt, server-corrected per DEV-04). Not allowed then: refused. Allowed
     // then, but the creator has since been deactivated or lost the role: accepted and held for a
     // manager to approve, not applied and not refused.
-    if (!allowed(creator.then, handler, uploader.stationId)) {
+    if (!allowed(creator.then, needs, uploader.stationId)) {
       return refuse(
         'PERMISSION_DENIED',
-        handler.permission ? `Missing permission ${handler.permission}` : 'No role at this station',
+        needs.permission ? `Missing permission ${needs.permission}` : 'No role at this station',
       );
     }
-    return { handler, creator };
+    return { handler: needs, creator };
   }
 
   /** Writes a change through its module's handler, or refuses it, leaving nothing written. */

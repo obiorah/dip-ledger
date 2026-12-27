@@ -173,6 +173,80 @@ describe('till_closings', () => {
     });
   });
 
+  it('POS-11 a sale, void and return made before the count but uploaded after it are applied and flagged; the count stays', async () => {
+    await deviceClient(baseUrl, world, world.manager);
+    await rows('UPDATE tenants SET cashier_return_limit_kobo = 200000 WHERE id = $1');
+    const tillId = await openTill(0, '500000');
+    const breads = line(bread, '1000', '120000');
+    const early = await put('mart_sales', 1, sale(tillId, 1, [breads], [cash('120000')], '120000'));
+    const other = await put(
+      'mart_sales',
+      2,
+      sale(tillId, 2, [line(bread, '1000', '120000')], [cash('120000')], '120000'),
+    );
+    expect([early.status, other.status]).toEqual(['applied', 'applied']);
+    // Counted at minute 30 with the ₦2,400 the server knew of.
+    const closed = await count(tillId, 1, '740000');
+    expect(closed).toMatchObject({ status: 'applied' });
+    expect(await statusOf(tillId)).toBe('closed');
+
+    // Made at minutes 10 to 12, they arrive now.
+    const late = { status: 'applied', code: 'MADE_BEFORE_COUNT' };
+    const sold = await put(
+      'mart_sales',
+      10,
+      sale(tillId, 3, [line(water, '1000', '107500')], [cash('107500')], '107500'),
+    );
+    expect(sold).toMatchObject(late);
+    expect(sold.reason).toContain('₦1,075.00 in cash');
+    const voided = await put('mart_sale_voids', 11, {
+      till_session_id: tillId,
+      sale_id: other.id,
+      reason: 'mistake',
+      note: null,
+      approved_by: world.manager.userId,
+    });
+    expect(voided).toMatchObject(late);
+    expect(voided.reason).toContain('void of receipt');
+    const returned = await put('mart_returns', 12, {
+      till_session_id: tillId,
+      sale_id: early.id,
+      reason: 'faulty',
+      note: null,
+      refund_method: 'cash',
+      refund_kobo: '120000',
+      approved_by: null,
+      lines: JSON.stringify([
+        {
+          id: randomUUID(),
+          sale_line_id: breads.id,
+          quantity_milli: '1000',
+          condition: 'saleable',
+        },
+      ]),
+    });
+    expect(returned).toMatchObject(late);
+    expect(returned.reason).toContain('₦1,200.00 in cash refunded');
+    // Each moved the stock; the count is as it was.
+    expect(
+      await rows('SELECT count(*)::int AS entries FROM stock_ledger WHERE tenant_id = $1'),
+    ).toEqual([{ entries: 5 }]);
+    expect(
+      await rows(
+        'SELECT expected_cash_kobo, variance_kobo FROM till_closings WHERE till_session_id = $1',
+        [tillId],
+      ),
+    ).toEqual([{ expected_cash_kobo: '740000', variance_kobo: '0' }]);
+    // Made after the count: refused.
+    expect(
+      await put(
+        'mart_sales',
+        31,
+        sale(tillId, 4, [line(bread, '1000', '120000')], [cash('120000')], '120000'),
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'TILL_CLOSED' });
+  });
+
   it('POS-11 a count by note must add up to the total; the notes are kept', async () => {
     const tillId = await openTill(0, '0');
     expect(

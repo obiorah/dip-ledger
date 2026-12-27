@@ -10,6 +10,9 @@ export function attentionStatus(item: AttentionItem): string {
   if (item.status === 'rejected') return 'Refused';
   // SHF-03 (ADR 0007 item 4): kept, valued at the price in force, and shown here for the manager.
   if (item.status === 'applied' && item.code === 'FREE_ITEM_TO_CHECK') return 'Free item to check';
+  // POS-12 (TODO(PRD-GAP) in the API's till-records): applied, its till's count left as it was.
+  if (item.status === 'applied' && item.code === 'MADE_BEFORE_COUNT')
+    return 'Made before the count, arrived after it';
   if (item.status === 'applied')
     return item.code === 'PRICE_CORRECTED' ? 'Price corrected' : 'Applied';
   return item.fromRevokedDevice ? 'Held: from a removed device' : 'Held for approval';

@@ -13,6 +13,7 @@ import {
   type TenantTx,
 } from '@dip-ledger/db';
 import { effectiveGrant, type Permission } from '@dip-ledger/domain';
+import type { SyncUploadEntry } from '@dip-ledger/contracts';
 import { SyncRejection, type SyncContext } from '../sync/sync-handlers.js';
 import { managesHere } from './till-records.js';
 
@@ -26,6 +27,30 @@ import { managesHere } from './till-records.js';
 
 /** POS-12: what an attendant needs to sell at the forecourt. */
 export const FORECOURT_SALE: Permission = 'fuel.sale.record';
+
+/**
+ * ROLE-02, DEV-09 (POS-12): the permission a till's entry needs, by the kind of till, so the sync gate checks
+ * the creator's roles then and now against the same one: a forecourt till's by fuel.sale.record, a mart
+ * till's by its own. Null when the till is not found: the handler refuses it.
+ */
+export async function tillPermission(
+  tx: TenantTx,
+  entry: SyncUploadEntry,
+  mart: Permission,
+): Promise<Permission | null> {
+  const data = entry.data as Record<string, unknown>;
+  if (entry.table === 'till_sessions') return data.shift_id ? FORECOURT_SALE : mart;
+  if (typeof data.till_session_id !== 'string') return null;
+  const [till] = await tx
+    .select({ shiftId: tillSessions.shiftId, cashierId: tillSessions.cashierId })
+    .from(tillSessions)
+    .where(eq(tillSessions.id, data.till_session_id));
+  if (!till) return null;
+  if (!till.shiftId) return mart;
+  // A void at a forecourt till is the attendant's own, with a manager's PIN; a manager's is a mart void.
+  if (entry.table === 'mart_sale_voids' && till.cashierId !== entry.createdBy) return mart;
+  return FORECOURT_SALE;
+}
 
 /** Refuses as the sync gate does for a missing permission (DEV-03). */
 export function need(context: SyncContext, permission: Permission): void {
@@ -61,9 +86,15 @@ export async function checkForecourtOpening(
   const [held] = await tx
     .select({ id: tillSessions.id })
     .from(tillSessions)
-    .where(eq(tillSessions.shiftId, input.shift_id));
+    .where(
+      and(eq(tillSessions.shiftId, input.shift_id), eq(tillSessions.deviceId, context.deviceId)),
+    );
+  // POS-12: one per shift and device, so a second phone in the same shift sells from its own.
   if (held)
-    throw new SyncRejection('TILL_ALREADY_OPEN', 'This shift already has a forecourt till.');
+    throw new SyncRejection(
+      'TILL_ALREADY_OPEN',
+      'This shift already has a forecourt till on this device.',
+    );
 }
 
 /** POS-12: only items marked forecourt are sold there; a free item of a promotion may be any. */
@@ -83,20 +114,49 @@ export async function checkForecourtItems(
 
 /** POS-12, BR-SHF-06: the cash the shift's forecourt sales took, voided sales left out. */
 export async function forecourtCashKobo(tx: TenantTx, shiftId: string): Promise<bigint> {
-  const [row] = await tx
-    .select({ cash: sql<string | null>`sum(${martSalePayments.amountKobo})` })
+  return (await forecourtTakings(tx, [shiftId])).get(shiftId)?.cashKobo ?? 0n;
+}
+
+/** POS-12: what a shift's forecourt sales took, by method. */
+export interface ShopTakings {
+  cashKobo: bigint;
+  cardKobo: bigint;
+  transferKobo: bigint;
+}
+
+export const NO_SHOP_TAKINGS: ShopTakings = { cashKobo: 0n, cardKobo: 0n, transferKobo: 0n };
+
+/**
+ * POS-12, BR-SHF-09: what the forecourt sales of these shifts took, by shift and method, voided sales left
+ * out. Their card sales went through the same terminals as the fuel's, so the terminal comparison adds them.
+ */
+export async function forecourtTakings(
+  tx: TenantTx,
+  shiftIds: readonly string[],
+): Promise<Map<string, ShopTakings>> {
+  const taken = new Map<string, ShopTakings>();
+  if (shiftIds.length === 0) return taken;
+  const rows = await tx
+    .select({
+      shiftId: tillSessions.shiftId,
+      method: martSalePayments.method,
+      amount: sql<string>`sum(${martSalePayments.amountKobo})`,
+    })
     .from(martSalePayments)
     .innerJoin(martSales, eq(martSales.id, martSalePayments.saleId))
     .innerJoin(tillSessions, eq(tillSessions.id, martSales.tillSessionId))
     .leftJoin(martSaleVoids, eq(martSaleVoids.saleId, martSales.id))
-    .where(
-      and(
-        eq(tillSessions.shiftId, shiftId),
-        eq(martSalePayments.method, 'cash'),
-        isNull(martSaleVoids.id),
-      ),
-    );
-  return BigInt(row?.cash ?? 0);
+    .where(and(inArray(tillSessions.shiftId, [...shiftIds]), isNull(martSaleVoids.id)))
+    .groupBy(tillSessions.shiftId, martSalePayments.method);
+  for (const row of rows) {
+    const each = taken.get(row.shiftId!) ?? { ...NO_SHOP_TAKINGS };
+    const amount = BigInt(row.amount);
+    if (row.method === 'cash') each.cashKobo += amount;
+    else if (row.method === 'card') each.cardKobo += amount;
+    else if (row.method === 'transfer') each.transferKobo += amount;
+    taken.set(row.shiftId!, each);
+  }
+  return taken;
 }
 
 /** POS-12: the shift's cash is counted, so its forecourt till takes no more sales. */

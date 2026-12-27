@@ -57,10 +57,18 @@ import {
   checkForecourtOpening,
   FORECOURT_SALE,
   need,
+  tillPermission,
 } from './forecourt-till.js';
 import { checkFreeLines } from './till-promotions.js';
 import { cashierLimitsAt } from './till-limits.js';
-import { approverOf, managesHere, openTill, vatRateBpAt } from './till-records.js';
+import {
+  approverOf,
+  madeBeforeCount,
+  managesHere,
+  openTill,
+  paidText,
+  vatRateBpAt,
+} from './till-records.js';
 
 type Opening = (typeof tillOpening)['_output'];
 type Sale = (typeof martSaleUpload)['_output'];
@@ -77,12 +85,14 @@ export class TillSalesService implements OnModuleInit {
     // POS-12: a forecourt till needs fuel.sale.record, not till.open; each handler checks which it is.
     this.handlers.register('till_sessions', {
       permission: null,
+      permissionOf: (tx, entry) => tillPermission(tx, entry, 'till.open'),
       entitlement: 'mart.pos',
       apply: (tx, entry, context) =>
         this.open(tx, entry.id, newRecord(entry, tillOpening), context),
     });
     this.handlers.register('mart_sales', {
       permission: null,
+      permissionOf: (tx, entry) => tillPermission(tx, entry, 'mart.sale.record'),
       entitlement: 'mart.pos',
       apply: (tx, entry, context) =>
         this.sell(tx, entry.id, newRecord(entry, martSaleUpload), context),
@@ -350,16 +360,24 @@ export class TillSalesService implements OnModuleInit {
         deviceAt: context.deviceAt,
       });
     const corrected = priceCorrected(lineRows, items);
-    if (freeNotes.length === 0) return corrected;
-    return {
-      code: FREE_ITEM_TO_CHECK,
-      reason: [
-        `Free item to check on receipt ${input.receipt_no}: ${freeNotes.join('; ')}.`,
-        corrected?.reason,
-      ]
-        .filter(Boolean)
-        .join(' '),
-    };
+    const flag: SyncFlag | undefined =
+      freeNotes.length === 0
+        ? corrected
+        : {
+            code: FREE_ITEM_TO_CHECK,
+            reason: [
+              `Free item to check on receipt ${input.receipt_no}: ${freeNotes.join('; ')}.`,
+              corrected?.reason,
+            ]
+              .filter(Boolean)
+              .join(' '),
+          };
+    if (!till.late) return flag;
+    const paid = input.payments.map((each) => ({
+      method: each.method,
+      amountKobo: each.amount_kobo,
+    }));
+    return madeBeforeCount(`sale on receipt ${input.receipt_no}, ${paidText(paid)}`, flag);
   }
 
   /**
