@@ -21,4 +21,71 @@ const dips = new Table(
   { indexes: { tank_day: ['tank_id', 'trading_day'] }, trackMetadata: true },
 );
 
-export const WET_STOCK_TABLES = { dips };
+/**
+ * WET-03, WET-06: deliveries, the server's and this device's own until they sync. The tanks, meters and
+ * costs go up with the row as JSON and costs never come back down (they are for owners and accountants).
+ */
+const deliveries = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    product_id: column.text,
+    depot: column.text,
+    supplier: column.text,
+    waybill_no: column.text,
+    truck_no: column.text,
+    driver_name: column.text,
+    seal_numbers: column.text,
+    waybill_milli: column.text,
+    received_milli: column.text,
+    short_milli: column.text,
+    claim_note: column.text,
+    discharge_started_at: column.text,
+    discharge_ended_at: column.text,
+    trading_day: column.text,
+    created_by: column.text,
+    // Sent with the row only.
+    tanks: column.text,
+    product_cost_per_unit_kobo: column.text,
+    freight_kobo: column.text,
+    other_costs_kobo: column.text,
+  },
+  { trackMetadata: true },
+);
+const delivery_tanks = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  delivery_id: column.text,
+  tank_id: column.text,
+  before_dip_id: column.text,
+  after_dip_id: column.text,
+  nothing_sold: column.integer,
+  sold_during_milli: column.text,
+  received_milli: column.text,
+});
+const delivery_meter_readings = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  delivery_id: column.text,
+  tank_id: column.text,
+  nozzle_id: column.text,
+  before_meter: column.text,
+  after_meter: column.text,
+});
+
+/**
+ * WET-03: the delivery being received, on this device only. A truck takes 30 to 60 minutes to discharge and
+ * the app locks after 5 idle minutes, so the waybill and the dips before are kept here until it is confirmed.
+ */
+const delivery_drafts = new Table(
+  { draft: column.text, updated_at: column.text },
+  { localOnly: true },
+);
+
+export const WET_STOCK_TABLES = {
+  dips,
+  deliveries,
+  delivery_tanks,
+  delivery_meter_readings,
+  delivery_drafts,
+};

@@ -76,6 +76,8 @@ import { BarcodeScanner } from './till/BarcodeScanner';
 import { TillApp } from './till/TillApp';
 import { DipsScreen, openingDipsDue } from './wet-stock/DipsScreen';
 import { useWetStock } from './wet-stock/wet-stock-store';
+import { DeliveryScreen } from './wet-stock/DeliveryScreen';
+import { confirmDelivery, startDelivery } from './wet-stock/delivery-saves';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -161,6 +163,8 @@ type Phase =
   | { kind: 'pump-tests'; device: RegisteredDevice; session: StaffSession }
   /** WET-01, WET-02: the station's tanks and their dips. */
   | { kind: 'dips'; device: RegisteredDevice; session: StaffSession }
+  /** WET-03 to WET-05: receiving a truck's delivery. */
+  | { kind: 'deliveries'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
   | {
       kind: 'reports';
@@ -220,6 +224,7 @@ const OPEN_KINDS = [
   'settings',
   'till',
   'dips',
+  'deliveries',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
 const FORMS: readonly string[] = [
@@ -231,6 +236,7 @@ const FORMS: readonly string[] = [
   'pump-tests',
   'till',
   'dips',
+  'deliveries',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
 
@@ -880,6 +886,12 @@ export function StationApp({
                 : undefined
             }
             dipsDue={openingDipsDue(wetStock, tradingToday())}
+            onDeliveries={
+              local?.wetStock && may(phase.session, 'delivery.receive')
+                ? () => setPhase({ ...phase, kind: 'deliveries' })
+                : undefined
+            }
+            deliveryBusy={wetStock.draft !== null}
             notice={readingsNotice(phase, 'home')}
             noticeCount={readingsDue(phase.session).length}
             needs={
@@ -1273,6 +1285,41 @@ export function StationApp({
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
+      case 'deliveries': {
+        const store = local?.wetStock;
+        const saveRow = (table: string, values: (at: Date) => Record<string, unknown>) =>
+          save(table, values, phase.session);
+        return (
+          <DeliveryScreen
+            snapshot={wetStock}
+            onStart={async (draft, tanks) => {
+              if (!store) throw new Error(t('wet.noLocal'));
+              await startDelivery({
+                save: saveRow,
+                store,
+                tradingDayStart: data.tradingDayStart,
+                startedAt: new Date(correctedTime(now(), data.clockOffsetMs)),
+                draft,
+                tanks,
+              });
+            }}
+            onConfirm={async (delivery, after) => {
+              if (!store) throw new Error(t('wet.noLocal'));
+              await confirmDelivery({
+                save: saveRow,
+                store,
+                tradingDayStart: data.tradingDayStart,
+                delivery,
+                after,
+              });
+            }}
+            onCancel={async () => {
+              await store?.saveDraft(null);
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      }
       case 'pump-tests':
         return (
           <PumpTestsScreen

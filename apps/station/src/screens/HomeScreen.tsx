@@ -53,6 +53,8 @@ export function HomeScreen({
   onSettings,
   onDips,
   dipsDue = 0,
+  onDeliveries,
+  deliveryBusy = false,
   notice,
   noticeCount = notice ? 1 : 0,
   needs = [],
@@ -81,6 +83,10 @@ export function HomeScreen({
   onDips?: () => void;
   /** WET-02: active tanks still without today's opening dip. */
   dipsDue?: number;
+  /** WET-03: receiving a delivery, for whoever may receive one; missing otherwise. */
+  onDeliveries?: () => void;
+  /** WET-03: a discharge has started on this device and waits for its dips after. */
+  deliveryBusy?: boolean;
   /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
   notice?: ReactNode;
   /** How many things the notice holds: one card a shift whose meters are due. */
@@ -119,6 +125,13 @@ export function HomeScreen({
       title: dipsDue > 0 ? t('wet.homeDue', { count: dipsDue }) : t('wet.home'),
       icon: 'gauge',
       onPress: onDips,
+    });
+  if (onDeliveries)
+    more.push({
+      key: 'deliveries',
+      title: deliveryBusy ? t('wet.delivery.homeBusy') : t('wet.delivery.home'),
+      icon: 'truck-outline',
+      onPress: onDeliveries,
     });
   if (onSettings)
     more.push({

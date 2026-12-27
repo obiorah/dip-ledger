@@ -1,0 +1,132 @@
+// PLT-01 cross-tenant checks for the wet-stock web routes (WET-03 to WET-13). routes.ts spreads them in.
+import { randomUUID } from 'node:crypto';
+import { withClient } from '@dip-ledger/db/testing';
+import { leaks } from '../support/world.js';
+import type { RouteEntry, TwoTenants } from './routes.js';
+
+/** A delivery of B's with an open claim, straight into B's rows. */
+async function deliveryOfB({ adminUrl, b }: TwoTenants) {
+  const [deliveryId, claimId] = [randomUUID(), randomUUID()];
+  const waybillNo = `WB-B-${deliveryId.slice(0, 8)}`;
+  await withClient(adminUrl, async (admin) => {
+    const product = await admin.query<{ id: string }>(
+      `SELECT id FROM products WHERE tenant_id = $1 AND preset_key = 'PMS'`,
+      [b.tenantId],
+    );
+    await admin.query(
+      `INSERT INTO deliveries (id, tenant_id, station_id, product_id, depot, supplier, waybill_no, truck_no,
+         driver_name, waybill_milli, received_milli, short_milli, discharge_started_at, discharge_ended_at,
+         trading_day, created_by, device_id)
+       VALUES ($1, $2, $3, $4, 'Apapa', 'B supplier', $5, 'LAG-1', 'B driver', 10000000, 9900000, 100000,
+         now() - interval '1 hour', now(), current_date, $6, $7)`,
+      [
+        deliveryId,
+        b.tenantId,
+        b.stationId,
+        product.rows[0]!.id,
+        waybillNo,
+        b.manager.userId,
+        b.device.id,
+      ],
+    );
+    await admin.query(
+      `INSERT INTO delivery_claims (id, tenant_id, station_id, delivery_id, short_milli, note, opened_at, created_by)
+       VALUES ($1, $2, $3, $4, 100000, 'B claim', now(), $5)`,
+      [claimId, b.tenantId, b.stationId, deliveryId, b.manager.userId],
+    );
+  });
+  return { deliveryId, claimId, waybillNo };
+}
+
+/** How many costs and claim decisions B's delivery has: an attempt by A must change neither. */
+async function stateOf({ adminUrl }: TwoTenants, deliveryId: string, claimId: string) {
+  return withClient(adminUrl, async (admin) => {
+    const { rows } = await admin.query<{ value: string }>(
+      `SELECT (SELECT count(*) FROM delivery_costs WHERE delivery_id = $1)::text || '/' ||
+              (SELECT count(*) FROM delivery_claim_events WHERE claim_id = $2)::text AS value`,
+      [deliveryId, claimId],
+    );
+    return rows[0]!.value;
+  });
+}
+
+/** A's caller finds none of B's delivery; the reply names nothing of B; B's rows are unchanged. */
+function refusesDelivery(
+  what: string,
+  act: (env: TwoTenants, ids: { deliveryId: string; claimId: string }) => Promise<Response>[],
+): RouteEntry {
+  return {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const ids = await deliveryOfB(env);
+      const before = await stateOf(env, ids.deliveryId, ids.claimId);
+      const failures: string[] = [];
+      for (const pending of act(env, ids)) {
+        const response = await pending;
+        const text = await response.text();
+        if (response.status !== 404 && response.status !== 403)
+          failures.push(
+            `${what}: expected 404 or 403, got ${response.status} ${text.slice(0, 200)}`,
+          );
+        failures.push(...leaks(text, env.b).map((leak) => `${what}: ${leak}`));
+        if (text.includes(ids.deliveryId) || text.includes(ids.waybillNo))
+          failures.push(`${what}: names B's delivery`);
+      }
+      const after = await stateOf(env, ids.deliveryId, ids.claimId);
+      if (before !== after) failures.push(`${what}: B's delivery changed: ${before} -> ${after}`);
+      return failures;
+    },
+  };
+}
+
+export const WET_STOCK_ROUTES: Record<string, RouteEntry> = {
+  // WET-03, WET-06: A asks for B's station by id, and for its own: neither shows B's delivery.
+  'GET /deliveries': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const ids = await deliveryOfB(env);
+      const today = new Date().toISOString().slice(0, 10);
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.managerA]) {
+        const what = 'GET /deliveries';
+        const theirs = await caller.get(
+          `/deliveries?stationId=${env.b.stationId}&from=${today}&to=${today}`,
+        );
+        const text = await theirs.text();
+        if (theirs.status !== 404 && theirs.status !== 403)
+          failures.push(`${what} of B's station: expected 404 or 403, got ${theirs.status}`);
+        failures.push(...leaks(text, env.b).map((leak) => `${what}: ${leak}`));
+        const own = await caller.get(
+          `/deliveries?stationId=${env.a.stationId}&from=${today}&to=${today}`,
+        );
+        const ownText = await own.text();
+        if (own.status !== 200) failures.push(`${what} of A's station: got ${own.status}`);
+        failures.push(...leaks(ownText, env.b).map((leak) => `${what}: ${leak}`));
+        if (ownText.includes(ids.deliveryId) || ownText.includes(ids.waybillNo))
+          failures.push(`${what}: names B's delivery`);
+      }
+      return failures;
+    },
+  },
+  // WET-06, WET-11: A's owner adds no cost to B's delivery.
+  'POST /deliveries/:deliveryId/costs': refusesDelivery(
+    'POST /deliveries/:deliveryId/costs',
+    (env, { deliveryId }) => [
+      env.ownerA.post(`/deliveries/${deliveryId}/costs`, {
+        productCostPerUnitKobo: '80000',
+        freightKobo: '0',
+        otherCostsKobo: '0',
+      }),
+    ],
+  ),
+  // WET-04: A's owner settles no claim of B's.
+  'POST /deliveries/claims/:claimId/decision': refusesDelivery(
+    'POST /deliveries/claims/:claimId/decision',
+    (env, { claimId }) => [
+      env.ownerA.post(`/deliveries/claims/${claimId}/decision`, {
+        status: 'written_off',
+        note: 'Not mine',
+      }),
+    ],
+  ),
+};
