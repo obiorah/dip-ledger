@@ -42,7 +42,8 @@ export function inboxItems(rows: readonly NotificationRow[]): InboxItem[] {
         userId: row.user_id,
         type: row.type,
         entityId: row.entity_id,
-        held: params.record === 'held',
+        // POS-11: a till's difference is decided at its till or on the web, so it has no link here either.
+        held: params.record === 'held' || params.record === 'till',
         createdAt: row.created_at,
         read: row.is_read === 1,
         ...notificationText(row.type, params),
