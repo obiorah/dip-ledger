@@ -378,6 +378,68 @@ export function salesByTank(sold: readonly NozzleSold[]): Map<string, bigint> {
   return byTank;
 }
 
+/** A tank ledger row as the reconciliation reads it. */
+export interface LedgerMovement {
+  entryType: string;
+  /** For a reversal, the type of the entry it reverses; otherwise null. */
+  reversesType: string | null;
+  /** Signed: sales and transfers out are below zero. */
+  quantityMilli: bigint;
+}
+
+/**
+ * BR-WET-02, WET-07: a tank day's movements from its ledger rows. A reversal counts against the type it
+ * reverses, so a reopened shift's earlier sales leave the day and its corrected ones count (SHF-17).
+ *
+ * Example: sales of −100 L (version 1), its reversal +100 L, sales of −90 L (version 2): 90 L sold.
+ */
+export function movementsOf(
+  entries: readonly LedgerMovement[],
+): Pick<
+  DayMovements,
+  'receivedMilli' | 'transfersInMilli' | 'meterSalesMilli' | 'transfersOutMilli'
+> {
+  const sums = {
+    receivedMilli: 0n,
+    transfersInMilli: 0n,
+    meterSalesMilli: 0n,
+    transfersOutMilli: 0n,
+  };
+  for (const entry of entries) {
+    const type = entry.entryType === 'reversal' ? entry.reversesType : entry.entryType;
+    if (type === 'delivery') sums.receivedMilli += entry.quantityMilli;
+    else if (type === 'transfer_in') sums.transfersInMilli += entry.quantityMilli;
+    else if (type === 'sale') sums.meterSalesMilli -= entry.quantityMilli;
+    else if (type === 'transfer_out') sums.transfersOutMilli -= entry.quantityMilli;
+    else throw new RangeError(`Unknown tank ledger entry: ${entry.entryType}`);
+  }
+  return sums;
+}
+
+/** The trading day before `tradingDay` (YYYY-MM-DD). */
+export function dayBefore(tradingDay: string): string {
+  const day = new Date(`${tradingDay}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}
+
+/**
+ * BR-WET-02: a day's opening stock is the previous day's closing dip.
+ * TODO(PRD-GAP): a tank with no closing dip the day before (its first day, or a day missed). Default: the
+ * day's own opening dip counts; without either the opening is missing ("Dip missing"), never estimated, and
+ * an older closing dip is not carried forward.
+ */
+export function openingDipOf<T extends DipTaken>(
+  dips: readonly T[],
+  tankId: string,
+  tradingDay: string,
+): T | null {
+  return (
+    dipThatCounts(dips, tankId, dayBefore(tradingDay), 'closing') ??
+    dipThatCounts(dips, tankId, tradingDay, 'opening')
+  );
+}
+
 /** BR-WET-07: book stock can go below zero, and every negative balance raises an alert. */
 export function isNegativeStock(stockMilli: bigint): boolean {
   return stockMilli < 0n;

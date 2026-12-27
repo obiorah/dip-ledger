@@ -1,0 +1,515 @@
+// WET-07 to WET-09: the daily reconciliation of a station's tanks from its dips, deliveries, transfers and
+// shift sales, with the tank ledger posting sales by closing version and a reopened shift reversing them
+// (SHF-17). Everything happens on one trading day, two hours before the test clock.
+import { randomBytes } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { withClient } from '@dip-ledger/db/testing';
+import { uuidv7 } from '@dip-ledger/domain';
+import type { ToleranceList, WetStockDay, WetStockDayTank } from '@dip-ledger/contracts';
+import {
+  bootApp,
+  createWorld,
+  deviceClient,
+  signIn,
+  type ApiClient,
+  type Person,
+  type World,
+} from '../support/world.js';
+import { testNow } from '../support/clock.js';
+
+let app: INestApplication;
+let baseUrl: string;
+let adminUrl: string;
+let world: World;
+let owner: ApiClient;
+let manager: ApiClient;
+let attendant: ApiClient;
+let pms: string;
+let ago: string;
+let tank1: string;
+let tank2: string;
+let nozzleA: string;
+let nozzleB: string;
+
+const MINUTE = 60_000;
+const at = (minutes: number) => new Date(testNow() - 120 * MINUTE + minutes * MINUTE);
+
+const read = async <T>(response: Response) => (await response.json()) as T;
+const rows = <T extends object>(text: string, values: unknown[] = [world.tenantId]) =>
+  withClient(adminUrl, async (admin) => (await admin.query<T>(text, values)).rows);
+
+beforeAll(async () => {
+  ({ app, baseUrl } = await bootApp());
+  adminUrl = inject('testDatabase').adminUrl;
+});
+afterAll(() => app?.close());
+
+async function made(path: string, body: object) {
+  const response = await owner.post(path, body);
+  if (response.status !== 201) throw new Error(`${response.status} ${await response.text()}`);
+  return (await read<{ id: string }>(response)).id;
+}
+
+/** A tank of 33,000 L whose chart is 10 L a millimetre, so 1,000 mm is 10,000 L. */
+async function newTank(name: string, productId = pms) {
+  const id = await made(`/stations/${world.stationId}/tanks`, {
+    name,
+    productId,
+    capacityMilli: '33000000',
+  });
+  const chart = await owner.request('PUT', `/tanks/${id}/calibration`, {
+    rows: [
+      { dipMm: 0, volumeMilli: '0' },
+      { dipMm: 3300, volumeMilli: '33000000' },
+    ],
+  });
+  expect(chart.status).toBe(204);
+  return id;
+}
+
+beforeEach(async () => {
+  world = await createWorld(adminUrl);
+  owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+  manager = await deviceClient(baseUrl, world, world.manager);
+  attendant = await deviceClient(baseUrl, world, world.attendant);
+  const { products } = await read<{ products: { id: string; presetKey: string }[] }>(
+    await owner.get('/products'),
+  );
+  pms = products.find((product) => product.presetKey === 'PMS')!.id;
+  ago = products.find((product) => product.presetKey === 'AGO')!.id;
+  tank1 = await newTank('Tank 1');
+  tank2 = await newTank('Tank 2');
+  await made(`/stations/${world.stationId}/pumps`, {
+    name: 'Pump 1',
+    nozzles: [
+      { name: 'A', tankId: tank1, startingMeter: '1000.50' },
+      { name: 'B', tankId: tank1, startingMeter: '2000' },
+    ],
+  });
+  const station = await read<{ pumps: { nozzles: { id: string; name: string }[] }[] }>(
+    await owner.get(`/stations/${world.stationId}`),
+  );
+  nozzleA = station.pumps[0]!.nozzles.find((nozzle) => nozzle.name === 'A')!.id;
+  nozzleB = station.pumps[0]!.nozzles.find((nozzle) => nozzle.name === 'B')!.id;
+  await rows(
+    `INSERT INTO prices (tenant_id, product_id, price_kobo, effective_at, set_by)
+     VALUES ($1, $2, 95000, $3, $4)`,
+    [world.tenantId, pms, new Date(testNow() - 86_400_000), world.owner.userId],
+  );
+});
+
+/** Uploads one row as if `person` made it on that device at that minute. */
+async function upload(
+  table: string,
+  data: object,
+  minute: number,
+  from = manager,
+  person: Person = world.manager,
+) {
+  const id = uuidv7(at(minute).getTime(), randomBytes(10));
+  const response = await from.post('/sync/upload', {
+    entries: [
+      {
+        opId: randomBytes(8).toString('hex'),
+        op: 'PUT',
+        table,
+        id,
+        data,
+        createdAt: at(minute).toISOString(),
+        createdBy: person.userId,
+      },
+    ],
+  });
+  const result = (await read<{ results: { status: string; reason?: string }[] }>(response))
+    .results[0]!;
+  expect(result, `${table}: ${result.reason ?? ''}`).toMatchObject({ status: 'applied' });
+  return id;
+}
+
+const dip = (tank: string, purpose: string, mm: number, minute: number) =>
+  upload('dips', { tank_id: tank, purpose, dip_mm: mm }, minute);
+
+/** The attendant's shift on A and B: 100 L on A and 20.5 L on B, 120.5 L at ₦950, counted right. */
+async function closedShift() {
+  const shiftId = await upload(
+    'shifts',
+    {
+      attendant_id: world.attendant.userId,
+      mode: 'per_transaction',
+      nozzles: JSON.stringify([
+        { nozzle_id: nozzleA, opening_meter: '1000.50', previous_meter: '1000.50' },
+        { nozzle_id: nozzleB, opening_meter: '2000', previous_meter: '2000' },
+      ]),
+    },
+    1,
+    attendant,
+    world.attendant,
+  );
+  await upload(
+    'shift_closings',
+    {
+      shift_id: shiftId,
+      nozzles: JSON.stringify([
+        { nozzle_id: nozzleA, closing_meter: '1100.50' },
+        { nozzle_id: nozzleB, closing_meter: '2020.50' },
+      ]),
+      declared_cash_kobo: '11447500',
+      expected_cash_kobo: '11447500',
+    },
+    30,
+    attendant,
+    world.attendant,
+  );
+  return shiftId;
+}
+
+/** WET-03: 19,800 L before and 29,800 L after, nothing sold during it: 10,000 L received. */
+async function delivery(minute: number) {
+  const before = await dip(tank1, 'delivery_before', 1980, minute);
+  const after = await dip(tank1, 'delivery_after', 2980, minute + 40);
+  return upload(
+    'deliveries',
+    {
+      product_id: pms,
+      depot: 'Apapa',
+      supplier: 'Lagos Fuels',
+      waybill_no: 'WB-7',
+      truck_no: 'LAG-7',
+      driver_name: 'Sani',
+      waybill_milli: '10000000',
+      discharge_started_at: at(minute + 1).toISOString(),
+      discharge_ended_at: at(minute + 39).toISOString(),
+      tanks: JSON.stringify([
+        {
+          tank_id: tank1,
+          before_dip_id: before,
+          after_dip_id: after,
+          nothing_sold: true,
+          meters: [],
+        },
+      ]),
+    },
+    minute + 41,
+  );
+}
+
+/** WET-13: 1,000 L from tank 1 to tank 2, which goes from 10,000 L to 11,000 L. */
+async function transfer(minute: number) {
+  const sentBefore = await dip(tank1, 'transfer_before', 2980, minute);
+  const sentAfter = await dip(tank1, 'transfer_after', 2880, minute + 1);
+  const transferId = await upload(
+    'tank_transfers',
+    {
+      from_tank_id: tank1,
+      to_station_id: world.stationId,
+      to_tank_id: tank2,
+      before_dip_id: sentBefore,
+      after_dip_id: sentAfter,
+      sent_at: at(minute + 2).toISOString(),
+    },
+    minute + 2,
+  );
+  const before = await dip(tank2, 'transfer_before', 1000, minute + 3);
+  const after = await dip(tank2, 'transfer_after', 1100, minute + 4);
+  await upload(
+    'tank_transfer_arrivals',
+    {
+      transfer_id: transferId,
+      before_dip_id: before,
+      after_dip_id: after,
+      arrived_at: at(minute + 5).toISOString(),
+    },
+    minute + 5,
+  );
+}
+
+const tradingDay = async () =>
+  (
+    await rows<{ day: string }>(
+      `SELECT trading_day::text AS day FROM dips WHERE tenant_id = $1 LIMIT 1`,
+    )
+  )[0]!.day;
+
+async function reconciliation(caller: ApiClient, stationId = world.stationId) {
+  return caller.get(
+    `/wet-stock/reconciliation?stationId=${stationId}&tradingDay=${await tradingDay()}`,
+  );
+}
+async function tankDay(tankId: string, caller = owner): Promise<WetStockDayTank> {
+  const response = await reconciliation(caller);
+  expect(response.status).toBe(200);
+  return (await read<WetStockDay>(response)).tanks.find((tank) => tank.tankId === tankId)!;
+}
+
+const correction = () => ({
+  nozzles: [
+    { nozzleId: nozzleA, openingMeter: '1000.50', closingMeter: '1090.50' },
+    { nozzleId: nozzleB, openingMeter: '2000', closingMeter: '2020.50' },
+  ],
+  cardKobo: '0',
+  transferKobo: '0',
+  declaredCashKobo: '10497500',
+});
+
+describe('the daily reconciliation of a tank (WET-07, WET-08)', () => {
+  it('WET-07 WET-08 SHF-17 BR-WET-02 BR-WET-03 a reopened shift reverses its sales and reposts them, with a delivery and a transfer in between', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    await dip(tank2, 'opening', 1000, 0);
+    const shiftId = await closedShift();
+    await delivery(31);
+    await transfer(75);
+
+    // Before the closing dip the day is not final: "Dip missing".
+    expect(await tankDay(tank1)).toMatchObject({
+      openingMilli: '20000000',
+      meterSalesMilli: '120500',
+      closingMilli: null,
+      final: false,
+      missing: ['closing_dip'],
+    });
+
+    expect(
+      (await owner.post(`/shifts/${shiftId}/reopen`, { reason: 'Meter A misread' })).status,
+    ).toBe(204);
+    // A reopened shift holds the day: "Waiting for 1 shift".
+    expect(await tankDay(tank1)).toMatchObject({ waitingShifts: 1, final: false });
+    const corrected = await owner.post(`/shifts/${shiftId}/corrections`, correction());
+    expect(corrected.status).toBe(204);
+
+    await dip(tank1, 'closing', 2888, 100);
+    await dip(tank2, 'closing', 1100, 100);
+
+    // 20,000 + 10,000 received − 110.5 sold − 1,000 sent = 28,889.5 L; the dip says 28,880 L.
+    expect(await tankDay(tank1)).toEqual({
+      tankId: tank1,
+      tankName: 'Tank 1',
+      productId: pms,
+      productName: expect.any(String),
+      unit: 'litre',
+      openingMilli: '20000000',
+      receivedMilli: '10000000',
+      transfersInMilli: '0',
+      meterSalesMilli: '110500',
+      pumpTestsMilli: '0',
+      bulkSalesMilli: '0',
+      transfersOutMilli: '1000000',
+      expectedClosingMilli: '28889500',
+      closingMilli: '28880000',
+      varianceMilli: '-9500',
+      // −9.5 ÷ 110.5 = −8.60%: more than PMS's 0.5% (assumption A2).
+      varianceBp: '-860',
+      toleranceBp: 50,
+      status: 'loss',
+      final: true,
+      waitingShifts: 0,
+      missing: [],
+    });
+    // Tank 2: 10,000 + 1,000 in = 11,000 L, as dipped. Nothing dispensed and nothing missing: within.
+    expect(await tankDay(tank2)).toMatchObject({
+      transfersInMilli: '1000000',
+      expectedClosingMilli: '11000000',
+      varianceMilli: '0',
+      varianceBp: null,
+      status: 'within',
+      final: true,
+    });
+
+    // The ledger keeps every entry: version 1's sale, then its reversal and version 2's, posted together.
+    expect(
+      await rows(
+        `SELECT entry_type, quantity_milli::text AS quantity, source_type, closing_version,
+                reverses_id IS NOT NULL AS reverses
+         FROM tank_ledger WHERE tenant_id = $1 AND tank_id = $2 AND entry_type IN ('sale', 'reversal')
+         ORDER BY posted_at, closing_version, entry_type DESC`,
+        [world.tenantId, tank1],
+      ),
+    ).toEqual([
+      {
+        entry_type: 'sale',
+        quantity: '-120500',
+        source_type: 'shift_closing',
+        closing_version: 1,
+        reverses: false,
+      },
+      {
+        entry_type: 'reversal',
+        quantity: '120500',
+        source_type: 'shift_reopening',
+        closing_version: 1,
+        reverses: true,
+      },
+      {
+        entry_type: 'sale',
+        quantity: '-110500',
+        source_type: 'shift_closing',
+        closing_version: 2,
+        reverses: false,
+      },
+    ]);
+  });
+
+  it('WET-08 shows pump tests beside the sales and takes them off only once', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    const shiftId = await upload(
+      'shifts',
+      {
+        attendant_id: world.attendant.userId,
+        mode: 'per_transaction',
+        nozzles: JSON.stringify([
+          { nozzle_id: nozzleA, opening_meter: '1000.50', previous_meter: '1000.50' },
+          { nozzle_id: nozzleB, opening_meter: '2000', previous_meter: '2000' },
+        ]),
+      },
+      1,
+      attendant,
+      world.attendant,
+    );
+    await upload(
+      'pump_tests',
+      {
+        shift_id: shiftId,
+        nozzle_id: nozzleA,
+        dispensed_milli: '20000',
+        returned_milli: '20000',
+        witness_staff_number: world.attendant.staffNumber,
+      },
+      5,
+    );
+    await upload(
+      'shift_closings',
+      {
+        shift_id: shiftId,
+        nozzles: JSON.stringify([
+          { nozzle_id: nozzleA, closing_meter: '1100.50' },
+          { nozzle_id: nozzleB, closing_meter: '2000' },
+        ]),
+        // 100 L pumped, 20 L of it a test poured back: 80 L sold at ₦950.
+        declared_cash_kobo: '7600000',
+        expected_cash_kobo: '7600000',
+      },
+      30,
+      attendant,
+      world.attendant,
+    );
+    await dip(tank1, 'closing', 1992, 40);
+    // 20,000 − 80 = 19,920 L, as dipped.
+    expect(await tankDay(tank1)).toMatchObject({
+      meterSalesMilli: '80000',
+      pumpTestsMilli: '20000',
+      expectedClosingMilli: '19920000',
+      varianceMilli: '0',
+      status: 'within',
+    });
+  });
+
+  it('WET-07 a missing opening dip is shown as missing, never estimated', async () => {
+    await dip(tank1, 'closing', 2000, 10);
+    expect(await tankDay(tank1)).toMatchObject({
+      openingMilli: null,
+      expectedClosingMilli: null,
+      varianceMilli: null,
+      status: null,
+      final: false,
+      missing: ['opening_dip'],
+    });
+  });
+
+  it('WET-07 ROLE-02 a stock-only storekeeper sees it; an attendant or another station does not', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    const day = new Date(at(0)).toISOString().slice(0, 10);
+    const ask = (caller: ApiClient, stationId = world.stationId) =>
+      caller.get(`/wet-stock/reconciliation?stationId=${stationId}&tradingDay=${day}`);
+    await rows(`UPDATE role_assignments SET role = 'storekeeper' WHERE id = $1`, [
+      world.manager.assignmentIds[0],
+    ]);
+    const storekeeper = await signIn(baseUrl, world.manager.email, world.tenantId);
+    expect((await ask(storekeeper)).status).toBe(200);
+    expect((await ask(storekeeper, world.otherStationId)).status).toBe(404);
+    expect((await ask(await deviceClient(baseUrl, world, world.attendant))).status).toBe(403);
+  });
+});
+
+describe('tolerances (WET-09)', () => {
+  const list = async () => read<ToleranceList>(await owner.get('/wet-stock/tolerances'));
+
+  it('WET-09 BR-WET-03 a product tolerance is set per business and a tank may override it', async () => {
+    expect((await list()).products.find((product) => product.productId === pms)).toMatchObject({
+      toleranceBp: 50,
+      source: 'default',
+    });
+    await dip(tank1, 'opening', 2000, 0);
+    await closedShift();
+    // 20,000 − 120.5 = 19,879.5 L; the dip says 19,870 L: −9.5 ÷ 120.5 = −7.88%.
+    await dip(tank1, 'closing', 1987, 40);
+    expect(await tankDay(tank1)).toMatchObject({ varianceBp: '-788', status: 'loss' });
+
+    expect(
+      (await owner.post('/wet-stock/tolerances', { productId: pms, toleranceBp: 900 })).status,
+    ).toBe(204);
+    expect(await tankDay(tank1)).toMatchObject({ toleranceBp: 900, status: 'within' });
+    // The tank's own wins over the product's.
+    expect(
+      (
+        await owner.post('/wet-stock/tolerances', {
+          productId: pms,
+          tankId: tank1,
+          toleranceBp: 700,
+        })
+      ).status,
+    ).toBe(204);
+    expect(await tankDay(tank1)).toMatchObject({ toleranceBp: 700, status: 'loss' });
+    expect(await tankDay(tank2)).toMatchObject({ toleranceBp: 900 });
+
+    const tolerances = await list();
+    expect(tolerances.products.find((product) => product.productId === pms)).toMatchObject({
+      toleranceBp: 900,
+      source: 'set',
+    });
+    expect(tolerances.products.find((product) => product.productId === ago)).toMatchObject({
+      toleranceBp: 30,
+      source: 'default',
+    });
+    expect(tolerances.tanks).toEqual([
+      {
+        tankId: tank1,
+        tankName: 'Tank 1',
+        stationId: world.stationId,
+        stationName: expect.any(String),
+        productId: pms,
+        toleranceBp: 700,
+      },
+    ]);
+    expect(
+      await rows(
+        `SELECT entity_type, before->>'toleranceBp' AS was, after->>'toleranceBp' AS now, user_id AS by
+         FROM audit_log WHERE tenant_id = $1 AND action = 'wetstock.tolerance.set' ORDER BY now`,
+      ),
+    ).toEqual([
+      { entity_type: 'tank', was: '900', now: '700', by: world.owner.userId },
+      { entity_type: 'product', was: '50', now: '900', by: world.owner.userId },
+    ]);
+  });
+
+  it('WET-09 ROLE-02 only company settings may set one, for a fuel, on a tank of that fuel', async () => {
+    const managerWeb = await signIn(baseUrl, world.manager.email, world.tenantId);
+    expect(
+      (await managerWeb.post('/wet-stock/tolerances', { productId: pms, toleranceBp: 900 })).status,
+    ).toBe(403);
+    expect((await managerWeb.get('/wet-stock/tolerances')).status).toBe(403);
+    const refused = await owner.post('/wet-stock/tolerances', {
+      productId: ago,
+      tankId: tank1,
+      toleranceBp: 40,
+    });
+    expect(refused.status).toBe(400);
+    expect((await read<{ code: string }>(refused)).code).toBe('OTHER_FUEL');
+    for (const toleranceBp of [0, 10_001, 1.5])
+      expect(
+        (await owner.post('/wet-stock/tolerances', { productId: pms, toleranceBp })).status,
+      ).toBe(400);
+    expect(
+      (await rows(`SELECT count(*)::int AS n FROM wetstock_tolerances WHERE tenant_id = $1`))[0],
+    ).toEqual({ n: 0 });
+  });
+});
