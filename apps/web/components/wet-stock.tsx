@@ -553,7 +553,7 @@ export function DeliveryCard({
         {seesCosts && delivery.cost ? (
           <div>
             <dt className="muted">Cost</dt>
-            <dd className="num">
+            <dd className={delivery.cost.latest ? 'num' : undefined}>
               {delivery.cost.latest
                 ? `₦${formatNaira(BigInt(delivery.cost.latest.landedKobo))} landed, entered ${formatLagos(delivery.cost.latest.enteredAt)}`
                 : 'Cost missing: the average uses the last known cost.'}
