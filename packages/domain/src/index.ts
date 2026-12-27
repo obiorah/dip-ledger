@@ -21,3 +21,4 @@ export * from './shift-sales.js';
 export * from './wet-stock.js';
 export * from './receipt.js';
 export * from './tank-alerts.js';
+export * from './documents.js';

@@ -276,7 +276,7 @@ describe('RPT-01 the day across the stations', () => {
             totalKobo,
           })
         ).status,
-      ).toBe(204);
+      ).toBe(200);
     // The day's POS 1 says ₦8,900: ₦600 below the card sales, an alert on the station. The shift has no
     // total of its own, so the day's checks it.
     await enter('890000', null);

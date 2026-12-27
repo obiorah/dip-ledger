@@ -317,7 +317,14 @@ export type ShiftDeclarationItem = z.infer<typeof shiftDeclarationItem>;
 
 /** BR-SHF-09: kobo. No difference until a terminal's total is entered. */
 export const cardCheckItem = z.object({
-  terminals: z.array(z.object({ label: z.string(), totalKobo: digits })),
+  terminals: z.array(
+    z.object({
+      /** NFR-22: the standing total, whose slip photo GET /documents finds. Missing from an older server. */
+      id: z.string().optional(),
+      label: z.string(),
+      totalKobo: digits,
+    }),
+  ),
   cardSalesKobo: digits,
   differenceKobo: digits.nullable(),
   alert: z.boolean(),

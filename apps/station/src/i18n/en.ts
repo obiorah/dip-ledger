@@ -2,6 +2,7 @@
 // `{name}` is filled in by `t`. Every screen takes its text from here.
 import { tillEn } from '../till/strings';
 import { wetEn } from '../wet-stock/strings';
+import { photoEn } from '../photos/strings';
 
 export const en = {
   'common.back': 'Back',
@@ -488,6 +489,7 @@ export const en = {
   'report.testsLine': 'Pump tests, not sold',
   ...tillEn,
   ...wetEn,
+  ...photoEn,
   'shiftSales.see': 'See sales',
   'shiftSales.readOnly': 'For reading only',
   'shiftSales.rungUp': 'Sales rung up',

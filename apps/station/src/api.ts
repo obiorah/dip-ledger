@@ -2,11 +2,14 @@ import {
   APP_UPDATE_REQUIRED,
   APP_VERSION_HEADER,
   DEVICE_REVOKED,
+  documentUpload,
   receiptForReturn,
   shiftDay,
   shiftSales,
   transferTargets,
   type DeviceStatus,
+  type DocumentInput,
+  type DocumentUpload,
   type ReceiptForReturnAnswer,
   type RegisteredDevice,
   type ShiftDay,
@@ -138,6 +141,15 @@ export interface StationApi {
     stationId: string,
     receiptNo: string,
   ): Promise<ReceiptForReturnAnswer | null>;
+  /**
+   * NFR-22, SHF-01, SHF-13: asks to keep a photo of a record already on the server. The answer is a
+   * short-lived link to send the bytes to, or that the photo is kept already.
+   */
+  documentUpload?(token: string, input: DocumentInput): Promise<DocumentUpload>;
+  /** NFR-22: sends a photo's bytes to the link `documentUpload` gave, within the time limit. */
+  documentPut?(url: string, headers: Record<string, string>, bytes: Uint8Array): Promise<void>;
+  /** NFR-22: the photo's bytes are sent; the server checks them and keeps the photo. */
+  documentStored?(token: string, input: DocumentInput): Promise<void>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -290,6 +302,32 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
       const answer = receiptForReturn.safeParse(body);
       if (!answer.success) throw new ApiError(200, 'UNREADABLE_ANSWER', t('error.unknown'));
       return answer.data;
+    },
+    async documentUpload(token, input) {
+      const answer = documentUpload.safeParse(
+        await call('/documents/uploads', input, { authorization: `Bearer ${token}` }),
+      );
+      if (!answer.success) throw new ApiError(200, 'UNREADABLE_ANSWER', t('error.unknown'));
+      return answer.data;
+    },
+    async documentPut(url, headers, bytes) {
+      // To the file store, not the API: no app version, no session, and no answer to read.
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), API_TIMEOUT_MS);
+      let response: Response;
+      try {
+        // React Native's fetch sends a byte array as it is; the DOM types don't list it.
+        const body = bytes as unknown as BodyInit;
+        response = await fetchImpl(url, { method: 'PUT', headers, body, signal: abort.signal });
+      } catch {
+        throw new NetworkError();
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!response.ok) throw new ApiError(response.status, 'UPLOAD_FAILED', t('error.unknown'));
+    },
+    async documentStored(token, input) {
+      await call('/documents/stored', input, { authorization: `Bearer ${token}` });
     },
     async signOut(token) {
       // Best effort: the session also ends on the server after 12 hours.

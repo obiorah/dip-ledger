@@ -10,7 +10,7 @@ import {
 import { t } from '../i18n';
 import { isUncharged, type CardReport, type ReportNozzle, type ReportState } from '../sync/reports';
 import { Button, ErrorText, Line, Screen, SectionHeading, styles } from '../ui';
-import { CardTerminals } from './CardTerminals';
+import { CardTerminals, type EnterTerminal } from './CardTerminals';
 import { CashFigures, varianceText } from './CashFigures';
 import { formatLagos } from './NeedsAttentionScreen';
 import { unitShort } from './SellScreen';
@@ -27,7 +27,7 @@ export function ShiftReportScreen({
   report: ReportState;
   card: CardReport;
   /** Missing for an older day read from the server (ADR 0011): it is for reading. */
-  onEnter?: (label: string, totalKobo: bigint) => Promise<unknown>;
+  onEnter?: EnterTerminal;
   /** Makes a PDF and opens Android's share sheet. */
   onShare?: () => Promise<void>;
   /** SHF-15: for a manager or owner, the shift's sales, for reading. */
@@ -69,7 +69,7 @@ export function ReportBody({
 }: {
   report: ReportState;
   card?: CardReport;
-  onEnter?: (label: string, totalKobo: bigint) => Promise<unknown>;
+  onEnter?: EnterTerminal;
   onShare?: () => Promise<void>;
   /** SHF-15: the shift's sales, for reading; beside the value by the meters, for information only. */
   onSales?: () => void;

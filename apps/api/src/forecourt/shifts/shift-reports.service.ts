@@ -241,8 +241,16 @@ export class ShiftReportsService {
   }
 }
 
-const cardItem = (terminals: readonly TerminalTotal[], check: CardCheck): CardCheckItem => ({
-  terminals: terminals.map(({ label, totalKobo }) => ({ label, totalKobo: totalKobo.toString() })),
+const cardItem = (
+  terminals: readonly (TerminalTotal & { id: string })[],
+  check: CardCheck,
+): CardCheckItem => ({
+  // NFR-22: the id names the standing total's slip photo (GET /documents).
+  terminals: terminals.map(({ id, label, totalKobo }) => ({
+    id,
+    label,
+    totalKobo: totalKobo.toString(),
+  })),
   cardSalesKobo: check.cardSalesKobo.toString(),
   differenceKobo: check.differenceKobo?.toString() ?? null,
   alert: check.alert,

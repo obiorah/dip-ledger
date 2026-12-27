@@ -15,6 +15,7 @@ import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './s
 import type { SyncResult } from './sync-now';
 import { checkWritable } from './writable';
 import type { TillStore } from '../till/till-store';
+import type { PhotoStore } from '../photos/photo-store';
 import type { WetStockStore } from '../wet-stock/wet-stock-store';
 
 // DEV-03: the station app's local database and its sync, as the screens see it. The real one is
@@ -139,6 +140,8 @@ export interface LocalSync {
   till?: TillStore;
   /** WET-01 to WET-13: tanks, dips and deliveries; missing where there is none (older tests and previews). */
   wetStock?: WetStockStore;
+  /** NFR-22: photos of records, waiting to be sent; missing where there is none (older tests and previews). */
+  photos?: PhotoStore;
 }
 
 /** For tests and previews: keeps everything in memory. */

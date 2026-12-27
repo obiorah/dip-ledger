@@ -74,10 +74,10 @@ export class ShiftReportsController {
   }
 
   @Post('terminal-totals')
-  @HttpCode(204)
+  @HttpCode(200)
   @RequirePermission('shift.close')
   @RequireEntitlement('forecourt.shifts')
-  enter(@TenantCaller() auth: TenantAuth, @Body() body: unknown): Promise<void> {
+  enter(@TenantCaller() auth: TenantAuth, @Body() body: unknown): Promise<{ id: string }> {
     return this.terminals.enter(auth, parse(terminalTotalInput, body));
   }
 

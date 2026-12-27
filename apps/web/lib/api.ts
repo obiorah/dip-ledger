@@ -2,6 +2,9 @@
 // (CORS with credentials; in staging and production the cookie is shared across *.dipledger.com).
 // Every check here is for the user's convenience only: the API checks permissions on every call.
 import type {
+  DocumentInput,
+  DocumentList,
+  DocumentUpload,
   NotificationInbox,
   NotificationPreference,
   NotificationPreferenceInput,
@@ -357,7 +360,29 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     shiftSales: (shiftId: string, offset = 0) =>
       json<ShiftSales>('GET', `/shifts/${shiftId}/sales?offset=${offset}`),
     enterTerminalTotal: (input: TerminalTotalInput) =>
-      json<void>('POST', '/shifts/terminal-totals', input),
+      json<{ id: string } | undefined>('POST', '/shifts/terminal-totals', input),
+    /**
+     * NFR-22, SHF-13: keeps a photo of a record. It asks for a link, sends the file to storage, then says it
+     * is stored. Sending the same photo again is harmless.
+     */
+    storeDocument: async (input: DocumentInput, photo: Blob): Promise<void> => {
+      const answer = await json<DocumentUpload>('POST', '/documents/uploads', input);
+      if (answer.status === 'upload') {
+        const sent = await fetchImpl(answer.uploadUrl, {
+          method: 'PUT',
+          headers: answer.headers,
+          body: photo,
+        });
+        if (!sent.ok) throw new ApiError(sent.status, 'The photo could not be uploaded.');
+      }
+      await json<void>('POST', '/documents/stored', input);
+    },
+    /** NFR-22: the photos of a record, each with a short-lived link. */
+    documents: (docType: DocumentInput['docType'], entityId: string) =>
+      json<DocumentList>(
+        'GET',
+        `/documents?${new URLSearchParams({ docType, entityId }).toString()}`,
+      ),
     reopenShift: (shiftId: string, reason: string) =>
       json<void>('POST', `/shifts/${shiftId}/reopen`, { reason }),
     correctShift: (shiftId: string, input: ShiftCorrectionInput) =>

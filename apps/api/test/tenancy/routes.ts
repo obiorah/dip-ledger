@@ -11,6 +11,7 @@ import { withClient } from '@dip-ledger/db/testing';
 import { client, deviceSignIn, leaks, type ApiClient, type World } from '../support/world.js';
 import { createForecourt } from './fixtures.js';
 import { WET_STOCK_ROUTES } from './wet-stock-routes.js';
+import { DOCUMENT_ROUTES } from './documents-routes.js';
 import { martRoutes } from './mart-routes.js';
 
 export interface TwoTenants {
@@ -1499,6 +1500,7 @@ export const ROUTES: Record<string, RouteEntry> = {
       ),
   },
   ...WET_STOCK_ROUTES,
+  ...DOCUMENT_ROUTES,
   ...martRoutes({ clean, refused, unchanged }),
 };
 

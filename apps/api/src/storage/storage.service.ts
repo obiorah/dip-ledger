@@ -2,6 +2,7 @@ import {
   CreateBucketCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
   S3ServiceException,
@@ -102,6 +103,54 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
       this.client,
       new GetObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),
       { expiresIn: expiresInSeconds },
+    );
+  }
+
+  /** NFR-22: an object's size in bytes, or null when there is none. */
+  async size(tenantId: string, path: string): Promise<number | null> {
+    try {
+      const result = await this.client.send(
+        new HeadObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),
+      );
+      return result.ContentLength ?? 0;
+    } catch (error) {
+      if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) return null;
+      throw error;
+    }
+  }
+
+  /** The first `count` bytes of an object, to check what kind of file it is. */
+  async firstBytes(tenantId: string, path: string, count: number): Promise<Uint8Array> {
+    const result = await this.client.send(
+      new GetObjectCommand({
+        Bucket: this.config.bucket,
+        Key: this.objectKey(tenantId, path),
+        Range: `bytes=0-${count - 1}`,
+      }),
+    );
+    return result.Body ? result.Body.transformToByteArray() : new Uint8Array();
+  }
+
+  /**
+   * NFR-22: a short-lived URL to upload one object of exactly `contentLength` bytes, so a file larger than
+   * was checked against the plan's storage is refused by the store itself.
+   */
+  presignSizedPut(
+    tenantId: string,
+    path: string,
+    contentType: string,
+    contentLength: number,
+    expiresInSeconds = 300,
+  ): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new PutObjectCommand({
+        Bucket: this.config.bucket,
+        Key: this.objectKey(tenantId, path),
+        ContentType: contentType,
+        ContentLength: contentLength,
+      }),
+      { expiresIn: expiresInSeconds, signableHeaders: new Set(['content-type', 'content-length']) },
     );
   }
 
