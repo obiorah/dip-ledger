@@ -359,6 +359,23 @@ describe('promotions (POS-06)', () => {
     ).toBe(false);
   });
 
+  it('POS-06 a free item is not a discount the cashier gives: it needs no manager', () => {
+    const free = {
+      quantityMilli: 1000n,
+      unitPriceKobo: 25_000n,
+      lineDiscountKobo: 25_000n,
+      vatStatus: 'standard' as const,
+      free: true,
+    };
+    const bought = { ...free, quantityMilli: 3000n, lineDiscountKobo: 0n, free: false };
+    expect(saleDiscountNeedsManager([bought, free], 0n, 0)).toBe(false);
+    expect(saleDiscountNeedsManager([bought, { ...free, free: false }], 0n, 0)).toBe(true);
+    // It costs nothing, so it takes no share of a sale discount and carries no VAT.
+    const totals = tillTotals([bought, free], 1_000n, 750);
+    expect(totals.lines[1]).toMatchObject({ saleDiscountKobo: 0n, netKobo: 0n, vatKobo: 0n });
+    expect(totals.totalKobo).toBe(74_000n);
+  });
+
   it('POS-06 a free item with fuel needs a fuel sale above ₦N; exactly ₦N is not enough', () => {
     const withFuel: Promotion = {
       ...buy3Get1,

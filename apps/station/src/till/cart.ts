@@ -1,5 +1,7 @@
 import {
+  buyXGetYFreeMilli,
   changeKobo,
+  fuelSaleEarnsFreeItem,
   isSellableQuantity,
   lineAmountKobo,
   parseNaira,
@@ -11,6 +13,7 @@ import {
   type TillLineInput,
   type TillPayment,
   type TillPaymentMethod,
+  type Promotion,
   type TillTotals,
 } from '@dip-ledger/domain';
 import type { MartSaleLineUpload, MartSalePaymentUpload } from '@dip-ledger/contracts';
@@ -29,6 +32,10 @@ export interface CartLine {
   unitPriceKobo: bigint;
   /** POS-06: taken off this line; missing in a sale parked before discounts. */
   discountKobo?: bigint;
+  /** POS-06: the promotion this free item comes from; its whole amount is taken off. */
+  promotionId?: string | null;
+  /** POS-06: the fuel sale that earned it, for a free item with fuel. */
+  fuelSaleId?: string | null;
 }
 
 export interface CartPayment {
@@ -65,6 +72,7 @@ export function stepOf(item: TillItem): bigint {
 export function addItem(cart: Cart, item: TillItem, priceKobo: bigint, newId: () => string): Cart {
   const same = cart.lines.find(
     (line) =>
+      !line.promotionId &&
       line.item.productId === item.productId &&
       line.item.unitId === item.unitId &&
       line.unitPriceKobo === priceKobo,
@@ -99,7 +107,7 @@ const grossOf = (line: CartLine) => lineAmountKobo(line.quantityMilli, line.unit
  */
 export function setQuantity(cart: Cart, lineId: string, quantityMilli: bigint): Cart {
   const line = cart.lines.find((each) => each.id === lineId);
-  if (!line) return cart;
+  if (!line || line.promotionId) return cart;
   if (quantityMilli <= 0n) return removeLine(cart, lineId);
   if (!isSellableQuantity(quantityMilli, stepOf(line.item))) return cart;
   return changed(
@@ -137,7 +145,7 @@ export function parseDiscount(text: string, amountKobo: bigint): bigint | null {
 /** POS-06: a discount on one line; nothing takes it off. Null when it is more than the line. */
 export function setLineDiscount(cart: Cart, lineId: string, discountKobo: bigint): Cart | null {
   const line = cart.lines.find((each) => each.id === lineId);
-  if (!line || discountKobo < 0n || discountKobo > grossOf(line)) return null;
+  if (!line || line.promotionId || discountKobo < 0n || discountKobo > grossOf(line)) return null;
   return changed(
     cart,
     cart.lines.map((each) => (each.id === lineId ? { ...each, discountKobo } : each)),
@@ -165,6 +173,7 @@ const lineInputs = (cart: Cart): TillLineInput[] =>
     unitPriceKobo: line.unitPriceKobo,
     lineDiscountKobo: line.discountKobo ?? 0n,
     vatStatus: line.item.vatStatus,
+    free: Boolean(line.promotionId),
   }));
 
 /**
@@ -259,8 +268,8 @@ export function saleColumns(cart: Cart): {
       unit_price_kobo: line.unitPriceKobo.toString(),
       price_source: 'retail',
       line_discount_kobo: (line.discountKobo ?? 0n).toString(),
-      promotion_id: null,
-      fuel_sale_id: null,
+      promotion_id: line.promotionId ?? null,
+      fuel_sale_id: line.fuelSaleId ?? null,
     })),
     payments: cart.payments.map((payment) => ({
       id: payment.id,
@@ -270,6 +279,121 @@ export function saleColumns(cart: Cart): {
       reference: payment.reference,
     })),
   };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// POS-06: promotions. A free item is a line of its own: the free item in its base unit at its shelf
+// price, its whole amount taken off, so it costs nothing, carries no VAT and still leaves the stock.
+// The server checks every free line again (till-promotions.ts).
+
+/** A promotion as the phone has it: those synced here are not stopped. */
+export interface StationPromotion extends Promotion {
+  id: string;
+  name: string;
+}
+
+/** The free item in its base unit and its shelf price now; null when it is not sold here any more. */
+export type FreeItemOf = (productId: string) => { item: TillItem; priceKobo: bigint } | null;
+
+const freeLine = (
+  id: string,
+  promotion: StationPromotion,
+  free: { item: TillItem; priceKobo: bigint },
+  quantityMilli: bigint,
+  fuelSaleId: string | null,
+): CartLine => ({
+  id,
+  item: free.item,
+  quantityMilli,
+  unitPriceKobo: free.priceKobo,
+  discountKobo: lineAmountKobo(quantityMilli, free.priceKobo),
+  promotionId: promotion.id,
+  fuelSaleId,
+});
+
+const sameLine = (a: CartLine, b: CartLine) =>
+  a.id === b.id &&
+  a.quantityMilli === b.quantityMilli &&
+  a.unitPriceKobo === b.unitPriceKobo &&
+  (a.discountKobo ?? 0n) === (b.discountKobo ?? 0n);
+
+/**
+ * POS-06 buy-X-get-Y: puts each running promotion's free items in the sale for what was bought, and
+ * takes away those it no longer earns, or whose promotion is not running. Only whole multiples of what
+ * must be bought count. A sale that already has the right free lines comes back as it was.
+ */
+export function applyPromotions(
+  cart: Cart,
+  running: readonly StationPromotion[],
+  freeItemOf: FreeItemOf,
+  newId: () => string,
+): Cart {
+  const byId = new Map(running.map((each) => [each.id, each]));
+  const bought = cart.lines.filter((line) => !line.promotionId);
+  const lines: CartLine[] = [];
+  for (const line of cart.lines) {
+    if (!line.promotionId) lines.push(line);
+    // A free item with fuel stays while its promotion runs; the cashier added it.
+    else if (line.fuelSaleId && byId.has(line.promotionId)) lines.push(line);
+  }
+  for (const promotion of running) {
+    if (promotion.kind !== 'buy_x_get_y' || !promotion.productId) continue;
+    const boughtMilli = bought
+      .filter((line) => line.item.productId === promotion.productId)
+      .reduce((sum, line) => sum + (line.quantityMilli * line.item.factorMilli) / ONE, 0n);
+    const earned = buyXGetYFreeMilli(promotion, boughtMilli);
+    const free = earned > 0n ? freeItemOf(promotion.freeProductId) : null;
+    if (!free) continue;
+    const before = cart.lines.find((line) => line.promotionId === promotion.id && !line.fuelSaleId);
+    lines.push(freeLine(before?.id ?? newId(), promotion, free, earned, null));
+  }
+  const same =
+    lines.length === cart.lines.length && lines.every((line, i) => sameLine(line, cart.lines[i]!));
+  return same ? cart : changed(cart, lines);
+}
+
+/** POS-06: a fuel sale the cashier may pick for a free item with fuel. */
+export interface FuelSaleOffer {
+  id: string;
+  amountKobo: bigint;
+  soldAt: string;
+  /** Already earned a free item, on this phone or another. */
+  used: boolean;
+}
+
+/** POS-06: the fuel sales that earn this promotion's free item now: above its amount, not used yet. */
+export function fuelSalesFor(
+  cart: Cart,
+  promotion: StationPromotion,
+  offers: readonly FuelSaleOffer[],
+): FuelSaleOffer[] {
+  const inSale = new Set(cart.lines.map((line) => line.fuelSaleId).filter(Boolean));
+  return offers.filter(
+    (offer) =>
+      !offer.used && !inSale.has(offer.id) && fuelSaleEarnsFreeItem(promotion, offer.amountKobo),
+  );
+}
+
+/**
+ * POS-06 free item with fuel: adds the promotion's free item for one fuel sale. Null when that sale
+ * does not earn it, or already gave one.
+ * TODO(PRD-GAP): POS-06 names no way to tie the item to the fuel; the cashier picks the fuel sale from
+ * today's at this station, each counts once, and shifts kept as totals have none to pick.
+ */
+export function addFuelFreeItem(
+  cart: Cart,
+  promotion: StationPromotion,
+  offer: FuelSaleOffer,
+  freeItemOf: FreeItemOf,
+  newId: () => string,
+): Cart | null {
+  if (!fuelSalesFor(cart, promotion, [offer]).length) return null;
+  const free = freeItemOf(promotion.freeProductId);
+  if (!free) return null;
+  return changed(cart, [
+    ...cart.lines,
+    freeLine(newId(), promotion, free, promotion.freeQuantityMilli, offer.id),
+  ]);
 }
 
 /** POS-10: a parked sale as kept on the device: JSON with its amounts as text. */

@@ -6,7 +6,14 @@ import { tradingDayOf } from '@dip-ledger/domain';
 import { PageHead } from '../../../components/PageHead';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
-import { QuickKeysEditor, TillLimitsForm, TillPanel, TillTable } from '../../../components/mart';
+import {
+  PromotionSetup,
+  PromotionTable,
+  QuickKeysEditor,
+  TillLimitsForm,
+  TillPanel,
+  TillTable,
+} from '../../../components/mart';
 import { Card, Loading, LoadError, Switch, Toast } from '../../../components/ui';
 import { Outcome, useData, useRefresh } from '../../../components/useData';
 import { useTabParam } from '../../../components/useTabParam';
@@ -14,11 +21,12 @@ import { tillLimitsText } from '../../../lib/mart';
 import { can } from '../../../lib/session';
 import { formatDay } from '../../../lib/time';
 
-type Tab = 'tills' | 'keys' | 'limits';
-const TABS: readonly Tab[] = ['tills', 'keys', 'limits'];
+type Tab = 'tills' | 'keys' | 'promotions' | 'limits';
+const TABS: readonly Tab[] = ['tills', 'keys', 'promotions', 'limits'];
 const TAB_LABEL: Record<Tab, string> = {
   tills: 'Tills',
   keys: 'Quick keys',
+  promotions: 'Promotions',
   limits: 'Till limits',
 };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -120,6 +128,12 @@ function Mart() {
         )
       ) : tab === 'keys' ? (
         <QuickKeys key={stationId} stationId={stationId} />
+      ) : tab === 'promotions' ? (
+        <Promotions
+          key={stationId}
+          stationId={stationId}
+          mayChange={can(me, 'price.set', stationId)}
+        />
       ) : (
         <Limits mayChange={can(me, 'company.settings.manage')} />
       )}
@@ -207,6 +221,55 @@ function QuickKeys({ stationId }: { stationId: string }) {
           <Loading lines={6} label="Loading the quick keys" />
         </Card>
       )}
+    </>
+  );
+}
+
+function Promotions({ stationId, mayChange }: { stationId: string; mayChange: boolean }) {
+  const load = useCallback(async () => {
+    const [rows, keys] = await Promise.all([
+      api.mart.promotions(stationId),
+      mayChange ? api.mart.quickKeys(stationId) : null,
+    ]);
+    return { rows, items: keys?.items ?? [] };
+  }, [stationId, mayChange]);
+  const { data, act, message, loadFailed, reload } = useData(load);
+  return (
+    <>
+      <Outcome message={message} />
+      <Card title="Promotions">
+        {data ? (
+          <PromotionTable
+            rows={data.rows}
+            mayChange={mayChange}
+            onStop={(row) =>
+              void act(
+                async () => api.mart.stopPromotion(row.id),
+                `${row.name} stopped. Tills stop giving it after their next sync.`,
+              )
+            }
+          />
+        ) : loadFailed ? (
+          <LoadError onRetry={reload}>The promotions could not be loaded.</LoadError>
+        ) : (
+          <Loading lines={4} label="Loading the promotions" />
+        )}
+        {!mayChange ? (
+          <p className="muted sm">Only someone who sets prices sets promotions up.</p>
+        ) : null}
+      </Card>
+      {data && mayChange ? (
+        <PromotionSetup
+          stationId={stationId}
+          items={data.items}
+          onCreate={(input) =>
+            act(
+              async () => api.mart.createPromotion(input),
+              `${input.name} added. Tills give it after their next sync.`,
+            )
+          }
+        />
+      ) : null}
     </>
   );
 }

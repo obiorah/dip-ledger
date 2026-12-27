@@ -11,6 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 import {
+  promotionInput,
   quickKeysInput,
   stationQuery,
   tillDayQuery,
@@ -20,11 +21,15 @@ import {
 import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
 import { MartOfficeService } from './mart-office.service.js';
+import { MartPromotionsService } from './mart-promotions.service.js';
 
 /** POS-02, POS-06, POS-11: the mart in the back office. Station scope is in the service. */
 @Controller('mart')
 export class MartOfficeController {
-  constructor(private readonly office: MartOfficeService) {}
+  constructor(
+    private readonly office: MartOfficeService,
+    private readonly promotions: MartPromotionsService,
+  ) {}
 
   @Get('quick-keys')
   @RequirePermission('station.setup')
@@ -81,5 +86,32 @@ export class MartOfficeController {
     @Body() body: unknown,
   ): Promise<void> {
     return this.office.decide(auth, tillId, parse(tillDecisionInput, body));
+  }
+
+  /** POS-06: whoever sees station setup sees its promotions (TODO(PRD-GAP) in the service). */
+  @Get('promotions')
+  @RequirePermission('station.setup')
+  @RequireEntitlement('mart.pos')
+  promotionList(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.promotions.list(auth, parse(stationQuery, query).stationId);
+  }
+
+  /** POS-06: a promotion gives goods away, so whoever sets prices sets one up. */
+  @Post('promotions')
+  @RequirePermission('price.set')
+  @RequireEntitlement('mart.pos')
+  createPromotion(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.promotions.create(auth, parse(promotionInput, body));
+  }
+
+  @Post('promotions/:promotionId/stop')
+  @HttpCode(200)
+  @RequirePermission('price.set')
+  @RequireEntitlement('mart.pos')
+  stopPromotion(
+    @TenantCaller() auth: TenantAuth,
+    @Param('promotionId', ParseUUIDPipe) promotionId: string,
+  ) {
+    return this.promotions.stop(auth, promotionId);
   }
 }

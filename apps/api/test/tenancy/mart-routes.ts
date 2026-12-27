@@ -52,6 +52,40 @@ async function insertPendingTillOfB({ adminUrl, b }: TwoTenants) {
   return { tillId, closingId };
 }
 
+/** A promotion of B's, running, with a mart item of B's: one per world. */
+const promotionsOfB = new WeakMap<TwoTenants, Promise<{ promotionId: string; itemId: string }>>();
+
+function promotionOfB(env: TwoTenants) {
+  let promotion = promotionsOfB.get(env);
+  if (!promotion) {
+    promotion = insertPromotionOfB(env);
+    promotionsOfB.set(env, promotion);
+  }
+  return promotion;
+}
+
+async function insertPromotionOfB({ adminUrl, b }: TwoTenants) {
+  const [promotionId, itemId] = [randomUUID(), randomUUID()];
+  await withClient(adminUrl, async (admin) => {
+    await admin.query(
+      `INSERT INTO products (id, tenant_id, kind, name, unit, vat_status)
+       VALUES ($1, $2, 'mart', $3, 'piece', 'standard')`,
+      [itemId, b.tenantId, `B item ${itemId}`],
+    );
+    await admin.query(
+      `INSERT INTO promotions (id, tenant_id, station_id, kind, name, product_id, buy_quantity_milli,
+         free_product_id, free_quantity_milli, starts_at, ends_at, created_by)
+       VALUES ($1, $2, $3, 'buy_x_get_y', 'B promotion', $4, 2000, $4, 1000, now() - interval '1 hour',
+         now() + interval '1 day', $5)`,
+      [promotionId, b.tenantId, b.stationId, itemId, b.owner.userId],
+    );
+  });
+  return { promotionId, itemId };
+}
+
+const promotionsState = `SELECT md5(coalesce(string_agg(id || ':' || coalesce(cancelled_at::text, ''), '|' ORDER BY id), ''))
+  AS value FROM promotions WHERE tenant_id = $1`;
+
 const tillState = `SELECT t.status || (SELECT count(*) FROM till_decisions d WHERE d.till_session_id = t.id) AS value
   FROM till_sessions t WHERE t.id = $1`;
 const keysState = `SELECT md5(coalesce(string_agg(page || '.' || position || product_id, '|' ORDER BY page, position), ''))
@@ -146,6 +180,73 @@ export function martRoutes({ clean, refused, unchanged }: RouteChecks): Record<s
         return bothRefused(env, 'GET /mart/tills/:tillId', (caller) =>
           caller.get(`/mart/tills/${tillId}`),
         );
+      },
+    },
+
+    'GET /mart/promotions': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await promotionOfB(env);
+        return [
+          ...(await clean(
+            await env.ownerA.get(`/mart/promotions?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/promotions (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/promotions', (caller) =>
+            caller.get(`/mart/promotions?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
+    'POST /mart/promotions': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { itemId } = await promotionOfB(env);
+        const what = 'POST /mart/promotions';
+        const offer = (stationId: string) => ({
+          stationId,
+          kind: 'buy_x_get_y',
+          name: 'Not mine',
+          productId: itemId,
+          buyQuantityMilli: '1000',
+          freeProductId: itemId,
+          freeQuantityMilli: '1000',
+          minFuelKobo: null,
+          startsAt: new Date(Date.now() - 60_000).toISOString(),
+          endsAt: new Date(Date.now() + 86_400_000).toISOString(),
+        });
+        return unchanged(env, promotionsState, [env.b.tenantId], async () => [
+          // At B's station, and at A's own with B's item.
+          ...(await bothRefused(env, `${what} (B's station)`, (caller) =>
+            caller.post('/mart/promotions', offer(env.b.stationId)),
+          )),
+          ...(await refused(
+            await env.ownerA.post('/mart/promotions', offer(env.a.stationId)),
+            env.b,
+            `${what} (B's item)`,
+          )),
+        ]);
+      },
+    },
+
+    'POST /mart/promotions/:promotionId/stop': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { promotionId } = await promotionOfB(env);
+        const what = 'POST /mart/promotions/:promotionId/stop';
+        return unchanged(env, promotionsState, [env.b.tenantId], async () => {
+          const failures: string[] = [];
+          for (const caller of [env.ownerA, env.managerA]) {
+            const response = await caller.post(`/mart/promotions/${promotionId}/stop`, {});
+            // A's manager lacks price.set and is refused before the look-up; A's owner finds nothing.
+            if (caller === env.ownerA && response.status !== 404)
+              failures.push(`${what}: expected 404, got ${response.status}`);
+            failures.push(...(await refused(response, env.b, what)));
+          }
+          return failures;
+        });
       },
     },
 

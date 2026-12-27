@@ -1,13 +1,22 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { QuickKeySet, TillSummary } from '@dip-ledger/contracts';
-import { QuickKeysEditor, TillLimitsForm, TillTable } from '../components/mart';
+import type { PromotionRow, QuickKeySet, TillSummary } from '@dip-ledger/contracts';
+import {
+  PromotionSetup,
+  PromotionTable,
+  QuickKeysEditor,
+  TillLimitsForm,
+  TillTable,
+} from '../components/mart';
 import {
   draftOf,
   keyLabel,
   keysOf,
   percentText,
   percentToBp,
+  promotionInputOf,
+  promotionOffer,
+  promotionStatus,
   tillLimitsText,
   tillSettingsOf,
   tillStatus,
@@ -196,5 +205,107 @@ describe('POS-11 the day’s tills', () => {
     expect(renderToStaticMarkup(<TillTable tills={[]} onOpen={nothing} />)).toContain(
       'No till was opened at this station on this day.',
     );
+  });
+});
+
+describe('POS-06 promotions on the Mart page', () => {
+  const promotion = (more: Partial<PromotionRow> = {}): PromotionRow => ({
+    id: 'p',
+    stationId: 'st',
+    kind: 'buy_x_get_y',
+    name: 'Water week',
+    productId: 'water',
+    productName: 'Table water',
+    productBaseUnit: 'Bottle',
+    buyQuantityMilli: '3000',
+    freeProductId: 'bread',
+    freeProductName: 'Bread',
+    freeBaseUnit: 'Loaf',
+    freeQuantityMilli: '1000',
+    minFuelKobo: null,
+    startsAt: '2026-12-26T07:00:00Z',
+    endsAt: '2026-12-31T22:00:00Z',
+    cancelledAt: null,
+    givenCount: 4,
+    ...more,
+  });
+
+  it('POS-06 says what each promotion gives, and whether it is running', () => {
+    expect(promotionOffer(promotion())).toBe(
+      'Buy 3 Bottle of Table water, get 1 Loaf of Bread free',
+    );
+    expect(
+      promotionOffer(
+        promotion({
+          kind: 'fuel_free_item',
+          productId: null,
+          productName: null,
+          minFuelKobo: '500000',
+        }),
+      ),
+    ).toBe('A fuel sale above ₦5,000.00 gets 1 Loaf of Bread free');
+    const at = new Date('2026-12-27T12:00:00Z');
+    expect(promotionStatus(promotion(), at).label).toBe('Running');
+    expect(promotionStatus(promotion({ startsAt: '2026-12-28T00:00:00Z' }), at).label).toBe(
+      'Coming',
+    );
+    expect(promotionStatus(promotion({ endsAt: '2026-12-27T11:59:00Z' }), at).label).toBe('Ended');
+    expect(promotionStatus(promotion({ cancelledAt: '2026-12-27T08:00:00Z' }), at).label).toBe(
+      'Stopped',
+    );
+  });
+
+  it('POS-06 turns the form into whole quantities, kobo and Lagos times, and refuses what is missing', () => {
+    const form = {
+      kind: 'buy_x_get_y' as const,
+      name: ' Water week ',
+      productId: 'water',
+      buy: '3',
+      freeProductId: 'bread',
+      free: '1',
+      minFuel: '',
+      startsAt: '2026-12-27T08:00',
+      endsAt: '2026-12-31T22:00',
+    };
+    expect(promotionInputOf('st', form)).toEqual({
+      stationId: 'st',
+      kind: 'buy_x_get_y',
+      name: 'Water week',
+      productId: 'water',
+      buyQuantityMilli: '3000',
+      freeProductId: 'bread',
+      freeQuantityMilli: '1000',
+      minFuelKobo: null,
+      startsAt: '2026-12-27T08:00:00+01:00',
+      endsAt: '2026-12-31T22:00:00+01:00',
+    });
+    expect(
+      promotionInputOf('st', { ...form, kind: 'fuel_free_item', minFuel: '5,000', buy: '' }),
+    ).toMatchObject({ productId: null, buyQuantityMilli: null, minFuelKobo: '500000' });
+    expect(() => promotionInputOf('st', { ...form, buy: '0' })).toThrow(/above zero/);
+    expect(() => promotionInputOf('st', { ...form, productId: '' })).toThrow(/item to buy/);
+    expect(() => promotionInputOf('st', { ...form, endsAt: form.startsAt })).toThrow(/end after/);
+  });
+
+  it('POS-06 offers Stop only to someone who sets prices, and only on a promotion still to run', () => {
+    const rows = [promotion(), promotion({ id: 'q', cancelledAt: '2026-12-26T08:00:00Z' })];
+    const withStop = renderToStaticMarkup(
+      <PromotionTable rows={rows} mayChange onStop={nothing} />,
+    );
+    expect(withStop).toMatch(/<button[^>]*>Stop</);
+    const stopped = renderToStaticMarkup(
+      <PromotionTable rows={rows.slice(1)} mayChange onStop={nothing} />,
+    );
+    expect(stopped).not.toMatch(/<button[^>]*>Stop</);
+    expect(withStop).toContain('Water week');
+    const look = renderToStaticMarkup(
+      <PromotionTable rows={rows} mayChange={false} onStop={nothing} />,
+    );
+    expect(look).not.toMatch(/<button[^>]*>Stop</);
+    const setup = renderToStaticMarkup(
+      <PromotionSetup stationId="st" items={set.items} onCreate={async () => true} />,
+    );
+    expect(setup).toContain('Item to buy');
+    expect(setup).toContain('Table water');
   });
 });

@@ -135,3 +135,68 @@ export interface QuickKeySet {
   /** Whether this person may change them (station managers may only look). */
   mayEdit: boolean;
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Promotions (POS-06)
+
+const milli = z.string().regex(/^[1-9]\d{0,14}$/, 'Use a quantity above zero');
+
+/**
+ * POS-06: a promotion at one station, from its start to its end. buy_x_get_y: buying `buyQuantityMilli`
+ * of the item (thousandths of its base unit) gives `freeQuantityMilli` of the free item. fuel_free_item:
+ * a fuel sale above `minFuelKobo` gives it.
+ */
+export const promotionInput = z
+  .object({
+    stationId: id,
+    kind: z.enum(['buy_x_get_y', 'fuel_free_item']),
+    name: z.string().trim().min(1, 'Give it a name').max(60),
+    productId: id.nullable(),
+    buyQuantityMilli: milli.nullable(),
+    freeProductId: id,
+    freeQuantityMilli: milli,
+    minFuelKobo: kobo.nullable(),
+    startsAt: z.iso.datetime({ offset: true, message: 'Use a date and time' }),
+    endsAt: z.iso.datetime({ offset: true, message: 'Use a date and time' }),
+  })
+  .refine(({ kind, productId }) => kind !== 'buy_x_get_y' || productId !== null, {
+    path: ['productId'],
+    message: 'Choose the item to buy',
+  })
+  .refine(({ kind, buyQuantityMilli }) => kind !== 'buy_x_get_y' || buyQuantityMilli !== null, {
+    path: ['buyQuantityMilli'],
+    message: 'Say how many to buy',
+  })
+  .refine(({ kind, minFuelKobo }) => kind !== 'fuel_free_item' || minFuelKobo !== null, {
+    path: ['minFuelKobo'],
+    message: 'Say how much fuel earns it',
+  })
+  .refine(({ startsAt, endsAt }) => Date.parse(endsAt) > Date.parse(startsAt), {
+    path: ['endsAt'],
+    message: 'It must end after it starts',
+  });
+export type PromotionInput = z.infer<typeof promotionInput>;
+
+/** POS-06: a promotion as the back office lists it. */
+export interface PromotionRow {
+  id: string;
+  stationId: string;
+  kind: 'buy_x_get_y' | 'fuel_free_item';
+  name: string;
+  productId: string | null;
+  productName: string | null;
+  buyQuantityMilli: string | null;
+  freeProductId: string;
+  freeProductName: string;
+  /** The bought item's base unit, which `buyQuantityMilli` is in. */
+  productBaseUnit: string | null;
+  /** The free item's base unit, which `freeQuantityMilli` is in. */
+  freeBaseUnit: string;
+  freeQuantityMilli: string;
+  minFuelKobo: string | null;
+  startsAt: string;
+  endsAt: string;
+  cancelledAt: string | null;
+  /** Free items given so far. */
+  givenCount: number;
+}
