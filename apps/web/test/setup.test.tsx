@@ -268,6 +268,7 @@ describe('products and the catalogue', () => {
           variants: [{ size: '4L', grade: '20W-50', colour: null }],
           vatStatus: 'standard',
           trackExpiry: false,
+          forecourt: false,
           reorderLevels: [{ stationId: 's-1', levelMilli: '24000' }],
           customFields: { 'f-1': 'B2' },
           archived: false,
@@ -375,11 +376,27 @@ describe('products and the catalogue', () => {
     variants: [{ size: '4L', grade: '20W-50', colour: null }],
     vatStatus: 'standard' as const,
     trackExpiry: false,
+    forecourt: false,
     reorderLevels: [{ stationId: 's-1', levelMilli: '24000' }],
     customFields: { 'f-1': 'B2' },
     archived: false,
     mayEdit: false,
   };
+
+  it('POS-12 the item form marks an item that attendants sell at the pumps', () => {
+    const shown = (forecourt: boolean) =>
+      renderToStaticMarkup(
+        <ItemForm
+          options={options}
+          stations={[{ id: 's-1', name: 'Ikeja' }]}
+          onSubmit={nothing}
+          item={{ ...engineOil, forecourt, mayEdit: true }}
+        />,
+      );
+    const box = /<input type="checkbox"( checked="")?\/>Attendants sell it at the pumps/;
+    expect(shown(true).match(box)?.[1]).toBe(' checked=""');
+    expect(shown(false).match(box)?.[1]).toBeUndefined();
+  });
 
   it('SET-07 W092 a read-only item shows everything it holds, but no buttons', () => {
     const html = renderToStaticMarkup(
