@@ -417,3 +417,16 @@ export function fuelSaleEarnsFreeItem(promotion: Promotion, fuelAmountKobo: bigi
     fuelAmountKobo > promotion.minFuelKobo
   );
 }
+
+/**
+ * POS-12, BR-SHF-06: the cash of a shift's forecourt mart sales, which its expected cash includes on its
+ * own line, worked back from a count of the shift: expected cash less (sales − card − transfer).
+ */
+export function shiftMartCashKobo(count: {
+  expectedSalesKobo: bigint;
+  cardKobo: bigint;
+  transferKobo: bigint;
+  expectedCashKobo: bigint;
+}): bigint {
+  return count.expectedCashKobo - count.expectedSalesKobo + count.cardKobo + count.transferKobo;
+}

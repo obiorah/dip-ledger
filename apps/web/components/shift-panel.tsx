@@ -14,7 +14,7 @@ import type {
   ShiftReportNozzle,
   VarianceDecisionInput,
 } from '@dip-ledger/contracts';
-import { formatMeter, formatNaira, formatVolume } from '@dip-ledger/domain';
+import { formatMeter, formatNaira, formatVolume, shiftMartCashKobo } from '@dip-ledger/domain';
 import { naira, unitLabel } from '../lib/setup';
 import { formatClock } from '../lib/time';
 import { api } from './api-client';
@@ -327,11 +327,21 @@ export function signedNaira(kobo: string): string {
 
 /** SHF-10: how the difference comes about, by the latest count. */
 function CountedMoney({ count, closed }: { count: ShiftDeclarationItem; closed: boolean }) {
+  // POS-12: the cash of the shift's forecourt mart sales, on its own line.
+  const martCashKobo = shiftMartCashKobo({
+    expectedSalesKobo: BigInt(count.expectedSalesKobo),
+    cardKobo: BigInt(count.cardKobo),
+    transferKobo: BigInt(count.transferKobo),
+    expectedCashKobo: BigInt(count.expectedCashKobo),
+  });
   return (
     <>
       <MoneyLine label="Sales by the meters" kobo={naira(count.expectedSalesKobo)} />
       <MoneyLine label="Less card sales" kobo={minus(count.cardKobo)} />
       <MoneyLine label="Less transfer sales" kobo={minus(count.transferKobo)} />
+      {martCashKobo !== 0n ? (
+        <MoneyLine label="Plus shop sales in cash" kobo={naira(martCashKobo.toString())} />
+      ) : null}
       <MoneyLine label="Cash expected" kobo={naira(count.expectedCashKobo)} sum />
       <MoneyLine label="Cash counted" kobo={naira(count.declaredCashKobo)} />
       <MoneyLine label="Difference" kobo={signedNaira(count.varianceKobo)} sum />

@@ -79,6 +79,8 @@ export interface TillState {
   status: string;
   openedAt: string;
   deviceId: string | null;
+  /** POS-12: the shift of an attendant's forecourt till; null for a mart till. */
+  shiftId: string | null;
   /** POS-11: its counts, first to last. */
   counts: TillCount[];
   /** POS-11, BR-MRT-04: what it took, net of voids and refunds, as this device knows it. */
@@ -347,7 +349,7 @@ export function tillReader(db: TillDb) {
       [DEVICE_ROW],
     );
     const tills = await db.getAll<Record<string, string | null>>(
-      `SELECT id, cashier_id, cashier_name, opening_float_kobo, status, opened_at, device_id
+      `SELECT id, cashier_id, cashier_name, opening_float_kobo, status, opened_at, device_id, shift_id
          FROM till_sessions WHERE station_id = ? AND ifnull(status, 'open') <> 'closed'
          ORDER BY opened_at`,
       [stationId],
@@ -462,6 +464,7 @@ export function tillReader(db: TillDb) {
         status: row.status ?? 'open',
         openedAt: row.opened_at ?? '',
         deviceId: row.device_id ?? null,
+        shiftId: row.shift_id ?? null,
         counts: counts
           .filter((count) => count.till_session_id === row.id)
           .map((count) => ({

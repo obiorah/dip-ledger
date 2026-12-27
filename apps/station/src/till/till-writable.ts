@@ -10,6 +10,7 @@ export const TILL_WRITABLE: Readonly<Record<string, readonly string[]>> = {
     'status',
     'opened_at',
     'device_id',
+    'shift_id',
   ],
   mart_sales: [
     'till_session_id',

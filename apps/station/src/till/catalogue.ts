@@ -138,6 +138,22 @@ export function buildCatalogue(
   };
 }
 
+/** POS-12: the items an attendant may sell at the forecourt, those marked so. */
+export function forecourtCatalogue(catalogue: TillCatalogue): TillCatalogue {
+  const only = (item: TillItem | null) => (item?.forecourt ? item : null);
+  return {
+    items: catalogue.items.filter((item) => item.forecourt),
+    byBarcode: (code) => only(catalogue.byBarcode(code)),
+    item: (productId, unitId) => only(catalogue.item(productId, unitId)),
+    unitsOf: (productId) => catalogue.unitsOf(productId).filter((item) => item.forecourt),
+    search: (text, limit = 30) =>
+      catalogue
+        .search(text, Number.MAX_SAFE_INTEGER)
+        .filter((item) => item.forecourt)
+        .slice(0, limit),
+  };
+}
+
 /**
  * POS-03, BR-MRT-02: the shelf price of an item as sold here now: its pack's own price, or the base
  * unit's times the pack's factor. Null when the item has no price.

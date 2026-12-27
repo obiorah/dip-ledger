@@ -46,6 +46,7 @@ export function ItemForm({
   const [variants, setVariants] = useState<ItemVariant[]>(item?.variants ?? []);
   const [vatStatus, setVatStatus] = useState<VatStatus>(item?.vatStatus ?? 'standard');
   const [trackExpiry, setTrackExpiry] = useState(item?.trackExpiry ?? false);
+  const [forecourt, setForecourt] = useState(item?.forecourt ?? false);
   const [levels, setLevels] = useState<Record<string, string>>(
     Object.fromEntries(
       (item?.reorderLevels ?? []).map((level) => [level.stationId, quantity(level.levelMilli)]),
@@ -82,6 +83,7 @@ export function ItemForm({
         variants: variants.filter((one) => one.size || one.grade || one.colour),
         vatStatus,
         trackExpiry,
+        forecourt,
         reorderLevels: Object.entries(levels)
           .filter(([, level]) => level.trim())
           .map(([stationId, level]) => ({
@@ -184,6 +186,14 @@ export function ItemForm({
             onChange={(e) => setTrackExpiry(e.target.checked)}
           />
           Track expiry dates
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={forecourt}
+            onChange={(e) => setForecourt(e.target.checked)}
+          />
+          Attendants sell it at the pumps
         </label>
 
         <h3>Pack units</h3>

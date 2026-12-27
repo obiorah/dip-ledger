@@ -27,6 +27,7 @@ import {
   SyncRejection,
   type SyncContext,
 } from '../sync/sync-handlers.js';
+import { FORECOURT_SALE, need } from './forecourt-till.js';
 import { cashierLimitsAt } from './till-limits.js';
 import { approverOf, openTill } from './till-records.js';
 
@@ -45,8 +46,9 @@ export class TillReturnsService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    // POS-12: a void at a forecourt till is the attendant's, with a manager's PIN; the handler checks.
     this.handlers.register('mart_sale_voids', {
-      permission: 'mart.void',
+      permission: null,
       entitlement: 'mart.pos',
       apply: (tx, entry, context) =>
         this.void(tx, entry.id, newRecord(entry, martSaleVoidUpload), context),
@@ -82,6 +84,8 @@ export class TillReturnsService implements OnModuleInit {
    */
   private async void(tx: TenantTx, id: string, input: Void, context: SyncContext) {
     const till = await openTill(tx, input.till_session_id, context);
+    if (till.shiftId && till.cashierId === context.userId) need(context, FORECOURT_SALE);
+    else need(context, 'mart.void');
     const sale = await this.saleOf(tx, input.sale_id);
     if (sale.tillSessionId !== till.id)
       throw new SyncRejection(
@@ -154,6 +158,12 @@ export class TillReturnsService implements OnModuleInit {
    */
   private async return(tx: TenantTx, id: string, input: Return, context: SyncContext) {
     const till = await openTill(tx, input.till_session_id, context);
+    // POS-12: goods come back at the mart till, whose cash pays the refund.
+    if (till.shiftId)
+      throw new SyncRejection(
+        'FORECOURT_TILL',
+        'Take returns at the mart till, not the forecourt.',
+      );
     const sale = await this.saleOf(tx, input.sale_id);
     // TODO(PRD-GAP): may a receipt from another station of the business be returned here? Until the PRD
     // says, only this station's: its stock and its cash are this station's.
