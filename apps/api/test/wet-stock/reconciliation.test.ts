@@ -6,7 +6,12 @@ import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { withClient } from '@dip-ledger/db/testing';
 import { uuidv7 } from '@dip-ledger/domain';
-import type { ToleranceList, WetStockDay, WetStockDayTank } from '@dip-ledger/contracts';
+import type {
+  ToleranceList,
+  WetStockDay,
+  WetStockDayTank,
+  WetStockTrend,
+} from '@dip-ledger/contracts';
 import {
   bootApp,
   createWorld,
@@ -433,6 +438,47 @@ describe('the daily reconciliation of a tank (WET-07, WET-08)', () => {
     expect((await ask(storekeeper)).status).toBe(200);
     expect((await ask(storekeeper, world.otherStationId)).status).toBe(404);
     expect((await ask(await deviceClient(baseUrl, world, world.attendant))).status).toBe(403);
+  });
+});
+
+describe('the 30-day trend (WET-12)', () => {
+  it('WET-12 shows each tank’s loss or gain on each of 30 days, and nothing on days without dips', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    await closedShift();
+    await dip(tank1, 'closing', 1987, 40);
+    const day = await tradingDay();
+    const response = await owner.get(`/wet-stock/trend?stationId=${world.stationId}&to=${day}`);
+    expect(response.status).toBe(200);
+    const trend = await read<WetStockTrend>(response);
+    expect(trend).toMatchObject({ stationId: world.stationId, to: day });
+    const tank = trend.tanks.find((each) => each.tankId === tank1)!;
+    expect(tank).toMatchObject({ tankName: 'Tank 1', unit: 'litre', toleranceBp: 50 });
+    expect(tank.days).toHaveLength(30);
+    expect(tank.days[0]!.tradingDay).toBe(trend.from);
+    // The same figures as the day's reconciliation: −9.5 L, −7.88%.
+    expect(tank.days.at(-1)).toEqual({
+      tradingDay: day,
+      varianceMilli: '-9500',
+      varianceBp: '-788',
+      status: 'loss',
+      final: true,
+    });
+    expect(tank.days.slice(0, 29).every((each) => each.status === null && !each.final)).toBe(true);
+    expect(trend.tanks.find((each) => each.tankId === tank2)!.days.at(-1)!.status).toBeNull();
+  });
+
+  it('WET-12 ROLE-02 a stock-only storekeeper sees the trend of their station only', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    const day = await tradingDay();
+    await rows(`UPDATE role_assignments SET role = 'storekeeper' WHERE id = $1`, [
+      world.manager.assignmentIds[0],
+    ]);
+    const storekeeper = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const ask = (stationId: string, to = day) =>
+      storekeeper.get(`/wet-stock/trend?stationId=${stationId}&to=${to}`);
+    expect((await ask(world.stationId)).status).toBe(200);
+    expect((await ask(world.otherStationId)).status).toBe(404);
+    expect((await ask(world.stationId, '27-12-2026')).status).toBe(400);
   });
 });
 

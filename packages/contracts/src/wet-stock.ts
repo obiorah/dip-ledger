@@ -396,3 +396,37 @@ export interface ToleranceList {
     toleranceBp: number;
   }[];
 }
+
+/** WET-12: how many trading days the loss and gain trend shows. */
+export const TREND_DAYS = 30;
+
+/** Which station's trend, ending on which trading day. */
+export const wetStockTrendQuery = z
+  .object({ stationId: id, to: z.iso.date('Choose a day') })
+  .strict();
+export type WetStockTrendQuery = z.infer<typeof wetStockTrendQuery>;
+
+/** WET-12: one day of a tank's trend. Null figures are days with a dip missing. */
+export interface WetStockTrendDay {
+  tradingDay: string;
+  varianceMilli: string | null;
+  varianceBp: string | null;
+  status: 'within' | 'gain' | 'loss' | null;
+  final: boolean;
+}
+
+/** WET-12: a station's tanks over the TREND_DAYS trading days ending on `to`, oldest first. */
+export interface WetStockTrend {
+  stationId: string;
+  from: string;
+  to: string;
+  tanks: {
+    tankId: string;
+    tankName: string;
+    productName: string;
+    unit: string;
+    /** The tolerance the tank is judged by now. */
+    toleranceBp: number;
+    days: WetStockTrendDay[];
+  }[];
+}
