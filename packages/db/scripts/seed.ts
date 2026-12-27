@@ -14,6 +14,7 @@ import { DEMO_SINCE, seedPerson } from './seed-people.js';
 import { seedMart, seedStationSetup } from './seed-setup.js';
 import { seedToday } from './seed-today.js';
 import { seedWalk } from './seed-walk.js';
+import { seedWetStock } from './seed-wet-stock.js';
 
 loadRootEnv();
 const db = createTenantDatabase(requireEnv('DATABASE_URL'), { max: 2 });
@@ -170,6 +171,7 @@ if (args.includes('--today') || args.includes('--walk')) {
   // Never together with the normal seed or a --demo one. --walk runs after --today (seed-walk.ts).
   try {
     if (args.includes('--walk')) await seedWalk(db);
+    if (args.includes('--walk')) await seedWetStock(db);
     else await seedToday(db);
   } finally {
     await db.close();
