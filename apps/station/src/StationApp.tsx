@@ -81,6 +81,8 @@ import { DeliveryScreen } from './wet-stock/DeliveryScreen';
 import { confirmDelivery, startDelivery } from './wet-stock/delivery-saves';
 import { TransferScreen, transfersToReceive } from './wet-stock/TransferScreen';
 import { recordArrival, sendTransfer } from './wet-stock/transfer-saves';
+import { usePhotos, type TakenPhoto } from './photos/photo-store';
+import { PhotoNotice } from './photos/PhotoNotice';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -570,6 +572,8 @@ export function StationApp({
   };
   const data = sync ?? EMPTY_SNAPSHOT;
   const wetStock = useWetStock(local?.wetStock);
+  // NFR-22: photos go up once their record has, while someone is signed in with the server.
+  const photos = usePhotos(local?.photos, api, syncToken);
 
   // BR-SHF-05: renders again when a price changes, to ask for the meters at that moment.
   const stationId = 'device' in phase ? phase.device.stationId : '';
@@ -719,6 +723,7 @@ export function StationApp({
     shiftId: string | null,
     label: string,
     totalKobo: bigint,
+    photo?: TakenPhoto | null,
   ) =>
     save(
       'terminal_totals',
@@ -730,7 +735,17 @@ export function StationApp({
         entered_at: at.toISOString(),
       }),
       session,
-    );
+    ).then(async (id) => {
+      // NFR-22: the slip's photo waits on the device for the total to go up; it never fails the save.
+      if (photo)
+        await local?.photos?.add({
+          docType: 'terminal_summary',
+          entityId: id,
+          taken: photo,
+          createdBy: session.userId,
+        });
+      return id;
+    });
 
   /** The shift left this device (closed elsewhere, or refused by the server) while its screen showed. */
   const shiftGone = (title: string, back: () => void, why: StringKey = 'sales.gone') => (
@@ -907,6 +922,9 @@ export function StationApp({
             }
             transfersWaiting={transfersToReceive(wetStock).length}
             notice={readingsNotice(phase, 'home')}
+            photos={
+              <PhotoNotice summary={photos} onDismiss={(id) => void local?.photos?.drop(id)} />
+            }
             noticeCount={readingsDue(phase.session).length}
             needs={
               local
@@ -1043,8 +1061,8 @@ export function StationApp({
             forOthers={may(phase.session, MANAGES_SHIFTS)}
             nozzles={data.nozzles}
             shifts={data.shifts}
-            onOpen={async (attendantId, nozzles) => {
-              await save(
+            onOpen={async (attendantId, nozzles, meterPhotos) => {
+              const shiftId = await save(
                 'shifts',
                 (at) => ({
                   attendant_id: attendantId,
@@ -1055,6 +1073,15 @@ export function StationApp({
                 }),
                 phase.session,
               );
+              // NFR-22, SHF-01: the meter photos wait on the device for the shift to go up.
+              for (const { nozzleId, photo } of meterPhotos)
+                await local?.photos?.add({
+                  docType: 'meter_photo',
+                  entityId: shiftId,
+                  nozzleId,
+                  taken: photo,
+                  createdBy: phase.session.userId,
+                });
               setPhase((current) =>
                 current.kind === 'open-shift' ? { ...current, kind: 'shifts' } : current,
               );
@@ -1209,8 +1236,8 @@ export function StationApp({
             card={card}
             onEnter={
               report &&
-              ((label, totalKobo) =>
-                saveTerminal(session, report.tradingDay, report.shiftId, label, totalKobo))
+              ((label, totalKobo, photo) =>
+                saveTerminal(session, report.tradingDay, report.shiftId, label, totalKobo, photo))
             }
             onShare={
               report && card && sharePdf
@@ -1453,7 +1480,9 @@ export function StationApp({
                   )
                 : undefined;
             }}
-            onEnter={(label, totalKobo) => saveTerminal(session, day, null, label, totalKobo)}
+            onEnter={(label, totalKobo, photo) =>
+              saveTerminal(session, day, null, label, totalKobo, photo)
+            }
             onReport={({ shiftId }) => setPhase({ ...phase, kind: 'report', day, shiftId })}
             loadDay={async (wanted) => {
               const kept = pastDays.current.get(wanted);
@@ -1512,8 +1541,15 @@ export function StationApp({
             onEnter={
               past
                 ? undefined
-                : (label, totalKobo) =>
-                    saveTerminal(phase.session, report.tradingDay, report.shiftId, label, totalKobo)
+                : (label, totalKobo, photo) =>
+                    saveTerminal(
+                      phase.session,
+                      report.tradingDay,
+                      report.shiftId,
+                      label,
+                      totalKobo,
+                      photo,
+                    )
             }
             onShare={
               sharePdf &&

@@ -15,6 +15,7 @@ import {
 } from '../../../components/shift-reports';
 import { errorText, Outcome, useData } from '../../../components/useData';
 import { ApiError, type Station } from '../../../lib/api';
+import { storeTerminalPhoto } from '../../../lib/photo';
 import { formatDay } from '../../../lib/time';
 import { Card, ErrorNote, Loading } from '../../../components/ui';
 
@@ -121,7 +122,7 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
       }),
     [station.id, tradingDay],
   );
-  const { data, act, message } = useData(load);
+  const { data, act, fail, message } = useData(load);
   const { me } = useOffice();
   const loaded = data !== null;
   // W040: once the day has loaded, the shift the link names comes into view.
@@ -144,19 +145,34 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
               tradingDay={tradingDay}
             />
           }
-          onEnter={(shiftId, label, total) =>
-            act(
-              async () =>
-                api.enterTerminalTotal({
+          onEnter={async (shiftId, label, total, photo) => {
+            // NFR-22: the total is saved first; a photo that cannot be kept never undoes it.
+            let photoProblem: string | null = null;
+            const saved = await act(
+              async () => {
+                const entered = await api.enterTerminalTotal({
                   stationId: station.id,
                   shiftId,
                   tradingDay,
                   label,
                   totalKobo: terminalKobo(total),
-                }),
-              `Total of ${label} saved.`,
-            )
-          }
+                });
+                if (!photo) return;
+                try {
+                  if (!entered) throw new Error('This server cannot keep photos yet.');
+                  await storeTerminalPhoto(api, entered.id, photo);
+                } catch (failure) {
+                  photoProblem = errorText(failure);
+                }
+              },
+              photo ? `Total of ${label} and its photo saved.` : `Total of ${label} saved.`,
+            );
+            if (saved && photoProblem)
+              fail(
+                new Error(`Total of ${label} saved, but its photo was not kept: ${photoProblem}`),
+              );
+            return saved;
+          }}
           corrections={{
             onReopen: (shiftId, reason) =>
               act(() => api.reopenShift(shiftId, reason), 'Shift reopened. Now correct it.'),

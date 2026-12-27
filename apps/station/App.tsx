@@ -18,6 +18,7 @@ import {
 import { secureDeviceStore } from './src/device-store';
 import { recordContact } from './src/offline-sign-in';
 import { CameraScanner } from './src/screens/CameraScanner';
+import { PhotoCamera, PhotoCameraContext } from './src/photos/PhotoCamera';
 import { phonePush } from './src/push';
 import { sharePdf } from './src/share-pdf';
 import { createPowerSyncLocal } from './src/sync/powersync';
@@ -75,7 +76,7 @@ export default function App() {
     );
   }
   return (
-    <>
+    <PhotoCameraContext.Provider value={PhotoCamera}>
       <StationApp
         api={api}
         store={secureDeviceStore}
@@ -88,6 +89,6 @@ export default function App() {
         onReady={hideSplash}
       />
       <StatusBar style="dark" />
-    </>
+    </PhotoCameraContext.Provider>
   );
 }

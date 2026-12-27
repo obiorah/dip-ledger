@@ -1194,11 +1194,11 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
         label: 'pos 1',
         totalKobo,
       });
-    expect((await enter('890000', null)).status).toBe(204);
+    expect((await enter('890000', null)).status).toBe(200);
     expect(await read<ShiftDay>(await report(owner, shiftId))).toMatchObject({
       card: { terminals: [{ totalKobo: '890000' }], differenceKobo: '-60000', alert: true },
     });
-    expect((await enter('950000', shiftId)).status).toBe(204);
+    expect((await enter('950000', shiftId)).status).toBe(200);
     expect(await read<ShiftDay>(await report(owner, shiftId))).toMatchObject({
       // The day's POS 1 total is the figure of record and covers this shift's sales; the shift's own
       // POS 1 total gives its own difference, on its report only.

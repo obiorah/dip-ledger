@@ -13,7 +13,7 @@ import {
   type TerminalState,
 } from '../sync/reports';
 import { Button, Notice, Screen, SectionHeading, styles, Switch, type ChipTone } from '../ui';
-import { CardTerminals } from './CardTerminals';
+import { CardTerminals, type EnterTerminal } from './CardTerminals';
 import { DayPicker } from './DayPicker';
 import { ReportCard } from './ShiftsScreen';
 
@@ -60,7 +60,7 @@ export function ShiftReportsScreen({
   openShifts: number;
   /** A waiting shift's chip, as Shifts shows it. */
   chipOf: (report: ReportState) => { tone: ChipTone; words: string } | undefined;
-  onEnter: (label: string, totalKobo: bigint) => Promise<unknown>;
+  onEnter: EnterTerminal;
   onReport: (report: ReportState) => void;
   /** Rejects with a NetworkError when the server cannot be reached. */
   loadDay: (day: string) => Promise<PastDay>;

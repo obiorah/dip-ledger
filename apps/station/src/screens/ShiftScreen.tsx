@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { VarianceDecisionInput } from '@dip-ledger/contracts';
 import { formatMeter, formatNaira, formatVolume } from '@dip-ledger/domain';
 import { t } from '../i18n';
+import type { EnterTerminal } from './CardTerminals';
 import type { CardReport, ReportState } from '../sync/reports';
 import {
   hasLateReading,
@@ -107,7 +108,7 @@ export function ShiftScreen({
   report?: ReportState;
   /** The shift's own card terminals, for who may enter one. */
   card?: CardReport;
-  onEnter?: (label: string, totalKobo: bigint) => Promise<unknown>;
+  onEnter?: EnterTerminal;
   onShare?: () => Promise<void>;
   /** `shift.close` */
   mayClose: boolean;

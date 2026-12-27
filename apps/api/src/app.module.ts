@@ -11,6 +11,7 @@ import { StaffModule } from './staff/staff.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { SyncModule } from './sync/sync.module.js';
 import { WetStockModule } from './forecourt/wet-stock/wet-stock.module.js';
+import { DocumentsModule } from './documents/documents.module.js';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { WetStockModule } from './forecourt/wet-stock/wet-stock.module.js';
     InboxModule,
     MartModule,
     WetStockModule,
+    DocumentsModule,
   ],
   controllers: [AppController],
 })

@@ -30,7 +30,7 @@ type Input = (typeof terminalTotalInput)['_output'];
 /**
  * SHF-13: a card terminal's end-of-day total, from the app or the back office. Wrong entries are followed by
  * another one for the same label; the last counts.
- * SHF-13's optional photo of the terminal's summary comes with photo upload in P1.4 (ADR 0007, deferred).
+ * SHF-13's optional photo of the terminal's summary is sent on its own after the total (documents).
  */
 @Injectable()
 export class TerminalTotalsService implements OnModuleInit {
@@ -54,7 +54,9 @@ export class TerminalTotalsService implements OnModuleInit {
     });
   }
 
-  async enter(auth: TenantAuth, input: Input): Promise<void> {
+  /** Returns the total's id, for its photo (SHF-13). */
+  async enter(auth: TenantAuth, input: Input): Promise<{ id: string }> {
+    const id = randomUUID();
     const entry: Entry = {
       shift_id: input.shiftId,
       trading_day: input.tradingDay,
@@ -63,7 +65,7 @@ export class TerminalTotalsService implements OnModuleInit {
     };
     try {
       await this.db.withTenant(tenantContext(auth), (tx) =>
-        this.record(tx, randomUUID(), entry, auth, {
+        this.record(tx, id, entry, auth, {
           stationId: input.stationId,
           deviceId: null,
           at: new Date(),
@@ -77,6 +79,7 @@ export class TerminalTotalsService implements OnModuleInit {
       if (error.code === 'PERMISSION_DENIED') throw new ForbiddenException(body);
       throw new BadRequestException(body);
     }
+    return { id };
   }
 
   private async record(

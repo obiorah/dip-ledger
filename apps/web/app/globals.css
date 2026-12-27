@@ -2134,3 +2134,25 @@ main.auth {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+/* NFR-22: the photos kept with a shift report. */
+.photo-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.photo-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 160px;
+}
+.photo-list img {
+  display: block;
+  max-width: 160px;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

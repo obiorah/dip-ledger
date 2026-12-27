@@ -230,6 +230,19 @@ describe('shift reports', () => {
     expect(() => terminalKobo('a lot')).toThrow('in naira');
   });
 
+  it('SHF-13 NFR-22 the terminal form takes an optional photo of the slip, and each report offers its photos', () => {
+    const page = html();
+    expect(page.match(/type="file" accept="image\/\*"/g)).toHaveLength(2);
+    expect(page).toContain('Photo of the slip (optional)');
+    expect(html({ mayEnter: false })).not.toContain('type="file"');
+    expect(page.match(/class="btn alt no-print"[^>]*>See photos</g)).toHaveLength(1);
+    const withSlip = {
+      ...none,
+      terminals: [{ id: 't', label: 'POS 1', totalKobo: '475000' }],
+    };
+    expect(html({ card: withSlip }).match(/>See photos</g)).toHaveLength(2);
+  });
+
   it('SHF-17 offers reopening a closed shift, and correcting a reopened one, to an owner only', () => {
     const reopened = {
       reason: 'Meter misread',

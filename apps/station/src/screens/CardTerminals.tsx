@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { formatNaira, parseNaira } from '@dip-ledger/domain';
 import { t } from '../i18n';
+import { PhotoField, usePhotoCamera } from '../photos/PhotoCamera';
+import type { TakenPhoto } from '../photos/photo-store';
 import type { CardReport } from '../sync/reports';
 import {
   Button,
@@ -34,6 +36,13 @@ export function basisText({
   return basis === 'shift' ? t('card.fromShift') : null;
 }
 
+/** SHF-13: saves a terminal's total, with the slip's photo (NFR-22) to queue after it, if one was taken. */
+export type EnterTerminal = (
+  label: string,
+  totalKobo: bigint,
+  photo?: TakenPhoto | null,
+) => Promise<unknown>;
+
 /**
  * SHF-13, BR-SHF-09 (station redesign, Card terminals): the terminals' end-of-day totals against the card
  * sales, apart from the cash, in a card. "Enter a terminal total" opens the form in the card; without
@@ -45,7 +54,7 @@ export function CardTerminals({
   note,
 }: {
   card: CardReport;
-  onEnter?: (label: string, totalKobo: bigint) => Promise<unknown>;
+  onEnter?: EnterTerminal;
   /** Under the figures, such as when to enter a total here and when in a shift. */
   note?: string;
 }) {
@@ -54,6 +63,8 @@ export function CardTerminals({
   const [total, setTotal] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<TakenPhoto | null>(null);
+  const Camera = usePhotoCamera();
   const kobo = parseNaira(total);
   const right = kobo !== null && kobo >= 0n;
 
@@ -62,9 +73,10 @@ export function CardTerminals({
     setBusy(true);
     setError(null);
     try {
-      await onEnter(label.trim(), kobo);
+      await onEnter(label.trim(), kobo, photo);
       setLabel('');
       setTotal('');
+      setPhoto(null);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t('common.notSaved'));
     }
@@ -111,6 +123,15 @@ export function CardTerminals({
             value={total}
             onChangeText={setTotal}
           />
+          {Camera ? (
+            <PhotoField
+              label={t('photo.slip')}
+              photo={photo}
+              onChange={setPhoto}
+              Camera={Camera}
+              disabled={busy}
+            />
+          ) : null}
           <ErrorText>{total.trim() && !right ? t('card.amount') : error}</ErrorText>
           <Button
             title={t('card.save')}

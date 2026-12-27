@@ -14,6 +14,7 @@ import type {
 import { formatMeter, formatNaira, formatVolume, parseNaira } from '@dip-ledger/domain';
 import { naira, unitLabel } from '../lib/setup';
 import { formatLagos } from '../lib/time';
+import { SeePhotos } from './shift-photos';
 import { SeeSales } from './shift-sales';
 import { varianceText } from './shifts';
 import { Card, Chip, DataTable, type ChipTone, type Column } from './ui';
@@ -49,7 +50,13 @@ export function basisText(basis: 'shift' | 'day'): string {
     : 'From the day’s terminal totals';
 }
 
-type OnEnter = (shiftId: string | null, label: string, total: string) => Promise<boolean>;
+/** SHF-13: a terminal's total as typed, and the photo of its slip if one was chosen (NFR-22). */
+type OnEnter = (
+  shiftId: string | null,
+  label: string,
+  total: string,
+  photo?: File | null,
+) => Promise<boolean>;
 /** SHF-17: what an owner may do with a closed shift, or with one they have reopened. */
 export interface Corrections {
   onReopen: (shiftId: string, reason: string) => Promise<boolean>;
@@ -168,8 +175,11 @@ export function DayReport({
         {day.mayEnter ? (
           <TerminalForm
             name="the whole station"
-            onEnter={(label, total) => onEnter(null, label, total)}
+            onEnter={(label, total, photo) => onEnter(null, label, total, photo)}
           />
+        ) : null}
+        {day.card.terminals.some((terminal) => terminal.id) ? (
+          <SeePhotos shiftId={null} names={{ nozzles: [], terminals: day.card.terminals }} />
         ) : null}
         {day.shifts.length === 0 ? (
           <p className="report-none">No shift of this day has closed.</p>
@@ -180,7 +190,9 @@ export function DayReport({
           key={shift.shiftId}
           shift={shift}
           onEnter={
-            day.mayEnter ? (label, total) => onEnter(shift.shiftId, label, total) : undefined
+            day.mayEnter
+              ? (label, total, photo) => onEnter(shift.shiftId, label, total, photo)
+              : undefined
           }
           corrections={day.mayReopen || day.mayCorrect ? corrections : undefined}
           mayReopen={day.mayReopen}
@@ -211,7 +223,7 @@ function Report({
 }: {
   shift: ShiftReport;
   printHeader?: ReactNode;
-  onEnter?: (label: string, total: string) => Promise<boolean>;
+  onEnter?: TerminalEnter;
   corrections?: Corrections;
   /** SHF-17: only the owner opens a shift again; a manager of the station may then correct it. */
   mayReopen: boolean;
@@ -243,6 +255,10 @@ function Report({
         <Figures version={shift} uncharged={shift.status === 'closed'} />
         {shift.priceCorrected.length > 0 ? <PriceCorrected sales={shift.priceCorrected} /> : null}
         <SeeSales shiftId={shift.shiftId} />
+        <SeePhotos
+          shiftId={shift.shiftId}
+          names={{ nozzles: shift.nozzles, terminals: shift.card.terminals }}
+        />
         <h3>Card terminals</h3>
         <CardCheck card={shift.card} salesLabel="Card sales of this shift" />
         {onEnter ? <TerminalForm name={name} onEnter={onEnter} /> : null}
@@ -582,21 +598,22 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
   );
 }
 
-/** SHF-13: entering a terminal again replaces its total. */
-function TerminalForm({
-  name,
-  onEnter,
-}: {
-  name: string;
-  onEnter: (label: string, total: string) => Promise<boolean>;
-}) {
+type TerminalEnter = (label: string, total: string, photo: File | null) => Promise<boolean>;
+
+/** SHF-13: entering a terminal again replaces its total. A photo of its slip may go with it (NFR-22). */
+function TerminalForm({ name, onEnter }: { name: string; onEnter: TerminalEnter }) {
   const [label, setLabel] = useState('');
   const [total, setTotal] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  // A new key empties the file input once the total is saved.
+  const [photoKey, setPhotoKey] = useState(0);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!(await onEnter(label.trim(), total))) return;
+    if (!(await onEnter(label.trim(), total, photo))) return;
     setLabel('');
     setTotal('');
+    setPhoto(null);
+    setPhotoKey((key) => key + 1);
   };
   return (
     <form onSubmit={(event) => void submit(event)} className="report-form">
@@ -623,6 +640,16 @@ function TerminalForm({
           Save total
         </button>
       </div>
+      <label className="sm block">
+        Photo of the slip (optional){' '}
+        <input
+          key={photoKey}
+          type="file"
+          accept="image/*"
+          aria-label={`Photo of the terminal’s slip for ${name}`}
+          onChange={(event) => setPhoto(event.target.files?.[0] ?? null)}
+        />
+      </label>
       <p className="muted sm">To correct a total, enter the same terminal again.</p>
     </form>
   );

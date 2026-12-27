@@ -7,6 +7,8 @@ import {
 } from '@dip-ledger/contracts';
 import { formatMeter, meterReadingToMl } from '@dip-ledger/domain';
 import { t } from '../i18n';
+import { PhotoField, usePhotoCamera, type PhotoCameraComponent } from '../photos/PhotoCamera';
+import type { TakenPhoto } from '../photos/photo-store';
 import type { AttendantState, NozzleState, ShiftState } from '../sync/shifts';
 import { Button, Choices, ErrorText, Field, Notice, Screen, styles } from '../ui';
 
@@ -16,6 +18,14 @@ interface Entry {
   meter: string;
   reason: MeterMismatchReason | null;
   note: string;
+  /** NFR-22, SHF-01: an optional photo of the meter. */
+  photo: TakenPhoto | null;
+}
+
+/** SHF-01: a meter photo taken while opening, for the nozzle it shows. */
+export interface MeterPhoto {
+  nozzleId: string;
+  photo: TakenPhoto;
 }
 
 /**
@@ -30,6 +40,7 @@ export function OpenShiftScreen({
   shifts,
   onOpen,
   onBack,
+  Camera: given,
 }: {
   self: AttendantState;
   attendants: readonly AttendantState[];
@@ -37,9 +48,18 @@ export function OpenShiftScreen({
   forOthers: boolean;
   nozzles: readonly NozzleState[];
   shifts: readonly ShiftState[];
-  onOpen: (attendantId: string, nozzles: ShiftOpeningNozzle[]) => Promise<unknown>;
+  /** The meter photos are queued after the shift is saved, and never hold it back. */
+  onOpen: (
+    attendantId: string,
+    nozzles: ShiftOpeningNozzle[],
+    photos: MeterPhoto[],
+  ) => Promise<unknown>;
   onBack: () => void;
+  /** NFR-22: the camera for meter photos, else PhotoCameraContext's; without one there are none. */
+  Camera?: PhotoCameraComponent;
 }) {
+  const context = usePhotoCamera();
+  const Camera = given ?? context;
   const people = [...attendants.filter((person) => person.userId !== self.userId), self];
   const [attendant, setAttendant] = useState<string | null>(forOthers ? null : self.userId);
   const [entries, setEntries] = useState<Readonly<Record<string, Entry>>>({});
@@ -80,7 +100,13 @@ export function OpenShiftScreen({
       const { meterReading } = nozzle;
       return {
         ...current,
-        [id]: { previous: meterReading, meter: meterReading, reason: null, note: '' },
+        [id]: {
+          previous: meterReading,
+          meter: meterReading,
+          reason: null,
+          note: '',
+          photo: null,
+        },
       };
     });
 
@@ -97,6 +123,9 @@ export function OpenShiftScreen({
           opening_meter: entry.meter,
           ...(changed(entry) ? { reason: entry.reason, note: entry.note.trim() || null } : {}),
         })),
+        chosen.flatMap(({ nozzle, entry }) =>
+          entry.photo ? [{ nozzleId: nozzle.id, photo: entry.photo }] : [],
+        ),
       );
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t('common.notSaved'));
@@ -164,6 +193,15 @@ export function OpenShiftScreen({
           <Text style={styles.note}>
             {t('open.lastReading', { meter: formatMeter(entry.previous) })}
           </Text>
+          {Camera ? (
+            <PhotoField
+              label={t('photo.meter')}
+              photo={entry.photo}
+              onChange={(photo) => edit(nozzle.id, { photo })}
+              Camera={Camera}
+              disabled={busy}
+            />
+          ) : null}
           {!readable(entry) ? (
             <ErrorText>{t('open.badMeter')}</ErrorText>
           ) : changed(entry) ? (
