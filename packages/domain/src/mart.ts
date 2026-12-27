@@ -117,6 +117,8 @@ export interface TillLineInput {
   /** In kobo, at most the line's gross. */
   lineDiscountKobo: bigint;
   vatStatus: VatStatus;
+  /** POS-06: a promotion's free item, its whole amount taken off; never the cashier's discount. */
+  free?: boolean;
 }
 
 /** A line as it is charged. */
@@ -223,8 +225,9 @@ export function saleDiscountNeedsManager(
   limitBp: number,
 ): boolean {
   const gross = inputs.map((line) => lineAmountKobo(line.quantityMilli, line.unitPriceKobo));
-  const lineOver = inputs.some((line, index) =>
-    discountNeedsManager(line.lineDiscountKobo, gross[index]!, limitBp),
+  const lineOver = inputs.some(
+    (line, index) =>
+      !line.free && discountNeedsManager(line.lineDiscountKobo, gross[index]!, limitBp),
   );
   const afterLines = sum(gross) - sum(inputs.map((line) => line.lineDiscountKobo));
   return lineOver || discountNeedsManager(saleDiscountKobo, afterLines, limitBp);
