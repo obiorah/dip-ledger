@@ -61,7 +61,8 @@
           "cameraPermission": "Dip Ledger uses the camera to scan the device registration QR code.",
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      ["@kuka-printer/escpos", { "includeLegacyLocationPermission": false }]
     ],
     "extra": {
       "eas": {

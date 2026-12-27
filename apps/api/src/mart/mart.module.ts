@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { SyncModule } from '../sync/sync.module.js';
 import { BarcodeLinksService } from './barcode-links.service.js';
+import { ReceiptEmailQueue } from './receipt-email-queue.js';
+import { ReceiptEmailsService } from './receipt-emails.service.js';
 import { TillCloseService } from './till-close.service.js';
 import { TillReturnsService } from './till-returns.service.js';
 import { TillSalesService } from './till-sales.service.js';
@@ -8,6 +10,13 @@ import { TillSalesService } from './till-sales.service.js';
 // POS-01 to POS-14: the mart till. Devices make these records; they arrive through /sync/upload.
 @Module({
   imports: [SyncModule],
-  providers: [TillSalesService, TillReturnsService, TillCloseService, BarcodeLinksService],
+  providers: [
+    TillSalesService,
+    TillReturnsService,
+    TillCloseService,
+    BarcodeLinksService,
+    ReceiptEmailQueue,
+    ReceiptEmailsService,
+  ],
 })
 export class MartModule {}
