@@ -20,7 +20,19 @@ export interface RouteChecks {
 }
 
 /** A till of B's, counted short, waiting for a decision. */
-async function pendingTillOfB({ adminUrl, b }: TwoTenants) {
+/** One pending till per world: B's cashier may hold only one till that is not closed (till_sessions_one_open). */
+const pendingTills = new WeakMap<TwoTenants, Promise<{ tillId: string; closingId: string }>>();
+
+function pendingTillOfB(env: TwoTenants) {
+  let till = pendingTills.get(env);
+  if (!till) {
+    till = insertPendingTillOfB(env);
+    pendingTills.set(env, till);
+  }
+  return till;
+}
+
+async function insertPendingTillOfB({ adminUrl, b }: TwoTenants) {
   const [tillId, closingId] = [randomUUID(), randomUUID()];
   await withClient(adminUrl, async (admin) => {
     await admin.query(
