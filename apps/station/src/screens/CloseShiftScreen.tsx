@@ -11,6 +11,7 @@ import {
   meterReadingToMl,
   NOTES_NAIRA,
   parseNaira,
+  shiftMartCashKobo,
   varianceBand,
   type NozzleResult,
   type VarianceBand,
@@ -105,6 +106,7 @@ export function CloseShiftScreen({
   onReadings,
   onBack,
   now = Date.now,
+  martCashKobo: forecourtCashKobo = 0n,
 }: {
   shift: ShiftState;
   nozzles: readonly NozzleState[];
@@ -117,6 +119,8 @@ export function CloseShiftScreen({
   onReadings: () => void;
   onBack: () => void;
   now?: () => number;
+  /** POS-12: the cash of the shift's forecourt mart sales, as this device knows it. */
+  martCashKobo?: bigint;
 }) {
   const last = shift.counts[shift.counts.length - 1] ?? null;
   const totalsMode = shift.mode === 'totals';
@@ -192,7 +196,10 @@ export function CloseShiftScreen({
       if ('problem' in outcome) return { problem: outcome.problem };
       ({ expectedSalesKobo, nozzles: sold } = outcome.totals);
     }
-    const expectedCashKobo = expectedSalesKobo - nonCash.cardKobo - nonCash.transferKobo;
+    // POS-12: a recount keeps the forecourt cash of the first count; the till closed with it.
+    const martCashKobo = last ? shiftMartCashKobo(last) : forecourtCashKobo;
+    const expectedCashKobo =
+      expectedSalesKobo - nonCash.cardKobo - nonCash.transferKobo + martCashKobo;
     const varianceKobo = cashVarianceKobo(declaredCashKobo, expectedCashKobo);
     return {
       sold,
@@ -473,6 +480,12 @@ function Figures({
       ? { cardKobo: count.cardKobo, transferKobo: count.transferKobo }
       : (last ?? nonCashOf(shift.sales));
   const naira = (kobo: bigint) => `₦${formatNaira(kobo)}`;
+  const martCashKobo = shiftMartCashKobo({
+    expectedSalesKobo: count.expectedSalesKobo,
+    expectedCashKobo: count.expectedCashKobo,
+    cardKobo: nonCash.cardKobo,
+    transferKobo: nonCash.transferKobo,
+  });
   return (
     <>
       <Card style={page.result}>
@@ -523,6 +536,7 @@ function Figures({
         <Line label={t('cash.sales')} value={naira(count.expectedSalesKobo)} />
         <Line label={t('cash.card')} value={naira(nonCash.cardKobo)} />
         <Line label={t('cash.transfer')} value={naira(nonCash.transferKobo)} />
+        {martCashKobo !== 0n ? <Line label={t('cash.mart')} value={naira(martCashKobo)} /> : null}
         <Line sum label={t('cash.expected')} value={naira(count.expectedCashKobo)} />
         <Line label={t('cash.declared')} value={naira(count.declaredCashKobo)} />
       </View>

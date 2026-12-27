@@ -190,7 +190,8 @@ export function TillSales({
     note: string | null,
     approvedBy: string | null,
   ) => Promise<void>;
-  onReturn: () => void;
+  /** POS-09; left out where returns are not taken (POS-12, the forecourt). */
+  onReturn?: () => void;
   onBack: () => void;
   /** POS-07: prints the sale's receipt again, marked REPRINT. */
   onReprint?: (sale: TillSaleState) => Promise<void>;
@@ -312,7 +313,11 @@ export function TillSales({
       title={t('till.sales.title')}
       onBack={onBack}
       backDisabled={busy}
-      footer={<Button title={t('till.return.button')} variant="secondary" onPress={onReturn} />}
+      footer={
+        onReturn ? (
+          <Button title={t('till.return.button')} variant="secondary" onPress={onReturn} />
+        ) : undefined
+      }
     >
       {mine.length === 0 ? <Text style={ui.note}>{t('till.sales.none')}</Text> : null}
       {mine.map((sale) => {
