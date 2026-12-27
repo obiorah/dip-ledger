@@ -1,5 +1,6 @@
 import type { Permission } from './permissions.js';
 import { formatMeter, formatNaira, formatVolume } from './money.js';
+import { tillNotificationText } from './mart-notifications.js';
 
 // NOT-01, NOT-02, NOT-05, SHF-14: what people are told about, on which channels, and in which words.
 
@@ -161,7 +162,7 @@ export interface NotificationParams {
   meter?: string;
   previousMeter?: string;
   /** DEV-09: the approval is for a record a device sent, which the server holds. `person` made it. */
-  record?: 'held';
+  record?: 'held' | 'till';
   /** P1.4: the tank, its product and the trading day an alert is about. */
   tank?: string;
   product?: string;
@@ -202,6 +203,7 @@ export function notificationText(
   type: NotificationType,
   params: NotificationParams,
 ): NotificationText {
+  if (params.record === 'till') return tillNotificationText(type, params);
   const at = params.station ? ` at ${params.station}` : '';
   const whose = params.person ? `${params.person}’s shift` : 'The shift';
   const variance = params.varianceKobo === undefined ? null : BigInt(params.varianceKobo);

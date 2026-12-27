@@ -1,5 +1,6 @@
 'use client';
 
+import '../wet-stock.css';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
@@ -30,6 +31,7 @@ import {
 } from '../../components/shift-panel';
 import { Card, DataTable, Loading, LoadError, Toast } from '../../components/ui';
 import { useOpenShift, useShiftParam } from '../../components/useShiftParam';
+import { TanksCard } from '../../components/tanks-today';
 import { useRefresh } from '../../components/useData';
 import { useToday } from '../../components/useToday';
 import { can, PAGES } from '../../lib/session';
@@ -106,6 +108,9 @@ function Today({ title }: { title: string }) {
   const rows = homeRows(overview ? all : [], owner);
   // An accountant's rows and See all go to Shift reports (README section 7).
   const open = decides ? (row: ShiftRow) => openShift(row.shiftId) : null;
+  const tankStations = stations.filter(
+    (each) => (!station || each.id === station) && can(me, 'reports.station.view', each.id),
+  );
 
   return (
     <>
@@ -170,6 +175,10 @@ function Today({ title }: { title: string }) {
             />
           </Card>
         </>
+      ) : null}
+      {/* WET-07, WET-08: litres only, so a stock-only grant sees it too. */}
+      {tankStations.length > 0 && today ? (
+        <TanksCard stations={tankStations} today={today} />
       ) : null}
       {decides ? (
         <ShiftPanel

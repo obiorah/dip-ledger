@@ -229,6 +229,33 @@ export const WET_STOCK_ROUTES: Record<string, RouteEntry> = {
       return failures;
     },
   },
+  // WET-12: A asks for the trend of B's station, and of its own: neither names B's tank.
+  'GET /wet-stock/trend': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const { tankId, tankName } = await tankOfB(env);
+      const today = new Date().toISOString().slice(0, 10);
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.managerA]) {
+        const what = 'GET /wet-stock/trend';
+        const theirs = await caller.get(
+          `/wet-stock/trend?stationId=${env.b.stationId}&to=${today}`,
+        );
+        const text = await theirs.text();
+        if (theirs.status !== 404)
+          failures.push(`${what} of B's station: expected 404, got ${theirs.status}`);
+        const own = await caller.get(`/wet-stock/trend?stationId=${env.a.stationId}&to=${today}`);
+        const ownText = await own.text();
+        if (own.status !== 200) failures.push(`${what} of A's station: got ${own.status}`);
+        for (const reply of [text, ownText]) {
+          failures.push(...leaks(reply, env.b).map((leak) => `${what}: ${leak}`));
+          if (reply.includes(tankId) || reply.includes(tankName))
+            failures.push(`${what}: names B's tank`);
+        }
+      }
+      return failures;
+    },
+  },
   // WET-09: A's owner lists only A's fuels and tanks.
   'GET /wet-stock/tolerances': {
     access: 'tenant',

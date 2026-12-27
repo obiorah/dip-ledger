@@ -38,6 +38,7 @@ import {
   type TankInput,
 } from './setup';
 import { martApi } from './mart-api';
+import { wetStockApi } from './wet-stock-api';
 
 export type Fetch = typeof fetch;
 
@@ -484,6 +485,8 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
 
     // POS-02, POS-06, POS-11.
     mart: martApi(json),
+    // WET-03 to WET-12.
+    wetStock: wetStockApi(json),
   };
 }
 

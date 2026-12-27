@@ -26,6 +26,7 @@ import { tillClosingUpload, tillDecisionUpload } from '@dip-ledger/contracts';
 import { AuditService, type AuditActor } from '../audit/audit.service.js';
 import { namesOf, newRecord } from '../forecourt/shifts/shift-records.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { tillCounted, tillDecided } from './till-alerts.js';
 import {
   auditActorFor,
   SyncHandlerRegistry,
@@ -181,6 +182,12 @@ export class TillCloseService implements OnModuleInit {
     const status = band === 'automatic' ? 'closed' : 'pending_approval';
     if (status !== till.status)
       await tx.update(tillSessions).set({ status }).where(eq(tillSessions.id, till.id));
+    await tillCounted(this.notifications, tx, till, {
+      closingId: id,
+      band,
+      varianceKobo,
+      by: context.userId,
+    });
     await this.audit.record(tx, auditActorFor(context), {
       action: 'till.close',
       entityType: 'till_session',
@@ -289,6 +296,15 @@ export class TillCloseService implements OnModuleInit {
     });
     if (accepted)
       await tx.update(tillSessions).set({ status: 'closed' }).where(eq(tillSessions.id, till.id));
+    await tillDecided(this.notifications, tx, till, {
+      id,
+      decision: input.decision,
+      comment: input.comment,
+      by: approver.userId,
+      byName: name(approver.userId),
+      countedBy: count.createdBy,
+      varianceKobo: count.varianceKobo,
+    });
     await this.audit.record(tx, from.actor, {
       action: `till.variance.${input.decision}`,
       entityType: 'till_session',

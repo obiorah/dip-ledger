@@ -29,7 +29,7 @@ import {
   isNegativeStock,
   nextDipReminder,
   SHIFT_ALERTS_TO,
-  dayBefore,
+  daysEndingOn,
   DEFAULT_TRADING_DAY_START,
   tradingDayOf,
   type NotificationParams,
@@ -202,15 +202,14 @@ export class TankAlertsService {
     now: Date,
     dayStart: string,
   ): Promise<Raise[]> {
-    const days: string[] = [];
-    for (let day = tradingDayOf(now, dayStart); days.length < VARIANCE_DAYS; day = dayBefore(day))
-      days.push(day);
+    const days = daysEndingOn(tradingDayOf(now, dayStart), VARIANCE_DAYS);
     const alerts = await this.notifications.holdersByStation(tx, SHIFT_ALERTS_TO);
     const raised: Raise[] = [];
     for (const station of stationRows)
-      for (const tradingDay of days)
-        for (const tank of await reconcile(tx, station.id, tradingDay)) {
-          if (!tank.final || (tank.status !== 'gain' && tank.status !== 'loss')) continue;
+      for (const { days: tankDays, ...tank } of await reconcile(tx, station.id, days))
+        for (const [index, day] of tankDays.entries()) {
+          const tradingDay = days[index]!;
+          if (!day.final || (day.status !== 'gain' && day.status !== 'loss')) continue;
           raised.push({
             stationId: station.id,
             type: 'wetstock_variance',
@@ -220,8 +219,8 @@ export class TankAlertsService {
             params: {
               tank: tank.tankName,
               tradingDay,
-              ...(tank.varianceMilli === null ? {} : { varianceMilli: tank.varianceMilli }),
-              ...(tank.varianceBp === null ? {} : { varianceBp: tank.varianceBp }),
+              ...(day.varianceMilli === null ? {} : { varianceMilli: day.varianceMilli }),
+              ...(day.varianceBp === null ? {} : { varianceBp: day.varianceBp }),
               toleranceBp: String(tank.toleranceBp),
               unit: unitOf(tank.unit),
             },

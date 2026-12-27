@@ -21,6 +21,9 @@ const PATHS: Record<IconName, string> = {
   gauge: 'M4 18a9 9 0 1 1 16 0M12 14l4-5',
   card: 'M3 5h18v14H3zM3 10h18M7 15h3',
   basket: 'M3 9h18l-2 11H5zM8 9l4-6 4 6M9 13v3M15 13v3',
+  tank: 'M5 6c0-1.7 3-3 7-3s7 1.3 7 3v12c0 1.7-3 3-7 3s-7-1.3-7-3zM5 6c0 1.7 3 3 7 3s7-1.3 7-3M5 13c0 1.7 3 3 7 3s7-1.3 7-3',
+  truck:
+    'M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
 };
 
 export function Icon({ name, size = 19 }: { name: IconName; size?: number }) {

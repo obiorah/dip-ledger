@@ -119,6 +119,7 @@ function Mart() {
             key={`${stationId} ${day}`}
             stationId={stationId}
             day={day}
+            asked={params.get('till')}
             mayDecide={(id) => can(me, 'shift.variance.approve.tier1', id)}
           />
         ) : (
@@ -144,10 +145,13 @@ function Mart() {
 function Tills({
   stationId,
   day,
+  asked,
   mayDecide,
 }: {
   stationId: string;
   day: string;
+  /** POS-11, NOT-03: a notification's till, opened in its panel. */
+  asked: string | null;
   mayDecide: (stationId: string) => boolean;
 }) {
   const load = useCallback(async () => {
@@ -160,7 +164,7 @@ function Tills({
   const { data, loadFailed, reload, refresh } = useData(load);
   // RPT-01: the list loads again in the background; an open panel stays as it is.
   useRefresh(refresh);
-  const [tillId, setTillId] = useState<string | null>(null);
+  const [tillId, setTillId] = useState<string | null>(asked);
   const [toast, setToast] = useState<{ text: string; seq: number } | null>(null);
   return (
     <>

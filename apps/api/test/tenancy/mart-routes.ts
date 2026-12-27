@@ -1,4 +1,4 @@
-// PLT-01 cross-tenant suite: the mart's back-office routes (POS-02, POS-06, POS-11). Tenant A's owner and
+// PLT-01 cross-tenant suite: the mart's back-office routes (POS-02, POS-06, POS-09, POS-11). Tenant A's owner and
 // manager aim at B's station, till and count: they get none of B's data and B's rows stay as they were.
 import { randomUUID } from 'node:crypto';
 import { withClient } from '@dip-ledger/db/testing';
@@ -50,6 +50,43 @@ async function insertPendingTillOfB({ adminUrl, b }: TwoTenants) {
     );
   });
   return { tillId, closingId };
+}
+
+/** A sale of B's on its pending till, by receipt number: one per world. */
+const salesOfB = new WeakMap<TwoTenants, Promise<string>>();
+
+function saleOfB(env: TwoTenants) {
+  let sale = salesOfB.get(env);
+  if (!sale) {
+    sale = insertSaleOfB(env);
+    salesOfB.set(env, sale);
+  }
+  return sale;
+}
+
+async function insertSaleOfB(env: TwoTenants) {
+  const { tillId } = await pendingTillOfB(env);
+  const { adminUrl, b } = env;
+  const seq = Math.floor(Math.random() * 1_000_000_000) + 1;
+  const receiptNo = `BRC-1-${seq}`;
+  await withClient(adminUrl, (admin) =>
+    admin.query(
+      `INSERT INTO mart_sales (id, tenant_id, station_id, till_session_id, receipt_no, receipt_seq, gross_kobo,
+         discount_kobo, total_kobo, vat_kobo, sold_at, trading_day, created_by, device_id)
+       VALUES ($1, $2, $3, $4, $5, $6, 35000, 0, 35000, 2442, now(), current_date, $7, $8)`,
+      [
+        randomUUID(),
+        b.tenantId,
+        b.stationId,
+        tillId,
+        receiptNo,
+        seq,
+        b.attendant.userId,
+        b.device.id,
+      ],
+    ),
+  );
+  return receiptNo;
 }
 
 /** A promotion of B's, running, with a mart item of B's: one per world. */
@@ -180,6 +217,22 @@ export function martRoutes({ clean, refused, unchanged }: RouteChecks): Record<s
         return bothRefused(env, 'GET /mart/tills/:tillId', (caller) =>
           caller.get(`/mart/tills/${tillId}`),
         );
+      },
+    },
+
+    'GET /mart/receipts': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const receiptNo = await saleOfB(env);
+        return [
+          // B's receipt asked for at B's station, and at A's own: neither finds it.
+          ...(await bothRefused(env, 'GET /mart/receipts', (caller) =>
+            caller.get(`/mart/receipts?stationId=${env.b.stationId}&receiptNo=${receiptNo}`),
+          )),
+          ...(await bothRefused(env, 'GET /mart/receipts (own station)', (caller) =>
+            caller.get(`/mart/receipts?stationId=${env.a.stationId}&receiptNo=${receiptNo}`),
+          )),
+        ];
       },
     },
 

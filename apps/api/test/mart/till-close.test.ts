@@ -230,6 +230,14 @@ describe('till_closings', () => {
 
 describe('till_decisions', () => {
   /** A till left ₦2,000 short: the station manager's band at the first limits. */
+  /** Who was told what about a till. */
+  const told = (tillId: string) =>
+    rows<{ user_id: string; type: string; entity_type: string; record: string }>(
+      `SELECT user_id, type, entity_type, params->>'record' AS record FROM notifications
+        WHERE tenant_id = $1 AND entity_id = $2 ORDER BY created_at, type, user_id`,
+      [world.tenantId, tillId],
+    );
+
   async function shortTill() {
     const tillId = await openTill(0, '500000');
     const counted = await count(tillId, 1, '300000');
@@ -301,6 +309,37 @@ describe('till_decisions', () => {
       status: 'applied',
     });
     expect(await statusOf(tillId)).toBe('closed');
+  });
+
+  it('POS-11 NOT-03 a till difference tells those who decide it, as a till, and the cashier hears the decision', async () => {
+    const { tillId, closingId } = await shortTill();
+    const asked = await told(tillId);
+    expect(
+      asked.every((each) => each.entity_type === 'till_session' && each.record === 'till'),
+    ).toBe(true);
+    expect(asked.map((each) => each.type)).not.toContain('variance_above_tier2');
+    const askedWho = asked.map((each) => each.user_id);
+    expect(askedWho).toContain(world.manager.userId);
+    expect(askedWho).not.toContain(world.attendant.userId);
+
+    const managerDevice = await deviceClient(baseUrl, world, world.manager);
+    expect(await decide(tillId, closingId, 'recount', world.manager, managerDevice)).toMatchObject({
+      status: 'applied',
+    });
+    const decided = (await told(tillId)).filter((each) => each.type === 'approval_decided');
+    expect(decided.map((each) => each.user_id)).toEqual([world.attendant.userId]);
+  });
+
+  it('POS-11 NOT-03 above the second limit the owners are asked about a till, and the managers know', async () => {
+    const big = await openTill(0, '2000000');
+    expect(await count(big, 1, '0')).toMatchObject({ status: 'applied' });
+    const large = await told(big);
+    expect(
+      large.filter((each) => each.type === 'approval_requested').map((each) => each.user_id),
+    ).toEqual([world.owner.userId]);
+    expect(
+      large.filter((each) => each.type === 'variance_above_tier2').map((each) => each.user_id),
+    ).toContain(world.manager.userId);
   });
 
   it('ROLE-03 BR-APR-04 a manager does not decide their own till; an owner does', async () => {

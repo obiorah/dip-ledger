@@ -200,3 +200,16 @@ export function promotionInputOf(stationId: string, form: PromotionForm): Promot
     endsAt,
   };
 }
+
+/**
+ * POS-11, NOT-03: where a notification about a till leads: the Mart page with that till's panel open, for
+ * someone who may read the station's tills there (reports.station.view).
+ */
+export function tillPage(
+  mayRead: boolean,
+  stationId: string | null,
+  tillId: string,
+): string | null {
+  if (!stationId || !mayRead) return null;
+  return `/mart?${new URLSearchParams({ station: stationId, till: tillId }).toString()}`;
+}

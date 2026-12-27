@@ -4,8 +4,10 @@ import {
   asc,
   dips,
   eq,
+  gte,
   inArray,
   isNull,
+  lte,
   ne,
   products,
   shiftClosings,
@@ -22,6 +24,7 @@ import {
 } from '@dip-ledger/db';
 import {
   dayBefore,
+  daysEndingOn,
   dipThatCounts,
   effectiveGrant,
   movementsOf,
@@ -30,7 +33,14 @@ import {
   toleranceFor,
   type ToleranceSetting,
 } from '@dip-ledger/domain';
-import type { WetStockDay, WetStockDayQuery } from '@dip-ledger/contracts';
+import {
+  TREND_DAYS,
+  type WetStockDay,
+  type WetStockDayQuery,
+  type WetStockDayTank,
+  type WetStockTrend,
+  type WetStockTrendQuery,
+} from '@dip-ledger/contracts';
 import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { tenantContext } from '../../staff/staff-access.js';
@@ -46,20 +56,80 @@ export class ReconciliationService {
   constructor(@Inject(TENANT_DATABASE) private readonly db: TenantDatabase) {}
 
   async day(auth: TenantAuth, query: WetStockDayQuery): Promise<WetStockDay> {
+    return this.atStation(auth, query.stationId, async (tx) => {
+      const tanks = await reconcile(tx, query.stationId, [query.tradingDay]);
+      return { ...query, tanks: tanks.map(({ days, ...tank }) => ({ ...tank, ...days[0]! })) };
+    });
+  }
+
+  /**
+   * WET-12: each tank's loss or gain on the TREND_DAYS trading days ending on `to`. TODO(PRD-GAP): a
+   * tolerance changed within the 30 days. Default: every day is judged by the tolerance set now.
+   */
+  async trend(auth: TenantAuth, query: WetStockTrendQuery): Promise<WetStockTrend> {
+    return this.atStation(auth, query.stationId, async (tx) => {
+      const days = daysEndingOn(query.to, TREND_DAYS);
+      const tanks = await reconcile(tx, query.stationId, days);
+      return {
+        stationId: query.stationId,
+        from: days[0]!,
+        to: query.to,
+        tanks: tanks.map((tank) => ({
+          tankId: tank.tankId,
+          tankName: tank.tankName,
+          productName: tank.productName,
+          unit: tank.unit,
+          toleranceBp: tank.toleranceBp,
+          days: tank.days.map((day, index) => ({
+            tradingDay: days[index]!,
+            varianceMilli: day.varianceMilli,
+            varianceBp: day.varianceBp,
+            status: day.status,
+            final: day.final,
+          })),
+        })),
+      };
+    });
+  }
+
+  /** ROLE-02: the station must be one this person may see reports of, in this business; else 404. */
+  private atStation<T>(
+    auth: TenantAuth,
+    stationId: string,
+    work: (tx: TenantTx) => Promise<T>,
+  ): Promise<T> {
     const notFound = new NotFoundException({ code: 'NOT_FOUND', message: 'No such station' });
-    if (!effectiveGrant(auth.assignments, 'reports.station.view', query.stationId)) throw notFound;
+    if (!effectiveGrant(auth.assignments, 'reports.station.view', stationId))
+      return Promise.reject(notFound);
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       const [station] = await tx
         .select({ id: stations.id })
         .from(stations)
-        .where(eq(stations.id, query.stationId));
+        .where(eq(stations.id, stationId));
       if (!station) throw notFound;
-      return { ...query, tanks: await reconcile(tx, query.stationId, query.tradingDay) };
+      return work(tx);
     });
   }
 }
 
-export async function reconcile(tx: TenantTx, stationId: string, tradingDay: string) {
+type TankDay = Omit<
+  WetStockDayTank,
+  'tankId' | 'tankName' | 'productId' | 'productName' | 'unit' | 'toleranceBp'
+>;
+
+/** A station's tanks on each of `days` (oldest first, consecutive), in one set of queries. */
+export async function reconcile(
+  tx: TenantTx,
+  stationId: string,
+  days: string[],
+): Promise<
+  (Pick<
+    WetStockDayTank,
+    'tankId' | 'tankName' | 'productId' | 'productName' | 'unit' | 'toleranceBp'
+  > & { days: TankDay[] })[]
+> {
+  const first = days[0]!;
+  const last = days.at(-1)!;
   const tankRows = await tx
     .select({
       id: tanks.id,
@@ -88,7 +158,8 @@ export async function reconcile(tx: TenantTx, stationId: string, tradingDay: str
       .where(
         and(
           eq(dips.stationId, stationId),
-          inArray(dips.tradingDay, [dayBefore(tradingDay), tradingDay]),
+          gte(dips.tradingDay, dayBefore(first)),
+          lte(dips.tradingDay, last),
           inArray(dips.purpose, ['opening', 'closing']),
         ),
       )
@@ -97,12 +168,19 @@ export async function reconcile(tx: TenantTx, stationId: string, tradingDay: str
   const entries = await tx
     .select({
       tankId: tankLedger.tankId,
+      tradingDay: tankLedger.tradingDay,
       entryType: tankLedger.entryType,
       quantityMilli: tankLedger.quantityMilli,
       reversesId: tankLedger.reversesId,
     })
     .from(tankLedger)
-    .where(and(eq(tankLedger.stationId, stationId), eq(tankLedger.tradingDay, tradingDay)));
+    .where(
+      and(
+        eq(tankLedger.stationId, stationId),
+        gte(tankLedger.tradingDay, first),
+        lte(tankLedger.tradingDay, last),
+      ),
+    );
   const reversedIds = entries.flatMap((entry) => (entry.reversesId ? [entry.reversesId] : []));
   const reversedType = new Map(
     reversedIds.length === 0
@@ -117,7 +195,11 @@ export async function reconcile(tx: TenantTx, stationId: string, tradingDay: str
 
   // WET-08: pump tests of the version of each shift that counts, shown beside the sales.
   const tests = await tx
-    .select({ tankId: shiftNozzles.tankId, returnedMilli: shiftClosingSegments.returnedMilli })
+    .select({
+      tankId: shiftNozzles.tankId,
+      tradingDay: shifts.tradingDay,
+      returnedMilli: shiftClosingSegments.returnedMilli,
+    })
     .from(shiftClosingSegments)
     .innerJoin(shiftClosings, eq(shiftClosings.id, shiftClosingSegments.closingId))
     .innerJoin(shifts, eq(shifts.id, shiftClosingSegments.shiftId))
@@ -131,7 +213,8 @@ export async function reconcile(tx: TenantTx, stationId: string, tradingDay: str
     .where(
       and(
         eq(shifts.stationId, stationId),
-        eq(shifts.tradingDay, tradingDay),
+        gte(shifts.tradingDay, first),
+        lte(shifts.tradingDay, last),
         eq(
           shiftClosings.version,
           sql`(SELECT max(c.version) FROM shift_closings c WHERE c.shift_id = ${shiftClosings.shiftId})`,
@@ -142,13 +225,18 @@ export async function reconcile(tx: TenantTx, stationId: string, tradingDay: str
   // WET-07: a day is final once every shift of it on the tank is closed. TODO(PRD-GAP): does a shift whose
   // cash waits for approval hold the day? Default: yes, only `closed` counts as closed, as WET-07 says.
   const waiting = await tx
-    .selectDistinct({ tankId: shiftNozzles.tankId, shiftId: shifts.id })
+    .selectDistinct({
+      tankId: shiftNozzles.tankId,
+      tradingDay: shifts.tradingDay,
+      shiftId: shifts.id,
+    })
     .from(shiftNozzles)
     .innerJoin(shifts, eq(shifts.id, shiftNozzles.shiftId))
     .where(
       and(
         eq(shifts.stationId, stationId),
-        eq(shifts.tradingDay, tradingDay),
+        gte(shifts.tradingDay, first),
+        lte(shifts.tradingDay, last),
         ne(shifts.status, 'closed'),
       ),
     );
@@ -164,55 +252,61 @@ export async function reconcile(tx: TenantTx, stationId: string, tradingDay: str
       .from(wetstockTolerances)
   ).map((row) => ({ ...row, setAt: row.setAt.toISOString() }));
 
+  const text = (value: bigint | null) => (value === null ? null : value.toString());
   return tankRows.map((tank) => {
-    const opening = openingDipOf(dayDips, tank.id, tradingDay);
-    const closing = dipThatCounts(dayDips, tank.id, tradingDay, 'closing');
-    const moved = movementsOf(
-      entries
-        .filter((entry) => entry.tankId === tank.id)
-        .map((entry) => ({
-          entryType: entry.entryType,
-          reversesType: entry.reversesId ? (reversedType.get(entry.reversesId) ?? null) : null,
-          quantityMilli: entry.quantityMilli,
-        })),
-    );
-    const pumpTestsMilli = tests
-      .filter((test) => test.tankId === tank.id)
-      .reduce((sum, test) => sum + test.returnedMilli, 0n);
-    const waitingShifts = waiting.filter((row) => row.tankId === tank.id).length;
     const toleranceBp = toleranceFor(tank, settings);
-    const day = {
-      openingMilli: opening?.volumeMilli ?? null,
-      ...moved,
-      pumpTestsMilli,
-      bulkSalesMilli: 0n,
-      closingMilli: closing?.volumeMilli ?? null,
-      openShifts: waitingShifts,
-    };
-    const result = reconcileDay(day, toleranceBp);
-    const text = (value: bigint | null) => (value === null ? null : value.toString());
     return {
       tankId: tank.id,
       tankName: tank.name,
       productId: tank.productId,
       productName: tank.productName,
       unit: tank.unit,
-      openingMilli: text(day.openingMilli),
-      receivedMilli: day.receivedMilli.toString(),
-      transfersInMilli: day.transfersInMilli.toString(),
-      meterSalesMilli: day.meterSalesMilli.toString(),
-      pumpTestsMilli: day.pumpTestsMilli.toString(),
-      bulkSalesMilli: '0',
-      transfersOutMilli: day.transfersOutMilli.toString(),
-      expectedClosingMilli: text(result.expectedClosingMilli),
-      closingMilli: text(day.closingMilli),
-      varianceMilli: text(result.varianceMilli),
-      varianceBp: text(result.varianceBp),
       toleranceBp,
-      status: result.status,
-      final: result.final,
-      waitingShifts,
-      missing: result.missing,
+      days: days.map((tradingDay): TankDay => {
+        const opening = openingDipOf(dayDips, tank.id, tradingDay);
+        const closing = dipThatCounts(dayDips, tank.id, tradingDay, 'closing');
+        const moved = movementsOf(
+          entries
+            .filter((entry) => entry.tankId === tank.id && entry.tradingDay === tradingDay)
+            .map((entry) => ({
+              entryType: entry.entryType,
+              reversesType: entry.reversesId ? (reversedType.get(entry.reversesId) ?? null) : null,
+              quantityMilli: entry.quantityMilli,
+            })),
+        );
+        const pumpTestsMilli = tests
+          .filter((test) => test.tankId === tank.id && test.tradingDay === tradingDay)
+          .reduce((sum, test) => sum + test.returnedMilli, 0n);
+        const waitingShifts = waiting.filter(
+          (row) => row.tankId === tank.id && row.tradingDay === tradingDay,
+        ).length;
+        const day = {
+          openingMilli: opening?.volumeMilli ?? null,
+          ...moved,
+          pumpTestsMilli,
+          bulkSalesMilli: 0n,
+          closingMilli: closing?.volumeMilli ?? null,
+          openShifts: waitingShifts,
+        };
+        const result = reconcileDay(day, toleranceBp);
+        return {
+          openingMilli: text(day.openingMilli),
+          receivedMilli: day.receivedMilli.toString(),
+          transfersInMilli: day.transfersInMilli.toString(),
+          meterSalesMilli: day.meterSalesMilli.toString(),
+          pumpTestsMilli: day.pumpTestsMilli.toString(),
+          bulkSalesMilli: '0',
+          transfersOutMilli: day.transfersOutMilli.toString(),
+          expectedClosingMilli: text(result.expectedClosingMilli),
+          closingMilli: text(day.closingMilli),
+          varianceMilli: text(result.varianceMilli),
+          varianceBp: text(result.varianceBp),
+          status: result.status,
+          final: result.final,
+          waitingShifts,
+          missing: result.missing,
+        };
+      }),
     };
   });
 }

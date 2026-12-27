@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   averageCosts,
   dayBefore,
+  daysEndingOn,
   dayDips,
   deliveredUnitCostMillikobo,
   deliveryCheck,
@@ -495,5 +496,17 @@ describe('the day of a tank from its ledger (WET-07)', () => {
     expect(openingDipOf([opening], 't1', '2027-01-01')).toBe(opening);
     // An older closing dip is not carried forward over a missed day.
     expect(openingDipOf([closing], 't1', '2027-01-02')).toBeNull();
+  });
+});
+
+describe('the days of a trend (WET-12)', () => {
+  it('WET-12 counts 30 trading days back across a month and a leap day', () => {
+    const days = daysEndingOn('2028-03-10', 30);
+    expect(days).toHaveLength(30);
+    expect(days[0]).toBe('2028-02-10');
+    expect(days).toContain('2028-02-29');
+    expect(days.at(-1)).toBe('2028-03-10');
+    expect(daysEndingOn('2027-01-01', 2)).toEqual(['2026-12-31', '2027-01-01']);
+    expect(() => daysEndingOn('2027-01-01', 0)).toThrow(RangeError);
   });
 });
