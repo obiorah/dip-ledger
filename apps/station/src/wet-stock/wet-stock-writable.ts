@@ -24,6 +24,27 @@ export const WET_STOCK_WRITABLE: Readonly<Record<string, readonly string[]>> = {
     'short_milli',
     'trading_day',
   ],
+  tank_transfers: [
+    'from_tank_id',
+    'to_station_id',
+    'to_tank_id',
+    'before_dip_id',
+    'after_dip_id',
+    'truck_no',
+    'driver_name',
+    'sent_at',
+    'product_id',
+    'sent_milli',
+    'trading_day',
+  ],
+  tank_transfer_arrivals: [
+    'transfer_id',
+    'before_dip_id',
+    'after_dip_id',
+    'arrived_at',
+    'received_milli',
+    'trading_day',
+  ],
 };
 
 export const WET_STOCK_SHOWN_UNTIL_SYNCED: Readonly<Record<string, readonly string[]>> = {
@@ -31,4 +52,7 @@ export const WET_STOCK_SHOWN_UNTIL_SYNCED: Readonly<Record<string, readonly stri
   dips: ['volume_milli', 'dipped_at', 'trading_day'],
   // BR-WET-04: the phone's preview; the server works them out again from its dips.
   deliveries: ['received_milli', 'short_milli', 'trading_day'],
+  // WET-13: the phone's preview; the server works them out again from its dips.
+  tank_transfers: ['product_id', 'sent_milli', 'trading_day'],
+  tank_transfer_arrivals: ['received_milli', 'trading_day'],
 };

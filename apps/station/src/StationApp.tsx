@@ -78,6 +78,8 @@ import { DipsScreen, openingDipsDue } from './wet-stock/DipsScreen';
 import { useWetStock } from './wet-stock/wet-stock-store';
 import { DeliveryScreen } from './wet-stock/DeliveryScreen';
 import { confirmDelivery, startDelivery } from './wet-stock/delivery-saves';
+import { TransferScreen, transfersToReceive } from './wet-stock/TransferScreen';
+import { recordArrival, sendTransfer } from './wet-stock/transfer-saves';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -165,6 +167,8 @@ type Phase =
   | { kind: 'dips'; device: RegisteredDevice; session: StaffSession }
   /** WET-03 to WET-05: receiving a truck's delivery. */
   | { kind: 'deliveries'; device: RegisteredDevice; session: StaffSession }
+  /** WET-13: transfers between tanks, here or to another station. */
+  | { kind: 'transfers'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
   | {
       kind: 'reports';
@@ -225,6 +229,7 @@ const OPEN_KINDS = [
   'till',
   'dips',
   'deliveries',
+  'transfers',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
 const FORMS: readonly string[] = [
@@ -237,6 +242,7 @@ const FORMS: readonly string[] = [
   'till',
   'dips',
   'deliveries',
+  'transfers',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
 
@@ -892,6 +898,12 @@ export function StationApp({
                 : undefined
             }
             deliveryBusy={wetStock.draft !== null}
+            onTransfers={
+              local?.wetStock && may(phase.session, 'delivery.receive')
+                ? () => setPhase({ ...phase, kind: 'transfers' })
+                : undefined
+            }
+            transfersWaiting={transfersToReceive(wetStock).length}
             notice={readingsNotice(phase, 'home')}
             noticeCount={readingsDue(phase.session).length}
             needs={
@@ -1315,6 +1327,32 @@ export function StationApp({
             }}
             onCancel={async () => {
               await store?.saveDraft(null);
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      }
+      case 'transfers': {
+        const saveRow = (table: string, values: (at: Date) => Record<string, unknown>) =>
+          save(table, values, phase.session);
+        return (
+          <TransferScreen
+            snapshot={wetStock}
+            onSend={async (transfer) => {
+              if (!local?.wetStock) throw new Error(t('wet.noLocal'));
+              await sendTransfer({
+                save: saveRow,
+                tradingDayStart: data.tradingDayStart,
+                transfer,
+              });
+            }}
+            onArrive={async (arrival) => {
+              if (!local?.wetStock) throw new Error(t('wet.noLocal'));
+              await recordArrival({
+                save: saveRow,
+                tradingDayStart: data.tradingDayStart,
+                arrival,
+              });
             }}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
