@@ -16,7 +16,7 @@ import {
   type Person,
   type World,
 } from '../support/world.js';
-import { testNow } from '../support/clock.js';
+import { minutesIntoOneDay, testNow } from '../support/clock.js';
 
 let app: INestApplication;
 let baseUrl: string;
@@ -33,7 +33,13 @@ let nozzleA: string;
 let nozzleB: string;
 
 const MINUTE = 60_000;
-const at = (minutes: number) => new Date(testNow() - 120 * MINUTE + minutes * MINUTE);
+const start = testNow() - 120 * MINUTE;
+/**
+ * Every test's records, minutes 0 to 100, move back by this so that they fall in one trading day: a run
+ * near the day start would otherwise put the closing dips on the next day.
+ */
+const moved = minutesIntoOneDay(start, 0, 101);
+const at = (minutes: number) => new Date(start + (minutes + moved) * MINUTE);
 
 const read = async <T>(response: Response) => (await response.json()) as T;
 const rows = <T extends object>(text: string, values: unknown[] = [world.tenantId]) =>
