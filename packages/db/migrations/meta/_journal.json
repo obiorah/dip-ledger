@@ -218,6 +218,13 @@
       "when": 1798350209447,
       "tag": "0030_mart_fuel_sale_index",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798362864996,
+      "tag": "0031_mart_forecourt_till",
+      "breakpoints": true
     }
   ]
 }

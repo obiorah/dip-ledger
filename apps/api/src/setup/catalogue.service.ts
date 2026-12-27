@@ -700,6 +700,7 @@ export class CatalogueService {
       variants: variants.sort((a, b) => variantLabel(a).localeCompare(variantLabel(b))),
       vatStatus: product.vatStatus,
       trackExpiry: product.trackExpiry,
+      forecourt: product.forecourt,
       reorderLevels: levels,
       customFields: product.customFields,
       archived: product.archivedAt !== null,

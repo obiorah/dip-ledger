@@ -154,6 +154,8 @@ export interface ItemInput {
   variants: ItemVariant[];
   vatStatus: VatStatus;
   trackExpiry: boolean;
+  /** POS-12. */
+  forecourt: boolean;
   reorderLevels: { stationId: string; levelMilli: string }[];
   customFields: Record<string, string>;
 }

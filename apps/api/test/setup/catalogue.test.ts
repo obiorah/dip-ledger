@@ -114,6 +114,7 @@ it('SET-07 an item keeps every detail, and later changes leave the rest alone', 
     ],
     vatStatus: 'standard',
     trackExpiry: true,
+    forecourt: true,
     reorderLevels: [{ stationId: world.stationId, levelMilli: '24000' }],
     customFields: { [fieldId]: 'A3' },
   };

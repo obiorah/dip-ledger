@@ -175,6 +175,8 @@ const itemFields = {
     .max(200),
   vatStatus: z.enum(['standard', 'zero_rated', 'exempt']),
   trackExpiry: z.boolean(),
+  /** POS-12: an attendant may sell it from the forecourt. */
+  forecourt: z.boolean(),
   reorderLevels: z.array(z.strictObject({ stationId: z.uuid(), levelMilli: digits })).max(500),
   /** Values by custom field id. */
   customFields: z.record(z.uuid(), z.string().trim().max(200)),
@@ -193,6 +195,7 @@ export const createItemInput = z.strictObject({
   variants: itemFields.variants.default([]),
   vatStatus: itemFields.vatStatus.default('standard'),
   trackExpiry: itemFields.trackExpiry.default(false),
+  forecourt: itemFields.forecourt.default(false),
   reorderLevels: itemFields.reorderLevels.default([]),
   customFields: itemFields.customFields.default({}),
 });

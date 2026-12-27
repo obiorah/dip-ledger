@@ -57,6 +57,7 @@ const till_sessions = new Table(
     opened_at: column.text,
     trading_day: column.text,
     device_id: column.text,
+    shift_id: column.text,
   },
   { indexes: { cashier: ['cashier_id'] }, trackMetadata: true },
 );

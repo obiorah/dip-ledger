@@ -92,6 +92,7 @@ export function ShiftScreen({
   onSales,
   onSeeSales,
   onReadings,
+  onShop,
   onClose,
   onDecide,
   onRecount,
@@ -120,6 +121,8 @@ export function ShiftScreen({
    */
   onSeeSales?: () => void;
   onReadings: () => void;
+  /** POS-12: sells the forecourt's shop items in this open shift; missing for someone else's. */
+  onShop?: () => void;
   onClose: () => void;
   onDecide: (
     declarationId: string,
@@ -246,6 +249,9 @@ export function ShiftScreen({
         </>
       )}
 
+      {open && onShop ? (
+        <Button title={t('shift.shop')} variant="secondary" onPress={onShop} />
+      ) : null}
       {deciding ? (
         <Field
           label={t('variance.comment')}

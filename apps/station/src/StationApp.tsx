@@ -25,7 +25,7 @@ import {
 import { usePriceClock } from './price-clock';
 import { varianceText } from './screens/CashFigures';
 import { ChangePinScreen } from './screens/ChangePinScreen';
-import { CloseShiftScreen, type ShiftCount } from './screens/CloseShiftScreen';
+import { type ShiftCount } from './screens/CloseShiftScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { OpenShiftScreen } from './screens/OpenShiftScreen';
 import { PriceReadingsScreen, ReadingsDue } from './screens/PriceReadingsScreen';
@@ -74,6 +74,7 @@ import { needsYou, type NeedItem } from './sync/needs-you';
 import { todaySoFar } from './sync/today';
 import { BarcodeScanner } from './till/BarcodeScanner';
 import { TillApp } from './till/TillApp';
+import { ForecourtCloseShift } from './till/forecourt';
 import { DipsScreen, openingDipsDue } from './wet-stock/DipsScreen';
 import { useWetStock } from './wet-stock/wet-stock-store';
 import { DeliveryScreen } from './wet-stock/DeliveryScreen';
@@ -209,7 +210,8 @@ type Phase =
   /** PLT-07: an attendant closed their shift; it uploads, then they are signed out. */
   | { kind: 'ending'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession }
-  | { kind: 'till'; device: RegisteredDevice; session: StaffSession };
+  /** POS-12: with a shift, the attendant's forecourt till of that shift. */
+  | { kind: 'till'; device: RegisteredDevice; session: StaffSession; shiftId?: string };
 
 const OPEN_KINDS = [
   'home',
@@ -1096,7 +1098,14 @@ export function StationApp({
             session={phase.session}
             clockOffsetMs={data.clockOffsetMs}
             now={now}
-            onBack={() => setPhase({ ...phase, kind: 'home' })}
+            onBack={() =>
+              setPhase(
+                phase.shiftId
+                  ? { ...phase, kind: 'shift', shiftId: phase.shiftId }
+                  : { ...phase, kind: 'home' },
+              )
+            }
+            forecourtShiftId={phase.shiftId}
             Camera={BarcodeScanner}
             serverReceipt={
               isOfflineSession(phase.session) || !phase.session.token
@@ -1187,7 +1196,8 @@ export function StationApp({
         const back = () => setPhase(backFrom(phase));
         if (!shift) return shiftGone(t('close.title'), back);
         return (
-          <CloseShiftScreen
+          <ForecourtCloseShift
+            till={local?.till}
             shift={shift}
             nozzles={data.nozzles}
             fuel={data.fuel}
@@ -1259,6 +1269,13 @@ export function StationApp({
               if (decision === 'approve') back();
             }}
             onRecount={() => setPhase({ ...here, ...via, kind: 'close-shift' })}
+            onShop={
+              shift.status === 'open' &&
+              shift.attendantId === session.userId &&
+              may(session, 'fuel.sale.record')
+                ? () => setPhase({ device, session, shiftId, kind: 'till' })
+                : undefined
+            }
             onBack={back}
           />
         );

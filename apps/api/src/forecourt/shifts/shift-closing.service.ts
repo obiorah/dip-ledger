@@ -50,6 +50,7 @@ import {
 } from '../../sync/sync-handlers.js';
 import { closesForOthers, lockedShift, newRecord, pricesAt } from './shift-records.js';
 import { postTankSales } from './tank-sales.js';
+import { closeForecourtTill, forecourtCashKobo } from '../../mart/forecourt-till.js';
 
 type Closing = (typeof shiftClosingUpload)['_output'];
 type Recount = (typeof shiftRecountUpload)['_output'];
@@ -313,7 +314,11 @@ export class ShiftClosingService implements OnModuleInit {
     const [limits] = await tx
       .select({ tier1Kobo: tenants.varianceTier1Kobo, tier2Kobo: tenants.varianceTier2Kobo })
       .from(tenants);
-    const expectedCashKobo = count.expectedSalesKobo - nonCash.cardKobo - nonCash.transferKobo;
+    // POS-12: the cash of the attendant's forecourt mart sales, on its own line; selling there stops.
+    const martCashKobo = await forecourtCashKobo(tx, shift.id);
+    await closeForecourtTill(tx, shift.id);
+    const expectedCashKobo =
+      count.expectedSalesKobo - nonCash.cardKobo - nonCash.transferKobo + martCashKobo;
     const varianceKobo = cashVarianceKobo(cash.declared_cash_kobo, expectedCashKobo);
     const band = varianceBand(varianceKobo, limits!);
     await tx.insert(shiftDeclarations).values({
@@ -327,6 +332,7 @@ export class ShiftClosingService implements OnModuleInit {
       transferKobo: nonCash.transferKobo,
       expectedSalesKobo: count.expectedSalesKobo,
       expectedCashKobo,
+      martCashKobo,
       declaredCashKobo: cash.declared_cash_kobo,
       cashCount: cash.cash_count
         ? { notes: cash.cash_count.notes, coinsKobo: cash.cash_count.coins_kobo.toString() }
@@ -354,6 +360,7 @@ export class ShiftClosingService implements OnModuleInit {
       cardKobo: nonCash.cardKobo.toString(),
       transferKobo: nonCash.transferKobo.toString(),
       expectedCashKobo: expectedCashKobo.toString(),
+      martCashKobo: martCashKobo.toString(),
       declaredCashKobo: cash.declared_cash_kobo.toString(),
       varianceKobo: varianceKobo.toString(),
       // A device that had not yet downloaded something showed another figure before the person agreed.

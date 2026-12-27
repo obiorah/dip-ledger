@@ -40,6 +40,7 @@ import {
 } from './till/till-store';
 import { freeItemsToAsk, returnTotals, type CheckManager } from './till/TillReturns';
 import { pageCount, pageOf, TillApp, type BarcodeCamera } from './till/TillApp';
+import { forecourtCashOf } from './till/forecourt';
 import type { PrinterChoice, ReceiptPrinter } from './till/printer';
 import { MessageHost } from './ui';
 
@@ -123,6 +124,7 @@ const openTill: TillState = {
   status: 'open',
   openedAt: '2026-12-28T08:00:00Z',
   deviceId: DEVICE,
+  shiftId: null,
   counts: [],
   takings: NO_TAKINGS,
 };
@@ -147,6 +149,7 @@ function setUp({
   savedReceipts = {},
   fetchLogo = async () => null,
   serverReceipt,
+  forecourtShiftId,
 }: {
   till?: Partial<TillSnapshot>;
   session?: StaffSession;
@@ -157,6 +160,7 @@ function setUp({
   savedReceipts?: Record<string, ReceiptData>;
   fetchLogo?: (token: string) => Promise<string | null>;
   serverReceipt?: ServerReceipt;
+  forecourtShiftId?: string;
 } = {}) {
   const store = memoryTillStore(till, lastSeq, receipts, savedReceipts);
   const saved: { table: string; values: Record<string, unknown> }[] = [];
@@ -170,7 +174,18 @@ function setUp({
     if (staffNumber === '0002' && pin === '2468') return MANAGER;
     throw new Error('Wrong staff number or PIN.');
   };
-  return { store, saved, save, session, Camera, checkManager, printer, fetchLogo, serverReceipt };
+  return {
+    store,
+    saved,
+    save,
+    session,
+    Camera,
+    checkManager,
+    printer,
+    fetchLogo,
+    serverReceipt,
+    forecourtShiftId,
+  };
 }
 
 async function show(props: ReturnType<typeof setUp>, onBack = () => {}) {
@@ -189,6 +204,7 @@ async function show(props: ReturnType<typeof setUp>, onBack = () => {}) {
         printer={props.printer}
         fetchLogo={props.fetchLogo}
         serverReceipt={props.serverReceipt}
+        forecourtShiftId={props.forecourtShiftId}
       />
       <MessageHost />
     </>,
@@ -1501,5 +1517,82 @@ describe('a return of goods that earned a free item', () => {
     await act(() => fireEvent.press(screen.getByRole('radio', { name: 'Changed their mind' })));
     await press('Refund ₦350.00');
     expect(props.saved.map((each) => each.table)).toEqual(['mart_returns']);
+  });
+});
+
+describe('the forecourt till (POS-12)', () => {
+  const SHIFT = uuid(70);
+  const attendant = cashier(['shift.open', 'shift.close', 'fuel.sale.record']);
+  const forecourtTill: TillState = {
+    ...openTill,
+    id: uuid(71),
+    openingFloatKobo: 0n,
+    shiftId: SHIFT,
+  };
+  // The water is marked for the forecourt; the bread is not.
+  const atForecourt = buildCatalogue(
+    products.map((row) => (row.id === WATER ? { ...row, forecourt: 1 } : row)),
+    [],
+    [
+      { product_id: WATER, code: '6151100000011' },
+      { product_id: BREAD, code: '6151100000028' },
+    ],
+  );
+
+  it('POS-12 the till of a shift opens by itself, with no float, for that shift', async () => {
+    const props = setUp({
+      till: snapshot({ tills: [openTill], catalogue: atForecourt }),
+      session: attendant,
+      forecourtShiftId: SHIFT,
+    });
+    await show(props);
+    expect(props.saved).toEqual([
+      {
+        table: 'till_sessions',
+        values: expect.objectContaining({
+          cashier_id: CASHIER,
+          opening_float_kobo: '0',
+          shift_id: SHIFT,
+          station_id: STATION,
+          status: 'open',
+        }),
+      },
+    ]);
+  });
+
+  it('POS-12 only items marked for the forecourt are rung up there; it has no close or returns', async () => {
+    const props = setUp({
+      till: snapshot({ tills: [forecourtTill], catalogue: atForecourt }),
+      session: attendant,
+      forecourtShiftId: SHIFT,
+    });
+    await show(props);
+    expect(screen.getByText('Shop items')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Close the till' })).toBeNull();
+    await scan('6151100000028');
+    expect(screen.queryByText('Agege bread')).toBeNull();
+    await scan('6151100000011');
+    expect(screen.getByText('Eva water 75cl')).toBeTruthy();
+    await act(() => fireEvent.changeText(screen.getByLabelText('Search by name or SKU'), 'agege'));
+    expect(screen.getByText('No item matches “agege”.')).toBeTruthy();
+    await act(() => fireEvent.changeText(screen.getByLabelText('Search by name or SKU'), ''));
+    await press('Sales');
+    expect(screen.queryByRole('button', { name: 'Take a return' })).toBeNull();
+  });
+
+  it('POS-12 POS-01 the mart till leaves a forecourt till alone', async () => {
+    const props = setUp({ till: snapshot({ tills: [forecourtTill] }) });
+    await show(props);
+    expect(screen.getByText('Open the till')).toBeTruthy();
+  });
+
+  it('POS-12 BR-SHF-06 the shift counts the cash of its own forecourt till only', () => {
+    const takings = { ...NO_TAKINGS, cashKobo: 700_00n, cardKobo: 300_00n };
+    const tills = [
+      { ...forecourtTill, takings },
+      { ...openTill, takings: { ...NO_TAKINGS, cashKobo: 9_000_00n } },
+    ];
+    expect(forecourtCashOf(tills, SHIFT)).toBe(700_00n);
+    expect(forecourtCashOf(tills, uuid(72))).toBe(0n);
   });
 });

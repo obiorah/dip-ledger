@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import {
@@ -31,7 +31,7 @@ import {
   showMessage,
   styles as ui,
 } from '../ui';
-import { shelfPriceKobo, type TillItem } from './catalogue';
+import { forecourtCatalogue, shelfPriceKobo, type TillItem } from './catalogue';
 import {
   addFuelFreeItem,
   addItem,
@@ -106,6 +106,11 @@ export interface TillAppProps {
   fetchLogo?: (token: string) => Promise<string | null>;
   /** POS-09: an older receipt read from the server; left out when signed in offline. */
   serverReceipt?: ServerReceipt;
+  /**
+   * POS-12: sells the forecourt items in this shift of the attendant's, on a till of its own that opens
+   * with no float and closes with the shift. Left out for the mart till.
+   */
+  forecourtShiftId?: string;
 }
 
 /** POS-02: quick keys to a page: three across, four down. */
@@ -129,12 +134,22 @@ export function TillApp(props: TillAppProps) {
   const [snapshot, setSnapshot] = useState<TillSnapshot | null>(null);
   const [deciding, setDeciding] = useState(false);
   useEffect(() => store?.watch(setSnapshot), [store]);
+  const forecourt = props.forecourtShiftId ?? null;
 
   if (!store)
     return <Screen title={t('till.title')} subtitle={t('till.noLocal')} onBack={props.onBack} />;
   if (!snapshot) return <Screen title={t('till.title')} onBack={props.onBack} />;
   if (!snapshot.stationId)
     return <Screen title={t('till.title')} subtitle={t('till.notSynced')} onBack={props.onBack} />;
+
+  if (forecourt) {
+    // POS-12: the shift's till, open until the shift's cash is counted.
+    const till = snapshot.tills.find(
+      (each) => each.shiftId === forecourt && tillPhase(each) === 'open',
+    );
+    if (!till) return <OpenForecourt {...props} shiftId={forecourt} />;
+    return <Sell {...props} store={store} snapshot={snapshot} till={till} decideButton={null} />;
+  }
 
   // POS-11: a manager decides the station's tills that wait.
   if (deciding)
@@ -162,6 +177,7 @@ export function TillApp(props: TillAppProps) {
     (each) =>
       each.cashierId === session.userId &&
       each.deviceId === device.deviceId &&
+      each.shiftId === null &&
       tillPhase(each) !== 'closed',
   );
   if (!till) return <OpenTill {...props} snapshot={snapshot} decideButton={decideButton} />;
@@ -182,6 +198,46 @@ export function TillApp(props: TillAppProps) {
     );
   return (
     <Sell {...props} store={store} snapshot={snapshot} till={till} decideButton={decideButton} />
+  );
+}
+
+/** POS-12: the forecourt till opens by itself, with no float, for the shift. */
+function OpenForecourt({
+  save,
+  device,
+  session,
+  onBack,
+  shiftId,
+}: TillAppProps & { shiftId: string }) {
+  const [failed, setFailed] = useState(false);
+  const started = useRef(false);
+  const open = () => {
+    setFailed(false);
+    save('till_sessions', (at) => ({
+      cashier_id: session.userId,
+      opening_float_kobo: '0',
+      shift_id: shiftId,
+      station_id: device.stationId,
+      cashier_name: session.name,
+      status: 'open',
+      opened_at: at.toISOString(),
+      device_id: device.deviceId,
+    })).catch(() => setFailed(true));
+  };
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    open();
+  });
+  return (
+    <Screen title={t('till.forecourt.title')} subtitle={session.name} onBack={onBack}>
+      {failed ? (
+        <>
+          <ErrorText>{t('common.notSaved')}</ErrorText>
+          <Button title={t('till.forecourt.retry')} onPress={open} />
+        </>
+      ) : null}
+    </Screen>
   );
 }
 
@@ -286,11 +342,17 @@ function Sell({
   const at = () => new Date(correctedTime(now(), clockOffsetMs));
   const vatRateBp = vatRateAt(snapshot.vatRates, at());
   const stationId = snapshot.stationId!;
-  const { catalogue } = snapshot;
+  // POS-12: at the forecourt only the items marked so are rung up; a free item may be any.
+  const forecourt = till.shiftId !== null;
+  const everything = snapshot.catalogue;
+  const catalogue = useMemo(
+    () => (forecourt ? forecourtCatalogue(everything) : everything),
+    [forecourt, everything],
+  );
   /** POS-06: the promotions running now, and a free item at its shelf price (nothing when it has none). */
   const running = snapshot.promotions.filter((each) => promotionRunning(each, at()));
   const freeItemOf: FreeItemOf = (productId) => {
-    const item = catalogue.item(productId, null);
+    const item = everything.item(productId, null);
     if (!item) return null;
     return { item, priceKobo: shelfPriceKobo(snapshot.prices, item, stationId, at()) ?? 0n };
   };
@@ -417,7 +479,8 @@ function Sell({
           }));
           showMessage(t('till.void.done', { receipt: sale.receiptNo }));
         }}
-        onReturn={() => setView({ kind: 'return' })}
+        // POS-12: goods come back at the mart till, not the forecourt.
+        onReturn={forecourt ? undefined : () => setView({ kind: 'return' })}
         onBack={() => setView({ kind: 'sell' })}
         // TODO(PRD-GAP): POS-07 does not say how far back a reprint goes. The phone reprints the sales of
         // the open till (what it holds); an older receipt can still be emailed from the web later (P1.5 PR 6).
@@ -658,7 +721,7 @@ function Sell({
 
   return (
     <Screen
-      title={t('till.title')}
+      title={t(forecourt ? 'till.forecourt.title' : 'till.title')}
       subtitle={session.name}
       onBack={onBack}
       footer={
@@ -780,7 +843,7 @@ function Sell({
         />
       ) : null}
       <Button
-        title={t('till.sales.button')}
+        title={t(forecourt ? 'till.forecourt.sales' : 'till.sales.button')}
         variant="text"
         onPress={() => setView({ kind: 'sales' })}
       />
@@ -791,7 +854,7 @@ function Sell({
           onPress={() => setView({ kind: 'printer' })}
         />
       ) : null}
-      {cart.lines.length === 0 ? (
+      {cart.lines.length === 0 && !forecourt ? (
         <Button
           title={t('till.close.button')}
           variant="text"
@@ -800,6 +863,9 @@ function Sell({
       ) : null}
       {decideButton}
 
+      {forecourt && catalogue.items.length === 0 ? (
+        <Text style={ui.note}>{t('till.forecourt.none')}</Text>
+      ) : null}
       {cart.lines.length === 0 ? <Text style={ui.note}>{t('till.empty')}</Text> : null}
       {cart.lines.map((line, index) =>
         line.promotionId ? (

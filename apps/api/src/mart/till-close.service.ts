@@ -96,6 +96,9 @@ export class TillCloseService implements OnModuleInit {
       )
       .for('update');
     if (!till) throw new SyncRejection('NOT_FOUND', 'There is no such till at this station.');
+    // POS-12: its cash is counted with the shift's.
+    if (till.shiftId)
+      throw new SyncRejection('FORECOURT_TILL', 'A forecourt till closes with its shift.');
     return till;
   }
 

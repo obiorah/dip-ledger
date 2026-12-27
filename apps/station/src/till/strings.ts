@@ -101,6 +101,10 @@ export const tillEn = {
 
   'till.sales.title': 'Sales in this till',
   'till.sales.button': 'Sales and returns',
+  'till.forecourt.title': 'Shop items',
+  'till.forecourt.sales': 'Sales',
+  'till.forecourt.retry': 'Try again',
+  'till.forecourt.none': 'No shop item is marked for sale at the forecourt yet.',
   'till.sales.none': 'No sales in this till yet.',
   'till.sales.row': '{receipt} · {time}',
   'till.sales.voided': 'Voided',

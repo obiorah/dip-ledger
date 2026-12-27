@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import { formatNaira } from '@dip-ledger/domain';
+import { formatNaira, shiftMartCashKobo } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { CountState } from '../sync/shifts';
 import { Difference, Line } from '../ui';
@@ -33,11 +33,13 @@ export function CashFigures({
   difference?: boolean;
 }) {
   const naira = (kobo: bigint) => `₦${formatNaira(kobo)}`;
+  const martCashKobo = shiftMartCashKobo(count);
   return (
     <View>
       <Line label={t('cash.sales')} value={naira(count.expectedSalesKobo)} />
       <Line label={t('cash.card')} value={naira(count.cardKobo)} />
       <Line label={t('cash.transfer')} value={naira(count.transferKobo)} />
+      {martCashKobo !== 0n ? <Line label={t('cash.mart')} value={naira(martCashKobo)} /> : null}
       <Line sum label={t('cash.expected')} value={naira(count.expectedCashKobo)} />
       <Line label={t('cash.declared')} value={naira(count.declaredCashKobo)} />
       {difference ? (

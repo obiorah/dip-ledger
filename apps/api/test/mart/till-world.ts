@@ -47,8 +47,11 @@ async function made(path: string, body: object) {
   return (await read<{ id: string }>(response)).id;
 }
 
-/** Boots the API once for the file and makes a new business before each test. */
-export function tillWorld(): TillWorld {
+/**
+ * Boots the API once for the file and makes a new business before each test. With `martCashier: false`
+ * the attendant is only a pump attendant (POS-12).
+ */
+export function tillWorld({ martCashier = true } = {}): TillWorld {
   beforeAll(async () => {
     let baseUrl: string;
     ({ app, baseUrl } = await bootApp());
@@ -61,11 +64,12 @@ export function tillWorld(): TillWorld {
     const world = await createWorld(adminUrl);
     state.world = world;
     state.owner = await signIn(state.baseUrl, world.owner.email, world.tenantId);
-    await rows(
-      `INSERT INTO role_assignments (tenant_id, membership_id, role, station_id, created_at)
-       VALUES ($1, $2, 'mart_cashier', $3, now() - interval '30 days')`,
-      [world.tenantId, world.attendant.membershipId, world.stationId],
-    );
+    if (martCashier)
+      await rows(
+        `INSERT INTO role_assignments (tenant_id, membership_id, role, station_id, created_at)
+         VALUES ($1, $2, 'mart_cashier', $3, now() - interval '30 days')`,
+        [world.tenantId, world.attendant.membershipId, world.stationId],
+      );
     state.cashier = await deviceClient(state.baseUrl, world, world.attendant);
     state.water = await made('/catalogue', {
       name: 'Eva water 75cl',
