@@ -53,7 +53,9 @@ export type IconName =
   | 'cash'
   | 'gauge'
   | 'card'
-  | 'basket';
+  | 'basket'
+  | 'tank'
+  | 'truck';
 
 export interface Page {
   href: string;
@@ -72,6 +74,22 @@ export const PAGES: readonly Page[] = [
     permission: 'shift.variance.approve.tier1',
     group: 'operations',
     icon: 'clock',
+  },
+  // WET-07 to WET-09, WET-12: each tank's day, its 30-day trend and the tolerances. Litres only.
+  {
+    href: '/tanks',
+    label: 'Tanks',
+    permission: 'reports.station.view',
+    group: 'operations',
+    icon: 'tank',
+  },
+  // WET-03 to WET-06, WET-11: deliveries against their waybills, claims and costs.
+  {
+    href: '/deliveries',
+    label: 'Deliveries',
+    permission: 'reports.station.view',
+    group: 'operations',
+    icon: 'truck',
   },
   // SHF-13, SHF-15: what each shift sold and how it was paid, and the card terminals.
   {

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
-import { toleranceInput, wetStockDayQuery } from '@dip-ledger/contracts';
+import { toleranceInput, wetStockDayQuery, wetStockTrendQuery } from '@dip-ledger/contracts';
 import { RequireEntitlement, RequirePermission, TenantCaller } from '../../auth/decorators.js';
 import { parse, type TenantAuth } from '../../common/http.js';
 import { ReconciliationService } from './reconciliation.service.js';
@@ -19,6 +19,14 @@ export class WetStockController {
   @RequireEntitlement('forecourt.shifts')
   day(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
     return this.reconciliation.day(auth, parse(wetStockDayQuery, query));
+  }
+
+  /** WET-12: the 30-day loss and gain trend of each tank. Litres only, as the day above. */
+  @Get('trend')
+  @RequirePermission('reports.station.view')
+  @RequireEntitlement('forecourt.shifts')
+  trend(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.reconciliation.trend(auth, parse(wetStockTrendQuery, query));
   }
 
   /** WET-09: TODO(PRD-GAP) default (CTO, 26 Dec 2026): tolerances are set with company.settings.manage. */

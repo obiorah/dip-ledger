@@ -423,6 +423,15 @@ export function dayBefore(tradingDay: string): string {
   return day.toISOString().slice(0, 10);
 }
 
+/** WET-12: the `count` trading days that end on `to`, oldest first. */
+export function daysEndingOn(to: string, count: number): string[] {
+  if (!Number.isInteger(count) || count < 1)
+    throw new RangeError(`count must be a whole number above 0`);
+  const days = [to];
+  while (days.length < count) days.unshift(dayBefore(days[0]!));
+  return days;
+}
+
 /**
  * BR-WET-02: a day's opening stock is the previous day's closing dip.
  * TODO(PRD-GAP): a tank with no closing dip the day before (its first day, or a day missed). Default: the
