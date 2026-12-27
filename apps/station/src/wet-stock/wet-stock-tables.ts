@@ -82,10 +82,50 @@ const delivery_drafts = new Table(
   { localOnly: true },
 );
 
+/**
+ * WET-13: transfers sent from this station, and those sent to it, the server's and this device's own until
+ * they sync. The litres are the sending tank's dips; the server works them out again.
+ */
+const tank_transfers = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    from_tank_id: column.text,
+    to_station_id: column.text,
+    to_tank_id: column.text,
+    product_id: column.text,
+    before_dip_id: column.text,
+    after_dip_id: column.text,
+    sent_milli: column.text,
+    truck_no: column.text,
+    driver_name: column.text,
+    sent_at: column.text,
+    trading_day: column.text,
+  },
+  { trackMetadata: true },
+);
+
+/** WET-13: arrivals of transfers sent to this station, with its tank's dips before and after. */
+const tank_transfer_arrivals = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    transfer_id: column.text,
+    before_dip_id: column.text,
+    after_dip_id: column.text,
+    received_milli: column.text,
+    arrived_at: column.text,
+    trading_day: column.text,
+  },
+  { trackMetadata: true },
+);
+
 export const WET_STOCK_TABLES = {
   dips,
   deliveries,
   delivery_tanks,
   delivery_meter_readings,
   delivery_drafts,
+  tank_transfers,
+  tank_transfer_arrivals,
 };

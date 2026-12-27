@@ -4,6 +4,7 @@ import {
   DEVICE_REVOKED,
   shiftDay,
   shiftSales,
+  transferTargets,
   type DeviceStatus,
   type RegisteredDevice,
   type ShiftDay,
@@ -12,6 +13,7 @@ import {
   type SyncToken,
   type SyncUploadEntry,
   type SyncUploadResponse,
+  type TransferTargets,
 } from '@dip-ledger/contracts';
 import { APP_VERSION } from './app-version';
 import { t } from './i18n';
@@ -123,6 +125,11 @@ export interface StationApi {
    * of it is written to the phone's database.
    */
   shiftSales(token: string, shiftId: string, offset: number): Promise<ShiftSales>;
+  /**
+   * WET-13: the business's other stations' tanks a transfer from this station can go to, read live with
+   * the person's own sign-in. Nothing of it is written to the phone's database (DEV-08).
+   */
+  transferTargets(token: string, stationId: string): Promise<TransferTargets>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -245,6 +252,16 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
     async shiftSales(token, shiftId, offset) {
       const answer = shiftSales.safeParse(
         await call(`/shifts/${encodeURIComponent(shiftId)}/sales?offset=${offset}`, GET, {
+          authorization: `Bearer ${token}`,
+        }),
+      );
+      if (!answer.success) throw new ApiError(200, 'UNREADABLE_ANSWER', t('error.unknown'));
+      return answer.data;
+    },
+    async transferTargets(token, stationId) {
+      const query = new URLSearchParams({ stationId });
+      const answer = transferTargets.safeParse(
+        await call(`/transfers/targets?${query.toString()}`, GET, {
           authorization: `Bearer ${token}`,
         }),
       );

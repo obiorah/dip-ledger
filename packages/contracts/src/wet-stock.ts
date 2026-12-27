@@ -252,3 +252,60 @@ export interface DeliveryList {
   seesCosts: boolean;
   deliveries: DeliveryItem[];
 }
+
+/**
+ * WET-13: a row of `tank_transfers` from the sending station's device. The litres sent are the sending tank's
+ * dip before less its dip after, worked out again on the server (BR-WET-01). The stock leaves the sending tank
+ * now and enters the receiving tank when the receiver records its arrival dips.
+ */
+export const transferUpload = z
+  .object({
+    from_tank_id: id,
+    to_station_id: id,
+    to_tank_id: id,
+    before_dip_id: id,
+    after_dip_id: id,
+    /** By road only: a transfer to another station goes by road. */
+    truck_no: optionalText(100),
+    driver_name: optionalText(100),
+    sent_at: instant,
+  })
+  .refine((transfer) => transfer.from_tank_id !== transfer.to_tank_id, {
+    message: 'Choose another tank to transfer into',
+    path: ['to_tank_id'],
+  })
+  .refine((transfer) => transfer.before_dip_id !== transfer.after_dip_id, {
+    message: 'The dips before and after must be different',
+    path: ['after_dip_id'],
+  });
+
+/** WET-13: a row of `tank_transfer_arrivals` from the receiving station's device, with its tank's dips. */
+export const transferArrivalUpload = z
+  .object({
+    transfer_id: id,
+    before_dip_id: id,
+    after_dip_id: id,
+    arrived_at: instant,
+  })
+  .refine((arrival) => arrival.before_dip_id !== arrival.after_dip_id, {
+    message: 'The dips before and after must be different',
+    path: ['after_dip_id'],
+  });
+
+/** WET-13: GET /transfers/targets — the other stations' tanks a transfer from `stationId` can go to. */
+export const transferTargetsQuery = z.object({ stationId: id }).strict();
+export type TransferTargetsQuery = z.infer<typeof transferTargetsQuery>;
+
+/** Names only, read live by the sending device and never stored on it (DEV-08). */
+export const transferTargets = z.object({
+  targets: z.array(
+    z.object({
+      tankId: id,
+      tankName: z.string(),
+      stationId: id,
+      stationName: z.string(),
+      productId: id,
+    }),
+  ),
+});
+export type TransferTargets = z.infer<typeof transferTargets>;

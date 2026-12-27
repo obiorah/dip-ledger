@@ -55,6 +55,8 @@ export function HomeScreen({
   dipsDue = 0,
   onDeliveries,
   deliveryBusy = false,
+  onTransfers,
+  transfersWaiting = 0,
   notice,
   noticeCount = notice ? 1 : 0,
   needs = [],
@@ -87,6 +89,10 @@ export function HomeScreen({
   onDeliveries?: () => void;
   /** WET-03: a discharge has started on this device and waits for its dips after. */
   deliveryBusy?: boolean;
+  /** WET-13: transfers between tanks, for whoever may receive a delivery; missing otherwise. */
+  onTransfers?: () => void;
+  /** WET-13: transfers on their way to this station whose arrival is not recorded yet. */
+  transfersWaiting?: number;
   /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
   notice?: ReactNode;
   /** How many things the notice holds: one card a shift whose meters are due. */
@@ -132,6 +138,16 @@ export function HomeScreen({
       title: deliveryBusy ? t('wet.delivery.homeBusy') : t('wet.delivery.home'),
       icon: 'truck-outline',
       onPress: onDeliveries,
+    });
+  if (onTransfers)
+    more.push({
+      key: 'transfers',
+      title:
+        transfersWaiting > 0
+          ? t('wet.transfer.homeWaiting', { count: transfersWaiting })
+          : t('wet.transfer.home'),
+      icon: 'tanker-truck',
+      onPress: onTransfers,
     });
   if (onSettings)
     more.push({

@@ -426,7 +426,7 @@ function StartForm({
   );
 }
 
-function DipProblem({
+export function DipProblem({
   text,
   volume,
   unit,
