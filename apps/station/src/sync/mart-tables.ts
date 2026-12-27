@@ -197,6 +197,8 @@ const till_closings = new Table(
     transfer_kobo: column.text,
     expected_cash_kobo: column.text,
     declared_cash_kobo: column.text,
+    /** Written by the device only: the count by notes the upload carries, as JSON. */
+    cash_count: column.text,
     variance_kobo: column.text,
     band: column.text,
     closed_at: column.text,
