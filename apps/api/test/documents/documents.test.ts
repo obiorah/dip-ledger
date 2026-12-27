@@ -66,6 +66,12 @@ beforeEach(async () => {
     await owner.get(`/stations/${world.stationId}`),
   );
   nozzleA = station.pumps[0]!.nozzles[0]!.id;
+  // SHF-01: no shift opens on a product with no price.
+  await rows(
+    `INSERT INTO prices (tenant_id, product_id, price_kobo, effective_at, set_by)
+     VALUES ($1, $2, 95000, $3, $4)`,
+    [world.tenantId, pms, new Date(Date.now() - 86_400_000), world.owner.userId],
+  );
 });
 
 const read = async <T>(response: Response) => (await response.json()) as T;

@@ -114,7 +114,8 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
       );
       return result.ContentLength ?? 0;
     } catch (error) {
-      if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) return null;
+      if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404)
+        return null;
       throw error;
     }
   }
