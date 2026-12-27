@@ -85,7 +85,7 @@ describe('promotions on the web', () => {
     expect((await read<PromotionRow>(stopped)).cancelledAt).not.toBeNull();
     expect((await owner.post(`/mart/promotions/${made.id}/stop`, {})).status).toBe(409);
     const audit = await rows<{ action: string }>(
-      `SELECT action FROM audit_log WHERE tenant_id = $1 AND entity_id = $2 ORDER BY occurred_at`,
+      `SELECT action FROM audit_log WHERE tenant_id = $1 AND entity_id = $2 ORDER BY server_at`,
       [world.tenantId, made.id],
     );
     expect(audit.map((row) => row.action)).toEqual([

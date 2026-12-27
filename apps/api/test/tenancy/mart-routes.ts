@@ -240,7 +240,8 @@ export function martRoutes({ clean, refused, unchanged }: RouteChecks): Record<s
           const failures: string[] = [];
           for (const caller of [env.ownerA, env.managerA]) {
             const response = await caller.post(`/mart/promotions/${promotionId}/stop`, {});
-            if (response.status !== 404)
+            // A's manager lacks price.set and is refused before the look-up; A's owner finds nothing.
+            if (caller === env.ownerA && response.status !== 404)
               failures.push(`${what}: expected 404, got ${response.status}`);
             failures.push(...(await refused(response, env.b, what)));
           }
