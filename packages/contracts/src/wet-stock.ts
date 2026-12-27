@@ -309,3 +309,90 @@ export const transferTargets = z.object({
   ),
 });
 export type TransferTargets = z.infer<typeof transferTargets>;
+
+// ---------------------------------------------------------------------------------------------------
+// WET-07 to WET-09: the daily reconciliation of a station's tanks, and the tolerances it is judged by.
+// ---------------------------------------------------------------------------------------------------
+
+/** Which station and trading day to reconcile. */
+export const wetStockDayQuery = z
+  .object({ stationId: id, tradingDay: z.iso.date('Choose a day') })
+  .strict();
+export type WetStockDayQuery = z.infer<typeof wetStockDayQuery>;
+
+/** WET-08: one tank's day. Quantities are digit strings in thousandths of the product's unit, signed. */
+export interface WetStockDayTank {
+  tankId: string;
+  tankName: string;
+  productId: string;
+  productName: string;
+  /** litre or kg. */
+  unit: string;
+  /** BR-WET-02: the previous day's closing dip. Null when it is missing. */
+  openingMilli: string | null;
+  receivedMilli: string;
+  transfersInMilli: string;
+  /** Net of pump tests, which are shown beside them and not taken off again. */
+  meterSalesMilli: string;
+  pumpTestsMilli: string;
+  /** Phase 2 (ORD-04); "0" until then. */
+  bulkSalesMilli: string;
+  transfersOutMilli: string;
+  expectedClosingMilli: string | null;
+  closingMilli: string | null;
+  varianceMilli: string | null;
+  /** BR-WET-03: variance ÷ dispensed in basis points (−48 is −0.48%). Null when nothing was dispensed. */
+  varianceBp: string | null;
+  /** WET-09: the tolerance this tank is judged by, in basis points. */
+  toleranceBp: number;
+  /** within, gain or loss; null while a dip is missing. */
+  status: 'within' | 'gain' | 'loss' | null;
+  /** WET-07: the closing dip is in and every shift of the day that drew from the tank is closed. */
+  final: boolean;
+  /** Shifts of the day on this tank that are not closed yet: "Waiting for 1 shift". */
+  waitingShifts: number;
+  missing: ('opening_dip' | 'closing_dip')[];
+}
+
+export interface WetStockDay {
+  stationId: string;
+  tradingDay: string;
+  tanks: WetStockDayTank[];
+}
+
+/** WET-09: 0.01% to 100%, in basis points. */
+export const MAX_TOLERANCE_BP = 10_000;
+
+/** WET-09: a product's tolerance in the business, or a tank's own when `tankId` is given. */
+export const toleranceInput = z
+  .object({
+    productId: id,
+    tankId: id.nullable().default(null),
+    toleranceBp: z
+      .number('Enter a tolerance')
+      .int('Enter the tolerance in hundredths of a percent')
+      .min(1, 'A tolerance is above 0%')
+      .max(MAX_TOLERANCE_BP, 'A tolerance is at most 100%'),
+  })
+  .strict();
+export type ToleranceInput = z.infer<typeof toleranceInput>;
+
+/** WET-09: what each fuel and tank is judged by, and where that comes from. */
+export interface ToleranceList {
+  products: {
+    productId: string;
+    productName: string;
+    toleranceBp: number;
+    /** set by the business, or the default (assumption A2). */
+    source: 'set' | 'default';
+  }[];
+  /** Tanks with their own tolerance. */
+  tanks: {
+    tankId: string;
+    tankName: string;
+    stationId: string;
+    stationName: string;
+    productId: string;
+    toleranceBp: number;
+  }[];
+}

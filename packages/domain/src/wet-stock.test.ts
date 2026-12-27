@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   averageCosts,
+  dayBefore,
   dayDips,
   deliveredUnitCostMillikobo,
   deliveryCheck,
@@ -10,6 +11,8 @@ import {
   isNegativeStock,
   landedCostKobo,
   lowLevelMilli,
+  movementsOf,
+  openingDipOf,
   reconcileDay,
   salesByTank,
   soldDuringMilli,
@@ -428,5 +431,69 @@ describe('fuel cost (BR-WET-06, WET-11)', () => {
     expect(
       averageCosts([{ kind: 'delivery', id: 'd1', receivedMilli: L(1000), landedKobo: null }]),
     ).toEqual([{ deliveryId: 'd1', averageMillikobo: null, costMissing: true }]);
+  });
+});
+
+describe('the day of a tank from its ledger (WET-07)', () => {
+  it("WET-07 SHF-17 a reopened shift's earlier sales leave the day and its corrected ones count", () => {
+    const day = movementsOf([
+      { entryType: 'delivery', reversesType: null, quantityMilli: L(9900) },
+      { entryType: 'transfer_in', reversesType: null, quantityMilli: L(500) },
+      { entryType: 'transfer_out', reversesType: null, quantityMilli: -L(1000) },
+      // Version 1 said 100 L; the owner reopened it and the meters said 90 L.
+      { entryType: 'sale', reversesType: null, quantityMilli: -L(100) },
+      { entryType: 'reversal', reversesType: 'sale', quantityMilli: L(100) },
+      { entryType: 'sale', reversesType: null, quantityMilli: -L(90) },
+      { entryType: 'sale', reversesType: null, quantityMilli: -L(2000) },
+    ]);
+    expect(day).toEqual({
+      receivedMilli: L(9900),
+      transfersInMilli: L(500),
+      meterSalesMilli: L(2090),
+      transfersOutMilli: L(1000),
+    });
+    // 20,000 + 9,900 + 500 − 2,090 − 1,000 = 27,310 L expected; the dip says 27,300 L.
+    const result = reconcileDay(
+      {
+        openingMilli: L(20000),
+        ...day,
+        pumpTestsMilli: L(5),
+        bulkSalesMilli: 0n,
+        closingMilli: L(27300),
+        openShifts: 0,
+      },
+      50,
+    );
+    expect(result).toMatchObject({
+      expectedClosingMilli: L(27310),
+      varianceMilli: -L(10),
+      // −10 ÷ 2,090 = −0.48%, within PMS's 0.5%.
+      varianceBp: -48n,
+      status: 'within',
+      final: true,
+    });
+  });
+
+  it('WET-07 refuses a ledger entry it does not know', () => {
+    expect(() =>
+      movementsOf([{ entryType: 'reversal', reversesType: null, quantityMilli: 1n }]),
+    ).toThrow(RangeError);
+  });
+
+  it("BR-WET-02 the opening is the previous day's closing dip, else the day's opening dip", () => {
+    const dip = (purpose: string, tradingDay: string, dippedAt: string) => ({
+      tankId: 't1',
+      purpose,
+      tradingDay,
+      dippedAt,
+    });
+    const closing = dip('closing', '2026-12-31', '2026-12-31T21:00:00Z');
+    const opening = dip('opening', '2027-01-01', '2027-01-01T06:10:00Z');
+    expect(dayBefore('2027-01-01')).toBe('2026-12-31');
+    expect(dayBefore('2028-03-01')).toBe('2028-02-29');
+    expect(openingDipOf([closing, opening], 't1', '2027-01-01')).toBe(closing);
+    expect(openingDipOf([opening], 't1', '2027-01-01')).toBe(opening);
+    // An older closing dip is not carried forward over a missed day.
+    expect(openingDipOf([closing], 't1', '2027-01-02')).toBeNull();
   });
 });

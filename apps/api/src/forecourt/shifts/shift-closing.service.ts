@@ -49,6 +49,7 @@ import {
   type SyncContext,
 } from '../../sync/sync-handlers.js';
 import { closesForOthers, lockedShift, newRecord, pricesAt } from './shift-records.js';
+import { postTankSales } from './tank-sales.js';
 
 type Closing = (typeof shiftClosingUpload)['_output'];
 type Recount = (typeof shiftRecountUpload)['_output'];
@@ -190,6 +191,12 @@ export class ShiftClosingService implements OnModuleInit {
         })),
       ),
     );
+    await postTankSales(tx, {
+      closingId: id,
+      shift,
+      version: made.version,
+      closedAt: made.closedAt,
+    });
     const declared = await this.declare(tx, by, {
       id,
       shift,
