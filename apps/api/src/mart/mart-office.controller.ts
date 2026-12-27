@@ -13,6 +13,7 @@ import {
 import {
   promotionInput,
   quickKeysInput,
+  receiptQuery,
   stationQuery,
   tillDayQuery,
   tillDecisionInput,
@@ -22,6 +23,7 @@ import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/dec
 import { parse, type TenantAuth } from '../common/http.js';
 import { MartOfficeService } from './mart-office.service.js';
 import { MartPromotionsService } from './mart-promotions.service.js';
+import { TillReceiptsService } from './till-receipts.service.js';
 
 /** POS-02, POS-06, POS-11: the mart in the back office. Station scope is in the service. */
 @Controller('mart')
@@ -29,6 +31,7 @@ export class MartOfficeController {
   constructor(
     private readonly office: MartOfficeService,
     private readonly promotions: MartPromotionsService,
+    private readonly receipts: TillReceiptsService,
   ) {}
 
   @Get('quick-keys')
@@ -86,6 +89,15 @@ export class MartOfficeController {
     @Body() body: unknown,
   ): Promise<void> {
     return this.office.decide(auth, tillId, parse(tillDecisionInput, body));
+  }
+
+  /** POS-09: an older receipt for a return, read live by the till of its own station. */
+  @Get('receipts')
+  @RequirePermission('mart.return')
+  @RequireEntitlement('mart.pos')
+  receipt(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    const { stationId, receiptNo } = parse(receiptQuery, query);
+    return this.receipts.receipt(auth, stationId, receiptNo);
   }
 
   /** POS-06: whoever sees station setup sees its promotions (TODO(PRD-GAP) in the service). */

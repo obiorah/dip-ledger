@@ -2,10 +2,12 @@ import {
   APP_UPDATE_REQUIRED,
   APP_VERSION_HEADER,
   DEVICE_REVOKED,
+  receiptForReturn,
   shiftDay,
   shiftSales,
   transferTargets,
   type DeviceStatus,
+  type ReceiptForReturnAnswer,
   type RegisteredDevice,
   type ShiftDay,
   type ShiftSales,
@@ -130,6 +132,12 @@ export interface StationApi {
    * the person's own sign-in. Nothing of it is written to the phone's database (DEV-08).
    */
   transferTargets(token: string, stationId: string): Promise<TransferTargets>;
+  /** POS-09: an older receipt of this station for a return, read live; null when there is none. */
+  martReceipt(
+    token: string,
+    stationId: string,
+    receiptNo: string,
+  ): Promise<ReceiptForReturnAnswer | null>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -265,6 +273,21 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
           authorization: `Bearer ${token}`,
         }),
       );
+      if (!answer.success) throw new ApiError(200, 'UNREADABLE_ANSWER', t('error.unknown'));
+      return answer.data;
+    },
+    async martReceipt(token, stationId, receiptNo) {
+      const query = new URLSearchParams({ stationId, receiptNo });
+      let body: unknown;
+      try {
+        body = await call(`/mart/receipts?${query.toString()}`, GET, {
+          authorization: `Bearer ${token}`,
+        });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+      const answer = receiptForReturn.safeParse(body);
       if (!answer.success) throw new ApiError(200, 'UNREADABLE_ANSWER', t('error.unknown'));
       return answer.data;
     },

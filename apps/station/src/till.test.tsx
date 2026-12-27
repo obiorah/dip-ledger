@@ -32,12 +32,13 @@ import {
   takingsByTill,
   tillPhase,
   type ReceiptForReturn,
+  type ServerReceipt,
   type TillCount,
   type TillSaleState,
   type TillSnapshot,
   type TillState,
 } from './till/till-store';
-import { returnTotals, type CheckManager } from './till/TillReturns';
+import { freeItemsToAsk, returnTotals, type CheckManager } from './till/TillReturns';
 import { pageCount, pageOf, TillApp, type BarcodeCamera } from './till/TillApp';
 import type { PrinterChoice, ReceiptPrinter } from './till/printer';
 import { MessageHost } from './ui';
@@ -145,6 +146,7 @@ function setUp({
   printer = null,
   savedReceipts = {},
   fetchLogo = async () => null,
+  serverReceipt,
 }: {
   till?: Partial<TillSnapshot>;
   session?: StaffSession;
@@ -154,6 +156,7 @@ function setUp({
   printer?: ReceiptPrinter | null;
   savedReceipts?: Record<string, ReceiptData>;
   fetchLogo?: (token: string) => Promise<string | null>;
+  serverReceipt?: ServerReceipt;
 } = {}) {
   const store = memoryTillStore(till, lastSeq, receipts, savedReceipts);
   const saved: { table: string; values: Record<string, unknown> }[] = [];
@@ -167,7 +170,7 @@ function setUp({
     if (staffNumber === '0002' && pin === '2468') return MANAGER;
     throw new Error('Wrong staff number or PIN.');
   };
-  return { store, saved, save, session, Camera, checkManager, printer, fetchLogo };
+  return { store, saved, save, session, Camera, checkManager, printer, fetchLogo, serverReceipt };
 }
 
 async function show(props: ReturnType<typeof setUp>, onBack = () => {}) {
@@ -185,6 +188,7 @@ async function show(props: ReturnType<typeof setUp>, onBack = () => {}) {
         checkManager={props.checkManager}
         printer={props.printer}
         fetchLogo={props.fetchLogo}
+        serverReceipt={props.serverReceipt}
       />
       <MessageHost />
     </>,
@@ -503,6 +507,9 @@ const receipt = (more: Partial<ReceiptForReturn> = {}): ReceiptForReturn => ({
       netKobo: 700_00n,
       vatKobo: 48_84n,
       returnedMilli: 0n,
+      factorMilli: 1000n,
+      promotionId: null,
+      withFuel: false,
     },
     {
       id: BREAD_LINE,
@@ -513,6 +520,9 @@ const receipt = (more: Partial<ReceiptForReturn> = {}): ReceiptForReturn => ({
       netKobo: 1_200_00n,
       vatKobo: 0n,
       returnedMilli: 0n,
+      factorMilli: 1000n,
+      promotionId: null,
+      withFuel: false,
     },
   ],
   ...more,
@@ -722,6 +732,55 @@ describe('discounts, voids and returns', () => {
     await act(() => fireEvent.changeText(screen.getByLabelText('Receipt number'), 'IKJ-9-9'));
     await press('Find receipt');
     expect(screen.getByText(/Receipt IKJ-9-9 is not on this phone/)).toBeTruthy();
+  });
+
+  it('POS-09 an older receipt is looked up on the server online; with no connection the phone says so', async () => {
+    const older = {
+      saleId: SALE,
+      receiptNo: 'IKJ-1-5',
+      totalKobo: '190000',
+      soldAt: soldToday.soldAt,
+      voided: false,
+      methods: ['cash'],
+      lines: [
+        {
+          id: WATER_LINE,
+          productId: WATER,
+          name: 'Eva water 75cl',
+          unitName: 'bottle',
+          quantityMilli: '2000',
+          netKobo: '70000',
+          vatKobo: '4884',
+          returnedMilli: '1000',
+          factorMilli: '1000',
+          promotionId: null,
+          withFuel: false,
+        },
+      ],
+    };
+    const serverReceipt = jest.fn(async (no: string) => {
+      if (no === 'IKJ-0-0') throw new Error('Network request failed');
+      return no === 'IKJ-1-5' ? older : null;
+    });
+    const props = setUp({ serverReceipt });
+    await show(props);
+    await press('Sales and returns');
+    await press('Take a return');
+    const find = async (no: string) => {
+      await act(() => fireEvent.changeText(screen.getByLabelText('Receipt number'), no));
+      await press('Find receipt');
+    };
+    await find('IKJ-0-0');
+    expect(
+      screen.getByText(/Receipt IKJ-0-0 is not on this phone\. An older receipt/),
+    ).toBeTruthy();
+    await find('IKJ-9-9');
+    expect(screen.getByText('There is no receipt IKJ-9-9 at this station.')).toBeTruthy();
+    await find('IKJ-1-5');
+    expect(serverReceipt).toHaveBeenLastCalledWith('IKJ-1-5');
+    // One of the two came back already: one more may.
+    await press('One more, Eva water 75cl');
+    expect(screen.getByRole('button', { name: 'One more, Eva water 75cl' })).toBeDisabled();
   });
 });
 
@@ -1368,5 +1427,79 @@ describe('promotions at the till', () => {
         fuel_sale_id: uuid(85),
       }),
     ]);
+  });
+});
+
+describe('a return of goods that earned a free item', () => {
+  const BUY3 = uuid(90);
+  const FREE_LINE = uuid(91);
+  const buy3: StationPromotion = {
+    id: BUY3,
+    name: 'Water week',
+    kind: 'buy_x_get_y',
+    productId: WATER,
+    buyQuantityMilli: 3000n,
+    freeProductId: BREAD,
+    freeQuantityMilli: 1000n,
+    minFuelKobo: null,
+    startsAt: new Date('2026-12-01T00:00:00Z'),
+    endsAt: new Date('2027-01-01T00:00:00Z'),
+    cancelledAt: null,
+  };
+  /** Three waters bought and a loaf free with them. */
+  const earned = (): ReceiptForReturn =>
+    receipt({
+      lines: [
+        { ...receipt().lines[0]!, quantityMilli: 3000n, netKobo: 1_050_00n },
+        {
+          ...receipt().lines[1]!,
+          id: FREE_LINE,
+          netKobo: 0n,
+          promotionId: BUY3,
+        },
+      ],
+    });
+
+  it('POS-09 POS-06 goods back that un-earn a free item ask for it back; others do not', () => {
+    const sale = earned();
+    expect(freeItemsToAsk(sale, { [WATER_LINE]: 1000n }, [buy3])).toEqual([
+      { lineId: FREE_LINE, name: 'Agege bread', unitName: 'loaf', quantityMilli: 1000n },
+    ]);
+    // Nothing bought comes back, or the free loaf comes back too: nothing to ask.
+    expect(freeItemsToAsk(sale, {}, [buy3])).toEqual([]);
+    expect(freeItemsToAsk(sale, { [WATER_LINE]: 1000n, [FREE_LINE]: 1000n }, [buy3])).toEqual([]);
+    // Six bought earn two; one back leaves five, which still earn one of the two.
+    const six = receipt({
+      lines: [
+        { ...sale.lines[0]!, quantityMilli: 6000n },
+        { ...sale.lines[1]!, quantityMilli: 2000n },
+      ],
+    });
+    expect(freeItemsToAsk(six, { [WATER_LINE]: 1000n }, [buy3])).toEqual([
+      expect.objectContaining({ quantityMilli: 1000n }),
+    ]);
+    expect(freeItemsToAsk(six, { [WATER_LINE]: 0n }, [buy3])).toEqual([]);
+    // A free item with fuel, or a promotion no longer on the phone, asks nothing.
+    const fuel = receipt({ lines: [sale.lines[0]!, { ...sale.lines[1]!, withFuel: true }] });
+    expect(freeItemsToAsk(fuel, { [WATER_LINE]: 1000n }, [buy3])).toEqual([]);
+    expect(freeItemsToAsk(sale, { [WATER_LINE]: 1000n }, [])).toEqual([]);
+  });
+
+  it('POS-09 POS-06 the note does not stop the refund', async () => {
+    const props = setUp({
+      till: snapshot({ tills: [openTill], promotions: [buy3] }),
+      session: manager(),
+      receipts: [earned()],
+    });
+    await show(props);
+    await press('Sales and returns');
+    await press('Take a return');
+    await act(() => fireEvent.changeText(screen.getByLabelText('Receipt number'), 'IKJ-3-1'));
+    await press('Find receipt');
+    await press('One more, Eva water 75cl');
+    expect(screen.getByText(/got 1 loaf Agege bread free with these goods/)).toBeTruthy();
+    await act(() => fireEvent.press(screen.getByRole('radio', { name: 'Changed their mind' })));
+    await press('Refund ₦350.00');
+    expect(props.saved.map((each) => each.table)).toEqual(['mart_returns']);
   });
 });
