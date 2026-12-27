@@ -2,6 +2,7 @@
 // in-memory one the tests use (local-sync.ts) both refuse anything else, so a screen that writes a
 // column the server sets (such as a pump test's witness, SHF-08) fails in tests, not on the phone.
 import { TILL_SHOWN_UNTIL_SYNCED, TILL_WRITABLE } from '../till/till-writable';
+import { WET_STOCK_SHOWN_UNTIL_SYNCED, WET_STOCK_WRITABLE } from '../wet-stock/wet-stock-writable';
 
 /** SHF-10: the columns of a count of the cash, written with a closing or a declaration. */
 export const COUNT_COLUMN_NAMES = [
@@ -52,6 +53,7 @@ export const WRITABLE: Readonly<Record<string, readonly string[]>> = {
   terminal_totals: ['shift_id', 'trading_day', 'label', 'total_kobo', 'entered_at'],
   notification_reads: ['notification_id'],
   ...TILL_WRITABLE,
+  ...WET_STOCK_WRITABLE,
 };
 
 /**
@@ -72,6 +74,7 @@ export const SHOWN_UNTIL_SYNCED: Readonly<Record<string, readonly string[]>> = {
   shift_decisions: ['shift_id'],
   terminal_totals: ['entered_at'],
   ...TILL_SHOWN_UNTIL_SYNCED,
+  ...WET_STOCK_SHOWN_UNTIL_SYNCED,
 };
 
 /** Throws as the on-device outbox does when a write names a table or column it may not write. */

@@ -51,6 +51,8 @@ export function HomeScreen({
   onShift,
   onPumpTests,
   onSettings,
+  onDips,
+  dipsDue = 0,
   notice,
   noticeCount = notice ? 1 : 0,
   needs = [],
@@ -75,6 +77,10 @@ export function HomeScreen({
   onShift: (shift: ShiftState) => void;
   onPumpTests: () => void;
   onSettings?: () => void;
+  /** WET-01, WET-02: the tanks and their dips, for whoever may dip; missing otherwise. */
+  onDips?: () => void;
+  /** WET-02: active tanks still without today's opening dip. */
+  dipsDue?: number;
   /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
   notice?: ReactNode;
   /** How many things the notice holds: one card a shift whose meters are due. */
@@ -106,6 +112,13 @@ export function HomeScreen({
       title: t('home.pumpTests'),
       icon: 'beaker-outline',
       onPress: onPumpTests,
+    });
+  if (onDips)
+    more.push({
+      key: 'dips',
+      title: dipsDue > 0 ? t('wet.homeDue', { count: dipsDue }) : t('wet.home'),
+      icon: 'gauge',
+      onPress: onDips,
     });
   if (onSettings)
     more.push({
