@@ -4,6 +4,7 @@ import {
   NOTIFICATION_RULES,
   NOTIFICATION_TYPES,
   notificationText,
+  PUSH_FALLS_BACK_TO_EMAIL,
 } from './notifications.js';
 
 describe('notifications', () => {
@@ -51,12 +52,24 @@ describe('notifications', () => {
       nozzle: 'Pump 1 A',
       meter: '1400.00',
       previousMeter: '1350.00',
+      tank: 'Tank 1',
+      tradingDay: '2026-12-16',
+      stockMilli: '3200500',
+      varianceMilli: '-120000',
+      varianceBp: '45',
+      toleranceBp: '50',
+      shortMilli: '66000',
+      unit: 'L',
+      waybill: 'WB-20417',
+      dip: 'opening' as const,
+      tanks: 'Tank 1, Tank 2',
+      device: 'Forecourt tablet',
     };
     for (const type of NOTIFICATION_TYPES)
       for (const decision of ['approve', 'reject'] as const) {
         const { title, body, detail } = notificationText(type, { ...params, decision });
         const pushed = `${title} ${body}`;
-        expect(pushed).not.toMatch(/Musa|Tunde|6,850|Coins|1400/);
+        expect(pushed).not.toMatch(/Musa|Tunde|6,850|Coins|1400|3,200|120\.0|66\.0|WB-20417/);
         expect(pushed).toContain('Ikeja');
         expect(detail).not.toBe('');
         expect(NOTIFICATION_RULES[type].name).not.toBe('');
@@ -85,5 +98,43 @@ describe('notifications', () => {
       body: 'A record from a device at Ikeja waits for your decision.',
       detail: 'Musa Ibrahim made it.',
     });
+  });
+
+  it('NOT-03 WET-10 BR-WET-07 WET-02 the tank alerts say what they are about in the detail', () => {
+    const tank = { station: 'Ikeja', tank: 'Tank 1', unit: 'L' };
+    expect(notificationText('tank_low_level', { ...tank, stockMilli: '3200500' })).toEqual({
+      title: 'Tank below low level',
+      body: 'A tank at Ikeja is below its low-level alert.',
+      detail: 'Tank 1 holds about 3,200.5 L by the books.',
+    });
+    expect(notificationText('tank_negative_stock', { ...tank, stockMilli: '-150000' }).detail).toBe(
+      'Tank 1 is at -150.0 L by the books. Check that its deliveries and dips were all recorded.',
+    );
+    expect(
+      notificationText('wetstock_variance', {
+        ...tank,
+        tradingDay: '2026-12-16',
+        varianceMilli: '-120000',
+        varianceBp: '-75',
+        toleranceBp: '50',
+      }).detail,
+    ).toBe('Tank 1 on 2026-12-16: loss of 120.0 L (-0.75%; the limit is 0.5%).');
+    expect(
+      notificationText('delivery_short', { station: 'Ikeja', shortMilli: '66000', waybill: 'WB-1' })
+        .detail,
+    ).toBe('Waybill WB-1: 66.0 L short.');
+    expect(
+      notificationText('dip_missing', { station: 'Ikeja', dip: 'closing', tanks: 'Tank 2' }),
+    ).toEqual({
+      title: 'Closing dip missing',
+      body: 'A tank at Ikeja has no closing dip yet, and the trading day ends in 30 minutes.',
+      detail: 'Not dipped yet: Tank 2.',
+    });
+  });
+
+  it('NOT-06 a failed push falls back to email for the approval types only', () => {
+    expect(PUSH_FALLS_BACK_TO_EMAIL).toEqual(['approval_requested', 'variance_above_tier2']);
+    for (const type of PUSH_FALLS_BACK_TO_EMAIL)
+      expect(NOTIFICATION_RULES[type].forApprovers).toBe(true);
   });
 });
