@@ -16,7 +16,6 @@ import {
   sql,
   stations,
   stockLedger,
-  tenants,
   tillSessions,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -54,6 +53,7 @@ import {
   type SyncFlag,
 } from '../sync/sync-handlers.js';
 import { checkFreeLines } from './till-promotions.js';
+import { cashierLimitsAt } from './till-limits.js';
 import { approverOf, managesHere, openTill, vatRateBpAt } from './till-records.js';
 
 type Opening = (typeof tillOpening)['_output'];
@@ -201,13 +201,14 @@ export class TillSalesService implements OnModuleInit {
       free: line.promotion_id !== null,
     }));
     const totals = totalsOf(inputs, input.sale_discount_kobo, rateBp);
-    // POS-06: above the cashier's limit a manager allows it, with their PIN on the device.
-    const [tenant] = await tx.select({ limitBp: tenants.cashierDiscountLimitBp }).from(tenants);
+    // POS-06: above the cashier's limit a manager allows it, with their PIN on the device. The limit is
+    // the one in force when the sale was made.
+    const { discountLimitBp } = await cashierLimitsAt(tx, context.deviceAt);
     const approvedBy = await approverOf(
       tx,
       'mart.discount.override',
       input.approved_by,
-      saleDiscountNeedsManager(inputs, input.sale_discount_kobo, tenant!.limitBp),
+      saleDiscountNeedsManager(inputs, input.sale_discount_kobo, discountLimitBp),
       context,
     );
     if (totals.totalKobo !== input.total_kobo)

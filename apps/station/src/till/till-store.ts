@@ -10,6 +10,7 @@ import {
   type ReceiptData,
   type VatRate,
 } from '@dip-ledger/domain';
+import type { ReceiptForReturnAnswer } from '@dip-ledger/contracts';
 import {
   buildCatalogue,
   type BarcodeRow,
@@ -147,10 +148,15 @@ export interface ReceiptLine {
   productId: string;
   name: string;
   unitName: string;
+  /** Thousandths of the base unit in one of `unitName`. */
+  factorMilli: bigint;
   quantityMilli: bigint;
   netKobo: bigint;
   vatKobo: bigint;
   returnedMilli: bigint;
+  /** POS-06: the promotion that made it free, and whether it came with a fuel sale. */
+  promotionId: string | null;
+  withFuel: boolean;
 }
 
 /** POS-09: a receipt found to take goods back against. */
@@ -630,8 +636,7 @@ function parseRates(text: string | null): VatRate[] {
 /**
  * POS-09: a receipt on this device, by its number, as a return needs it. What came back counts the
  * server's return lines, and this device's returns not yet back from the server by their own lines.
- * TODO(PRD-GAP): a receipt of another station, or of a till the device no longer keeps, is not here;
- * the PRD does not say whether such a return is taken online. It is refused for now.
+ * An older receipt, of a till the device no longer keeps, is looked up on the server (receiptToReturn).
  */
 export async function findReceipt(
   db: Pick<TillDb, 'getAll'>,
@@ -646,7 +651,8 @@ export async function findReceipt(
   if (!sale) return null;
   const saleId = String(sale.id);
   const lines = await db.getAll<Record<string, string | number | null>>(
-    `SELECT l.id, l.product_id, p.name, l.unit_name, l.quantity_milli, l.net_kobo, l.vat_kobo
+    `SELECT l.id, l.product_id, p.name, l.unit_name, l.factor_milli, l.quantity_milli, l.net_kobo,
+            l.vat_kobo, l.promotion_id, l.fuel_sale_id
        FROM mart_sale_lines l LEFT JOIN products p ON p.id = l.product_id
       WHERE l.sale_id = ? ORDER BY l.line_no`,
     [saleId],
@@ -655,23 +661,13 @@ export async function findReceipt(
     'SELECT sale_line_id, quantity_milli FROM mart_return_lines WHERE sale_line_id IN (SELECT id FROM mart_sale_lines WHERE sale_id = ?)',
     [saleId],
   );
-  const own = await db.getAll<{ lines: string | null }>(
-    `SELECT r.lines FROM mart_returns r WHERE r.sale_id = ? AND r.lines IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM mart_return_lines x WHERE x.return_id = r.id)`,
-    [saleId],
+  const returned = await ownReturned(db, saleId);
+  back.forEach((row) =>
+    returned.set(
+      row.sale_line_id,
+      (returned.get(row.sale_line_id) ?? 0n) + big(row.quantity_milli),
+    ),
   );
-  const returned = new Map<string, bigint>();
-  const add = (lineId: string, quantity: unknown) =>
-    returned.set(lineId, (returned.get(lineId) ?? 0n) + big(quantity));
-  back.forEach((row) => add(row.sale_line_id, row.quantity_milli));
-  for (const row of own) {
-    try {
-      const parsed = JSON.parse(row.lines!) as { sale_line_id: string; quantity_milli: string }[];
-      parsed.forEach((line) => add(line.sale_line_id, line.quantity_milli));
-    } catch {
-      // A row that does not parse was never uploaded by this app.
-    }
-  }
   const methods = await db.getAll<{ method: string }>(
     'SELECT DISTINCT method FROM mart_sale_payments WHERE sale_id = ?',
     [saleId],
@@ -688,12 +684,86 @@ export async function findReceipt(
       productId: String(row.product_id),
       name: String(row.name ?? ''),
       unitName: String(row.unit_name ?? ''),
+      factorMilli: row.factor_milli === null ? 1000n : big(row.factor_milli),
       quantityMilli: big(row.quantity_milli),
       netKobo: big(row.net_kobo),
       vatKobo: big(row.vat_kobo),
       returnedMilli: returned.get(String(row.id)) ?? 0n,
+      promotionId: row.promotion_id === null ? null : String(row.promotion_id),
+      withFuel: row.fuel_sale_id !== null,
     })),
     methods: methods.map((row) => row.method),
+  };
+}
+
+/** POS-09: what this device's own returns of a sale, not yet back from the server, take back, by line. */
+async function ownReturned(db: Pick<TillDb, 'getAll'>, saleId: string) {
+  const own = await db.getAll<{ lines: string | null }>(
+    `SELECT r.lines FROM mart_returns r WHERE r.sale_id = ? AND r.lines IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM mart_return_lines x WHERE x.return_id = r.id)`,
+    [saleId],
+  );
+  const returned = new Map<string, bigint>();
+  for (const row of own) {
+    try {
+      const parsed = JSON.parse(row.lines!) as { sale_line_id: string; quantity_milli: string }[];
+      for (const line of parsed)
+        returned.set(
+          line.sale_line_id,
+          (returned.get(line.sale_line_id) ?? 0n) + big(line.quantity_milli),
+        );
+    } catch {
+      // A row that does not parse was never uploaded by this app.
+    }
+  }
+  return returned;
+}
+
+/** POS-09: an older receipt read from the server; null when the server has none at this station. */
+export type ServerReceipt = (receiptNo: string) => Promise<ReceiptForReturnAnswer | null>;
+
+/**
+ * POS-09: a receipt on this device, or else, when `server` is given (signed in online), on the server.
+ * What this device's unsent returns of it take back is counted too.
+ */
+export async function receiptToReturn(
+  db: Pick<TillDb, 'getAll'>,
+  receiptNo: string,
+  server?: ServerReceipt,
+): Promise<ReceiptForReturn | null> {
+  const here = await findReceipt(db, receiptNo);
+  if (here || !server) return here;
+  const answer = await server(receiptNo.trim());
+  if (!answer) return null;
+  return fromServer(answer, await ownReturned(db, answer.saleId));
+}
+
+/** POS-09: the server's answer as the return screen reads a receipt. */
+export function fromServer(
+  answer: ReceiptForReturnAnswer,
+  own: Map<string, bigint> = new Map(),
+): ReceiptForReturn {
+  return {
+    saleId: answer.saleId,
+    receiptNo: answer.receiptNo,
+    totalKobo: BigInt(answer.totalKobo),
+    soldAt: answer.soldAt,
+    pending: false,
+    voided: answer.voided,
+    lines: answer.lines.map((line) => ({
+      id: line.id,
+      productId: line.productId,
+      name: line.name,
+      unitName: line.unitName,
+      factorMilli: BigInt(line.factorMilli),
+      quantityMilli: BigInt(line.quantityMilli),
+      netKobo: BigInt(line.netKobo),
+      vatKobo: BigInt(line.vatKobo),
+      returnedMilli: BigInt(line.returnedMilli) + (own.get(line.id) ?? 0n),
+      promotionId: line.promotionId,
+      withFuel: line.withFuel,
+    })),
+    methods: answer.methods,
   };
 }
 
@@ -788,8 +858,11 @@ export interface TillStore {
     at: Date;
   }): Promise<'parked' | 'full'>;
   unpark(id: string): Promise<void>;
-  /** POS-09: a receipt on this device by its number; null when there is none. */
-  receipt(receiptNo: string): Promise<ReceiptForReturn | null>;
+  /**
+   * POS-09: a receipt on this device by its number, or else on the server when `server` is given;
+   * null when there is none.
+   */
+  receipt(receiptNo: string, server?: ServerReceipt): Promise<ReceiptForReturn | null>;
   /** POS-07: a sale of this phone as its receipt, for a reprint; null when it is not here. */
   savedReceipt(saleId: string, snapshot: TillSnapshot): Promise<ReceiptData | null>;
   /** POS-07. */
@@ -827,7 +900,7 @@ export function sqliteTillStore(db: TillDb): TillStore {
     takeReceiptNumber: (stationCode) => takeReceiptNumber(db, stationCode),
     park: (sale) => parkSale(db, newId(), sale),
     unpark: (id) => unparkSale(db, id),
-    receipt: (receiptNo) => findReceipt(db, receiptNo),
+    receipt: (receiptNo, server) => receiptToReturn(db, receiptNo, server),
     savedReceipt: (saleId, snapshot) =>
       savedReceipt(db, saleId, snapshot.catalogue, snapshot.vatRates, snapshot.header),
     choosePrinter: (choice) => choosePrinter(db, choice),
@@ -884,9 +957,12 @@ export function memoryTillStore(
     async unpark(id: string) {
       store.set({ parked: snapshot.parked.filter((p) => p.id !== id) });
     },
-    async receipt(receiptNo: string) {
+    async receipt(receiptNo: string, server?: ServerReceipt) {
       const wanted = receiptNo.trim().toUpperCase();
-      return receipts.find((each) => each.receiptNo.toUpperCase() === wanted) ?? null;
+      const here = receipts.find((each) => each.receiptNo.toUpperCase() === wanted);
+      if (here || !server) return here ?? null;
+      const answer = await server(receiptNo.trim());
+      return answer ? fromServer(answer) : null;
     },
     async savedReceipt(saleId: string) {
       return saved[saleId] ?? null;

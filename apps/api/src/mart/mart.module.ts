@@ -7,6 +7,7 @@ import { MartPromotionsService } from './mart-promotions.service.js';
 import { ReceiptEmailQueue } from './receipt-email-queue.js';
 import { ReceiptEmailsService } from './receipt-emails.service.js';
 import { TillCloseService } from './till-close.service.js';
+import { TillReceiptsService } from './till-receipts.service.js';
 import { TillReturnsService } from './till-returns.service.js';
 import { TillSalesService } from './till-sales.service.js';
 
@@ -21,6 +22,7 @@ import { TillSalesService } from './till-sales.service.js';
     TillSalesService,
     TillReturnsService,
     TillCloseService,
+    TillReceiptsService,
     BarcodeLinksService,
     ReceiptEmailQueue,
     ReceiptEmailsService,

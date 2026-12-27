@@ -64,6 +64,7 @@ import { BurstDetector, scannedCode } from './scanner';
 import {
   tillPhase,
   type QuickKey,
+  type ServerReceipt,
   type TillSnapshot,
   type TillState,
   type TillStore,
@@ -103,6 +104,8 @@ export interface TillAppProps {
   printer?: ReceiptPrinter | null;
   /** POS-07: the business's logo as base64, fetched once when a printer is chosen. */
   fetchLogo?: (token: string) => Promise<string | null>;
+  /** POS-09: an older receipt read from the server; left out when signed in offline. */
+  serverReceipt?: ServerReceipt;
 }
 
 /** POS-02: quick keys to a page: three across, four down. */
@@ -267,6 +270,7 @@ function Sell({
   checkManager = noManager,
   printer = loadPrinter(),
   fetchLogo = fetchTenantLogo,
+  serverReceipt,
   decideButton,
 }: TillAppProps & {
   store: TillStore;
@@ -434,6 +438,8 @@ function Sell({
     return (
       <ReturnScreen
         store={store}
+        server={serverReceipt}
+        promotions={snapshot.promotions}
         returnLimitKobo={snapshot.settings.returnLimitKobo}
         isManager={isManager}
         checkManager={checkManager}

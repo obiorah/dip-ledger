@@ -19,6 +19,7 @@ import {
   promotionStatus,
   tillLimitsText,
   tillSettingsOf,
+  tillPage,
   tillStatus,
 } from '../lib/mart';
 
@@ -307,5 +308,13 @@ describe('POS-06 promotions on the Mart page', () => {
     );
     expect(setup).toContain('Item to buy');
     expect(setup).toContain('Table water');
+  });
+});
+
+describe('till notifications', () => {
+  it('POS-11 NOT-03 a till notification opens the till on the Mart page, for someone who reads its tills', () => {
+    expect(tillPage(true, 'st1', 't1')).toBe('/mart?station=st1&till=t1');
+    expect(tillPage(false, 'st1', 't1')).toBeNull();
+    expect(tillPage(true, null, 't1')).toBeNull();
   });
 });

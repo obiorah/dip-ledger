@@ -119,8 +119,9 @@ export const tillEn = {
   'till.return.title': 'Return',
   'till.return.receipt': 'Receipt number',
   'till.return.find': 'Find receipt',
-  'till.return.notFound':
-    'Receipt {receipt} is not on this phone. Returns are taken at the station that sold it, within two days.',
+  'till.return.notFound': 'There is no receipt {receipt} at this station.',
+  'till.return.needsConnection':
+    'Receipt {receipt} is not on this phone. An older receipt is looked up on the server: connect to the internet and try again.',
   'till.return.pending':
     'Sale {receipt} has not reached the server yet. Void it, or wait until it uploads.',
   'till.return.voided': 'Sale {receipt} was voided. Nothing on it can come back.',
@@ -135,6 +136,8 @@ export const tillEn = {
   'till.return.refund': 'Refund',
   'till.return.confirm': 'Refund ₦{amount}',
   'till.return.nothing': 'Choose what came back.',
+  'till.return.freeBack':
+    'The customer got {quantity} {unit} {name} free with these goods. Without them it is not earned: ask for it back.',
   'till.return.done': 'Refund of ₦{amount} saved. Give it to the customer.',
   'till.returnReason.faulty': 'Faulty',
   'till.returnReason.wrong_item': 'Wrong item',
