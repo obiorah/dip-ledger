@@ -5,6 +5,8 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { formatNaira } from '@dip-ledger/domain';
 import type {
+  PromotionInput,
+  PromotionRow,
   QuickKeySet,
   TillCount,
   TillDetail,
@@ -20,10 +22,14 @@ import {
   naira,
   percentText,
   placeOf,
+  promotionInputOf,
+  promotionOffer,
+  promotionStatus,
   tillLimitsText,
   tillSettingsOf,
   tillStatus,
   type DraftKey,
+  type PromotionForm,
 } from '../lib/mart';
 import { formatLagos } from '../lib/time';
 import { api } from './api-client';
@@ -494,6 +500,179 @@ export function TillLimitsForm({
         ) : (
           <p className="muted sm">Only someone who manages the business settings changes these.</p>
         )}
+      </form>
+    </Card>
+  );
+}
+
+/** POS-06: a station's promotions, newest first, with a Stop button for those still to come or running. */
+export function PromotionTable({
+  rows,
+  mayChange,
+  onStop,
+}: {
+  rows: readonly PromotionRow[];
+  mayChange: boolean;
+  onStop: (row: PromotionRow) => void;
+}) {
+  const columns: Column<PromotionRow>[] = [
+    { label: 'Promotion', title: true, cell: (row) => row.name },
+    { label: 'Offer', cell: (row) => promotionOffer(row) },
+    {
+      label: 'Runs',
+      cell: (row) => `${formatLagos(row.startsAt)} to ${formatLagos(row.endsAt)}`,
+    },
+    {
+      label: 'Status',
+      cell: (row) => {
+        const status = promotionStatus(row);
+        return <Chip tone={status.tone}>{status.label}</Chip>;
+      },
+    },
+    { label: 'Given', figure: true, cell: (row) => row.givenCount },
+  ];
+  if (mayChange)
+    columns.push({
+      label: 'Stop',
+      action: true,
+      cell: (row) => {
+        const status = promotionStatus(row);
+        return status.label === 'Running' || status.label === 'Coming' ? (
+          <button type="button" className="btn alt" onClick={() => onStop(row)}>
+            Stop
+          </button>
+        ) : null;
+      },
+    });
+  return (
+    <DataTable
+      columns={columns}
+      rows={rows}
+      rowKey={(row) => row.id}
+      empty="No promotions at this station yet."
+    />
+  );
+}
+
+const NO_PROMOTION: PromotionForm = {
+  kind: 'buy_x_get_y',
+  name: '',
+  productId: '',
+  buy: '',
+  freeProductId: '',
+  free: '1',
+  minFuel: '',
+  startsAt: '',
+  endsAt: '',
+};
+
+/** POS-06: setting a promotion up. Items come from the station's mart items, in their base units. */
+export function PromotionSetup({
+  stationId,
+  items,
+  onCreate,
+}: {
+  stationId: string;
+  items: QuickKeySet['items'];
+  onCreate: (input: PromotionInput) => Promise<boolean>;
+}) {
+  const [form, setForm] = useState<PromotionForm>(NO_PROMOTION);
+  const [problem, setProblem] = useState<string | null>(null);
+  const set = (key: keyof PromotionForm, value: string) => setForm({ ...form, [key]: value });
+  const unitOf = (id: string) => items.find((each) => each.id === id)?.unit ?? '';
+  const itemSelect = (key: 'productId' | 'freeProductId', label: string) => (
+    <label>
+      {label}
+      <select
+        className="field"
+        required
+        value={form[key]}
+        onChange={(event) => set(key, event.target.value)}
+      >
+        <option value="">Choose an item</option>
+        {items.map((each) => (
+          <option key={each.id} value={each.id}>
+            {each.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const text = (key: keyof PromotionForm, label: string, mode: 'decimal' | 'text' = 'decimal') => (
+    <label>
+      {label}
+      <input
+        className={mode === 'decimal' ? 'field num' : 'field'}
+        required
+        inputMode={mode}
+        value={form[key]}
+        onChange={(event) => set(key, event.target.value)}
+      />
+    </label>
+  );
+  const when = (key: 'startsAt' | 'endsAt', label: string) => (
+    <label>
+      {label}
+      <input
+        className="field"
+        type="datetime-local"
+        required
+        value={form[key]}
+        onChange={(event) => set(key, event.target.value)}
+      />
+    </label>
+  );
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setProblem(null);
+    let input: PromotionInput;
+    try {
+      input = promotionInputOf(stationId, form);
+    } catch (error) {
+      setProblem(errorText(error));
+      return;
+    }
+    void onCreate(input).then((done) => {
+      if (done) setForm(NO_PROMOTION);
+    });
+  };
+  const unit = (id: string) => (unitOf(id) ? ` (${unitOf(id)})` : '');
+  return (
+    <Card
+      title="New promotion"
+      sub="The station app gives the free item at the till while it runs. Times are Lagos time."
+    >
+      {problem ? (
+        <ErrorNote>
+          <p>{problem}</p>
+        </ErrorNote>
+      ) : null}
+      <form onSubmit={submit} className="limits">
+        <Switch
+          label="Kind"
+          value={form.kind}
+          onChange={(kind) => setForm({ ...form, kind })}
+          options={[
+            { value: 'buy_x_get_y', label: 'Buy some, get one free' },
+            { value: 'fuel_free_item', label: 'Free with fuel' },
+          ]}
+        />
+        {text('name', 'Name', 'text')}
+        {form.kind === 'buy_x_get_y' ? (
+          <>
+            {itemSelect('productId', 'Item to buy')}
+            {text('buy', `How many to buy${unit(form.productId)}`)}
+          </>
+        ) : (
+          text('minFuel', 'A fuel sale above (₦)')
+        )}
+        {itemSelect('freeProductId', 'Free item')}
+        {text('free', `How many free${unit(form.freeProductId)}`)}
+        {when('startsAt', 'Starts')}
+        {when('endsAt', 'Ends')}
+        <button type="submit" className="btn">
+          Add promotion
+        </button>
       </form>
     </Card>
   );
