@@ -10,6 +10,7 @@ import { STARTER_CATEGORIES } from '@dip-ledger/domain';
 import { withClient } from '@dip-ledger/db/testing';
 import { client, deviceSignIn, leaks, type ApiClient, type World } from '../support/world.js';
 import { createForecourt } from './fixtures.js';
+import { WET_STOCK_ROUTES } from './wet-stock-routes.js';
 import { martRoutes } from './mart-routes.js';
 
 export interface TwoTenants {
@@ -1497,6 +1498,7 @@ export const ROUTES: Record<string, RouteEntry> = {
         clean(await env.ownerA.post('/notifications/push/off', { endpoint }), env.b, 'push off'),
       ),
   },
+  ...WET_STOCK_ROUTES,
   ...martRoutes({ clean, refused, unchanged }),
 };
 
