@@ -1,5 +1,6 @@
 import {
   barcodeLinkUpload,
+  dipUpload,
   fuelSaleUpload,
   fuelSaleVoidUpload,
   martSaleUpload,
@@ -59,6 +60,7 @@ const SERVER_TAKES: Record<string, string[]> = {
   barcode_links: keysOf(barcodeLinkUpload),
   mart_sale_voids: keysOf(martSaleVoidUpload),
   mart_returns: keysOf(martReturnUpload),
+  dips: keysOf(dipUpload),
 };
 const sorted = (list: Iterable<string>) => [...new Set(list)].sort();
 

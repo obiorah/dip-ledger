@@ -64,6 +64,8 @@ import { insertStatement, newMetadata, settleHeld, type AttentionItem } from './
 import { MART_TABLES } from './mart-tables';
 import { rememberTillDevice, sqliteTillStore } from '../till/till-store';
 import { TILL_LOCAL_TABLES } from '../till/till-tables';
+import { WET_STOCK_TABLES } from '../wet-stock/wet-stock-tables';
+import { sqliteWetStockStore } from '../wet-stock/wet-stock-store';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
 // mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is
@@ -471,6 +473,7 @@ export const schema = new Schema({
   signed_out_upload,
   ...MART_TABLES,
   ...TILL_LOCAL_TABLES,
+  ...WET_STOCK_TABLES,
 });
 
 const CLOCK_ROW = 'clock';
@@ -818,6 +821,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
 
   return {
     till: sqliteTillStore(db),
+    wetStock: sqliteWetStockStore(db),
     async connect(_device: RegisteredDevice, next: StaffSession) {
       session = next;
       // DEV-06: signed-out uploads end; one under way finishes before this person's upload starts.
