@@ -258,8 +258,9 @@ export function amountDueKobo(totalKobo: bigint, payments: readonly TillPayment[
 
 /** POS-05: the sale completes only when the payments add up to its total exactly. */
 export function paymentsSettle(totalKobo: bigint, payments: readonly TillPayment[]): boolean {
+  // POS-06: a sale of free items alone costs ₦0 and needs no payment; any other total needs them.
+  if (payments.length === 0) return totalKobo === 0n;
   return (
-    payments.length > 0 &&
     payments.every((payment) => payment.amountKobo > 0n) &&
     amountDueKobo(totalKobo, payments) === 0n
   );

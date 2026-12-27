@@ -238,10 +238,18 @@ describe('sale totals and discounts (POS-03, POS-05, POS-06, POS-13)', () => {
     expect(paymentsSettle(214_000n, payments)).toBe(true);
     expect(paymentsSettle(214_000n, payments.slice(0, 1))).toBe(false);
     expect(amountDueKobo(214_000n, payments.slice(0, 1))).toBe(114_000n);
-    expect(paymentsSettle(0n, [])).toBe(false);
+    expect(paymentsSettle(100n, [])).toBe(false);
     expect(changeKobo({ method: 'cash', amountKobo: 14_000n, tenderedKobo: 20_000n })).toBe(6_000n);
     expect(changeKobo({ method: 'cash', amountKobo: 14_000n, tenderedKobo: 10_000n })).toBeNull();
     expect(changeKobo({ method: 'card', amountKobo: 14_000n })).toBe(0n);
+  });
+
+  it('POS-06 a ₦0 sale of free items alone needs no payment; ₦0 paid on any other total does not settle it', () => {
+    expect(paymentsSettle(0n, [])).toBe(true);
+    expect(paymentsSettle(1n, [])).toBe(false);
+    expect(paymentsSettle(0n, [{ method: 'cash', amountKobo: 100n, tenderedKobo: 100n }])).toBe(
+      false,
+    );
   });
 });
 

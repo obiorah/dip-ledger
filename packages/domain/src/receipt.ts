@@ -92,7 +92,7 @@ export function vatRateText(rateBp: number): string {
   return `${whole}${rest ? `.${rest}` : ''}%`;
 }
 
-/** "27 Dec 2026 14:05", in Lagos time. */
+/** "27 Dec 2026, 2:05 pm", in Lagos time, as the app writes times everywhere else. */
 export function receiptTime(at: Date): string {
   const lagos = new Date(at.getTime() + LAGOS_OFFSET_MS);
   const month = [
@@ -109,8 +109,10 @@ export function receiptTime(at: Date): string {
     'Nov',
     'Dec',
   ][lagos.getUTCMonth()]!;
-  const two = (value: number) => String(value).padStart(2, '0');
-  return `${lagos.getUTCDate()} ${month} ${lagos.getUTCFullYear()} ${two(lagos.getUTCHours())}:${two(lagos.getUTCMinutes())}`;
+  const hours = lagos.getUTCHours();
+  const minutes = String(lagos.getUTCMinutes()).padStart(2, '0');
+  const clock = `${hours % 12 === 0 ? 12 : hours % 12}:${minutes} ${hours < 12 ? 'am' : 'pm'}`;
+  return `${lagos.getUTCDate()} ${month} ${lagos.getUTCFullYear()}, ${clock}`;
 }
 
 /** Breaks text into lines of at most `columns`, at spaces where it can. */

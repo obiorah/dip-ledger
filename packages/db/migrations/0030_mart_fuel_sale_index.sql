@@ -1,0 +1,2 @@
+DROP INDEX "mart_sale_lines_fuel_sale_key";--> statement-breakpoint
+CREATE INDEX "mart_sale_lines_fuel_sale_idx" ON "mart_sale_lines" USING btree ("tenant_id","fuel_sale_id") WHERE "mart_sale_lines"."fuel_sale_id" IS NOT NULL;

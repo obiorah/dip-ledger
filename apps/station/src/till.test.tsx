@@ -1335,4 +1335,38 @@ describe('promotions at the till', () => {
       fuel_sale_id: uuid(81),
     });
   });
+
+  it('POS-06 a free item with fuel on its own is a ₦0 sale: no payment, straight to Finish', async () => {
+    const props = setUp({
+      till: snapshot({
+        tills: [openTill],
+        promotions: [withFuel],
+        fuelSales: [
+          {
+            id: uuid(85),
+            amountKobo: 10_000_00n,
+            soldAt: '2026-12-28T08:40:00Z',
+            used: false,
+            tradingDay: '2026-12-28',
+          },
+        ],
+      }),
+    });
+    await show(props);
+    await press('Free with fuel');
+    await press(/Fuel sale ₦10,000\.00/);
+    await press(/Charge ₦0\.00/);
+    expect(screen.queryByText('Add payment')).toBeNull();
+    await press('Finish sale');
+    const sale = props.saved.find((each) => each.table === 'mart_sales')!.values;
+    expect(sale).toMatchObject({ total_kobo: '0' });
+    expect(JSON.parse(sale.payments as string)).toEqual([]);
+    expect(JSON.parse(sale.lines as string)).toEqual([
+      expect.objectContaining({
+        product_id: BREAD,
+        promotion_id: FUEL_BREAD,
+        fuel_sale_id: uuid(85),
+      }),
+    ]);
+  });
 });

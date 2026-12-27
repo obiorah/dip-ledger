@@ -37,7 +37,12 @@ import {
   type TillLineInput,
   type VatStatus,
 } from '@dip-ledger/domain';
-import { martSaleUpload, PRICE_CORRECTED, tillOpening } from '@dip-ledger/contracts';
+import {
+  FREE_ITEM_TO_CHECK,
+  martSaleUpload,
+  PRICE_CORRECTED,
+  tillOpening,
+} from '@dip-ledger/contracts';
 import { AuditService } from '../audit/audit.service.js';
 import { newRecord, namesOf, tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import { rolesAt } from '../staff/staff-access.js';
@@ -170,7 +175,7 @@ export class TillSalesService implements OnModuleInit {
     const items = await this.itemsOf(tx, input, context);
     const tradingDay = await tradingDayAt(tx, context.deviceAt);
     // POS-06: a free item is one a running promotion gives, in what this sale or a fuel sale earns.
-    await checkFreeLines(
+    const freeNotes = await checkFreeLines(
       tx,
       input.lines,
       new Map(input.lines.map((line) => [line.id, items.get(line.id)!.factorMilli])),
@@ -278,17 +283,19 @@ export class TillSalesService implements OnModuleInit {
       };
     });
     await tx.insert(martSaleLines).values(lineRows);
-    await tx.insert(martSalePayments).values(
-      input.payments.map((payment, index) => ({
-        ...common,
-        id: payment.id,
-        method: payment.method,
-        amountKobo: payment.amount_kobo,
-        tenderedKobo: payments[index]!.tenderedKobo,
-        changeKobo: payment.method === 'cash' ? changeKobo(payments[index]!) : null,
-        reference: payment.reference,
-      })),
-    );
+    // POS-06: a ₦0 sale of free items alone has no payment to store.
+    if (input.payments.length > 0)
+      await tx.insert(martSalePayments).values(
+        input.payments.map((payment, index) => ({
+          ...common,
+          id: payment.id,
+          method: payment.method,
+          amountKobo: payment.amount_kobo,
+          tenderedKobo: payments[index]!.tenderedKobo,
+          changeKobo: payment.method === 'cash' ? changeKobo(payments[index]!) : null,
+          reference: payment.reference,
+        })),
+      );
     // INV-01, BR-MRT-02: each line takes its quantity off the stock, in the item's base unit.
     await tx.insert(stockLedger).values(
       lineRows.map((line) => ({
@@ -318,7 +325,17 @@ export class TillSalesService implements OnModuleInit {
         },
         deviceAt: context.deviceAt,
       });
-    return priceCorrected(lineRows, items);
+    const corrected = priceCorrected(lineRows, items);
+    if (freeNotes.length === 0) return corrected;
+    return {
+      code: FREE_ITEM_TO_CHECK,
+      reason: [
+        `Free item to check on receipt ${input.receipt_no}: ${freeNotes.join('; ')}.`,
+        corrected?.reason,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    };
   }
 
   /**
