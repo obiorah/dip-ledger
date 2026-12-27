@@ -37,6 +37,7 @@ import {
   type StationSetup,
   type TankInput,
 } from './setup';
+import { martApi } from './mart-api';
 
 export type Fetch = typeof fetch;
 
@@ -480,6 +481,9 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     pushSettings: () => json<PushSettings>('GET', '/notifications/push'),
     pushOn: (input: PushTokenInput) => json<void>('POST', '/notifications/push', input),
     pushOff: (endpoint: string) => json<void>('POST', '/notifications/push/off', { endpoint }),
+
+    // POS-02, POS-06, POS-11.
+    mart: martApi(json),
   };
 }
 
