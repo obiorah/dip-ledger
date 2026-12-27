@@ -14,13 +14,19 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { LONG_SHIFT_MS, notificationText, type NotificationType } from '@dip-ledger/domain';
+import {
+  LONG_SHIFT_MS,
+  notificationText,
+  PUSH_FALLS_BACK_TO_EMAIL,
+  type NotificationType,
+} from '@dip-ledger/domain';
 import { TENANT_DATABASE } from '../database/database.module.js';
-import { MailService } from '../mail/mail.service.js';
+import { isDeliverable, MailService } from '../mail/mail.service.js';
 import { JobQueue } from './job-queue.js';
 import { LiveBus } from './live-bus.js';
 import { PushService } from './push.service.js';
 import { ShiftAlertsService } from './shift-alerts.service.js';
+import { TankAlertsService } from './tank-alerts.service.js';
 
 /** After this many tries a delivery is given up; the inbox still has the notification. */
 const MAX_ATTEMPTS = 5;
@@ -42,6 +48,7 @@ export class DeliveryService {
     private readonly live: LiveBus,
     private readonly jobs: JobQueue,
     private readonly alerts: ShiftAlertsService,
+    private readonly tankAlerts: TankAlertsService,
   ) {}
 
   /** NOT-01: tries every pending delivery once. Throws if one is left pending, so the job is retried. */
@@ -104,6 +111,8 @@ export class DeliveryService {
         .update(notificationDeliveries)
         .set({ status, attempts, lastError: error, updatedAt: new Date() })
         .where(eq(notificationDeliveries.id, delivery.id));
+      if (status === 'failed' && delivery.channel === 'push' && !leftAt)
+        await this.fallBackToEmail(tx, notification, email);
       return status === 'pending' ? 'again' : 'done';
     });
   }
@@ -147,6 +156,35 @@ export class DeliveryService {
     if (sent > 0) return;
     if (errors.length > 0) throw errors[0];
     throw new Unreachable('No phone or browser to send to');
+  }
+
+  /**
+   * NOT-06: a push message about an approval that could not be sent goes by email, unless an email about
+   * it is already on its way. The next turn of the delivery loop sends it.
+   */
+  private async fallBackToEmail(
+    tx: TenantTx,
+    notification: typeof notifications.$inferSelect,
+    email: string,
+  ): Promise<void> {
+    if (!PUSH_FALLS_BACK_TO_EMAIL.includes(notification.type as NotificationType)) return;
+    if (!isDeliverable(email)) return;
+    const [mailed] = await tx
+      .select({ id: notificationDeliveries.id })
+      .from(notificationDeliveries)
+      .where(
+        and(
+          eq(notificationDeliveries.notificationId, notification.id),
+          eq(notificationDeliveries.channel, 'email'),
+        ),
+      );
+    if (mailed) return;
+    await tx.insert(notificationDeliveries).values({
+      tenantId: notification.tenantId,
+      userId: notification.userId,
+      notificationId: notification.id,
+      channel: 'email',
+    });
   }
 
   /** NOT-07: forgets the phones Expo could not reach because the app is gone from them. */
@@ -209,6 +247,24 @@ export class DeliveryService {
         delayMs: next - now.getTime(),
         id: `check-${tenantId}-${next}`,
       });
+    await this.deliver(tenantId);
+  }
+
+  /**
+   * NOT-03, NOT-06, WET-02, WET-10, BR-WET-07 (P1.4): raises what the tanks and devices call for, then
+   * sends it, and comes back for the next reminder. Asked for after every sync, so a lost job is made up
+   * for.
+   */
+  async tanks(tenantId: string, now = new Date()): Promise<void> {
+    const next = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
+      this.tankAlerts.check(tx, tenantId, now),
+    );
+    this.jobs.add({
+      name: 'tanks',
+      tenantId,
+      delayMs: Math.max(next.getTime() - now.getTime(), 1000),
+      id: `tanks-${tenantId}-${next.getTime()}`,
+    });
     await this.deliver(tenantId);
   }
 }

@@ -1,5 +1,5 @@
 import type { Permission } from './permissions.js';
-import { formatMeter, formatNaira } from './money.js';
+import { formatMeter, formatNaira, formatVolume } from './money.js';
 import { tillNotificationText } from './mart-notifications.js';
 
 // NOT-01, NOT-02, NOT-05, SHF-14: what people are told about, on which channels, and in which words.
@@ -16,6 +16,12 @@ export const NOTIFICATION_TYPES = [
   'out_of_service_sale',
   'long_shift',
   'repeated_shortages',
+  'tank_low_level',
+  'tank_negative_stock',
+  'wetstock_variance',
+  'delivery_short',
+  'dip_missing',
+  'device_not_synced',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -76,6 +82,44 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
     emailLocked: false,
     forApprovers: true,
   },
+  // NOT-03, WET-10, BR-WET-07, WET-02, WET-04 (P1.4). TODO(PRD-GAP): NOT-02 names no channels for these.
+  // Default: the inbox and push, like the other shift alerts; email only when the person turns it on.
+  tank_low_level: {
+    name: 'A tank is below its low level',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: true,
+  },
+  tank_negative_stock: {
+    name: 'A tank’s book stock is below zero',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: true,
+  },
+  wetstock_variance: {
+    name: 'A tank’s day is beyond its tolerance',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: true,
+  },
+  delivery_short: {
+    name: 'A delivery came in short and a claim was opened',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: true,
+  },
+  dip_missing: {
+    name: 'A tank dip is missing',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: false,
+  },
+  device_not_synced: {
+    name: 'A device has not synced for more than 6 hours',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: true,
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -119,6 +163,32 @@ export interface NotificationParams {
   previousMeter?: string;
   /** DEV-09: the approval is for a record a device sent, which the server holds. `person` made it. */
   record?: 'held' | 'till';
+  /** P1.4: the tank, its product and the trading day an alert is about. */
+  tank?: string;
+  product?: string;
+  tradingDay?: string;
+  /** Thousandths of the product's unit, as text. */
+  stockMilli?: string;
+  varianceMilli?: string;
+  /** Basis points of what was dispensed. */
+  varianceBp?: string;
+  toleranceBp?: string;
+  shortMilli?: string;
+  unit?: string;
+  waybill?: string;
+  /** WET-02: which dip of the day is missing, and on which tanks. */
+  dip?: 'opening' | 'closing';
+  tanks?: string;
+  device?: string;
+}
+
+/** "2.5%" from basis points, as text; at most 2 decimals. */
+function percentOf(bp: string): string {
+  const value = BigInt(bp);
+  const sign = value < 0n ? '-' : '';
+  const abs = value < 0n ? -value : value;
+  const cents = (abs % 100n).toString().padStart(2, '0').replace(/0+$/, '');
+  return `${sign}${abs / 100n}${cents ? `.${cents}` : ''}%`;
 }
 
 export interface NotificationText {
@@ -204,5 +274,66 @@ export function notificationText(
         body: `An attendant${at} was short on 3 or more of their last 7 shifts.`,
         detail: params.person ? `It is ${params.person}.` : '',
       };
+    case 'tank_low_level':
+      return {
+        title: 'Tank below low level',
+        body: `A tank${at} is below its low-level alert.`,
+        detail:
+          params.tank && params.stockMilli
+            ? `${params.tank} holds about ${formatVolume(BigInt(params.stockMilli))} ${params.unit ?? 'L'} by the books.`
+            : '',
+      };
+    case 'tank_negative_stock':
+      return {
+        title: 'Tank stock below zero',
+        body: `A tank${at} shows less than nothing in the books.`,
+        detail:
+          params.tank && params.stockMilli
+            ? `${params.tank} is at ${formatVolume(BigInt(params.stockMilli))} ${params.unit ?? 'L'} by the books. Check that its deliveries and dips were all recorded.`
+            : '',
+      };
+    case 'wetstock_variance': {
+      const variance = params.varianceMilli === undefined ? null : BigInt(params.varianceMilli);
+      return {
+        title: 'Tank variance beyond tolerance',
+        body: `A tank${at} is beyond its tolerance for a trading day.`,
+        detail:
+          params.tank && variance !== null
+            ? `${params.tank}${params.tradingDay ? ` on ${params.tradingDay}` : ''}: ${variance < 0n ? 'loss' : 'gain'} of ${formatVolume(variance < 0n ? -variance : variance)} ${params.unit ?? 'L'}${params.varianceBp && params.toleranceBp ? ` (${percentOf(params.varianceBp)}; the limit is ${percentOf(params.toleranceBp)})` : ''}.`
+            : '',
+      };
+    }
+    case 'delivery_short':
+      return {
+        title: 'Short delivery claim',
+        body: `A delivery${at} came in short and a claim was opened.`,
+        detail: params.shortMilli
+          ? `${params.waybill ? `Waybill ${params.waybill}: ` : ''}${formatVolume(BigInt(params.shortMilli))} ${params.unit ?? 'L'} short.`
+          : '',
+      };
+    case 'dip_missing':
+      return {
+        title: params.dip === 'closing' ? 'Closing dip missing' : 'Opening dip missing',
+        body:
+          params.dip === 'closing'
+            ? `A tank${at} has no closing dip yet, and the trading day ends in 30 minutes.`
+            : `A tank${at} has no opening dip yet for today.`,
+        detail: params.tanks ? `Not dipped yet: ${params.tanks}.` : '',
+      };
+    case 'device_not_synced':
+      return {
+        title: 'Device not synced',
+        body: `A device${at} has not synced for more than 6 hours.`,
+        detail: params.device ? `It is ${params.device}.` : '',
+      };
   }
 }
+
+/**
+ * NOT-06: the approval types, whose push message, when it fails for good, goes by email instead. The inbox
+ * always has every notification.
+ */
+export const PUSH_FALLS_BACK_TO_EMAIL: readonly NotificationType[] = [
+  'approval_requested',
+  'variance_above_tier2',
+];

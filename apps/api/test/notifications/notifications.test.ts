@@ -757,6 +757,27 @@ describe('NOT-07 push messages', () => {
     expect(await addresses()).toEqual([]);
   });
 
+  it('NOT-06 a push about an approval that cannot be sent goes by email instead', async () => {
+    await turnOn(manager, phone('tunde'));
+    expect((await choose(managerWeb, 'variance_above_tier2', 'email', false)).status).toBe(204);
+    vi.spyOn(push, 'send').mockResolvedValue({ kind: 'gone' });
+    await close(await open(), 15_000);
+    await delivery.deliver(world.tenantId);
+    const toManager = await rows<{ channel: string; status: string }>(
+      `SELECT d.channel, d.status FROM notification_deliveries d
+         JOIN notifications n ON n.id = d.notification_id
+        WHERE d.tenant_id = $1 AND n.user_id = $2 AND n.type = 'variance_above_tier2'
+        ORDER BY d.channel`,
+      [world.tenantId, world.manager.userId],
+    );
+    expect(toManager).toEqual([
+      { channel: 'email', status: 'sent' },
+      { channel: 'in_app', status: 'sent' },
+      { channel: 'push', status: 'failed' },
+    ]);
+    expect(mail.sent.filter(({ to }) => to === world.manager.email)).toHaveLength(1);
+  });
+
   it('NOT-07 asks Expo later what became of a message, and forgets a phone without the app', async () => {
     await turnOn(manager, phone('station'));
     const { captured } = worker.get(JobQueue);

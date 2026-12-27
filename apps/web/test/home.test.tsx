@@ -580,6 +580,40 @@ describe('NOT-01 the notifications panel', () => {
     expect(shiftHref('/shifts', 'show=waiting', 's1')).toBe('/shifts?show=waiting&shift=s1');
     expect(shiftHref('/devices', '?x=1', 's1')).toBe('/shifts?shift=s1');
   });
+
+  it('NOT-03 WET-10 WET-04 a tank alert opens Tanks on its day, a short delivery Deliveries, a silent device Devices', () => {
+    const tank = (type: NotificationItem['type'], tradingDay: string | null = '2026-12-16') =>
+      notification({ type, entityType: 'tank', entityId: 't1', tradingDay });
+    expect(pageFor(owner, tank('tank_low_level', null))).toBe('/tanks?station=ikeja');
+    expect(pageFor(owner, tank('wetstock_variance'))).toBe('/tanks?station=ikeja&day=2026-12-16');
+    expect(pageFor(accountant, tank('tank_negative_stock'))).toBe(
+      '/tanks?station=ikeja&day=2026-12-16',
+    );
+    expect(
+      pageFor(
+        owner,
+        notification({
+          type: 'dip_missing',
+          entityType: 'station',
+          entityId: 'ikeja',
+          tradingDay: '2026-12-16',
+        }),
+      ),
+    ).toBe('/tanks?station=ikeja&day=2026-12-16');
+    expect(
+      pageFor(
+        owner,
+        notification({ type: 'delivery_short', entityType: 'delivery', entityId: 'd1' }),
+      ),
+    ).toBe('/deliveries?station=ikeja');
+    const device = notification({
+      type: 'device_not_synced',
+      entityType: 'device',
+      entityId: 'p1',
+    });
+    expect(pageFor(owner, device)).toBe('/devices');
+    expect(pageFor(accountant, device)).toBeNull();
+  });
 });
 
 describe('RPT-01 Home and Shifts load again in the background', () => {

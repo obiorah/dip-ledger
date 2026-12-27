@@ -118,7 +118,7 @@ type TankDay = Omit<
 >;
 
 /** A station's tanks on each of `days` (oldest first, consecutive), in one set of queries. */
-async function reconcile(
+export async function reconcile(
   tx: TenantTx,
   stationId: string,
   days: string[],
