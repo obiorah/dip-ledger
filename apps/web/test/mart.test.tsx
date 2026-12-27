@@ -191,7 +191,6 @@ describe('POS-11 the day’s tills', () => {
     const html = renderToStaticMarkup(<TillTable tills={[till()]} onOpen={nothing} />);
     expect(html).toContain('Ada Obi');
     expect(html).toContain('₦1,075.00');
-    expect(html).toContain('(1 sale)');
     expect(html).toContain('Short ₦75.00');
     expect(html).toContain('Waiting for a manager');
     expect(renderToStaticMarkup(<TillTable tills={[]} onOpen={nothing} />)).toContain(

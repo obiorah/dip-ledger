@@ -65,18 +65,8 @@ export function TillTable({
         return <Chip tone={status.tone}>{status.label}</Chip>;
       },
     },
-    {
-      label: 'Sales',
-      figure: true,
-      cell: (till) => (
-        <>
-          {naira(till.salesKobo)}{' '}
-          <span className="muted sm">
-            ({till.sales} {till.sales === 1 ? 'sale' : 'sales'})
-          </span>
-        </>
-      ),
-    },
+    { label: 'Sales', figure: true, cell: (till) => till.sales },
+    { label: 'Sold', figure: true, cell: (till) => naira(till.salesKobo) },
     {
       label: 'Difference',
       cell: (till) => <Difference varianceKobo={till.count?.varianceKobo ?? null} />,
@@ -130,7 +120,7 @@ function CountLines({ count }: { count: TillCount }) {
 
 function countText(count: TillCount): string {
   const counted = `Count ${count.attempt} by ${count.countedBy ?? 'Unknown'}, ${formatLagos(count.closedAt)}`;
-  if (!count.decision) return `${counted}. ${BAND_TEXT[count.band] ?? ''}`;
+  if (!count.decision) return `${counted}. ${BAND_TEXT[count.band] ?? ''}.`;
   const what = count.decision.decision === 'accept' ? 'Accepted' : 'Sent back for recount';
   return `${counted}. ${what} by ${count.decision.by ?? 'Unknown'}, ${formatLagos(count.decision.at)}: ${count.decision.comment}`;
 }
