@@ -8,7 +8,12 @@ import { memoryLocalSync } from '../sync/local-sync';
 import { enterPin } from '../testing/pin';
 import { MessageHost } from '../ui';
 import { DipsScreen, openingDipsDue, parseMm, type NewDip } from './DipsScreen';
-import { memoryWetStockStore, type DipState, type TankState } from './wet-stock-store';
+import {
+  EMPTY_WET_STOCK,
+  memoryWetStockStore,
+  type DipState,
+  type TankState,
+} from './wet-stock-store';
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STATION = uuid(3);
@@ -56,7 +61,7 @@ async function dipsScreen(tanks: TankState[], dips: DipState[] = []) {
   await render(
     <>
       <DipsScreen
-        snapshot={{ stationId: STATION, tanks, dips }}
+        snapshot={{ ...EMPTY_WET_STOCK, stationId: STATION, tanks, dips }}
         tradingDayStart="06:00"
         clockOffsetMs={null}
         now={() => NOW}
@@ -143,6 +148,7 @@ describe('WET-02 the day’s opening and closing dips', () => {
 
   it('WET-02 counts the active tanks still needing an opening dip today, for Home', () => {
     const snapshot = {
+      ...EMPTY_WET_STOCK,
       stationId: STATION,
       tanks: [
         tank(),

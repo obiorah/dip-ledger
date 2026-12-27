@@ -14,6 +14,8 @@ export interface WetStockDb {
     handler: { onChange: () => void },
     options: { tables: string[]; signal: AbortSignal },
   ): void;
+  /** For the device's own delivery draft (a local-only table). */
+  execute(sql: string, params?: unknown[]): Promise<unknown>;
 }
 
 export interface TankState {
@@ -45,6 +47,60 @@ export interface DipState {
   pending: boolean;
 }
 
+/** BR-WET-04: a nozzle, to read its meter before and after a discharge into its tank. */
+export interface NozzleState {
+  id: string;
+  name: string;
+  pumpName: string;
+  tankId: string;
+  archived: boolean;
+}
+
+/** WET-03: a delivery still on the device. */
+export interface DeliveryState {
+  id: string;
+  productId: string;
+  waybillNo: string;
+  supplier: string;
+  waybillMilli: bigint | null;
+  /** The server's figures once synced; this phone's preview until then. */
+  receivedMilli: bigint | null;
+  shortMilli: bigint | null;
+  /** ISO time. */
+  endedAt: string;
+  tradingDay: string;
+  pending: boolean;
+}
+
+/** WET-03: one tank of the delivery being received, with its dip before the discharge. */
+export interface DraftTank {
+  tankId: string;
+  /** The `dips` row saved when the discharge started. */
+  beforeDipId: string;
+  beforeMm: number;
+  /** Thousandths, as text. */
+  beforeMilli: string;
+  nothingSold: boolean;
+  /** Each nozzle of the tank with its meter before the discharge. */
+  meters: { nozzleId: string; before: string }[];
+}
+
+/** WET-03: the delivery being received on this device, kept until it is confirmed or cancelled. */
+export interface DeliveryDraft {
+  productId: string;
+  depot: string;
+  supplier: string;
+  waybillNo: string;
+  truckNo: string;
+  driverName: string;
+  sealNumbers: string;
+  /** Thousandths, as text. */
+  waybillMilli: string;
+  /** ISO time the discharge started. */
+  startedAt: string;
+  tanks: DraftTank[];
+}
+
 export interface WetStockSnapshot {
   /** This device's station; null before the first download. */
   stationId: string | null;
@@ -52,9 +108,22 @@ export interface WetStockSnapshot {
   tanks: TankState[];
   /** The station's dips that are still on the device, newest first. */
   dips: DipState[];
+  /** The station's nozzles, with the tank each draws from. */
+  nozzles: NozzleState[];
+  /** The station's deliveries that are still on the device, newest first. */
+  deliveries: DeliveryState[];
+  /** The delivery being received on this device, if any. */
+  draft: DeliveryDraft | null;
 }
 
-export const EMPTY_WET_STOCK: WetStockSnapshot = { stationId: null, tanks: [], dips: [] };
+export const EMPTY_WET_STOCK: WetStockSnapshot = {
+  stationId: null,
+  tanks: [],
+  dips: [],
+  nozzles: [],
+  deliveries: [],
+  draft: null,
+};
 
 /** The tables whose change reads the wet stock again. */
 export const WET_STOCK_WATCHED = [
@@ -64,11 +133,17 @@ export const WET_STOCK_WATCHED = [
   'tank_calibration_rows',
   'products',
   'dips',
+  'pumps',
+  'nozzles',
+  'deliveries',
+  'delivery_drafts',
 ];
 
 export interface WetStockStore {
   /** Calls `onChange` now and whenever the snapshot changes; returns the unsubscribe. */
   watch(onChange: (snapshot: WetStockSnapshot) => void): () => void;
+  /** WET-03: keeps the delivery being received, or forgets it (null) once confirmed or cancelled. */
+  saveDraft(draft: DeliveryDraft | null): Promise<void>;
 }
 
 const big = (value: unknown): bigint | null => {
@@ -94,6 +169,37 @@ interface ChartRow {
   dip_mm: number;
   volume: string;
 }
+interface NozzleRow {
+  id: string;
+  name: string;
+  pump_name: string | null;
+  tank_id: string;
+  archived_at: string | null;
+}
+interface DeliveryRow {
+  id: string;
+  product_id: string;
+  waybill_no: string;
+  supplier: string;
+  waybill_milli: string | null;
+  received_milli: string | null;
+  short_milli: string | null;
+  discharge_ended_at: string | null;
+  trading_day: string | null;
+  pending: number;
+}
+
+/** The draft as saved; null when there is none or it can't be read. */
+function draftOf(text: string | undefined): DeliveryDraft | null {
+  if (!text) return null;
+  try {
+    const draft = JSON.parse(text) as DeliveryDraft;
+    return Array.isArray(draft.tanks) ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
 interface DipRow {
   id: string;
   tank_id: string;
@@ -113,7 +219,7 @@ export async function readWetStock(db: WetStockDb): Promise<WetStockSnapshot> {
   const [here] = await db.getAll<{ id: string }>('SELECT id FROM stations LIMIT 1');
   if (!here) return EMPTY_WET_STOCK;
   const stationId = here.id;
-  const [tankRows, chartRows, dipRows] = await Promise.all([
+  const [tankRows, chartRows, dipRows, nozzleRows, deliveryRows, draftRows] = await Promise.all([
     db.getAll<TankRow>(
       `SELECT t.id, t.name, t.product_id, p.name AS product_name, p.unit,
               CAST(t.capacity_milli AS TEXT) AS capacity, t.archived_at
@@ -137,6 +243,25 @@ export async function readWetStock(db: WetStockDb): Promise<WetStockSnapshot> {
         ORDER BY d.dipped_at DESC`,
       [stationId],
     ),
+    db.getAll<NozzleRow>(
+      `SELECT n.id, n.name, p.name AS pump_name, n.tank_id, n.archived_at
+         FROM nozzles n LEFT JOIN pumps p ON p.id = n.pump_id
+        WHERE n.station_id = ?
+        ORDER BY p.name, n.name`,
+      [stationId],
+    ),
+    db.getAll<DeliveryRow>(
+      `SELECT d.id, d.product_id, d.waybill_no, d.supplier, CAST(d.waybill_milli AS TEXT) AS waybill_milli,
+              CAST(d.received_milli AS TEXT) AS received_milli, CAST(d.short_milli AS TEXT) AS short_milli,
+              d.discharge_ended_at, d.trading_day,
+              EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || d.id || '%') AS pending
+         FROM deliveries d
+        WHERE d.station_id = ? OR d.station_id IS NULL
+        ORDER BY d.discharge_ended_at DESC
+        LIMIT 20`,
+      [stationId],
+    ),
+    db.getAll<{ draft: string }>('SELECT draft FROM delivery_drafts LIMIT 1'),
   ]);
   return {
     stationId,
@@ -166,6 +291,28 @@ export async function readWetStock(db: WetStockDb): Promise<WetStockSnapshot> {
         createdBy: row.created_by,
         pending: Boolean(row.pending),
       })),
+    nozzles: nozzleRows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      pumpName: row.pump_name ?? '',
+      tankId: row.tank_id,
+      archived: row.archived_at !== null,
+    })),
+    deliveries: deliveryRows
+      .filter((row) => row.discharge_ended_at && row.trading_day)
+      .map((row) => ({
+        id: row.id,
+        productId: row.product_id,
+        waybillNo: row.waybill_no,
+        supplier: row.supplier,
+        waybillMilli: big(row.waybill_milli),
+        receivedMilli: big(row.received_milli),
+        shortMilli: big(row.short_milli),
+        endedAt: syncedTime(row.discharge_ended_at!).toISOString(),
+        tradingDay: row.trading_day!,
+        pending: Boolean(row.pending),
+      })),
+    draft: draftOf(draftRows[0]?.draft),
   };
 }
 
@@ -190,6 +337,16 @@ export function sqliteWetStockStore(db: WetStockDb): WetStockStore {
         abort.abort();
       };
     },
+    async saveDraft(draft) {
+      // One draft a device: the delivery being received now.
+      await db.execute('DELETE FROM delivery_drafts');
+      if (draft)
+        await db.execute('INSERT INTO delivery_drafts (id, draft, updated_at) VALUES (?, ?, ?)', [
+          'current',
+          JSON.stringify(draft),
+          new Date().toISOString(),
+        ]);
+    },
   };
 }
 
@@ -211,6 +368,9 @@ export function memoryWetStockStore(initial: Partial<WetStockSnapshot> = {}) {
       return () => {
         listeners.delete(onChange);
       };
+    },
+    async saveDraft(draft: DeliveryDraft | null) {
+      store.set({ draft });
     },
   };
   return store;
