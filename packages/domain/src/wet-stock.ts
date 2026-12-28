@@ -165,7 +165,7 @@ export interface DischargeTank {
 export interface DischargeResult {
   /** BR-WET-04: (after − before) + sold during the discharge. */
   receivedMilli: bigint;
-  /** WET-05: room in the tank before the discharge. */
+  /** WET-05: room the discharge had: the room before it, plus what was sold from the tank meanwhile. */
   ullageMilli: bigint;
   /** WET-05: more was received than the tank had room for. */
   overUllage: boolean;
@@ -202,7 +202,10 @@ export function deliveryCheck(input: {
   const toleranceBp = BigInt(input.toleranceBp ?? DELIVERY_TOLERANCE_BP);
   const tanks = input.tanks.map((tank) => {
     const received = receivedMilli(tank);
-    const room = ullageMilli(tank.capacityMilli, tank.beforeMilli);
+    // TODO(PRD-GAP): WET-05 says "ullage"; fuel sold while the truck discharged made room as it went.
+    // Default (CTO, 28 Dec 2026): room = capacity − dip before + sold during, so only a dip after above
+    // the capacity is refused.
+    const room = ullageMilli(tank.capacityMilli, tank.beforeMilli) + tank.soldDuringMilli;
     return { receivedMilli: received, ullageMilli: room, overUllage: received > room };
   });
   const received = tanks.reduce((sum, tank) => sum + tank.receivedMilli, 0n);
