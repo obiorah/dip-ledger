@@ -75,7 +75,7 @@ export function OrderTable({
       label: 'Open',
       action: true,
       cell: (row) => (
-        <button type="button" className="btn ghost sm" onClick={() => onOpen(row)}>
+        <button type="button" className="btn alt" onClick={() => onOpen(row)}>
           Open
         </button>
       ),
@@ -166,7 +166,7 @@ export function OrderPanel({
           ) : null}
           <Problem text={problem} />
           <div className="actions">
-            <button type="button" className="btn ghost" onClick={pdf}>
+            <button type="button" className="btn alt" onClick={pdf}>
               Open the PDF
             </button>
           </div>
@@ -222,14 +222,14 @@ export function OrderPanel({
                   <button type="submit" className="btn danger">
                     Cancel the order
                   </button>
-                  <button type="button" className="btn ghost" onClick={() => setCancelling(false)}>
+                  <button type="button" className="btn alt" onClick={() => setCancelling(false)}>
                     Keep it
                   </button>
                 </div>
               </form>
             ) : (
               <div className="actions">
-                <button type="button" className="btn ghost" onClick={() => setCancelling(true)}>
+                <button type="button" className="btn alt" onClick={() => setCancelling(true)}>
                   Cancel the order…
                 </button>
               </div>
@@ -373,7 +373,7 @@ export function OrderSetup({
               {form.lines.length > 1 ? (
                 <button
                   type="button"
-                  className="btn ghost sm"
+                  className="btn alt"
                   onClick={() =>
                     setForm({ ...form, lines: form.lines.filter((_, at) => at !== index) })
                   }
@@ -386,7 +386,7 @@ export function OrderSetup({
         })}
         <button
           type="button"
-          className="btn ghost"
+          className="btn alt"
           onClick={() => setForm({ ...form, lines: [...form.lines, NO_LINE] })}
         >
           Add a line
@@ -442,10 +442,10 @@ export function SupplierTable({
             action: true,
             cell: (row) => (
               <span className="actions">
-                <button type="button" className="btn ghost sm" onClick={() => onChange(row)}>
+                <button type="button" className="btn alt" onClick={() => onChange(row)}>
                   Change
                 </button>
-                <button type="button" className="btn ghost sm" onClick={() => onArchive(row)}>
+                <button type="button" className="btn alt" onClick={() => onArchive(row)}>
                   {row.archivedAt ? 'Restore' : 'Archive'}
                 </button>
               </span>
@@ -532,7 +532,7 @@ export function SupplierSetup({
             {row ? 'Save the changes' : 'Add the supplier'}
           </button>
           {row ? (
-            <button type="button" className="btn ghost" onClick={onDone}>
+            <button type="button" className="btn alt" onClick={onDone}>
               Leave it
             </button>
           ) : null}
