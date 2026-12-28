@@ -202,6 +202,7 @@ export const en = {
   'report.gone': 'This report is no longer on this device. It is in the back office.',
   'card.title': 'Card terminals',
   'card.sales': 'Card sales recorded',
+  'card.inShifts': 'Card totals were entered in the shifts.',
   'card.notEntered': 'No terminal total entered.',
   'card.exact': 'No card difference.',
   'card.over': 'The terminals took ₦{amount} more than the card sales.',

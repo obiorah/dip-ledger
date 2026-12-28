@@ -238,7 +238,9 @@ async function signedIn(as: StaffSession, data: Partial<SyncSnapshot> = {}) {
   const api = { signIn, signOut, shiftDay, shiftSales } as unknown as StationApi;
   const local = memoryLocalSync({ ...STATION_DATA, ...data });
   const clock = { now: NOW };
-  const sharePdf = jest.fn<Promise<void>, [html: string, title: string]>(async () => undefined);
+  const sharePdf = jest.fn<Promise<void>, [html: string, title: string, fileName?: string]>(
+    async () => undefined,
+  );
   const vault = memoryStaffVault();
   await vault.setContact({ reachedAt: NOW, seenAt: NOW });
   await render(
@@ -1717,8 +1719,11 @@ describe('SHF-13 card terminals on the device', () => {
     await press('Shift reports');
     const [onCard] = screen.getAllByText('The terminals took ₦500.01 less than the card sales.');
     expect(StyleSheet.flatten(onCard!.props.style)).toMatchObject({ color: color['status-over'] });
-    // A total of one shift is not the station's (ADR 0007).
-    expect(screen.getByText('No terminal total entered.')).toBeTruthy();
+    // A total of one shift is not the station's (ADR 0007). P1.4 walk (CTO, 28 Dec 2026): when each
+    // shift entered its own, the station card says so rather than "no total" or "₦0.00".
+    expect(screen.getByText('Card totals were entered in the shifts.')).toBeTruthy();
+    expect(screen.queryByText('No terminal total entered.')).toBeNull();
+    expect(screen.queryByText(/Card sales recorded/)).toBeNull();
   });
 
   it('BR-SHF-09 the day total counts a shift that also entered that terminal, and each report says which totals it used (ADR 0007)', () => {
@@ -1885,6 +1890,8 @@ describe('SHF-15 older days of Shift reports on the device (ADR 0011)', () => {
     expect(screen.queryByRole('button', { name: 'Enter a terminal total' })).toBeNull();
     await press('Share as PDF');
     expect(sharePdf.mock.calls[0]![0]).toContain('Ade Kola');
+    // P1.4 walk: the file has a name people can read, not the UUID it was printed under.
+    expect(sharePdf.mock.calls[0]![2]).toMatch(/^Shift report .+ 2026-12-14 Ade Kola\.pdf$/);
 
     // Back to the day, from memory: the server is not asked again.
     await press('Back');

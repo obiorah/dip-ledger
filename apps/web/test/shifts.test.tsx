@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { OverviewShiftDetail, ShiftApproval } from '@dip-ledger/contracts';
@@ -99,6 +100,14 @@ describe('variance approvals', () => {
   it('SHF-10 nothing taken off reads ₦0.00, never −₦0.00', () => {
     expect(minus('0')).toBe('₦0.00');
     expect(minus('475000')).toBe('−₦4,750.00');
+  });
+
+  it('SHF-10 keeps the minus sign, ₦ and the figure on one line, the label wrapping instead (P1.4 walk)', () => {
+    // The whole figure is one no-wrap span that never shrinks (globals.css, .line > .num).
+    expect(html(waiting())).toContain('<span>Less transfer sales</span><span class="num">');
+    const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.line > \.num \{\s*flex: none;\s*white-space: nowrap;/);
+    expect(css).toMatch(/\.line > span:first-child \{\s*min-width: 0;/);
   });
 
   it('SHF-10 SHF-12 shows how the difference comes about and offers both decisions', () => {

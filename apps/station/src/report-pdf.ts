@@ -135,3 +135,23 @@ export function reportHtml(
   ].join('\n');
   return `<!doctype html><html><head><meta charset="utf-8"><style>${STYLE}</style></head><body>${body}</body></html>`;
 }
+
+/**
+ * SHF-15 (P1.4 walk): the shared file's name, such as "Shift report Ikeja 2026-12-28 Halima Sani.pdf",
+ * in place of the UUID the PDF is printed under. Characters Android or a computer refuses in a name
+ * (\ / : * ? " < > | and control characters) become spaces, and the name stays short.
+ */
+export function reportFileName(
+  report: Pick<ReportState, 'tradingDay' | 'attendantName'>,
+  stationName: string,
+): string {
+  const words = [t('report.title'), stationName, report.tradingDay, report.attendantName ?? '']
+    .join(' ')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120)
+    .replace(/[\s.]+$/, '');
+  return `${words}.pdf`;
+}

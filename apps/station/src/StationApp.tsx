@@ -46,9 +46,9 @@ import { PumpsScreen } from './screens/PumpsScreen';
 import { LockScreen } from './screens/LockScreen';
 import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
 import { RemovedScreen } from './screens/RemovedScreen';
-import { SignInScreen } from './screens/SignInScreen';
+import { SignInScreen, type SignInNoticeTone } from './screens/SignInScreen';
 import type { PushMessages } from './push';
-import { reportHtml } from './report-pdf';
+import { reportFileName, reportHtml } from './report-pdf';
 import { memoryStaffVault, type StaffVault } from './staff-vault';
 import {
   EMPTY_SNAPSHOT,
@@ -109,7 +109,7 @@ export interface StationServices {
   /** PLT-10, DEV-02: 401 answers to the sync calls `local` makes. */
   syncRefusals?: SyncRefusals;
   /** SHF-15: makes a PDF of a page and offers it to other apps. Without one, reports only show. */
-  sharePdf?: (html: string, title: string) => Promise<void>;
+  sharePdf?: (html: string, title: string, fileName?: string) => Promise<void>;
   /** NOT-01: push messages. Without it the inbox still works. */
   push?: PushMessages;
   now?: () => number;
@@ -121,7 +121,7 @@ type Phase =
   | { kind: 'loading' }
   | { kind: 'register' }
   | { kind: 'removed'; tenantName: string }
-  | { kind: 'sign-in'; device: RegisteredDevice; notice?: string }
+  | { kind: 'sign-in'; device: RegisteredDevice; notice?: string; noticeTone?: SignInNoticeTone }
   | { kind: 'join'; device: RegisteredDevice }
   | { kind: 'change-pin'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'home'; device: RegisteredDevice; session: StaffSession }
@@ -559,10 +559,15 @@ export function StationApp({
   const signedIn = (device: RegisteredDevice, session: StaffSession) =>
     setPhase({ kind: session.mustChangePin ? 'change-pin' : 'home', device, session });
 
-  const signOut = (device: RegisteredDevice, session: StaffSession, notice?: string) => {
+  const signOut = (
+    device: RegisteredDevice,
+    session: StaffSession,
+    notice?: string,
+    noticeTone?: SignInNoticeTone,
+  ) => {
     staff.signedOut();
     if (!isOfflineSession(session)) void api.signOut(session.token);
-    setPhase({ kind: 'sign-in', device, notice });
+    setPhase({ kind: 'sign-in', device, notice, noticeTone });
   };
 
   /** DEV-03: saves on the device, or says why not; the screen that was saving shows it. */
@@ -713,6 +718,8 @@ export function StationApp({
       t(money.band === 'automatic' ? 'close.signedOut' : 'close.signedOutWaiting', {
         variance: varianceText(money.varianceKobo),
       }),
+      // Walk P1.4: red for a shortage only.
+      money.varianceKobo < 0n ? 'alarm' : money.varianceKobo > 0n ? 'over' : 'ok',
     );
   };
 
@@ -864,6 +871,7 @@ export function StationApp({
             api={api}
             device={phase.device}
             notice={phase.notice}
+            noticeTone={phase.noticeTone}
             onSignedIn={(session) => signedIn(phase.device, session)}
             onJoin={() => setPhase({ kind: 'join', device: phase.device })}
           />
@@ -1246,6 +1254,7 @@ export function StationApp({
                     sharePdf(
                       reportHtml(report, card, { businessName, stationName }),
                       t('report.title'),
+                      reportFileName(report, stationName),
                     )
                 : undefined
             }
@@ -1566,6 +1575,7 @@ export function StationApp({
                 sharePdf(
                   reportHtml(report, card, { businessName, stationName }),
                   t('report.title'),
+                  reportFileName(report, stationName),
                 ))
             }
             onSales={

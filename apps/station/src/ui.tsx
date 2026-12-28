@@ -507,6 +507,9 @@ export function Choices<T extends string>({
   );
 }
 
+/** The plain note's text, for a sentence inside a `Notice`. */
+export const noteStyle = { ...body(), color: colors.ink, fontSize: 15 } as const;
+
 export function ErrorText({ children }: { children: string | null }) {
   if (!children) return null;
   return (

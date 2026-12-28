@@ -144,3 +144,44 @@ describe('PLT-05 no autofill or password saving on a shared device', () => {
     );
   });
 });
+
+describe('PLT-07 BR-SHF-07 the note after a shift is closed (P1.4 walk)', () => {
+  const closed = (notice: string, noticeTone: 'alarm' | 'over' | 'ok') =>
+    render(
+      <SignInScreen
+        api={api}
+        device={DEVICE}
+        notice={notice}
+        noticeTone={noticeTone}
+        onSignedIn={noop}
+        onJoin={noop}
+      />,
+    );
+
+  it('PLT-07 says a shift closed with no difference as a plain note, never in red', async () => {
+    await closed('Your shift is closed. No difference.', 'ok');
+    expect(screen.getByText('Your shift is closed. No difference.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('PLT-07 says a shift over as a note, not an alarm', async () => {
+    await closed('Your shift is closed. Over by ₦500.00.', 'over');
+    expect(screen.getByText('Your shift is closed. Over by ₦500.00.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('PLT-07 keeps a shortage, and a failure, in red', async () => {
+    await closed('Your shift is closed. Short by ₦500.00.', 'alarm');
+    expect(screen.getByRole('alert')).toBeTruthy();
+    await render(
+      <SignInScreen
+        api={api}
+        device={DEVICE}
+        notice="Your session was ended. Sign in again."
+        onSignedIn={noop}
+        onJoin={noop}
+      />,
+    );
+    expect(screen.getByRole('alert')).toBeTruthy();
+  });
+});
