@@ -1033,6 +1033,37 @@ describe('closing the till', () => {
     );
   });
 
+  it('POS-11 POS-12 a till sent back is counted again with the takings the phone knows now, then shows the server’s figure', async () => {
+    const back = counted({ decision: 'recount', comment: 'Count again', decidedByName: 'Bayo' });
+    // A ₦1,000 cash sale made before the first count reached this phone after it.
+    const later = { ...soldTill.takings, cashKobo: soldTill.takings.cashKobo + 1_000_00n };
+    const props = setUp({
+      till: snapshot({ tills: [{ ...soldTill, takings: later, counts: [back] }] }),
+    });
+    await show(props);
+    await act(() => fireEvent.changeText(screen.getByLabelText('Cash in the drawer (₦)'), '9350'));
+    await press('Check the count');
+    expect(screen.getByText('No difference.')).toBeTruthy();
+    await press('Close the till');
+    expect(props.saved[0]!.values).toEqual(
+      expect.objectContaining({ attempt: 2, expected_cash_kobo: '935000', variance_kobo: '0' }),
+    );
+    // The server knew of a sale this phone did not: its copy is ₦600 short, and the phone says so.
+    const server = counted({
+      id: uuid(41),
+      attempt: 2,
+      expectedKobo: 9_950_00n,
+      declaredKobo: 9_350_00n,
+      varianceKobo: -600_00n,
+    });
+    await act(() =>
+      props.store.set({ tills: [{ ...soldTill, takings: later, counts: [back, server] }] }),
+    );
+    expect(screen.getByText('Waiting for a manager')).toBeTruthy();
+    expect(screen.getByText('₦9,950.00')).toBeTruthy();
+    expect(screen.getByText('Short by ₦600.00.')).toBeTruthy();
+  });
+
   it("POS-11 ROLE-03 the owner's band needs the owner, and nobody decides their own till", async () => {
     const big = counted({ band: 'owner', varianceKobo: -20_000_00n });
     const own: TillState = {
