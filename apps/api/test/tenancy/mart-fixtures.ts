@@ -1,4 +1,5 @@
-// PLT-01 cross-tenant suite for the mart till (POS-01 to POS-14) and the stock ledger (INV-01). The
+// PLT-01 cross-tenant suite for the mart till (POS-01 to POS-14), the stock ledger (INV-01), suppliers and
+// purchase orders (INV-02, INV-11). The
 // tables whose rows never change, or change only in a few columns, are append-only for the battery:
 // app_user's UPDATE of tenant_id and its DELETE are both refused.
 import { randomUUID } from 'node:crypto';
@@ -12,6 +13,9 @@ export interface MartRefs {
   martSaleLineId: string;
   martReturnId: string;
   tillClosingId: string;
+  /** A supplier and a draft order to it (INV-02, INV-11). */
+  supplierId: string;
+  purchaseOrderId: string;
 }
 
 function mart(refs: TenantRefs | undefined): TenantRefs & { mart: MartRefs } {
@@ -20,6 +24,22 @@ function mart(refs: TenantRefs | undefined): TenantRefs & { mart: MartRefs } {
 }
 
 const DAY = '2026-12-19';
+
+const supplierRow = (tenantId: string, refs: TenantRefs, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  name: `Battery supplier ${id}`,
+  created_by: refs.userId,
+});
+
+const purchaseOrderRow = (tenantId: string, refs: TenantRefs & { mart: MartRefs }, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  supplier_id: refs.mart.supplierId,
+  order_no: Math.floor(Math.random() * 1_000_000_000) + 1,
+  created_by: refs.userId,
+});
 
 const tillRow = (tenantId: string, refs: TenantRefs, id: string) => ({
   id,
@@ -256,6 +276,44 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
       created_by: mart(refs).userId,
     }),
   },
+  suppliers: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => supplierRow(tenantId, mart(refs), randomUUID()),
+  },
+  purchase_orders: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => purchaseOrderRow(tenantId, mart(refs), randomUUID()),
+  },
+  purchase_order_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      order_id: mart(refs).mart.purchaseOrderId,
+      line_no: Math.floor(Math.random() * 1_000_000_000) + 1,
+      product_id: mart(refs).itemId,
+      unit_name: 'piece',
+      factor_milli: '1000',
+      quantity_milli: '12000',
+      unit_cost_kobo: '25000',
+    }),
+  },
+  purchase_order_emails: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      order_id: mart(refs).mart.purchaseOrderId,
+      email: 'battery@example.com',
+      created_by: mart(refs).userId,
+    }),
+  },
   receipt_emails: {
     column: 'tenant_id',
     appendOnly: true,
@@ -279,6 +337,8 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
     martSaleLineId: randomUUID(),
     martReturnId: randomUUID(),
     tillClosingId: randomUUID(),
+    supplierId: randomUUID(),
+    purchaseOrderId: randomUUID(),
   };
   const full = { ...refs, mart: ids };
   const insert = (table: string, row: Record<string, unknown>) =>
@@ -292,5 +352,7 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
   await insert('mart_sale_lines', martLineRow(tenantId, full, ids.martSaleLineId, 1));
   await insert('mart_returns', martReturnRow(tenantId, full, ids.martReturnId));
   await insert('till_closings', tillClosingRow(tenantId, full, ids.tillClosingId, 1));
+  await insert('suppliers', supplierRow(tenantId, refs, ids.supplierId));
+  await insert('purchase_orders', purchaseOrderRow(tenantId, full, ids.purchaseOrderId));
   return ids;
 }

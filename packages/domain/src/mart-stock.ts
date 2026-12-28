@@ -3,7 +3,7 @@
  * BR-MRT-01, BR-MRT-02, BR-MRT-05). Pure functions, no I/O. ADR 0021 explains the timing rules:
  * everything is placed by when it happened, never by when it reached the server.
  */
-import { divideHalfUp } from './money.js';
+import { divideHalfUp, lineAmountKobo } from './money.js';
 import { stockValueKobo } from './wet-stock.js';
 
 const THOUSANDTHS = 1000n;
@@ -518,4 +518,24 @@ export function reorderPacks(input: {
   if (need <= 0n) return 0n;
   // A pack's factor is also its size in base thousandths: a pack of 12 is 12,000.
   return (need + input.packFactorMilli - 1n) / input.packFactorMilli;
+}
+
+/** INV-02: an order's number as people say it: order 1 is PO-00001. */
+export function purchaseOrderNumber(orderNo: number): string {
+  return `PO-${String(orderNo).padStart(5, '0')}`;
+}
+
+/** INV-02: an order line's cost, quantity (thousandths of its unit) × the cost of one unit, rounded once. */
+export function orderLineTotalKobo(quantityMilli: bigint, unitCostKobo: bigint): bigint {
+  return lineAmountKobo(quantityMilli, unitCostKobo);
+}
+
+/** INV-02: the order's total is the sum of its rounded lines, so it matches the lines printed. */
+export function orderTotalKobo(
+  lines: readonly { quantityMilli: bigint; unitCostKobo: bigint }[],
+): bigint {
+  return lines.reduce(
+    (sum, line) => sum + orderLineTotalKobo(line.quantityMilli, line.unitCostKobo),
+    0n,
+  );
 }

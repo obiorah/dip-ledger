@@ -13,6 +13,7 @@ import { createForecourt } from './fixtures.js';
 import { WET_STOCK_ROUTES } from './wet-stock-routes.js';
 import { DOCUMENT_ROUTES } from './documents-routes.js';
 import { martRoutes } from './mart-routes.js';
+import { martStockRoutes } from './mart-stock-routes.js';
 
 export interface TwoTenants {
   app: INestApplication;
@@ -1504,6 +1505,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   ...WET_STOCK_ROUTES,
   ...DOCUMENT_ROUTES,
   ...martRoutes({ clean, refused, unchanged }),
+  ...martStockRoutes({ clean, refused, unchanged }),
 };
 
 /** Runs it with the address of a browser B's owner gets push messages in, which must stay as it was. */
