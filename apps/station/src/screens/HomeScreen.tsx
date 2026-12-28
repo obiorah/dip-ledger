@@ -62,6 +62,7 @@ export function HomeScreen({
   needs = [],
   onNeed,
   photos,
+  photosWaiting,
   manages = false,
   today = null,
   onOpenShift,
@@ -102,6 +103,8 @@ export function HomeScreen({
   onNeed?: (item: NeedItem) => void;
   /** NFR-22: photos waiting to be sent, or not kept, under the sync line. */
   photos?: ReactNode;
+  /** NFR-22: how many photos wait to be sent, so the sync line never says everything is uploaded. */
+  photosWaiting?: number;
   /** Sees every shift here: the day so far and the open shifts instead of their own shift. */
   manages?: boolean;
   /** NFR-03: what this phone holds for the trading day, for whoever manages the station. */
@@ -194,7 +197,9 @@ export function HomeScreen({
         </IconButton>
       </View>
       <View style={styles.body}>
-        {sync ? <SyncIndicator sync={sync} onSyncNow={onSyncNow} /> : null}
+        {sync ? (
+          <SyncIndicator sync={sync} onSyncNow={onSyncNow} photosWaiting={photosWaiting} />
+        ) : null}
         {photos}
 
         {count > 0 ? (

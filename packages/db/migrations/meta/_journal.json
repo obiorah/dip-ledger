@@ -239,6 +239,13 @@
       "when": 1798381983312,
       "tag": "0033_till_shift_device",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798468054991,
+      "tag": "0034_dip_photo",
+      "breakpoints": true
     }
   ]
 }

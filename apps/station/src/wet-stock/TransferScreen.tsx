@@ -311,6 +311,8 @@ function SendForm({
   if (step === 0)
     return (
       <Screen
+        // Walk finding 2: a key of its own for each step, so the next one opens at the top.
+        key="tanks"
         title={t('wet.transfer.send')}
         subtitle={t('wet.transfer.tanksStep')}
         scroll
@@ -381,6 +383,7 @@ function SendForm({
 
   return (
     <Screen
+      key="dips"
       title={t('wet.transfer.send')}
       subtitle={t('wet.transfer.dipsStep', { tank: from?.name ?? '' })}
       scroll

@@ -3,7 +3,9 @@ import { Text } from 'react-native';
 import { ApiError, NetworkError, type StationApi } from '../api';
 import { CardTerminals } from '../screens/CardTerminals';
 import { OpenShiftScreen, type MeterPhoto } from '../screens/OpenShiftScreen';
+import { EMPTY_SNAPSHOT } from '../sync/local-sync';
 import type { NozzleState } from '../sync/shifts';
+import { SyncIndicator } from '../SyncIndicator';
 import {
   loadCamera,
   NoCamera,
@@ -17,6 +19,7 @@ import {
   base64Size,
   memoryPhotoStore,
   photoOf,
+  refuseWithRecord,
   sendPhotos,
   type TakenPhoto,
 } from './photo-store';
@@ -303,5 +306,86 @@ describe('taking photos', () => {
     ).toBeTruthy();
     await fireEvent.press(screen.getByText('Back'));
     expect(onCancel).toHaveBeenCalled();
+  });
+});
+
+describe('NFR-22 the sync line while photos wait (walk finding 8)', () => {
+  const synced = { ...EMPTY_SNAPSHOT, connected: true, pending: 0 };
+  const syncNow = async () => 'synced' as const;
+
+  it('NFR-22 says the records are uploaded and how many photos wait, never "Everything is uploaded"', async () => {
+    const { rerender } = await render(
+      <SyncIndicator sync={synced} onSyncNow={syncNow} photosWaiting={2} />,
+    );
+    expect(screen.getByText('Records are uploaded. 2 photos are waiting to be sent.')).toBeTruthy();
+    expect(screen.queryByText('Everything is uploaded.')).toBeNull();
+    await rerender(<SyncIndicator sync={synced} onSyncNow={syncNow} photosWaiting={1} />);
+    expect(screen.getByText('Records are uploaded. 1 photo is waiting to be sent.')).toBeTruthy();
+    await rerender(<SyncIndicator sync={synced} onSyncNow={syncNow} photosWaiting={0} />);
+    expect(screen.getByText('Everything is uploaded.')).toBeTruthy();
+  });
+
+  it('NFR-22 records still waiting are said first, whatever the photos', async () => {
+    await render(
+      <SyncIndicator sync={{ ...synced, pending: 3 }} onSyncNow={syncNow} photosWaiting={2} />,
+    );
+    expect(screen.getByText('3 changes waiting to upload.')).toBeTruthy();
+  });
+});
+
+describe('NFR-22 DEV-09 a photo of a refused record (P1.4 walk)', () => {
+  const DIP = uuid(60);
+  const attention = (code: string) => ({
+    opId: uuid(61),
+    table: 'dips',
+    recordId: DIP,
+    code,
+    reason: 'Tank 1 was archived before this dip.',
+    createdAt: '2026-12-28T09:00:00.000Z',
+    createdBy: GRACE,
+    data: '{}',
+  });
+
+  it('NFR-22 shows the photo as not kept, with the reason, once its record is refused for good', async () => {
+    const store = memoryPhotoStore();
+    await store.add({ docType: 'dip_photo', entityId: DIP, taken: TAKEN, createdBy: GRACE });
+    await store.add({
+      docType: 'terminal_summary',
+      entityId: TOTAL,
+      taken: TAKEN,
+      createdBy: GRACE,
+    });
+    expect(await refuseWithRecord(store, [attention('INVALID_RECORD')])).toBe(1);
+    expect(store.photos.map((photo) => photo.problem)).toEqual([
+      'its record was refused (Tank 1 was archived before this dip.)',
+      null,
+    ]);
+    // Marked once: the next pass leaves it.
+    expect(await refuseWithRecord(store, [attention('INVALID_RECORD')])).toBe(0);
+    await render(
+      <PhotoNotice
+        summary={{
+          waiting: 1,
+          notKept: [
+            { id: store.photos[0]!.id, docType: 'dip_photo', problem: store.photos[0]!.problem! },
+          ],
+        }}
+        onDismiss={(id) => void store.drop(id)}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'A photo was not kept: its record was refused (Tank 1 was archived before this dip.)',
+      ),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(store.photos).toHaveLength(1);
+  });
+
+  it('NFR-22 a photo whose record is held for a manager keeps waiting', async () => {
+    const store = memoryPhotoStore();
+    await store.add({ docType: 'dip_photo', entityId: DIP, taken: TAKEN, createdBy: GRACE });
+    expect(await refuseWithRecord(store, [attention('CREATOR_CHANGED')])).toBe(0);
+    expect(store.photos[0]!.problem).toBeNull();
   });
 });

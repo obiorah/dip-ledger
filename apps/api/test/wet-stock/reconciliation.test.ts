@@ -364,8 +364,16 @@ describe('the daily reconciliation of a tank (WET-07, WET-08)', () => {
     const corrected = await owner.post(`/shifts/${shiftId}/corrections`, correction());
     expect(corrected.status).toBe(204);
 
-    await dip(tank1, 'closing', 2888, 100);
+    const closingId = await dip(tank1, 'closing', 2888, 100);
     await dip(tank2, 'closing', 1100, 100);
+    // WET-01: a photo is kept of tank 1's closing dip, so the Tanks page offers it there.
+    await rows(
+      `INSERT INTO documents (id, tenant_id, station_id, doc_type, entity_type, entity_id, object_path,
+         content_type, size_bytes, created_by)
+       VALUES (gen_random_uuid(), $1, $2, 'dip_photo', 'dip', $3, 'documents/dip_photo/x.jpg',
+         'image/jpeg', 8, $4)`,
+      [world.tenantId, world.stationId, closingId, world.manager.userId],
+    );
 
     // 20,000 + 10,000 received − 110.5 sold − 1,000 sent = 28,889.5 L; the dip says 28,880 L.
     expect(await tankDay(tank1)).toEqual({
@@ -383,6 +391,8 @@ describe('the daily reconciliation of a tank (WET-07, WET-08)', () => {
       transfersOutMilli: '1000000',
       expectedClosingMilli: '28889500',
       closingMilli: '28880000',
+      openingPhotoDipId: null,
+      closingPhotoDipId: closingId,
       varianceMilli: '-9500',
       // −9.5 ÷ 110.5 = −8.60%: more than PMS's 0.5% (assumption A2).
       varianceBp: '-860',

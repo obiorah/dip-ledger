@@ -19,9 +19,12 @@ import { Button, ErrorText, colors } from './ui';
 export function SyncIndicator({
   sync,
   onSyncNow,
+  photosWaiting = 0,
 }: {
   sync: SyncSnapshot;
   onSyncNow: () => Promise<SyncResult>;
+  /** NFR-22: photos still to be sent; the records may all be up while these wait (walk finding 8). */
+  photosWaiting?: number;
 }) {
   const [busy, setBusy] = useState(false);
   /** The last sync time when "Sync now" failed: a later sync, also an automatic one, clears it. */
@@ -77,7 +80,11 @@ export function SyncIndicator({
           </Text>
           <Text style={bar.note}>
             {sync.pending === 0
-              ? t('sync.uploaded')
+              ? photosWaiting === 0
+                ? t('sync.uploaded')
+                : t(photosWaiting === 1 ? 'sync.photosWaitingOne' : 'sync.photosWaitingMany', {
+                    count: photosWaiting,
+                  })
               : t(sync.pending === 1 ? 'sync.waitingOne' : 'sync.waitingMany', {
                   count: sync.pending,
                 })}

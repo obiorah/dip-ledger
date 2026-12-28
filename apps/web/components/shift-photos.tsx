@@ -25,6 +25,7 @@ export function photoCaption(item: DocumentItem, names: PhotoNames): string {
     const nozzle = names.nozzles.find((each) => each.nozzleId === item.nozzleId);
     return `Opening meter, ${nozzle?.label ?? 'a nozzle no longer listed'}`;
   }
+  if (item.docType === 'dip_photo') return 'Dipstick';
   const terminal = names.terminals.find((each) => each.id === item.entityId);
   return `Slip of ${terminal?.label ?? 'a terminal'}`;
 }
@@ -113,5 +114,69 @@ export function SeePhotos({ shiftId, names }: { shiftId: string | null; names: P
         </>
       ) : null}
     </section>
+  );
+}
+
+/** WET-01: the kept photos of one dip. */
+export async function loadDipPhotos(
+  dipId: string,
+  documents: typeof api.documents = api.documents,
+): Promise<DocumentItem[]> {
+  return (await documents('dip_photo', dipId)).documents;
+}
+
+/**
+ * WET-01, NFR-22: the photo of a dip beside its figure on the Tanks page. It loads only when asked for,
+ * through a short-lived link, and opens full size in a new tab.
+ */
+export function DipPhoto({
+  dipId,
+  label,
+  documents = api.documents,
+}: {
+  dipId: string;
+  /** "opening dip" or "closing dip", for the button's name. */
+  label: string;
+  documents?: typeof api.documents;
+}) {
+  const [state, setState] = useState<
+    | { kind: 'closed' }
+    | { kind: 'loading' }
+    | { kind: 'failed'; text: string }
+    | { kind: 'shown'; items: DocumentItem[] }
+  >({ kind: 'closed' });
+  const load = async () => {
+    setState({ kind: 'loading' });
+    try {
+      setState({ kind: 'shown', items: await loadDipPhotos(dipId, documents) });
+    } catch (failure) {
+      setState({ kind: 'failed', text: errorText(failure) });
+    }
+  };
+  if (state.kind === 'shown')
+    return (
+      <span className="dip-photo no-print">
+        {state.items.map((item) => (
+          <a key={item.id} href={item.url} target="_blank" rel="noreferrer">
+            {/* The link is short-lived and signed: it is shown as it is, not through Next's optimiser. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={item.url} alt={`Photo of the ${label}`} width={64} loading="lazy" />
+          </a>
+        ))}
+      </span>
+    );
+  return (
+    <span className="dip-photo no-print">
+      <button
+        type="button"
+        className="btn alt sm"
+        aria-label={`See the photo of the ${label}`}
+        disabled={state.kind === 'loading'}
+        onClick={load}
+      >
+        {state.kind === 'loading' ? 'Loading…' : 'Photo'}
+      </button>
+      {state.kind === 'failed' ? <span className="sm error-text block">{state.text}</span> : null}
+    </span>
   );
 }

@@ -9,6 +9,7 @@ import {
 import {
   and,
   asc,
+  dips,
   documents,
   eq,
   shiftNozzles,
@@ -175,7 +176,9 @@ export class DocumentsService {
 
   /**
    * The record a photo belongs to, and whether the caller may add its photo: SHF-01, whoever may open that
-   * shift (an attendant their own); SHF-13, whoever enters the station's terminal totals (a manager).
+   * shift (an attendant their own); SHF-13, whoever enters the station's terminal totals (a manager);
+   * WET-01, whoever records dips at the dip's station. TODO(PRD-GAP): "whoever may make the record may add
+   * its photo" is the CTO's default (28 Dec).
    * Another business's record, or one not yet arrived, is not found.
    */
   private async recordOf(
@@ -209,6 +212,15 @@ export class DocumentsService {
       if (grant.scope === 'own' && row.attendantId !== auth.userId && row.openedBy !== auth.userId)
         throw denied;
       return { stationId: row.stationId };
+    }
+    if (input.docType === 'dip_photo') {
+      const [dip] = await tx
+        .select({ stationId: dips.stationId })
+        .from(dips)
+        .where(eq(dips.id, input.entityId));
+      if (!dip || !effectiveGrant(auth.assignments, 'tank.dip.record', dip.stationId))
+        throw notFound;
+      return { stationId: dip.stationId };
     }
     const [row] = await tx
       .select({ stationId: terminalTotals.stationId })

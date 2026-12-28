@@ -481,6 +481,8 @@ export const en = {
   'sync.last': 'Last synced {at}',
   'sync.never': 'Not synced yet',
   'sync.uploaded': 'Everything is uploaded.',
+  'sync.photosWaitingOne': 'Records are uploaded. 1 photo is waiting to be sent.',
+  'sync.photosWaitingMany': 'Records are uploaded. {count} photos are waiting to be sent.',
   'sync.waitingOne': '1 change waiting to upload.',
   'sync.waitingMany': '{count} changes waiting to upload.',
   'sync.failed':

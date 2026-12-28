@@ -10,6 +10,8 @@ import {
   type DayDipPurpose,
 } from '@dip-ledger/domain';
 import { addDays, shortDay } from '../calendar';
+import { PhotoField, usePhotoCamera, type PhotoCameraComponent } from '../photos/PhotoCamera';
+import type { TakenPhoto } from '../photos/photo-store';
 import { t } from '../i18n';
 import { formatLagosTime } from '../screens/NeedsAttentionScreen';
 import { unitShort } from '../screens/SellScreen';
@@ -40,6 +42,8 @@ export interface NewDip {
   waterMm: number | null;
   /** This phone's preview, shown until the server's row comes down. */
   volumeMilli: bigint;
+  /** WET-01, NFR-22: an optional photo of the dipstick, queued after the dip is saved. */
+  photo: TakenPhoto | null;
 }
 
 /** Whole millimetres as typed: "1250". Null when it is not. */
@@ -83,6 +87,7 @@ export function DipsScreen({
   now = Date.now,
   onSave,
   onBack,
+  Camera,
 }: {
   snapshot: WetStockSnapshot;
   tradingDayStart: string;
@@ -90,6 +95,8 @@ export function DipsScreen({
   now?: () => number;
   onSave: (dip: NewDip) => Promise<unknown>;
   onBack: () => void;
+  /** NFR-22: the camera for dip photos, else PhotoCameraContext's; without one there are none. */
+  Camera?: PhotoCameraComponent;
 }) {
   const [dipping, setDipping] = useState<string | null>(null);
   const today = tradingDayOf(new Date(correctedTime(now(), clockOffsetMs)), tradingDayStart);
@@ -100,6 +107,7 @@ export function DipsScreen({
         tank={tank}
         dips={snapshot.dips}
         today={today}
+        Camera={Camera}
         onSave={async (dip) => {
           await onSave(dip);
           showMessage(
@@ -199,13 +207,18 @@ function DipForm({
   today,
   onSave,
   onBack,
+  Camera: given,
 }: {
   tank: TankState;
   dips: readonly DipState[];
   today: string;
   onSave: (dip: NewDip) => Promise<void>;
   onBack: () => void;
+  Camera?: PhotoCameraComponent;
 }) {
+  const context = usePhotoCamera();
+  const Camera = given ?? context;
+  const [photo, setPhoto] = useState<TakenPhoto | null>(null);
   const openingTaken = dipThatCounts(dips, tank.id, today, 'opening') !== null;
   const [purpose, setPurpose] = useState<ScreenPurpose | null>(openingTaken ? null : 'opening');
   const [mmText, setMmText] = useState('');
@@ -235,6 +248,7 @@ function DipForm({
         dipMm: mm,
         waterMm: waterText.trim() ? water : null,
         volumeMilli: volume.volumeMilli,
+        photo,
       });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t('common.notSaved'));
@@ -294,6 +308,8 @@ function DipForm({
         label={t('wet.dip.water')}
         keyboardType="number-pad"
         numeric
+        // Walk finding 7: the same size as the dip, the other reading in millimetres.
+        large
         maxLength={6}
         value={waterText}
         onChangeText={setWaterText}
@@ -308,6 +324,15 @@ function DipForm({
           />
           <Text style={styles.note}>{t('wet.dip.preview')}</Text>
         </Card>
+      ) : null}
+      {Camera ? (
+        <PhotoField
+          label={t('photo.dip')}
+          photo={photo}
+          onChange={setPhoto}
+          Camera={Camera}
+          disabled={busy}
+        />
       ) : null}
     </Screen>
   );

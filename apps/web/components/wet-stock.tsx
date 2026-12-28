@@ -26,6 +26,7 @@ import {
   unitText,
 } from '../lib/wet-stock';
 import { formatDay, formatLagos } from '../lib/time';
+import { DipPhoto } from './shift-photos';
 import { Card, Chip, DataTable, ErrorNote, Switch, type Column } from './ui';
 import { errorText } from './useData';
 
@@ -57,7 +58,18 @@ export function ReconciliationTable({ day }: { day: WetStockDay }) {
         </>
       ),
     },
-    { label: 'Opening dip', figure: true, cell: q((tank) => tank.openingMilli) },
+    {
+      label: 'Opening dip',
+      figure: true,
+      cell: (tank) => (
+        <>
+          {quantityText(tank.openingMilli, tank.unit)}
+          {tank.openingPhotoDipId ? (
+            <DipPhoto dipId={tank.openingPhotoDipId} label="opening dip" />
+          ) : null}
+        </>
+      ),
+    },
     { label: 'Received', figure: true, cell: q((tank) => tank.receivedMilli) },
     { label: 'Meter sales', figure: true, cell: q((tank) => tank.meterSalesMilli) },
     { label: 'Pump tests', figure: true, cell: q((tank) => tank.pumpTestsMilli) },
@@ -74,7 +86,18 @@ export function ReconciliationTable({ day }: { day: WetStockDay }) {
       ),
     },
     { label: 'Expected closing', figure: true, cell: q((tank) => tank.expectedClosingMilli) },
-    { label: 'Closing dip', figure: true, cell: q((tank) => tank.closingMilli) },
+    {
+      label: 'Closing dip',
+      figure: true,
+      cell: (tank) => (
+        <>
+          {quantityText(tank.closingMilli, tank.unit)}
+          {tank.closingPhotoDipId ? (
+            <DipPhoto dipId={tank.closingPhotoDipId} label="closing dip" />
+          ) : null}
+        </>
+      ),
+    },
     {
       label: 'Variance',
       figure: true,
