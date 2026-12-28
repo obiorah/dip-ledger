@@ -236,4 +236,17 @@ describe('the till reads the phone database', () => {
     expect(used).toEqual({ [fuel[0]]: true, [fuel[1]]: true, [fuel[2]]: false, [fuel[3]]: true });
     stop();
   });
+
+  it('POS-12 a shift closed by a sync (a manager closed it elsewhere) leaves the shifts still open', async () => {
+    const { local, latest, stop } = open();
+    const other = uuid(5);
+    local.put('shifts', SHIFT, { station_id: STATION, mode: 'totals', status: 'open' });
+    local.put('shifts', other, { station_id: STATION, mode: 'totals', status: 'open' });
+    await settle();
+    expect([...latest().openShiftIds].sort()).toEqual([SHIFT, other].sort());
+    local.put('shifts', SHIFT, { station_id: STATION, mode: 'totals', status: 'closed' });
+    await settle();
+    expect(latest().openShiftIds).toEqual([other]);
+    stop();
+  });
 });

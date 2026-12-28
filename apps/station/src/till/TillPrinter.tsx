@@ -141,7 +141,7 @@ export function TillPrinter({
     });
 
   return (
-    <Screen title={t('till.print.title')} onBack={onBack} backDisabled={busy}>
+    <Screen scroll title={t('till.print.title')} onBack={onBack} backDisabled={busy}>
       {choice ? (
         <Card>
           <Line

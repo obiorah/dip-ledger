@@ -143,6 +143,17 @@ export function TillApp(props: TillAppProps) {
     return <Screen title={t('till.title')} subtitle={t('till.notSynced')} onBack={props.onBack} />;
 
   if (forecourt) {
+    // POS-12: once the shift is closed, here or by a manager elsewhere, its till stays closed: opening
+    // another would only be refused by the server, again and again.
+    if (!snapshot.openShiftIds.includes(forecourt))
+      return (
+        <Screen
+          scroll
+          title={t('till.forecourt.title')}
+          subtitle={t('till.forecourt.closed')}
+          onBack={props.onBack}
+        />
+      );
     // POS-12: the shift's till, open until the shift's cash is counted.
     const till = snapshot.tills.find(
       (each) =>
@@ -233,7 +244,7 @@ function OpenForecourt({
     open();
   });
   return (
-    <Screen title={t('till.forecourt.title')} subtitle={session.name} onBack={onBack}>
+    <Screen scroll title={t('till.forecourt.title')} subtitle={session.name} onBack={onBack}>
       {failed ? (
         <>
           <ErrorText>{t('common.notSaved')}</ErrorText>
@@ -279,6 +290,7 @@ function OpenTill({
   };
   return (
     <Screen
+      scroll
       title={t('till.open.title')}
       subtitle={t('till.open.subtitle')}
       onBack={onBack}
@@ -418,6 +430,7 @@ function Sell({
   if (view.kind === 'approve')
     return (
       <Screen
+        scroll
         title={t('till.discount.title')}
         subtitle={t('till.discount.needsManager')}
         onBack={() => setView({ kind: 'sell' })}
@@ -581,6 +594,7 @@ function Sell({
     );
     return (
       <Screen
+        scroll
         title={t('till.free.title')}
         subtitle={t('till.free.subtitle')}
         onBack={() => setView({ kind: 'sell' })}
@@ -624,6 +638,7 @@ function Sell({
   if (view.kind === 'parked')
     return (
       <Screen
+        scroll
         title={t('till.parked', { count: parkedHere.length })}
         onBack={() => setView({ kind: 'sell' })}
       >
@@ -724,6 +739,7 @@ function Sell({
 
   return (
     <Screen
+      scroll
       title={t(forecourt ? 'till.forecourt.title' : 'till.title')}
       subtitle={session.name}
       onBack={onBack}
@@ -1212,6 +1228,7 @@ function Pay({
 
   return (
     <Screen
+      scroll
       title={t('till.pay.title')}
       onBack={onBack}
       backDisabled={busy}
@@ -1324,6 +1341,7 @@ function UnknownBarcode({
   const results = search.trim() ? snapshot.catalogue.search(search, 20) : [];
   return (
     <Screen
+      scroll
       title={t('till.unknown.title')}
       subtitle={t('till.unknown.subtitle', { code })}
       onBack={onBack}

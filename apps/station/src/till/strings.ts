@@ -104,6 +104,7 @@ export const tillEn = {
   'till.forecourt.title': 'Shop items',
   'till.forecourt.sales': 'Sales',
   'till.forecourt.retry': 'Try again',
+  'till.forecourt.closed': 'This shift is closed, so its shop items till is closed too.',
   'till.forecourt.none': 'No shop item is marked for sale at the forecourt yet.',
   'till.sales.none': 'No sales in this till yet.',
   'till.sales.row': '{receipt} · {time}',

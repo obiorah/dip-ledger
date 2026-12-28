@@ -218,6 +218,15 @@ async function scan(code: string) {
   await act(() => fireEvent(field, 'submitEditing'));
 }
 
+type Found = ReturnType<typeof screen.getByText>;
+
+/** NFR-16: inside the screen's scrolling part, or (false) in the footer that stays in view. */
+function inScroll(node: Found | null): boolean {
+  return node
+    ? String(node.type).includes('ScrollView') || inScroll(node.parent as Found | null)
+    : false;
+}
+
 async function press(name: string | RegExp) {
   expectTouchTargets();
   await act(() => fireEvent.press(screen.getByRole('button', { name })));
@@ -733,6 +742,17 @@ describe('discounts, voids and returns', () => {
     expect(props.saved.map((each) => each.table)).toEqual(['mart_returns']);
   });
 
+  it('POS-09 NFR-16 a return scrolls on a small phone, and its main button stays in view', async () => {
+    await show(setUp({ session: manager(), receipts: [receipt()] }));
+    await press('Sales and returns');
+    await press('Take a return');
+    await act(() => fireEvent.changeText(screen.getByLabelText('Receipt number'), 'IKJ-3-1'));
+    await press('Find receipt');
+    await press('One more, Eva water 75cl');
+    expect(inScroll(screen.getByRole('radio', { name: 'Other' }))).toBe(true);
+    expect(inScroll(screen.getByRole('button', { name: /^Refund ₦/ }))).toBe(false);
+  });
+
   it('POS-09 a receipt not yet on the server, or not on this phone, cannot come back yet', async () => {
     const props = setUp({ receipts: [receipt({ pending: true })] });
     await show(props);
@@ -916,6 +936,14 @@ describe('closing the till', () => {
       coins_kobo: '50',
     });
     expect(screen.getByText('Till closed. Hand over ₦8,350.50.')).toBeTruthy();
+  });
+
+  it('POS-11 NFR-16 the count by notes scrolls on a small phone, and its main button stays in view', async () => {
+    await show(setUp({ till: snapshot({ tills: [soldTill] }) }));
+    await press('Close the till');
+    await act(() => fireEvent.press(screen.getByRole('radio', { name: 'By notes' })));
+    expect(inScroll(screen.getByLabelText('Coins (₦)'))).toBe(true);
+    expect(inScroll(screen.getByRole('button', { name: 'Check the count' }))).toBe(false);
   });
 
   it('POS-11 a difference above the limit waits for a manager, and the cashier is told so', async () => {
@@ -1541,7 +1569,7 @@ describe('the forecourt till (POS-12)', () => {
 
   it('POS-12 the till of a shift opens by itself, with no float, for that shift', async () => {
     const props = setUp({
-      till: snapshot({ tills: [openTill], catalogue: atForecourt }),
+      till: snapshot({ tills: [openTill], catalogue: atForecourt, openShiftIds: [SHIFT] }),
       session: attendant,
       forecourtShiftId: SHIFT,
     });
@@ -1562,7 +1590,7 @@ describe('the forecourt till (POS-12)', () => {
 
   it('POS-12 only items marked for the forecourt are rung up there; it has no close or returns', async () => {
     const props = setUp({
-      till: snapshot({ tills: [forecourtTill], catalogue: atForecourt }),
+      till: snapshot({ tills: [forecourtTill], catalogue: atForecourt, openShiftIds: [SHIFT] }),
       session: attendant,
       forecourtShiftId: SHIFT,
     });
@@ -1582,7 +1610,11 @@ describe('the forecourt till (POS-12)', () => {
 
   it('POS-12 a second phone in the same shift opens its own till, not the other phone’s', async () => {
     const props = setUp({
-      till: snapshot({ tills: [{ ...forecourtTill, deviceId: uuid(73) }], catalogue: atForecourt }),
+      till: snapshot({
+        tills: [{ ...forecourtTill, deviceId: uuid(73) }],
+        catalogue: atForecourt,
+        openShiftIds: [SHIFT],
+      }),
       session: attendant,
       forecourtShiftId: SHIFT,
     });
@@ -1593,6 +1625,36 @@ describe('the forecourt till (POS-12)', () => {
         values: expect.objectContaining({ shift_id: SHIFT, device_id: DEVICE }),
       },
     ]);
+  });
+
+  it('POS-12 a shift a manager closed elsewhere opens no new till here, and says the till is closed', async () => {
+    const props = setUp({
+      till: snapshot({ tills: [], catalogue: atForecourt, openShiftIds: [] }),
+      session: attendant,
+      forecourtShiftId: SHIFT,
+    });
+    await show(props);
+    expect(props.saved).toEqual([]);
+    expect(
+      screen.getByText('This shift is closed, so its shop items till is closed too.'),
+    ).toBeTruthy();
+  });
+
+  it('POS-12 when the shift closes while its till is on screen, selling stops and no other till opens', async () => {
+    const props = setUp({
+      till: snapshot({ tills: [forecourtTill], catalogue: atForecourt, openShiftIds: [SHIFT] }),
+      session: attendant,
+      forecourtShiftId: SHIFT,
+    });
+    await show(props);
+    expect(screen.getByLabelText('Search by name or SKU')).toBeTruthy();
+    // The count synced down: the till is closed, and the shift with it.
+    await act(() => props.store.set({ tills: [], openShiftIds: [] }));
+    expect(screen.queryByLabelText('Search by name or SKU')).toBeNull();
+    expect(
+      screen.getByText('This shift is closed, so its shop items till is closed too.'),
+    ).toBeTruthy();
+    expect(props.saved).toEqual([]);
   });
 
   it('POS-12 POS-01 the mart till leaves a forecourt till alone', async () => {
