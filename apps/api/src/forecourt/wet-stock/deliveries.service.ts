@@ -60,6 +60,7 @@ import {
   type SyncContext,
 } from '../../sync/sync-handlers.js';
 import { namesOf, newRecord, tradingDayAt } from '../shifts/shift-records.js';
+import { asCounted } from './tank-ledger-moves.js';
 
 type Upload = (typeof deliveryUpload)['_output'];
 type CostInput = (typeof deliveryCostInput)['_output'];
@@ -562,6 +563,8 @@ export class DeliveriesService implements OnModuleInit {
    * BR-WET-06, WET-11: each delivery's latest cost and the average after it, per product, from every stock
    * change of the station's tanks of that product in the order they happened.
    * TODO(PRD-GAP) default (CTO, 26 Dec 2026): a cost added later moves the later averages; litres never.
+   * A reopened shift's reversal counts when the sale it undoes did (asCounted), so a correction made before
+   * or after a later delivery gives the same averages.
    */
   private async costsOf(tx: TenantTx, stationId: string, productIds: string[]) {
     const out = new Map<string, NonNullable<DeliveryItem['cost']>>();
@@ -589,20 +592,25 @@ export class DeliveriesService implements OnModuleInit {
     const latestOf = new Map<string, (typeof entries)[number]>();
     for (const entry of entries)
       if (!latestOf.has(entry.deliveryId)) latestOf.set(entry.deliveryId, entry);
-    const movements = await tx
-      .select({
-        productId: tankLedger.productId,
-        quantityMilli: tankLedger.quantityMilli,
-        at: tankLedger.occurredAt,
-      })
-      .from(tankLedger)
-      .where(
-        and(
-          eq(tankLedger.stationId, stationId),
-          inArray(tankLedger.productId, productIds),
-          ne(tankLedger.sourceType, 'delivery'),
+    const movements = await asCounted(
+      tx,
+      await tx
+        .select({
+          productId: tankLedger.productId,
+          quantityMilli: tankLedger.quantityMilli,
+          occurredAt: tankLedger.occurredAt,
+          tradingDay: tankLedger.tradingDay,
+          reversesId: tankLedger.reversesId,
+        })
+        .from(tankLedger)
+        .where(
+          and(
+            eq(tankLedger.stationId, stationId),
+            inArray(tankLedger.productId, productIds),
+            ne(tankLedger.sourceType, 'delivery'),
+          ),
         ),
-      );
+    );
 
     for (const productId of productIds) {
       const landed = new Map<string, bigint>();
@@ -624,7 +632,7 @@ export class DeliveriesService implements OnModuleInit {
       }
       for (const movement of movements.filter((row) => row.productId === productId))
         timeline.push({
-          at: movement.at,
+          at: movement.occurredAt,
           order: 0,
           event: { kind: 'movement', quantityMilli: movement.quantityMilli },
         });
