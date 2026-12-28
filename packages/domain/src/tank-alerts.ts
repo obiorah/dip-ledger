@@ -1,5 +1,5 @@
 import { tradingDayBounds, tradingDayOf } from './trading-day.js';
-import type { TankLedgerType } from './wet-stock.js';
+import { dipThatCounts, openingDipOf, type DipTaken } from './wet-stock.js';
 
 // NOT-03, WET-02, WET-10, BR-WET-07 (P1.4): when a tank or a device is worth telling someone about.
 
@@ -12,31 +12,56 @@ export const DIP_REMINDER_MS = 30 * MINUTE_MS;
 export const DEVICE_SILENT_MS = 6 * 60 * MINUTE_MS;
 
 export interface LedgerMove {
-  entryType: TankLedgerType;
   /** Signed: a delivery or transfer in adds, a sale or transfer out takes away, a reversal undoes. */
   quantityMilli: bigint;
-  /** When it happened; for a reversal, when the entry it undoes happened. */
-  occurredAt: Date;
+  /** The trading day it counts in; for a reversal, the day of the entry it undoes (SHF-17). */
+  tradingDay: string;
+}
+
+export interface BookStock<T> {
+  milli: bigint;
+  /** The dip the book stock starts from. */
+  dip: T;
 }
 
 /**
- * WET-10, BR-WET-07: the tank's book stock now. The latest dip, plus what was sold from the tank after it
- * (BR-WET-02 since that dip). A delivery or transfer has dips of its own after it on the tank, so the latest
- * dip already holds it. Without a dip there is no book stock: it is never estimated.
- * TODO(PRD-GAP): the PRD does not say what "calculated stock" starts from. Default: the latest dip of any
- * purpose, as it is the last time the tank was measured; a shift's sales count at its closing time.
+ * WET-10, BR-WET-07: the tank's book stock now, on the basis of the daily reconciliation (BR-WET-02). The
+ * latest trading day with an opening or closing dip decides: with a closing dip, that dip plus every
+ * movement of later days; with only an opening, the day's opening stock (the day before's closing dip, else
+ * its opening dip) plus every movement of that day and later ones. A tank with neither has no book stock: it
+ * is never estimated.
+ * TODO(PRD-GAP): the PRD does not say what "calculated stock" starts from. Default (CTO, 28 Dec 2026): the
+ * reconciliation's basis, so a closing dip taken before its shift closes is not counted twice, and the
+ * figure is the one the Tanks card shows for today until a closing dip is taken.
+ *
+ * Example: opening 21,000 L; 12,000 L sold; closing dip 9,000 L at 18:00, the shift closed at 18:10. The
+ * closing dip is the book stock: 9,000 L, not 9,000 − 12,000 = −3,000 L.
  */
-export function bookStockMilli(
-  dip: { volumeMilli: bigint; dippedAt: Date },
+export function bookStockMilli<T extends DipTaken & { volumeMilli: bigint }>(
+  dips: readonly T[],
+  tankId: string,
   moves: readonly LedgerMove[],
-): bigint {
-  return moves
-    .filter(
-      (move) =>
-        (move.entryType === 'sale' || move.entryType === 'reversal') &&
-        move.occurredAt.getTime() > dip.dippedAt.getTime(),
+): BookStock<T> | null {
+  let latestDay: string | null = null;
+  for (const dip of dips)
+    if (
+      dip.tankId === tankId &&
+      (dip.purpose === 'opening' || dip.purpose === 'closing') &&
+      (latestDay === null || dip.tradingDay > latestDay)
     )
-    .reduce((stock, move) => stock + move.quantityMilli, dip.volumeMilli);
+      latestDay = dip.tradingDay;
+  if (latestDay === null) return null;
+  const day = latestDay;
+  const closing = dipThatCounts(dips, tankId, day, 'closing');
+  const base = closing ?? openingDipOf(dips, tankId, day);
+  if (!base) return null;
+  const counts = (move: LedgerMove) => (closing ? move.tradingDay > day : move.tradingDay >= day);
+  return {
+    milli: moves
+      .filter(counts)
+      .reduce((stock, move) => stock + move.quantityMilli, base.volumeMilli),
+    dip: base,
+  };
 }
 
 export type DipReminder = 'opening' | 'closing';

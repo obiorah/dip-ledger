@@ -839,9 +839,10 @@ export const ROUTES: Record<string, RouteEntry> = {
       const what = 'POST /shifts/approvals/:declarationId/decision';
       return unchanged(
         env,
-        `SELECT s.status || (SELECT count(*) FROM shift_decisions) AS value
+        // Business B's decisions only: another test file may add its own meanwhile.
+        `SELECT s.status || (SELECT count(*) FROM shift_decisions WHERE tenant_id = $2) AS value
          FROM shift_declarations d JOIN shifts s ON s.id = d.shift_id WHERE d.id = $1`,
-        [id],
+        [id, env.b.tenantId],
         async () => {
           const failures: string[] = [];
           for (const caller of [env.ownerA, env.managerA]) {
@@ -969,9 +970,10 @@ export const ROUTES: Record<string, RouteEntry> = {
       const what = 'POST /shifts/terminal-totals';
       return unchanged(
         env,
+        // Business B's terminal totals only: another test file may add its own meanwhile.
         `SELECT (SELECT shift_id FROM shift_declarations WHERE id = $1)::text
-           || (SELECT count(*) FROM terminal_totals) AS value`,
-        [declarationId],
+           || (SELECT count(*) FROM terminal_totals WHERE tenant_id = $2) AS value`,
+        [declarationId, env.b.tenantId],
         async () => {
           const failures: string[] = [];
           const [shift] = await withClient(

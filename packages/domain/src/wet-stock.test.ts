@@ -211,8 +211,47 @@ describe('deliveries (BR-WET-04, WET-03 to WET-05)', () => {
     expect(check.shortMilli).toBe(0n);
   });
 
-  it('WET-05 refuses a delivery above the ullage', () => {
+  it('WET-05 fuel sold during the discharge makes room: the CTO’s case is accepted', () => {
+    // A 33,000 L tank, 10,000 L before, 32,950 L after, 100 L sold meanwhile: 23,050 L received.
     const check = deliveryCheck({
+      waybillMilli: L(23050),
+      tanks: [
+        {
+          capacityMilli: L(33000),
+          beforeMilli: L(10000),
+          afterMilli: L(32950),
+          soldDuringMilli: L(100),
+        },
+      ],
+    });
+    expect(check.tanks[0]).toEqual({
+      receivedMilli: L(23050),
+      ullageMilli: L(23100),
+      overUllage: false,
+    });
+    expect(check.overUllage).toBe(false);
+  });
+
+  it('WET-05 refuses a delivery whose dip after is above the capacity', () => {
+    const check = deliveryCheck({
+      waybillMilli: L(36000),
+      tanks: [
+        {
+          capacityMilli: L(45000),
+          beforeMilli: L(10000),
+          afterMilli: L(45001),
+          soldDuringMilli: L(500),
+        },
+      ],
+    });
+    expect(check.tanks[0]).toEqual({
+      receivedMilli: L(35501),
+      ullageMilli: L(35500),
+      overUllage: true,
+    });
+    expect(check.overUllage).toBe(true);
+    // At capacity exactly, it fits.
+    const full = deliveryCheck({
       waybillMilli: L(36000),
       tanks: [
         {
@@ -223,12 +262,7 @@ describe('deliveries (BR-WET-04, WET-03 to WET-05)', () => {
         },
       ],
     });
-    expect(check.tanks[0]).toEqual({
-      receivedMilli: L(35500),
-      ullageMilli: L(35000),
-      overUllage: true,
-    });
-    expect(check.overUllage).toBe(true);
+    expect(full.overUllage).toBe(false);
   });
 });
 

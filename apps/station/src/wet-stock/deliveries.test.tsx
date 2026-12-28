@@ -211,12 +211,22 @@ describe('receiving a delivery', () => {
     });
   });
 
-  it('WET-05 refuses more than the room in the tank before the discharge', async () => {
-    const { confirmed } = await deliveryScreen(snapshotWith(draft));
-    // 30,000 L after + 100 L sold − 10,000 L = 20,100 L, but the tank had room for 20,000 L.
+  it('WET-05 fuel sold during the discharge makes room: full to capacity with 100 L sold is accepted', async () => {
+    await deliveryScreen(snapshotWith(draft));
+    // 30,000 L after + 100 L sold − 10,000 L = 20,100 L, and the room was 20,000 L + the 100 L sold.
+    await afterDischarge('3000');
+    expect(screen.queryByText(/had room for/)).toBeNull();
+  });
+
+  it('WET-05 refuses a dip after above the capacity, with the room the discharge had', async () => {
+    const { confirmed } = await deliveryScreen({
+      ...snapshotWith(draft),
+      tanks: [{ ...tank, capacityMilli: 29_950_000n }],
+    });
+    // A 29,950 L tank: 30,000 L after is above it. Room = 29,950 − 10,000 + 100 sold = 20,050 L.
     await afterDischarge('3000');
     expect(
-      screen.getByText('This tank had room for 20,000.0 L only. Dip again and check the readings.'),
+      screen.getByText('This tank had room for 20,050.0 L only. Dip again and check the readings.'),
     ).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Confirm the delivery' }));
     expect(confirmed).toEqual([]);

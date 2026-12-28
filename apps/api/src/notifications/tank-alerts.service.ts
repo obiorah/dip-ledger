@@ -9,6 +9,7 @@ import {
   dips,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -22,6 +23,7 @@ import {
 } from '@dip-ledger/db';
 import {
   bookStockMilli,
+  dayBefore,
   DEVICE_SILENT_MS,
   dueDipReminders,
   isBelowLowLevel,
@@ -34,9 +36,9 @@ import {
   tradingDayOf,
   type NotificationParams,
   type NotificationType,
-  type TankLedgerType,
 } from '@dip-ledger/domain';
 import { reconcile } from '../forecourt/wet-stock/reconciliation.service.js';
+import { asCounted } from '../forecourt/wet-stock/tank-ledger-moves.js';
 import { NotificationsService } from './notifications.service.js';
 
 /** WET-04: claims opened this long ago or less are told about; an older one was told about already. */
@@ -108,73 +110,74 @@ export class TankAlertsService {
   }
 
   /**
-   * WET-10, BR-WET-07: a tank below its low level, or below zero, by its book stock. Once for each dip the
-   * book stock starts from: a new dip that is still low tells again, a sale after it does not.
+   * WET-10, BR-WET-07: a tank below its low level, or below zero, by its book stock (bookStockMilli, the
+   * reconciliation's basis). Once for each dip the book stock starts from: a new dip that is still low tells
+   * again, a sale after it does not. Each tank's latest dip, of any purpose, is also looked at by its own
+   * litres, once for that dip.
    */
   private async stock(tx: TenantTx, active: TankRow[]): Promise<Raise[]> {
     if (active.length === 0) return [];
+    const tankIds = active.map(({ id }) => id);
     const latest = await tx
       .selectDistinctOn([dips.tankId], {
         id: dips.id,
         tankId: dips.tankId,
         volumeMilli: dips.volumeMilli,
-        dippedAt: dips.dippedAt,
       })
       .from(dips)
-      .where(
-        inArray(
-          dips.tankId,
-          active.map(({ id }) => id),
-        ),
-      )
+      .where(inArray(dips.tankId, tankIds))
       .orderBy(dips.tankId, desc(dips.dippedAt), desc(dips.receivedAt), desc(dips.id));
-    if (latest.length === 0) return [];
-    const since = latest.reduce(
-      (earliest, dip) => (dip.dippedAt < earliest ? dip.dippedAt : earliest),
-      latest[0]!.dippedAt,
+    // The latest trading day of each tank with an opening or closing dip, and the dips of it and the day before.
+    const lastDays = await tx
+      .selectDistinctOn([dips.tankId], { tankId: dips.tankId, tradingDay: dips.tradingDay })
+      .from(dips)
+      .where(and(inArray(dips.tankId, tankIds), inArray(dips.purpose, ['opening', 'closing'])))
+      .orderBy(dips.tankId, desc(dips.tradingDay));
+    const since = lastDays.reduce<string | null>(
+      (earliest, { tradingDay }) =>
+        earliest === null || tradingDay < earliest ? tradingDay : earliest,
+      null,
     );
-    const entries = await tx
-      .select({
-        tankId: tankLedger.tankId,
-        entryType: tankLedger.entryType,
-        quantityMilli: tankLedger.quantityMilli,
-        occurredAt: tankLedger.occurredAt,
-        reversesId: tankLedger.reversesId,
-      })
-      .from(tankLedger)
-      .where(
-        and(
-          inArray(
-            tankLedger.tankId,
-            latest.map(({ tankId }) => tankId),
-          ),
-          gt(tankLedger.occurredAt, since),
-        ),
-      );
-    // A reversal counts when the entry it undoes happened, so the two cancel on the same side of a dip.
-    const reversedIds = entries.flatMap(({ reversesId }) => (reversesId ? [reversesId] : []));
-    const reversedAt = new Map(
-      reversedIds.length === 0
+    const dayDips =
+      since === null
         ? []
         : (
             await tx
-              .select({ id: tankLedger.id, occurredAt: tankLedger.occurredAt })
+              .select({
+                id: dips.id,
+                tankId: dips.tankId,
+                purpose: dips.purpose,
+                tradingDay: dips.tradingDay,
+                dippedAt: dips.dippedAt,
+                volumeMilli: dips.volumeMilli,
+              })
+              .from(dips)
+              .where(
+                and(
+                  inArray(dips.tankId, tankIds),
+                  inArray(dips.purpose, ['opening', 'closing']),
+                  gte(dips.tradingDay, dayBefore(since)),
+                ),
+              )
+          ).map((dip) => ({ ...dip, dippedAt: dip.dippedAt.toISOString() }));
+    const moves =
+      since === null
+        ? []
+        : await asCounted(
+            tx,
+            await tx
+              .select({
+                tankId: tankLedger.tankId,
+                quantityMilli: tankLedger.quantityMilli,
+                occurredAt: tankLedger.occurredAt,
+                tradingDay: tankLedger.tradingDay,
+                reversesId: tankLedger.reversesId,
+              })
               .from(tankLedger)
-              .where(inArray(tankLedger.id, reversedIds))
-          ).map(({ id, occurredAt }) => [id, occurredAt]),
-    );
-    const moves = entries.map((entry) => ({
-      ...entry,
-      entryType: entry.entryType as TankLedgerType,
-      occurredAt: (entry.reversesId && reversedAt.get(entry.reversesId)) || entry.occurredAt,
-    }));
+              .where(and(inArray(tankLedger.tankId, tankIds), gte(tankLedger.tradingDay, since))),
+          );
     const alerts = await this.notifications.holdersByStation(tx, SHIFT_ALERTS_TO);
-    return latest.flatMap((dip) => {
-      const tank = active.find(({ id }) => id === dip.tankId)!;
-      const stock = bookStockMilli(
-        dip,
-        moves.filter(({ tankId }) => tankId === tank.id),
-      );
+    const raise = (tank: TankRow, dipId: string, stock: bigint): Raise[] => {
       const type = isNegativeStock(stock)
         ? 'tank_negative_stock'
         : isBelowLowLevel(stock, tank)
@@ -187,11 +190,27 @@ export class TankAlertsService {
           type,
           entityType: 'tank',
           entityId: tank.id,
-          dedupeKey: `${type}:${tank.id}:${dip.id}`,
+          dedupeKey: `${type}:${tank.id}:${dipId}`,
           params: { tank: tank.name, stockMilli: stock.toString(), unit: unitOf(tank.unit) },
           to: alerts(tank.stationId),
         },
       ];
+    };
+    return active.flatMap((tank) => {
+      const book = bookStockMilli(
+        dayDips,
+        tank.id,
+        moves.filter(({ tankId }) => tankId === tank.id),
+      );
+      const fromBook = book ? raise(tank, book.dip.id, book.milli) : [];
+      const dip = latest.find(({ tankId }) => tankId === tank.id);
+      // The dip's own litres, once for that dip, unless the book stock starts from it (and so says more)
+      // or tells already.
+      const fromDip =
+        dip && dip.id !== book?.dip.id && fromBook.length === 0
+          ? raise(tank, dip.id, dip.volumeMilli)
+          : [];
+      return [...fromBook, ...fromDip];
     });
   }
 
