@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { DocumentInput } from '@dip-ledger/contracts';
 import { looksLikeJpeg, MAX_PHOTO_BYTES, PHOTO_CONTENT_TYPE } from '@dip-ledger/domain';
 import { ApiError, serverUnreachable, type StationApi } from '../api';
+import { t } from '../i18n';
+import { isHeld, type AttentionItem } from '../sync/outbox';
 import { inOrder } from '../sync/in-order';
 import { newId } from '../sync/ids';
 
 // NFR-22, SHF-01, SHF-13: the device's photos of its records. A photo is queued here at once, beside the
 // record's own save and never in its way, and goes to the server only once the record has.
 
-export type PhotoType = 'meter_photo' | 'terminal_summary';
+export type PhotoType = 'meter_photo' | 'terminal_summary' | 'dip_photo';
 
 /** A photo as the camera took it. */
 export interface TakenPhoto {
@@ -39,6 +41,8 @@ export interface PhotoSummary {
 }
 
 export const NO_PHOTOS: PhotoSummary = { waiting: 0, notKept: [] };
+
+const NO_ATTENTION: readonly AttentionItem[] = [];
 
 export interface PhotoStore {
   /** Queues a photo of a record just saved on the device. Never throws: a photo must not cost a save. */
@@ -283,6 +287,28 @@ export async function sendPhotos(
   return kept;
 }
 
+/**
+ * NFR-22, DEV-09 (P1.4 walk): a photo whose record the server refused for good will never be kept, so it
+ * is shown as not kept, with the record's reason, and the person can remove it. A record held for a
+ * manager may still be approved: its photo keeps waiting. Returns how many were marked.
+ */
+export async function refuseWithRecord(
+  store: PhotoStore,
+  attention: readonly AttentionItem[],
+): Promise<number> {
+  const refused = new Map(
+    attention.filter((item) => !isHeld(item)).map((item) => [item.recordId, item.reason]),
+  );
+  let marked = 0;
+  for (const photo of await store.all()) {
+    const reason = refused.get(photo.entityId);
+    if (photo.problem !== null || reason === undefined) continue;
+    await store.refuse(photo.id, t('photo.recordRefused', { reason }));
+    marked += 1;
+  }
+  return marked;
+}
+
 /** How often the queue is tried while someone is signed in with the server. */
 export const PHOTO_SEND_EVERY_MS = 60_000;
 
@@ -294,10 +320,18 @@ export function usePhotos(
   store: PhotoStore | undefined,
   api: StationApi,
   token: string | null,
+  /** The device's refused and held changes (DEV-09): a refused record's photo is not kept. */
+  attention: readonly AttentionItem[] = NO_ATTENTION,
 ): PhotoSummary {
   const [photos, setPhotos] = useState<QueuedPhoto[]>([]);
   const sending = useRef(false);
   useEffect(() => store?.watch(setPhotos), [store]);
+  useEffect(() => {
+    if (store && attention.length > 0)
+      void refuseWithRecord(store, attention).catch((error: unknown) =>
+        console.warn('Photos of refused records were not marked', error),
+      );
+  }, [store, attention]);
   const ready = photos.filter((photo) => photo.problem === null && !photo.recordPending).length;
   useEffect(() => {
     if (!store || !token) return;

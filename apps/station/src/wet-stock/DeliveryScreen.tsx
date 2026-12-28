@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import {
   deliveryCheck,
@@ -102,6 +102,12 @@ export function DeliveryScreen({
   onBack: () => void;
 }) {
   const [receiving, setReceiving] = useState(false);
+  // Walk finding 3: once the discharge has started, the start form is done. Confirming or cancelling the
+  // delivery clears the draft and comes back to the list, the new delivery on top.
+  const started = snapshot.draft !== null;
+  useEffect(() => {
+    if (started) setReceiving(false);
+  }, [started]);
   if (snapshot.draft)
     return (
       <AfterForm
@@ -286,6 +292,8 @@ function StartForm({
   if (step === 0)
     return (
       <Screen
+        // Walk finding 2: a key of its own for each step, so the next one opens at the top.
+        key="waybill"
         title={t('wet.delivery.receive')}
         subtitle={t('wet.delivery.waybillStep')}
         scroll
@@ -368,6 +376,7 @@ function StartForm({
 
   return (
     <Screen
+      key="before"
       title={t('wet.delivery.receive')}
       subtitle={t('wet.delivery.beforeStep')}
       scroll

@@ -3,6 +3,7 @@ import {
   and,
   asc,
   dips,
+  documents,
   eq,
   gte,
   inArray,
@@ -148,6 +149,7 @@ export async function reconcile(
   const dayDips = (
     await tx
       .select({
+        id: dips.id,
         tankId: dips.tankId,
         purpose: dips.purpose,
         tradingDay: dips.tradingDay,
@@ -164,6 +166,27 @@ export async function reconcile(
         ),
       )
   ).map((dip) => ({ ...dip, dippedAt: dip.dippedAt.toISOString() }));
+  // WET-01, NFR-22: which of these dips have a photo kept, so the Tanks page offers it beside the dip.
+  const photographed = new Set(
+    dayDips.length === 0
+      ? []
+      : (
+          await tx
+            .selectDistinct({ dipId: documents.entityId })
+            .from(documents)
+            .where(
+              and(
+                eq(documents.docType, 'dip_photo'),
+                eq(documents.entityType, 'dip'),
+                inArray(
+                  documents.entityId,
+                  dayDips.map((dip) => dip.id),
+                ),
+              ),
+            )
+        ).map((row) => row.dipId),
+  );
+  const photoOf = (dip: { id: string } | null) => (dip && photographed.has(dip.id) ? dip.id : null);
 
   const entries = await tx
     .select({
@@ -299,6 +322,8 @@ export async function reconcile(
           transfersOutMilli: day.transfersOutMilli.toString(),
           expectedClosingMilli: text(result.expectedClosingMilli),
           closingMilli: text(day.closingMilli),
+          openingPhotoDipId: photoOf(opening),
+          closingPhotoDipId: photoOf(closing),
           varianceMilli: text(result.varianceMilli),
           varianceBp: text(result.varianceBp),
           status: result.status,

@@ -117,7 +117,10 @@ describe('receiving a delivery', () => {
     ])
       await fireEvent.changeText(screen.getByLabelText(label!), value!);
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Tank 1' }));
+    const waybillStep = screen.getByTestId('screen-scroll');
     await fireEvent.press(next());
+    // Walk finding 2: the next step is a new scroll view, so it opens at the top.
+    expect(screen.getByTestId('screen-scroll')).not.toBe(waybillStep);
 
     const start = () => screen.getByRole('button', { name: 'Start the discharge' });
     await fireEvent.changeText(screen.getByLabelText('Dip before (mm)'), '1000');
@@ -144,6 +147,51 @@ describe('receiving a delivery', () => {
         ],
       },
     ]);
+  });
+
+  it('WET-03 after the delivery is confirmed the list shows, the new delivery on top', async () => {
+    // Walk finding 3: the start form opened again after "Confirm the delivery".
+    const screenWith = (snapshot: WetStockSnapshot) => (
+      <>
+        <DeliveryScreen
+          snapshot={snapshot}
+          onStart={async () => undefined}
+          onConfirm={async () => undefined}
+          onCancel={async () => undefined}
+          onBack={() => undefined}
+        />
+        <MessageHost />
+      </>
+    );
+    const { rerender } = await render(screenWith(snapshotWith()));
+    await fireEvent.press(screen.getByRole('button', { name: 'Receive a delivery' }));
+    expect(screen.getByLabelText('Depot')).toBeTruthy();
+    // The discharge started: the draft is on the device.
+    await rerender(screenWith(snapshotWith(draft)));
+    expect(screen.getByLabelText('Dip after (mm)')).toBeTruthy();
+    // Confirmed: the draft goes and the delivery is in the list.
+    await rerender(
+      screenWith({
+        ...snapshotWith(null),
+        deliveries: [
+          {
+            id: uuid(90),
+            productId: PRODUCT,
+            waybillNo: 'WB-001',
+            supplier: 'Lekki Oil',
+            waybillMilli: 20_000_000n,
+            receivedMilli: 20_100_000n,
+            shortMilli: -100_000n,
+            endedAt: '2026-12-28T10:00:00.000Z',
+            tradingDay: '2026-12-28',
+            pending: true,
+          },
+        ],
+      }),
+    );
+    expect(screen.queryByLabelText('Depot')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Receive a delivery' })).toBeTruthy();
+    expect(screen.getByText(/waybill WB-001/)).toBeTruthy();
   });
 
   it('WET-03 a tank with nothing sold during the discharge needs no meters', async () => {

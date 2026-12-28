@@ -340,6 +340,9 @@ export interface WetStockDayTank {
   transfersOutMilli: string;
   expectedClosingMilli: string | null;
   closingMilli: string | null;
+  /** WET-01, NFR-22: the opening and closing dips when a photo of them is kept, else null. */
+  openingPhotoDipId: string | null;
+  closingPhotoDipId: string | null;
   varianceMilli: string | null;
   /** BR-WET-03: variance ÷ dispensed in basis points (−48 is −0.48%). Null when nothing was dispensed. */
   varianceBp: string | null;

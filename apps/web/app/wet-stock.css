@@ -195,3 +195,13 @@
     display: none;
   }
 }
+
+/* WET-01: the photo of a dip, under its figure. */
+.dip-photo {
+  display: block;
+  margin-top: 4px;
+}
+.dip-photo img {
+  border-radius: 6px;
+  vertical-align: middle;
+}

@@ -573,7 +573,7 @@ export function StationApp({
   const data = sync ?? EMPTY_SNAPSHOT;
   const wetStock = useWetStock(local?.wetStock);
   // NFR-22: photos go up once their record has, while someone is signed in with the server.
-  const photos = usePhotos(local?.photos, api, syncToken);
+  const photos = usePhotos(local?.photos, api, syncToken, sync?.attention);
 
   // BR-SHF-05: renders again when a price changes, to ask for the meters at that moment.
   const stationId = 'device' in phase ? phase.device.stationId : '';
@@ -925,6 +925,7 @@ export function StationApp({
             photos={
               <PhotoNotice summary={photos} onDismiss={(id) => void local?.photos?.drop(id)} />
             }
+            photosWaiting={photos.waiting}
             noticeCount={readingsDue(phase.session).length}
             needs={
               local
@@ -1327,8 +1328,8 @@ export function StationApp({
             tradingDayStart={data.tradingDayStart}
             clockOffsetMs={data.clockOffsetMs}
             now={now}
-            onSave={(dip) =>
-              save(
+            onSave={async (dip) => {
+              const dipId = await save(
                 'dips',
                 (at) => ({
                   tank_id: dip.tankId,
@@ -1341,8 +1342,16 @@ export function StationApp({
                   trading_day: tradingDayOf(at, data.tradingDayStart),
                 }),
                 phase.session,
-              )
-            }
+              );
+              // WET-01, NFR-22: the dip photo waits on the device for the dip to go up.
+              if (dip.photo)
+                await local?.photos?.add({
+                  docType: 'dip_photo',
+                  entityId: dipId,
+                  taken: dip.photo,
+                  createdBy: phase.session.userId,
+                });
+            }}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );

@@ -151,6 +151,7 @@ export function Screen({
   }
   const scrolled = (
     <ScrollView
+      testID="screen-scroll"
       style={styles.scroll}
       contentContainerStyle={[
         styles.scrollContent,
@@ -223,10 +224,14 @@ export function FigureRow({
   value: string;
   strong?: boolean;
 }) {
+  // Walk finding 1: a value without a digit is words, such as "Opening dip due": the body font.
+  const words = !/\d/.test(value);
   return (
     <View accessible style={styles.figureRow}>
       <Text style={[styles.note, styles.figureLabel]}>{label}</Text>
-      <Text style={strong ? styles.figureStrong : styles.figure}>{value}</Text>
+      <Text style={[strong ? styles.figureStrong : styles.figure, words && styles.figureWords]}>
+        {value}
+      </Text>
     </View>
   );
 }
@@ -480,8 +485,13 @@ export function Choices<T extends string>({
                 off && styles.off,
               ]}
             >
+              {/* Walk finding 6: the check sits in the corner, so a label on two lines stays centred. */}
+              {on ? (
+                <View style={styles.choiceCheck}>
+                  <Mark shape="✓" color={colors.white} size={14} />
+                </View>
+              ) : null}
               <View style={styles.choiceTitle}>
-                {on ? <Mark shape="✓" color={colors.white} size={14} /> : null}
                 <Text style={[styles.choiceText, on && styles.choiceTextOn, off && styles.offText]}>
                   {option.title}
                 </Text>
@@ -1095,6 +1105,8 @@ export const styles = StyleSheet.create({
     textAlign: 'right',
     marginLeft: 'auto',
   },
+  /** A status in place of a figure ("Not taken yet"): the body font, the figure's size and place. */
+  figureWords: { ...body(500) },
   figureStrong: {
     ...figures(600),
     fontSize: 18,
@@ -1152,7 +1164,8 @@ export const styles = StyleSheet.create({
   choiceThird: { flexBasis: '28%', minWidth: 0, paddingHorizontal: 4 },
   choiceWhole: { flexBasis: '100%', minHeight: 52 },
   choiceOn: { backgroundColor: colors.ink, borderColor: colors.ink },
-  choiceTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  choiceTitle: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 },
+  choiceCheck: { position: 'absolute', top: 6, right: 6 },
   choiceText: { ...body(600), color: colors.ink, fontSize: 17, textAlign: 'center' },
   choiceTextOn: { color: colors.white },
   choiceHint: { ...body(), color: colors.slate, fontSize: 14, textAlign: 'center' },

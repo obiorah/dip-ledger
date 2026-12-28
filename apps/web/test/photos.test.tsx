@@ -10,7 +10,13 @@ import {
   storeTerminalPhoto,
   type PhotoSender,
 } from '../lib/photo';
-import { loadShiftPhotos, PhotoGallery, photoCaption } from '../components/shift-photos';
+import {
+  DipPhoto,
+  loadDipPhotos,
+  loadShiftPhotos,
+  PhotoGallery,
+  photoCaption,
+} from '../components/shift-photos';
 
 const SHIFT = '00000000-0000-4000-8000-000000000001';
 const TERMINAL = '00000000-0000-4000-8000-000000000002';
@@ -156,5 +162,20 @@ describe('NFR-22 photos in the back office', () => {
     expect(renderToStaticMarkup(<PhotoGallery photos={[]} />)).toContain(
       'No photos were kept with this shift.',
     );
+  });
+
+  it('WET-01 loads the photo of a dip only when asked', async () => {
+    const documents = vi.fn(async (docType: DocumentItem['docType'], entityId: string) => ({
+      documents: [item({ id: 'd', docType, entityId, nozzleId: null })],
+    }));
+    const html = renderToStaticMarkup(
+      <DipPhoto dipId={SHIFT} label="closing dip" documents={documents} />,
+    );
+    // Nothing is asked for until the button is pressed.
+    expect(html).toContain('aria-label="See the photo of the closing dip"');
+    expect(documents).not.toHaveBeenCalled();
+    expect((await loadDipPhotos(SHIFT, documents)).map((each) => each.id)).toEqual(['d']);
+    expect(documents).toHaveBeenCalledWith('dip_photo', SHIFT);
+    expect(photoCaption(item({ docType: 'dip_photo', nozzleId: null }), names)).toBe('Dipstick');
   });
 });

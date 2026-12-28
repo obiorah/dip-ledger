@@ -92,7 +92,7 @@ function Taker({
     );
   if (!permission.granted)
     return (
-      <Screen title={title} subtitle={t('scan.needsCamera')}>
+      <Screen title={title} subtitle={t('photo.needsCamera')}>
         <Button title={t('scan.allow')} onPress={() => void requestPermission()} />
         <Button title={t('common.cancel')} variant="secondary" onPress={onCancel} />
       </Screen>
