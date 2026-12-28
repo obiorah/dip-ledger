@@ -125,6 +125,7 @@ export function DiscountScreen({
   const discount = text.trim() ? parseDiscount(text, amountKobo) : 0n;
   return (
     <Screen
+      scroll
       title={title}
       subtitle={t('till.discount.of', { amount: naira(amountKobo) })}
       onBack={onBack}
@@ -310,6 +311,7 @@ export function TillSales({
 
   return (
     <Screen
+      scroll
       title={t('till.sales.title')}
       onBack={onBack}
       backDisabled={busy}
@@ -540,6 +542,7 @@ export function ReturnScreen({
   if (!receipt)
     return (
       <Screen
+        scroll
         title={t('till.return.title')}
         onBack={onBack}
         footer={
@@ -608,6 +611,7 @@ export function ReturnScreen({
 
   return (
     <Screen
+      scroll
       title={t('till.return.title')}
       subtitle={receipt.receiptNo}
       onBack={() => setReceipt(null)}

@@ -163,6 +163,7 @@ export function CloseTill({
   if (checked && result && declared !== null)
     return (
       <Screen
+        scroll
         title={t('till.close.title')}
         onBack={() => setChecked(false)}
         backDisabled={busy}
@@ -199,6 +200,7 @@ export function CloseTill({
   const blocked = parkedCount > 0;
   return (
     <Screen
+      scroll
       title={recount ? t('till.close.recount') : t('till.close.title')}
       subtitle={t('till.close.subtitle')}
       onBack={onBack}
@@ -300,7 +302,7 @@ export function TillWaiting({
 }) {
   const last = lastCountOf(till);
   return (
-    <Screen title={t('till.waiting.title')} subtitle={t('till.waiting.how')} onBack={onBack}>
+    <Screen scroll title={t('till.waiting.title')} subtitle={t('till.waiting.how')} onBack={onBack}>
       {last ? (
         <Card>
           <Line label={t('cash.expected')} value={`₦${naira(last.expectedKobo)}`} />
@@ -350,7 +352,7 @@ export function DecideTills({
 }) {
   const waiting = tillsWaiting(tills);
   return (
-    <Screen title={t('till.decide.title')} onBack={onBack}>
+    <Screen scroll title={t('till.decide.title')} onBack={onBack}>
       {waiting.length === 0 ? <Text style={ui.note}>{t('till.decide.none')}</Text> : null}
       {waiting.map((till) => (
         <DecideOne key={till.id} till={till} session={session} save={save} device={device} />
