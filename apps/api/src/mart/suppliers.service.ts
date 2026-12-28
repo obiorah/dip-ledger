@@ -84,7 +84,7 @@ export class SuppliersService {
       await this.assertNameFree(tx, input.name, null);
       const [created] = await tx
         .insert(suppliers)
-        .values({ ...input, createdBy: auth.userId })
+        .values({ ...input, tenantId: auth.tenantId, createdBy: auth.userId })
         .returning();
       await this.audit.record(tx, actorOf(auth), {
         action: 'supplier.create',

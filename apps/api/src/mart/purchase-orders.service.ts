@@ -135,6 +135,7 @@ export class PurchaseOrdersService {
       const [order] = await tx
         .insert(purchaseOrders)
         .values({
+          tenantId: auth.tenantId,
           stationId: input.stationId,
           supplierId: input.supplierId,
           orderNo: (last?.orderNo ?? 0) + 1,
@@ -145,6 +146,7 @@ export class PurchaseOrdersService {
         .returning();
       await tx.insert(purchaseOrderLines).values(
         lines.map((line, index) => ({
+          tenantId: auth.tenantId,
           stationId: input.stationId,
           orderId: order!.id,
           lineNo: index + 1,
@@ -192,7 +194,13 @@ export class PurchaseOrdersService {
       if (email) {
         const [queued] = await tx
           .insert(purchaseOrderEmails)
-          .values({ stationId: order.stationId, orderId: id, email, createdBy: auth.userId })
+          .values({
+            tenantId: auth.tenantId,
+            stationId: order.stationId,
+            orderId: id,
+            email,
+            createdBy: auth.userId,
+          })
           .returning({ id: purchaseOrderEmails.id });
         await this.audit.record(tx, actorOf(auth), {
           action: 'purchase_order.email',

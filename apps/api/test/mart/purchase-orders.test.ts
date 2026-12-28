@@ -79,8 +79,12 @@ beforeEach(async () => {
       vatStatus: 'standard',
     })
   ).id;
-  bread = (await made(owner, '/catalogue', { name: 'Agege bread', unit: 'loaf', vatStatus: 'zero_rated' })).id;
-  crate = (await rows<{ id: string }>('SELECT id FROM product_units WHERE product_id = $1', [water]))[0]!.id;
+  bread = (
+    await made(owner, '/catalogue', { name: 'Agege bread', unit: 'loaf', vatStatus: 'zero_rated' })
+  ).id;
+  crate = (
+    await rows<{ id: string }>('SELECT id FROM product_units WHERE product_id = $1', [water])
+  )[0]!.id;
 });
 
 describe('suppliers', () => {
@@ -94,9 +98,14 @@ describe('suppliers', () => {
     const list = await read<SupplierRow[]>(await owner.get('/mart/suppliers'));
     expect(list).toEqual([expect.objectContaining({ id: made1.id, bankName: 'Zenith Bank' })]);
     // One name once, whatever its case.
-    expect((await owner.post('/mart/suppliers', supplier({ name: 'chivita distributors' }))).status).toBe(409);
+    expect(
+      (await owner.post('/mart/suppliers', supplier({ name: 'chivita distributors' }))).status,
+    ).toBe(409);
     // A NUBAN has 10 digits.
-    expect((await owner.post('/mart/suppliers', supplier({ name: 'B', bankAccountNumber: '12345' }))).status).toBe(400);
+    expect(
+      (await owner.post('/mart/suppliers', supplier({ name: 'B', bankAccountNumber: '12345' })))
+        .status,
+    ).toBe(400);
   });
 
   it('INV-11 a station manager sees suppliers to order from, never their bank details or terms, and cannot change them', async () => {
@@ -130,10 +139,17 @@ describe('suppliers', () => {
         WHERE tenant_id = $1 AND action = 'supplier.bank_details.change' AND entity_id = $2`,
       [world.tenantId, id],
     );
-    expect(entry!.before).toMatchObject({ bankName: 'Zenith Bank', bankAccountNumber: '1012345678' });
+    expect(entry!.before).toMatchObject({
+      bankName: 'Zenith Bank',
+      bankAccountNumber: '1012345678',
+    });
     expect(entry!.after).toMatchObject({ bankName: 'GTBank', bankAccountNumber: '0123456789' });
     // A change without the bank is a plain update.
-    await owner.request('PUT', `/mart/suppliers/${id}`, supplier({ bankName: 'GTBank', bankAccountNumber: '0123456789', phone: '0809' }));
+    await owner.request(
+      'PUT',
+      `/mart/suppliers/${id}`,
+      supplier({ bankName: 'GTBank', bankAccountNumber: '0123456789', phone: '0809' }),
+    );
     const actions = await rows<{ action: string }>(
       `SELECT action FROM audit_log WHERE tenant_id = $1 AND entity_id = $2 ORDER BY created_at`,
       [world.tenantId, id],
@@ -147,9 +163,13 @@ describe('suppliers', () => {
 
   it('INV-11 a supplier is archived, never removed, and drops out of the list', async () => {
     const { id } = await made<SupplierRow>(owner, '/mart/suppliers', supplier());
-    expect((await owner.post(`/mart/suppliers/${id}/archive`, { archived: true })).status).toBe(200);
+    expect((await owner.post(`/mart/suppliers/${id}/archive`, { archived: true })).status).toBe(
+      200,
+    );
     expect(await read<SupplierRow[]>(await owner.get('/mart/suppliers'))).toEqual([]);
-    expect(await read<SupplierRow[]>(await owner.get('/mart/suppliers?archived=true'))).toHaveLength(1);
+    expect(
+      await read<SupplierRow[]>(await owner.get('/mart/suppliers?archived=true')),
+    ).toHaveLength(1);
     await expect(rows('DELETE FROM suppliers WHERE tenant_id = $1')).rejects.toThrow();
   });
 });
@@ -176,7 +196,12 @@ describe('purchase orders', () => {
         unitCostKobo: '123455',
         lineTotalKobo: '308638',
       }),
-      expect.objectContaining({ lineNo: 2, unitName: 'loaf', factorMilli: '1000', lineTotalKobo: '300000' }),
+      expect.objectContaining({
+        lineNo: 2,
+        unitName: 'loaf',
+        factorMilli: '1000',
+        lineTotalKobo: '300000',
+      }),
     ]);
     const second = await made<PurchaseOrderRow>(owner, '/mart/purchase-orders', order(supplierId));
     expect(second.number).toBe('PO-00002');
@@ -213,7 +238,9 @@ describe('purchase orders', () => {
     const queue = app.get(PurchaseOrderEmailQueue);
     queue.captured.length = 0;
     const sent = await read<PurchaseOrderRow>(
-      await manager.post(`/mart/purchase-orders/${draft.id}/send`, { email: 'orders@chivita.example' }),
+      await manager.post(`/mart/purchase-orders/${draft.id}/send`, {
+        email: 'orders@chivita.example',
+      }),
     );
     expect(sent).toMatchObject({
       status: 'sent',
@@ -234,11 +261,15 @@ describe('purchase orders', () => {
       expect.objectContaining({ filename: 'PO-00001.pdf', contentType: 'application/pdf' }),
     ]);
     expect(message!.attachments![0]!.content.subarray(0, 5).toString()).toBe('%PDF-');
-    const after = await read<PurchaseOrderRow>(await manager.get(`/mart/purchase-orders/${draft.id}`));
+    const after = await read<PurchaseOrderRow>(
+      await manager.get(`/mart/purchase-orders/${draft.id}`),
+    );
     expect(after.email).toMatchObject({ status: 'sent' });
 
     // Sent once; emailed again only when asked.
-    expect((await manager.post(`/mart/purchase-orders/${draft.id}/send`, { email: null })).status).toBe(409);
+    expect(
+      (await manager.post(`/mart/purchase-orders/${draft.id}/send`, { email: null })).status,
+    ).toBe(409);
   });
 
   it('NFR-25 INV-02 the PDF is headed by the business, in the brand faces, with ₦ in them', async () => {
@@ -263,15 +294,23 @@ describe('purchase orders', () => {
   it('INV-02 a draft or sent order is cancelled with a reason; its lines and the order stay', async () => {
     const { id: supplierId } = await made<SupplierRow>(owner, '/mart/suppliers', supplier());
     const draft = await made<PurchaseOrderRow>(manager, '/mart/purchase-orders', order(supplierId));
-    expect((await manager.post(`/mart/purchase-orders/${draft.id}/cancel`, { reason: '' })).status).toBe(400);
+    expect(
+      (await manager.post(`/mart/purchase-orders/${draft.id}/cancel`, { reason: '' })).status,
+    ).toBe(400);
     const cancelled = await read<PurchaseOrderRow>(
       await manager.post(`/mart/purchase-orders/${draft.id}/cancel`, { reason: 'Wrong supplier' }),
     );
     expect(cancelled).toMatchObject({ status: 'cancelled', cancelReason: 'Wrong supplier' });
     expect(cancelled.lines).toHaveLength(2);
-    expect((await manager.post(`/mart/purchase-orders/${draft.id}/cancel`, { reason: 'Again' })).status).toBe(409);
-    expect((await manager.post(`/mart/purchase-orders/${draft.id}/send`, { email: null })).status).toBe(409);
-    await expect(rows('UPDATE purchase_order_lines SET quantity_milli = 1 WHERE tenant_id = $1')).rejects.toThrow();
+    expect(
+      (await manager.post(`/mart/purchase-orders/${draft.id}/cancel`, { reason: 'Again' })).status,
+    ).toBe(409);
+    expect(
+      (await manager.post(`/mart/purchase-orders/${draft.id}/send`, { email: null })).status,
+    ).toBe(409);
+    await expect(
+      rows('UPDATE purchase_order_lines SET quantity_milli = 1 WHERE tenant_id = $1'),
+    ).rejects.toThrow();
     await expect(rows('DELETE FROM purchase_orders WHERE tenant_id = $1')).rejects.toThrow();
   });
 });
