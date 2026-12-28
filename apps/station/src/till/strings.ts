@@ -39,6 +39,7 @@ export const tillEn = {
   'till.more': 'One more',
   'till.quantity': 'Quantity ({unit})',
   'till.badQuantity': '{name} sells in steps of {step} {unit}.',
+  'till.noPriceShort': 'No price',
   'till.noPrice': '{name} has no price yet. Ask a manager to set one in the back office.',
   'till.total': 'Total',
   'till.vat': 'VAT included',

@@ -422,8 +422,19 @@ describe('the till screen', () => {
     const props = setUp();
     await show(props);
     await act(() => fireEvent.changeText(screen.getByLabelText('Search by name or SKU'), 'eva'));
-    await press('pack of 12');
+    await press('pack of 12 · ₦4,200.00');
     expect(screen.getByRole('button', { name: 'Charge ₦4,200.00' })).toBeTruthy();
+  });
+
+  it('POS-02 the search results show each unit with its price, and "No price" for one without', async () => {
+    const props = setUp({ till: snapshot({ tills: [openTill], prices: [price(WATER, 350_00n)] }) });
+    await show(props);
+    await act(() => fireEvent.changeText(screen.getByLabelText('Search by name or SKU'), 'eva'));
+    expect(screen.getByRole('button', { name: 'bottle · ₦350.00' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'pack of 12 · ₦4,200.00' })).toBeTruthy();
+    await act(() => fireEvent.changeText(screen.getByLabelText('Search by name or SKU'), 'agege'));
+    await press('loaf · No price');
+    expect(screen.getByText(/Agege bread has no price yet/)).toBeTruthy();
   });
 
   it('POS-04 an unknown code: a cashier is told to call a manager', async () => {
@@ -442,7 +453,7 @@ describe('the till screen', () => {
     await scan('9999999999999');
     expect(screen.getByText('Unknown barcode')).toBeTruthy();
     await act(() => fireEvent.changeText(screen.getByLabelText('Search by name or SKU'), 'agege'));
-    await press('loaf');
+    await press('loaf · ₦1,200.00');
     expect(props.saved).toEqual([
       { table: 'barcode_links', values: { product_id: BREAD, code: '9999999999999' } },
     ]);
