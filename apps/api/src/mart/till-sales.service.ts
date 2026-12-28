@@ -103,7 +103,9 @@ export class TillSalesService implements OnModuleInit {
   private async open(tx: TenantTx, id: string, input: Opening, context: SyncContext) {
     const shiftId = input.shift_id;
     // POS-12: a forecourt till is the shift's, one per shift.
-    if (shiftId) await checkForecourtOpening(tx, { ...input, shift_id: shiftId }, context);
+    // POS-12: a forecourt till opened before its shift's count but uploaded after it is stored closed.
+    let status: 'open' | 'closed' = 'open';
+    if (shiftId) status = await checkForecourtOpening(tx, { ...input, shift_id: shiftId }, context);
     else await this.checkMartOpening(tx, input, context);
     const tradingDay = await tradingDayAt(tx, context.deviceAt);
     const nameOf = await namesOf(tx, [input.cashier_id]);
@@ -114,6 +116,7 @@ export class TillSalesService implements OnModuleInit {
       cashierId: input.cashier_id,
       cashierName: nameOf(input.cashier_id),
       openingFloatKobo: input.opening_float_kobo,
+      status,
       openedAt: context.deviceAt,
       tradingDay,
       createdBy: context.userId,
@@ -133,6 +136,7 @@ export class TillSalesService implements OnModuleInit {
         openedAt: context.deviceAt.toISOString(),
         tradingDay,
         ...(shiftId ? { shiftId } : {}),
+        ...(status === 'closed' ? { status } : {}),
       },
       deviceAt: context.deviceAt,
     });
