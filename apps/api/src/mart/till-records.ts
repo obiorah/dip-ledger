@@ -49,7 +49,7 @@ export async function openTill(tx: TenantTx, tillId: string, context: SyncContex
 }
 
 /** When the till's money was first counted: a forecourt till's with its shift, a mart till's on its own. */
-async function countedAt(
+export async function countedAt(
   tx: TenantTx,
   till: { id: string; shiftId: string | null },
 ): Promise<Date | null> {

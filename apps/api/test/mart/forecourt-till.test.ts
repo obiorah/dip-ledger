@@ -501,6 +501,65 @@ describe('POS-12 a record made before the count, uploaded after it', () => {
       ).at(-1),
     ).toEqual({ mart_cash_kobo: '107500', variance_kobo: '0' });
   });
+
+  it('POS-12 a forecourt till opened before the count but uploaded after it is kept, closed, with its sale', async () => {
+    const shiftId = await openShift();
+    // The shift is counted at minute 10, with no shop sales; the phone was offline.
+    expect(await put('shift_closings', 10, closing(shiftId, '950000'))).toMatchObject({
+      status: 'applied',
+    });
+    // Opened after the count: refused, as before.
+    expect(await forecourtTill(shiftId, 11)).toMatchObject({
+      status: 'rejected',
+      code: 'SHIFT_CLOSED',
+    });
+    // Opened at minute 4 and sold from at minute 5, they arrive now.
+    const till = await forecourtTill(shiftId, 4);
+    expect(till).toMatchObject({ status: 'applied' });
+    expect(till.code).toBeUndefined();
+    expect(await rows('SELECT status FROM till_sessions WHERE id = $1', [till.id])).toEqual([
+      { status: 'closed' },
+    ]);
+    const late = await put('mart_sales', 5, oneWater(till.id, 1));
+    expect(late).toMatchObject({ status: 'applied', code: 'MADE_BEFORE_COUNT' });
+    expect(
+      await rows('SELECT quantity_milli FROM stock_ledger WHERE product_id = $1', [water]),
+    ).toEqual([{ quantity_milli: '-1000' }]);
+    // The count is as it was.
+    expect(
+      await rows(
+        'SELECT mart_cash_kobo, expected_cash_kobo FROM shift_declarations WHERE shift_id = $1',
+        [shiftId],
+      ),
+    ).toEqual([{ mart_cash_kobo: '0', expected_cash_kobo: '950000' }]);
+    // A sale made after the count on that till: refused.
+    expect(await put('mart_sales', 12, oneWater(till.id, 2))).toMatchObject({
+      status: 'rejected',
+      code: 'TILL_CLOSED',
+    });
+    // SHF-17: the shift's correction counts the late sale.
+    expect(
+      (await owner.post(`/shifts/${shiftId}/reopen`, { reason: 'A late shop sale' })).status,
+    ).toBe(204);
+    expect(
+      (
+        await owner.post(`/shifts/${shiftId}/corrections`, {
+          nozzles: [{ nozzleId: nozzle, openingMeter: '1000', closingMeter: '1010' }],
+          cardKobo: '0',
+          transferKobo: '0',
+          declaredCashKobo: '1057500',
+        })
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await rows<{ mart_cash_kobo: string; variance_kobo: string }>(
+          'SELECT mart_cash_kobo, variance_kobo FROM shift_declarations WHERE shift_id = $1 ORDER BY received_at, attempt',
+          [shiftId],
+        )
+      ).at(-1),
+    ).toEqual({ mart_cash_kobo: '107500', variance_kobo: '0' });
+  });
 });
 
 describe('POS-12 one forecourt till per shift and device', () => {

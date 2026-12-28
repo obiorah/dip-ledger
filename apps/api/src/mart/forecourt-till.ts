@@ -15,7 +15,7 @@ import {
 import { effectiveGrant, type Permission } from '@dip-ledger/domain';
 import type { SyncUploadEntry } from '@dip-ledger/contracts';
 import { SyncRejection, type SyncContext } from '../sync/sync-handlers.js';
-import { managesHere } from './till-records.js';
+import { countedAt, managesHere } from './till-records.js';
 
 // POS-12: an attendant sells mart items marked "forecourt" from their shift screen. The phone opens a
 // forecourt till for the shift, so the sale, its receipt, promotions, voids and stock are the till's own;
@@ -66,7 +66,7 @@ export async function checkForecourtOpening(
   tx: TenantTx,
   input: { cashier_id: string; opening_float_kobo: bigint; shift_id: string },
   context: SyncContext,
-): Promise<void> {
+): Promise<'open' | 'closed'> {
   need(context, FORECOURT_SALE);
   if (input.opening_float_kobo !== 0n)
     throw new SyncRejection('INVALID_RECORD', 'A forecourt till opens with no float.');
@@ -82,7 +82,16 @@ export async function checkForecourtOpening(
     !managesHere(context.assignments, FORECOURT_SALE, context.stationId)
   )
     throw new SyncRejection('PERMISSION_DENIED', 'This is another attendant’s shift.');
-  if (shift.status !== 'open') throw new SyncRejection('SHIFT_CLOSED', 'The shift is closed.');
+  // POS-12: a till opened before the shift's first count but uploaded after it is kept, as closed, so that
+  // its sales made before the count are applied and flagged by openTill, and one made after it is refused.
+  // TODO(PRD-GAP): the same question as in openTill (till-records.ts).
+  let status: 'open' | 'closed' = 'open';
+  if (shift.status !== 'open') {
+    const counted = await countedAt(tx, { id: input.shift_id, shiftId: input.shift_id });
+    if (!counted || context.deviceAt >= counted)
+      throw new SyncRejection('SHIFT_CLOSED', 'The shift is closed.');
+    status = 'closed';
+  }
   const [held] = await tx
     .select({ id: tillSessions.id })
     .from(tillSessions)
@@ -95,6 +104,7 @@ export async function checkForecourtOpening(
       'TILL_ALREADY_OPEN',
       'This shift already has a forecourt till on this device.',
     );
+  return status;
 }
 
 /** POS-12: only items marked forecourt are sold there; a free item of a promotion may be any. */
