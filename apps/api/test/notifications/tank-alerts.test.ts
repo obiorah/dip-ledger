@@ -203,27 +203,100 @@ describe('NOT-03 tank alerts', () => {
     expect(await told('tank_low_level')).toEqual(['manager', 'manager', 'owner', 'owner']);
   });
 
-  it('BR-WET-07 NOT-03 sales after the dip that take the book stock below zero tell, as negative stock', async () => {
-    const { from } = dayAgo(2);
-    const shiftId = await openShift(after(from, HOUR));
-    await dip('check', 100, after(from, 2 * HOUR)); // 900 L
-    // 1,000 L sold by the meters, closed after the dip.
+  /** Closes the shift with nozzle A's meter at `closingMeter`; the cash is what it sold at ₦1,000. */
+  async function closeShift(shiftId: string, at: Date, closingMeter: number) {
+    const cashKobo = ((BigInt(closingMeter) - 1000n) * 100_000n).toString();
     await put(
       'shift_closings',
-      after(from, 3 * HOUR),
+      at,
       {
         shift_id: shiftId,
-        nozzles: JSON.stringify([{ nozzle_id: nozzleA, closing_meter: '2000' }]),
-        declared_cash_kobo: '100000000',
-        expected_cash_kobo: '100000000',
+        nozzles: JSON.stringify([{ nozzle_id: nozzleA, closing_meter: String(closingMeter) }]),
+        declared_cash_kobo: cashKobo,
+        expected_cash_kobo: cashKobo,
       },
       world.attendant,
       attendant,
     );
+  }
+
+  // Changed (CTO, 28 Dec 2026): this test took a check dip during an open shift; the book stock now starts
+  // from the day's opening or closing dip, so it takes an opening dip before the shift.
+  it('BR-WET-07 NOT-03 sales after the opening dip that take the book stock below zero tell, as negative stock', async () => {
+    const { from } = dayAgo(2);
+    await dip('opening', 100, after(from, HOUR / 2)); // 900 L
+    const shiftId = await openShift(after(from, HOUR));
+    // 1,000 L sold by the meters.
+    await closeShift(shiftId, after(from, 3 * HOUR), 2000);
     await run();
     expect(await told('tank_negative_stock')).toEqual(['manager', 'owner']);
     expect(await told('tank_low_level')).toEqual([]);
     expect((await itemOf(owner, 'tank_negative_stock'))!.detail).toContain('-100.0 L');
+  });
+
+  it('BR-WET-07 WET-10 a closing dip taken before its shift closes raises nothing', async () => {
+    // The CTO's case: opening 21,000 L, 12,000 L sold, closing dip 9,000 L at 18:00, closed at 18:10.
+    const { from } = dayAgo(2);
+    await dip('opening', 2000, after(from, HOUR / 2)); // 21,000 L
+    const shiftId = await openShift(after(from, HOUR));
+    await dip('closing', 1000, after(from, 12 * HOUR)); // 9,000 L
+    await closeShift(shiftId, after(from, 12 * HOUR + 10 * MINUTE), 13000);
+    await run();
+    expect(await told('tank_negative_stock')).toEqual([]);
+    expect(await told('tank_low_level')).toEqual([]);
+  });
+
+  it('WET-10 BR-WET-07 an opening dip, then a delivery and a closed shift: the book stock counts both', async () => {
+    const { from } = dayAgo(2);
+    const opening = await dip('opening', 1000, after(from, HOUR / 2)); // 9,000 L
+    const shiftId = await openShift(after(from, HOUR));
+    const before = await dip('delivery_before', 1000, after(from, 2 * HOUR)); // 9,000 L
+    const afterDip = await dip('delivery_after', 2000, after(from, 3 * HOUR)); // 21,000 L
+    await put('deliveries', after(from, 3 * HOUR + MINUTE), {
+      product_id: pms,
+      depot: 'Apapa',
+      supplier: 'Lagos Fuels',
+      waybill_no: 'WB-7',
+      truck_no: 'LAG-7',
+      driver_name: 'Sani',
+      waybill_milli: '12000000',
+      discharge_started_at: after(from, 2 * HOUR + MINUTE).toISOString(),
+      discharge_ended_at: after(from, 3 * HOUR - MINUTE).toISOString(),
+      tanks: JSON.stringify([
+        {
+          tank_id: tankId,
+          before_dip_id: before,
+          after_dip_id: afterDip,
+          nothing_sold: true,
+          meters: [],
+        },
+      ]),
+    });
+    // 16,500 L sold: 9,000 + 12,000 − 16,500 = 4,500 L, below the 5,000 L low level.
+    await closeShift(shiftId, after(from, 5 * HOUR), 17500);
+    await run();
+    expect(await told('tank_low_level')).toEqual(['manager', 'owner']);
+    expect(await told('tank_negative_stock')).toEqual([]);
+    expect((await itemOf(managerWeb, 'tank_low_level'))!.detail).toContain(
+      'Tank 1 holds about 4,500.0 L',
+    );
+    const [event] = await rows<{ dedupe_key: string }>(
+      'SELECT DISTINCT dedupe_key FROM notifications WHERE tenant_id = $1 AND type = $2',
+      [world.tenantId, 'tank_low_level'],
+    );
+    expect(event!.dedupe_key).toBe(`tank_low_level:${tankId}:${opening}`);
+  });
+
+  it('WET-10 a check dip below the low level tells by its own litres, once', async () => {
+    const { from } = dayAgo(2);
+    await dip('opening', 2000, after(from, HOUR / 2)); // 21,000 L by the books
+    await dip('check', 400, after(from, 2 * HOUR)); // 3,600 L
+    await run();
+    await run();
+    expect(await told('tank_low_level')).toEqual(['manager', 'owner']);
+    expect((await itemOf(managerWeb, 'tank_low_level'))!.detail).toContain(
+      'Tank 1 holds about 3,600.0 L',
+    );
   });
 
   it('WET-07 WET-09 NOT-03 a final day beyond its tolerance tells once', async () => {

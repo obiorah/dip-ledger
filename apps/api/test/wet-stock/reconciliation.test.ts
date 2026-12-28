@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'v
 import { withClient } from '@dip-ledger/db/testing';
 import { uuidv7 } from '@dip-ledger/domain';
 import type {
+  DeliveryList,
   ToleranceList,
   WetStockDay,
   WetStockDayTank,
@@ -261,6 +262,81 @@ const correction = () => ({
   cardKobo: '0',
   transferKobo: '0',
   declaredCashKobo: '10497500',
+});
+
+/**
+ * WET-03, WET-06: a delivery into tank 2 (PMS, no nozzles) of (afterMm − beforeMm) × 10 L, with its cost a
+ * litre; it ends 2 minutes after `minute`.
+ */
+async function costedDelivery(minute: number, beforeMm: number, afterMm: number, costKobo: string) {
+  const before = await dip(tank2, 'delivery_before', beforeMm, minute);
+  const after = await dip(tank2, 'delivery_after', afterMm, minute + 2);
+  return upload(
+    'deliveries',
+    {
+      product_id: pms,
+      depot: 'Apapa',
+      supplier: 'Lagos Fuels',
+      waybill_no: `WB-${minute}`,
+      truck_no: 'LAG-7',
+      driver_name: 'Sani',
+      waybill_milli: String((afterMm - beforeMm) * 10_000),
+      product_cost_per_unit_kobo: costKobo,
+      discharge_started_at: at(minute + 0.5).toISOString(),
+      discharge_ended_at: at(minute + 1.5).toISOString(),
+      tanks: JSON.stringify([
+        {
+          tank_id: tank2,
+          before_dip_id: before,
+          after_dip_id: after,
+          nothing_sold: true,
+          meters: [],
+        },
+      ]),
+    },
+    minute + 3,
+  );
+}
+
+async function averageAfter(deliveryId: string) {
+  const day = new Date(testNow()).toISOString().slice(0, 10);
+  const response = await owner.get(
+    `/deliveries?stationId=${world.stationId}&from=2020-01-01&to=${day}`,
+  );
+  expect(response.status).toBe(200);
+  const body = await read<DeliveryList>(response);
+  return body.deliveries.find((delivery) => delivery.id === deliveryId)!.cost!
+    .averageAfterMillikobo;
+}
+
+describe('the average cost after a reopened shift (BR-WET-06, SHF-17)', () => {
+  // The CTO's case: 200 L received at ₦800; a shift closes with 120.5 L sold; 200 L received at ₦900.
+  // (79.5 × 800 + 200 × 900) ÷ 279.5 = ₦871.556. Corrected to 110.5 L sold:
+  // (89.5 × 800 + 200 × 900) ÷ 289.5 = ₦869.085, never ₦900.00.
+  it('BR-WET-06 SHF-17 a correction moves the average as if the shift had sold the corrected litres', async () => {
+    await costedDelivery(2, 1000, 1020, '80000');
+    const shiftId = await closedShift();
+    const second = await costedDelivery(40, 1020, 1040, '90000');
+    expect(await averageAfter(second)).toBe('87155635');
+
+    expect(
+      (await owner.post(`/shifts/${shiftId}/reopen`, { reason: 'Meter A misread' })).status,
+    ).toBe(204);
+    expect((await owner.post(`/shifts/${shiftId}/corrections`, correction())).status).toBe(204);
+    expect(await averageAfter(second)).toBe('86908463');
+  });
+
+  it('BR-WET-06 SHF-17 a correction recorded before or after the later delivery gives the same average', async () => {
+    await costedDelivery(2, 1000, 1020, '80000');
+    const shiftId = await closedShift();
+    expect(
+      (await owner.post(`/shifts/${shiftId}/reopen`, { reason: 'Meter A misread' })).status,
+    ).toBe(204);
+    expect((await owner.post(`/shifts/${shiftId}/corrections`, correction())).status).toBe(204);
+    // The later delivery reaches the server after the correction.
+    const second = await costedDelivery(40, 1020, 1040, '90000');
+    expect(await averageAfter(second)).toBe('86908463');
+  });
 });
 
 describe('the daily reconciliation of a tank (WET-07, WET-08)', () => {
