@@ -1,16 +1,18 @@
-// NFR-22, SHF-01, SHF-13 (P1.4): document photos, stored with their type and the record they belong to, and
+// NFR-22, SHF-01, SHF-13, WET-01 (P1.4): document photos, stored with their type and the record they belong to, and
 // counted against the plan's storage (storage_gb, per tenant).
 
 /** The kinds of photo a record can carry. */
-export const DOCUMENT_TYPES = ['meter_photo', 'terminal_summary'] as const;
+export const DOCUMENT_TYPES = ['meter_photo', 'terminal_summary', 'dip_photo'] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
 /** The records a photo can belong to, by document type. */
-export const DOCUMENT_ENTITY: Readonly<Record<DocumentType, 'shift' | 'terminal_total'>> = {
+export const DOCUMENT_ENTITY: Readonly<Record<DocumentType, 'shift' | 'terminal_total' | 'dip'>> = {
   /** SHF-01: an opening meter, so the shift and its nozzle. */
   meter_photo: 'shift',
   /** SHF-13: the terminal's printed summary. */
   terminal_summary: 'terminal_total',
+  /** WET-01: the dipstick at its reading, an optional photo of the dip. */
+  dip_photo: 'dip',
 };
 
 /** Photos are JPEG only: the camera writes JPEG, and one type keeps the check simple. */
