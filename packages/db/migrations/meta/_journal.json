@@ -253,6 +253,13 @@
       "when": 1798494531018,
       "tag": "0035_mart_suppliers_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798499586367,
+      "tag": "0036_sync_attention_dealt",
+      "breakpoints": true
     }
   ]
 }

@@ -82,6 +82,7 @@ export const APPEND_ONLY_TABLES = [
   'till_closings',
   'till_decisions',
   'stock_ledger',
+  'sync_attention_dealt',
 ];
 
 /**

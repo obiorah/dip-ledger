@@ -91,3 +91,28 @@ export const deviceEntitlementSyncs = pgTable(
     }),
   ],
 );
+
+/**
+ * DEV-09 (CTO, 28 Dec 2026): a manager marks a refused upload, or an applied one that was flagged, as
+ * dealt with, so it leaves the open "Needs attention" list on the web and on the phone. Saved as a new
+ * record with who and when; the upload itself (sync_uploads) is never changed or deleted.
+ * TODO(PRD-GAP): DEV-09 does not say how a refused or flagged entry leaves the list. CTO default: a
+ * holder of sync.attention.decide at its station marks it dealt with, with an optional note.
+ */
+export const syncAttentionDealt = pgTable(
+  'sync_attention_dealt',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    uploadId: uuid('upload_id')
+      .notNull()
+      .references(() => syncUploads.id),
+    dealtBy: uuid('dealt_by').notNull(),
+    note: text('note'),
+    dealtAt: timestamp('dealt_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  // Dealt with once: a second mark of the same entry is a no-op.
+  (table) => [unique('sync_attention_dealt_upload_key').on(table.tenantId, table.uploadId)],
+);
