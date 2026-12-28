@@ -151,7 +151,7 @@ describe('suppliers', () => {
       supplier({ bankName: 'GTBank', bankAccountNumber: '0123456789', phone: '0809' }),
     );
     const actions = await rows<{ action: string }>(
-      `SELECT action FROM audit_log WHERE tenant_id = $1 AND entity_id = $2 ORDER BY created_at`,
+      `SELECT action FROM audit_log WHERE tenant_id = $1 AND entity_id = $2 ORDER BY seq`,
       [world.tenantId, id],
     );
     expect(actions.map((row) => row.action)).toEqual([
@@ -282,7 +282,8 @@ describe('purchase orders', () => {
     const bytes = Buffer.from(await response.arrayBuffer());
     const text = bytes.toString('latin1');
     expect(text.startsWith('%PDF-')).toBe(true);
-    expect(text).toContain(`/Title (PO-00001 ${world.name})`);
+    // pdfkit writes the title as an object of its own, which /Title points to.
+    expect(text).toContain(`(PO-00001 ${world.name})`);
     for (const face of ['PlusJakartaSans', 'Inter', 'IBMPlexMono']) expect(text).toContain(face);
     // Every face the PDF embeds can print the naira sign.
     for (const file of ['plus-jakarta-sans-700', 'inter-400', 'inter-600', 'ibm-plex-mono-500']) {

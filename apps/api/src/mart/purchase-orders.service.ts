@@ -55,6 +55,13 @@ export class PurchaseOrdersService {
   ): Promise<PurchaseOrderRow[]> {
     assertInScope(auth, 'purchase.order.create', stationId);
     return this.db.withTenant(tenantContext(auth), async (tx) => {
+      // PLT-01: another business's station is refused, not answered with an empty list. An archived
+      // station's orders are still listed.
+      const [station] = await tx
+        .select({ id: stations.id })
+        .from(stations)
+        .where(eq(stations.id, stationId));
+      if (!station) throw new NotFoundException('No such station');
       const orders = await tx
         .select({ id: purchaseOrders.id })
         .from(purchaseOrders)
