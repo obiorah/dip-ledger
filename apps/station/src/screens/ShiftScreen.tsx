@@ -229,6 +229,7 @@ export function ShiftScreen({
           repriced={repriced}
           onSales={onSales}
           onReadings={onReadings}
+          onShop={onShop}
         />
       ) : report ? (
         <ReportBody
@@ -249,9 +250,6 @@ export function ShiftScreen({
         </>
       )}
 
-      {open && onShop ? (
-        <Button title={t('shift.shop')} variant="secondary" onPress={onShop} />
-      ) : null}
       {deciding ? (
         <Field
           label={t('variance.comment')}
@@ -276,6 +274,7 @@ function OpenParts({
   repriced,
   onSales,
   onReadings,
+  onShop,
 }: {
   shift: ShiftState;
   nozzles: readonly NozzleState[];
@@ -283,6 +282,7 @@ function OpenParts({
   repriced: boolean;
   onSales: () => void;
   onReadings: () => void;
+  onShop?: () => void;
 }) {
   const sells = shift.mode === 'per_transaction';
   const { count, amountKobo } = takings(shift);
@@ -298,6 +298,8 @@ function OpenParts({
       ) : (
         <Text style={styles.note}>{t('shifts.totalsMode')}</Text>
       )}
+      {/* POS-12: the shop's till near the top, beside the shift's own sales. */}
+      {onShop ? <Button title={t('shift.shop')} variant="secondary" onPress={onShop} /> : null}
       {sells && shift.sales.length > 0 ? (
         <View>
           <SectionHeading>{t('shift.lastSales')}</SectionHeading>
