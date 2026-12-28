@@ -30,6 +30,7 @@ import {
   type SyncUploadEntry,
 } from '@dip-ledger/contracts';
 import type { TenantAuth } from '../common/http.js';
+import { MADE_BEFORE_COUNT } from '../mart/till-records.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -91,7 +92,8 @@ export class SyncAttentionService {
               // SHF-03 (ADR 0007 item 4): applied, but the manager sees the sale was price corrected.
               and(
                 eq(syncUploads.status, 'applied'),
-                inArray(syncUploads.code, [PRICE_CORRECTED, FREE_ITEM_TO_CHECK]),
+                // POS-12: applied, but made before the till's count and uploaded after it.
+                inArray(syncUploads.code, [PRICE_CORRECTED, FREE_ITEM_TO_CHECK, MADE_BEFORE_COUNT]),
               ),
             ),
             where === 'all' ? undefined : inArray(devices.stationId, where),
