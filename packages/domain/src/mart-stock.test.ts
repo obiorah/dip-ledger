@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  orderLineTotalKobo,
+  orderTotalKobo,
+  purchaseOrderNumber,
   adjustmentValue,
   countDifferenceMilli,
   countersDisagree,
@@ -659,5 +662,20 @@ describe('INV-08 low stock and reorder', () => {
         packFactorMilli: units(12),
       }),
     ).toBe(0n);
+  });
+});
+
+describe('purchase orders', () => {
+  it('INV-02 numbers an order PO-00001 and totals its rounded lines', () => {
+    expect(purchaseOrderNumber(1)).toBe('PO-00001');
+    expect(purchaseOrderNumber(123456)).toBe('PO-123456');
+    // 2.5 cartons at ₦1,234.55 is ₦3,086.375, rounded half-up once to ₦3,086.38.
+    expect(orderLineTotalKobo(2_500n, 123_455n)).toBe(308_638n);
+    expect(
+      orderTotalKobo([
+        { quantityMilli: 2_500n, unitCostKobo: 123_455n },
+        { quantityMilli: 12_000n, unitCostKobo: 25_000n },
+      ]),
+    ).toBe(308_638n + 300_000n);
   });
 });

@@ -10,6 +10,7 @@ import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { DatabaseModule } from './database/database.module.js';
 import { MailService } from './mail/mail.service.js';
+import { PurchaseOrderEmailRunner, PurchaseOrderMailer } from './mart/purchase-order-mailer.js';
 import { ReceiptEmailRunner, ReceiptMailer } from './mart/receipt-mailer.js';
 import { DeliveryService } from './notifications/delivery.service.js';
 import { JOBS_QUEUE, jobsCaptured, redisUrl, type Job } from './notifications/job-queue.js';
@@ -57,6 +58,8 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     JobRunner,
     ReceiptMailer,
     ReceiptEmailRunner,
+    PurchaseOrderMailer,
+    PurchaseOrderEmailRunner,
     TankAlertsService,
   ],
   exports: [DeliveryService],
