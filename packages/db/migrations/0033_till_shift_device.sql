@@ -1,0 +1,2 @@
+DROP INDEX "till_sessions_shift_key";--> statement-breakpoint
+CREATE UNIQUE INDEX "till_sessions_shift_key" ON "till_sessions" USING btree ("tenant_id","shift_id","device_id") WHERE "till_sessions"."shift_id" IS NOT NULL;

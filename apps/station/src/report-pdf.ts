@@ -16,6 +16,7 @@ import {
   workerText,
 } from './screens/ShiftReportScreen';
 import { isUncharged, type CardReport, type ReportState } from './sync/reports';
+import { shopLines } from './till/shop-takings';
 
 // SHF-15: a shift report as a page to share. Made on the device, so it works without a connection.
 
@@ -116,9 +117,11 @@ export function reportHtml(
         [t('cash.sales'), money(last.expectedSalesKobo)],
         [t('cash.card'), money(last.cardKobo)],
         [t('cash.transfer'), money(last.transferKobo)],
+        ...shopLines(last, report.shop).before,
         [t('cash.expected'), money(last.expectedCashKobo)],
         [t('cash.declared'), money(last.declaredCashKobo)],
         [t('cash.variance'), varianceText(last.varianceKobo)],
+        ...shopLines(last, report.shop).after,
       ],
       isUncharged(report) ? line(t('report.uncharged')) : '',
     ),

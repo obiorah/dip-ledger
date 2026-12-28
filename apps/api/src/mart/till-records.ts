@@ -1,7 +1,16 @@
-import { and, eq, tillSessions, vatRates, type TenantTx } from '@dip-ledger/db';
-import { effectiveGrant, vatRateAt, type Permission } from '@dip-ledger/domain';
+import {
+  and,
+  eq,
+  shiftClosings,
+  sql,
+  tillClosings,
+  tillSessions,
+  vatRates,
+  type TenantTx,
+} from '@dip-ledger/db';
+import { effectiveGrant, formatNaira, vatRateAt, type Permission } from '@dip-ledger/domain';
 import { hasUsedDevice, rolesAt } from '../staff/staff-access.js';
-import { SyncRejection, type SyncContext } from '../sync/sync-handlers.js';
+import { SyncRejection, type SyncContext, type SyncFlag } from '../sync/sync-handlers.js';
 
 /** ROLE-02: whoever holds a permission at station or company scope here manages the till's records. */
 export function managesHere(
@@ -29,8 +38,61 @@ export async function openTill(tx: TenantTx, tillId: string, context: SyncContex
     !managesHere(context.assignments, 'mart.sale.record', context.stationId)
   )
     throw new SyncRejection('PERMISSION_DENIED', 'This is another cashier’s till.');
-  if (till.status !== 'open') throw new SyncRejection('TILL_CLOSED', 'The till is closed.');
-  return till;
+  if (till.status === 'open') return { ...till, late: false };
+  // TODO(PRD-GAP): the PRD says nothing of a record made before the till's count but uploaded after it.
+  // Meanwhile it is applied, with its stock, the count is left as it was and the record is flagged in
+  // "Needs attention"; a shift's correction counts it. One made after the count is refused.
+  const counted = await countedAt(tx, till);
+  if (!counted || context.deviceAt >= counted)
+    throw new SyncRejection('TILL_CLOSED', 'The till is closed.');
+  return { ...till, late: true };
+}
+
+/** When the till's money was first counted: a forecourt till's with its shift, a mart till's on its own. */
+async function countedAt(
+  tx: TenantTx,
+  till: { id: string; shiftId: string | null },
+): Promise<Date | null> {
+  const [row] = till.shiftId
+    ? await tx
+        .select({ at: sql<string | Date | null>`min(${shiftClosings.closedAt})` })
+        .from(shiftClosings)
+        .where(eq(shiftClosings.shiftId, till.shiftId))
+    : await tx
+        .select({ at: sql<string | Date | null>`min(${tillClosings.closedAt})` })
+        .from(tillClosings)
+        .where(eq(tillClosings.tillSessionId, till.id));
+  return row?.at ? new Date(row.at) : null;
+}
+
+/** A record of a till that was counted before it arrived, though it was made before the count. */
+export const MADE_BEFORE_COUNT = 'MADE_BEFORE_COUNT';
+
+/**
+ * The flag of such a record, with what a manager needs to check it against the count, such as
+ * "Sale on receipt KJ-01-000123, ₦1,075.00 by card".
+ */
+export function madeBeforeCount(what: string, other?: SyncFlag): SyncFlag {
+  return {
+    code: MADE_BEFORE_COUNT,
+    reason: [
+      `Made before the count, arrived after it: ${what}. The count is as it was.`,
+      other?.reason,
+    ]
+      .filter(Boolean)
+      .join(' '),
+  };
+}
+
+/** "₦1,000.00 in cash and ₦75.00 by card". */
+export function paidText(payments: readonly { method: string; amountKobo: bigint }[]): string {
+  if (payments.length === 0) return '₦0.00';
+  return payments
+    .map(
+      ({ method, amountKobo }) =>
+        `₦${formatNaira(amountKobo)} ${method === 'cash' ? 'in cash' : `by ${method}`}`,
+    )
+    .join(' and ');
 }
 
 /** BR-MRT-06: the VAT rate in force at an instant, from the platform's rates. */

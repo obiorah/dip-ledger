@@ -62,6 +62,7 @@ import { SYNC_NOW_TIMEOUT_MS, watchSyncAttempt, type SyncResult } from './sync-n
 import { createUploads, laterOf, type QueuedBatch, type UploadStore } from './uploads';
 import { insertStatement, newMetadata, settleHeld, type AttentionItem } from './outbox';
 import { MART_TABLES } from './mart-tables';
+import { readShopTakings, withShopReports } from '../till/shop-takings';
 import { rememberTillDevice, sqliteTillStore } from '../till/till-store';
 import { TILL_LOCAL_TABLES } from '../till/till-tables';
 import { WET_STOCK_TABLES } from '../wet-stock/wet-stock-tables';
@@ -774,7 +775,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       { closings, counts, decisions },
       { readings, tests, resets },
     );
-    return {
+    return withShopReports(await readShopTakings(db), {
       connected: status.connected,
       syncing: status.uploading || status.downloading,
       // DEV-06: an upload made while nobody was signed in is a sync too, as people see it.
@@ -819,7 +820,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       terminals: terminalStates(terminals),
       inbox: inboxItems(notificationRows),
       tradingDayStart,
-    };
+    });
   };
 
   return {

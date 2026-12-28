@@ -7,6 +7,7 @@ import {
   type PriceRecord,
   type TerminalTotal,
 } from '@dip-ledger/domain';
+import type { ShopTakings } from '../till/shop-takings';
 import type { CardCheckItem, ShiftDay, ShiftDeclarationItem } from '@dip-ledger/contracts';
 import {
   closingTotals,
@@ -51,6 +52,8 @@ export interface ReportState {
   nozzles: ReportNozzle[];
   /** Oldest first; the last one counts. Never empty. */
   counts: CountState[];
+  /** POS-12: what its forecourt shop sales took; its card sales are in the terminal comparison. */
+  shop?: ShopTakings;
 }
 
 /** SHF-13: an entry of a card terminal's end-of-day total. */
@@ -247,7 +250,7 @@ export function shiftCard(report: ReportState, entries: readonly TerminalState[]
   const day = standingTerminalTotals(
     entries.filter((entry) => entry.shiftId === null && entry.tradingDay === report.tradingDay),
   );
-  return { terminals, ...shiftCardCheck(terminals, day, report.counts.at(-1)!.cardKobo) };
+  return { terminals, ...shiftCardCheck(terminals, day, cardSalesOf(report)) };
 }
 
 /** BR-SHF-09 at day close: the terminals that served the whole station. */
@@ -262,11 +265,15 @@ export function dayCard(
   const shifts = reports
     .filter((report) => report.tradingDay === day)
     .map((report) => ({
-      cardKobo: report.counts.at(-1)!.cardKobo,
+      cardKobo: cardSalesOf(report),
       terminals: shiftCard(report, entries).terminals,
     }));
   return { terminals, ...dayCardCheck(terminals, shifts) };
 }
+
+/** BR-SHF-09, POS-12: the shift's card sales, its shop's included, as the terminals took them. */
+const cardSalesOf = (report: ReportState) =>
+  report.counts.at(-1)!.cardKobo + (report.shop?.cardKobo ?? 0n);
 
 /** SHF-13, SHF-15 (ADR 0011): a day read from the server, for reading only. */
 export interface PastDay {
@@ -317,6 +324,13 @@ export function pastDay(tradingDay: string, day: ShiftDay): PastDay {
           })),
         })),
         counts,
+        ...(shift.shop && {
+          shop: {
+            cashKobo: BigInt(shift.shop.cashKobo),
+            cardKobo: BigInt(shift.shop.cardKobo),
+            transferKobo: BigInt(shift.shop.transferKobo),
+          },
+        }),
       };
     })
     .sort((a, b) => b.openedAt.getTime() - a.openedAt.getTime());

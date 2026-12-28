@@ -397,6 +397,7 @@ async function summaries(tx: TenantTx, tills: Till[]): Promise<TillSummary[]> {
     sales: soldBy.get(till.id)?.sales ?? 0,
     salesKobo: soldBy.get(till.id)?.kobo ?? '0',
     count: counts.get(till.id)?.at(-1) ?? null,
+    shiftId: till.shiftId,
   }));
 }
 

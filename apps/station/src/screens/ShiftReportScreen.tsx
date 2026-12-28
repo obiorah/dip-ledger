@@ -122,7 +122,7 @@ export function ReportBody({
       </View>
       <View>
         <SectionHeading>{t('report.money')}</SectionHeading>
-        <CashFigures count={report.counts.at(-1)!} difference={difference} />
+        <CashFigures count={report.counts.at(-1)!} difference={difference} shop={report.shop} />
         {isUncharged(report) ? <Text style={styles.note}>{t('report.uncharged')}</Text> : null}
       </View>
       <View>

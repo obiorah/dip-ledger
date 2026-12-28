@@ -83,6 +83,8 @@ export interface TillSummary {
   salesKobo: string;
   /** The last count, or null before the till is counted. */
   count: TillCount | null;
+  /** POS-12: the shift of a forecourt till, which is counted with the shift; null for a mart till. */
+  shiftId: string | null;
 }
 
 export interface TillCount {

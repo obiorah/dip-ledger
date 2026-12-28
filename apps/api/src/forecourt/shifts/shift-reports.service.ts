@@ -42,6 +42,7 @@ import type {
 import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { tenantContext } from '../../staff/staff-access.js';
+import { forecourtTakings, NO_SHOP_TAKINGS } from '../../mart/forecourt-till.js';
 import { closesForOthers, declarationItem, mayCorrect, namesOf } from './shift-records.js';
 
 /** SHF-13, SHF-15, SHF-17: the shifts of one trading day that closed, with their versions and card terminals. */
@@ -204,14 +205,17 @@ export class ShiftReportsService {
             : null,
         };
       };
+      // POS-12: shop card sales go through the same terminals as the fuel's.
+      const shop = await forecourtTakings(tx, ids);
       const day = terminalsOf(null);
       const cards: { cardKobo: bigint; terminals: TerminalTotal[] }[] = [];
       const reports = closed.map((shift): ShiftReport => {
         const versions = closings.filter((each) => each.shiftId === shift.id);
         const closing = versions.at(-1)!;
         const mine = counts.filter(({ declaration }) => declaration.shiftId === shift.id);
+        const takings = shop.get(shift.id) ?? NO_SHOP_TAKINGS;
         const card = {
-          cardKobo: mine.at(-1)!.declaration.cardKobo,
+          cardKobo: mine.at(-1)!.declaration.cardKobo + takings.cardKobo,
           terminals: terminalsOf(shift.id),
         };
         cards.push(card);
@@ -227,6 +231,11 @@ export class ShiftReportsService {
           earlier: versions.slice(0, -1).map(versionOf),
           card: cardItem(card.terminals, shiftCardCheck(card.terminals, day, card.cardKobo)),
           priceCorrected: correctedIn(shift.id),
+          shop: {
+            cashKobo: takings.cashKobo.toString(),
+            cardKobo: takings.cardKobo.toString(),
+            transferKobo: takings.transferKobo.toString(),
+          },
         };
       });
       return {

@@ -83,9 +83,9 @@ export const tillSessions = pgTable(
     uniqueIndex('till_sessions_one_open_key')
       .on(table.tenantId, table.cashierId, table.deviceId)
       .where(sql`${table.status} <> 'closed' AND ${table.shiftId} IS NULL`),
-    // POS-12: one forecourt till per shift.
+    // POS-12: one forecourt till per shift and device, so a second phone in the shift sells too.
     uniqueIndex('till_sessions_shift_key')
-      .on(table.tenantId, table.shiftId)
+      .on(table.tenantId, table.shiftId, table.deviceId)
       .where(sql`${table.shiftId} IS NOT NULL`),
     foreignKey({
       name: 'till_sessions_shift_fk',

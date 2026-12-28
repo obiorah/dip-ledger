@@ -29,6 +29,7 @@ import {
 } from './cart';
 import type { PrinterChoice } from './printer';
 import { NO_HEADER, readHeader, savedReceipt, type ReceiptHeader } from './receipt-data';
+import { NO_SHOP_TAKINGS, readShopTakings, type ShopTakings } from './shop-takings';
 
 // POS-01 to POS-05, POS-08, POS-10, POS-14: the till's view of the device's database. It reads the synced
 // mart tables itself, so the fuel screens' snapshot (powersync.ts) stays as it is, and keeps two tables
@@ -870,12 +871,17 @@ export interface TillStore {
   savedReceipt(saleId: string, snapshot: TillSnapshot): Promise<ReceiptData | null>;
   /** POS-07. */
   choosePrinter(choice: PrinterChoice | null): Promise<void>;
+  /** POS-12: what a shift's forecourt sales took, from every till of it here, open or closed. */
+  shopTakings?(shiftId: string): Promise<ShopTakings>;
 }
 
 /** The real one, on the device's PowerSync database. */
 export function sqliteTillStore(db: TillDb): TillStore {
   const read = tillReader(db);
   return {
+    async shopTakings(shiftId) {
+      return (await readShopTakings(db)).get(shiftId) ?? NO_SHOP_TAKINGS;
+    },
     watch(onChange) {
       let live = true;
       const emit = inOrder(

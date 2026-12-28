@@ -19,6 +19,7 @@ import { naira, unitLabel } from '../lib/setup';
 import { formatClock } from '../lib/time';
 import { api } from './api-client';
 import { SeeSales } from './shift-sales';
+import { shopNonCashLines, type ShopTakings } from './shop-takings';
 import {
   Chip,
   Difference,
@@ -326,7 +327,15 @@ export function signedNaira(kobo: string): string {
 }
 
 /** SHF-10: how the difference comes about, by the latest count. */
-function CountedMoney({ count, closed }: { count: ShiftDeclarationItem; closed: boolean }) {
+function CountedMoney({
+  count,
+  closed,
+  shop,
+}: {
+  count: ShiftDeclarationItem;
+  closed: boolean;
+  shop?: ShopTakings;
+}) {
   // POS-12: the cash of the shift's forecourt mart sales, on its own line.
   const martCashKobo = shiftMartCashKobo({
     expectedSalesKobo: BigInt(count.expectedSalesKobo),
@@ -345,6 +354,9 @@ function CountedMoney({ count, closed }: { count: ShiftDeclarationItem; closed: 
       <MoneyLine label="Cash expected" kobo={naira(count.expectedCashKobo)} sum />
       <MoneyLine label="Cash counted" kobo={naira(count.declaredCashKobo)} />
       <MoneyLine label="Difference" kobo={signedNaira(count.varianceKobo)} sum />
+      {shopNonCashLines(shop).map(([label, kobo]) => (
+        <MoneyLine key={label} label={label} kobo={naira(kobo)} />
+      ))}
       {/* BR-SHF-13: until payroll (Phase 2) a shortage is recorded and charged to nobody. */}
       {closed && BigInt(count.varianceKobo) < 0n ? (
         <p className="muted sm">Attendant shortage, uncharged</p>
@@ -606,7 +618,7 @@ export function ShiftDetails({
       <div>
         <h3>Money</h3>
         {last ? (
-          <CountedMoney count={last} closed={row.status === 'closed'} />
+          <CountedMoney count={last} closed={row.status === 'closed'} shop={report?.shop} />
         ) : detail?.open ? (
           <OpenMoney open={detail.open} />
         ) : null}

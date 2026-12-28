@@ -48,6 +48,11 @@ export interface SyncHandler {
    */
   permission: Permission | null;
   /**
+   * ROLE-02, DEV-09: when the permission depends on the entry, such as a till of a shift (POS-12), which one
+   * this entry needs, in place of `permission`. The creator's roles then and now are both checked against it.
+   */
+  permissionOf?(tx: TenantTx, entry: SyncUploadEntry): Promise<Permission | null>;
+  /**
    * BIL-08: when the plan lacks it, a change made before the device was shown the removal is applied
    * and flagged FEATURE_NOT_IN_PLAN; a later one is refused (BR-SUB-09, CTO decision 18 Dec 2026).
    */

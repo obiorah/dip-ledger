@@ -2,6 +2,7 @@ import { View } from 'react-native';
 import { formatNaira, shiftMartCashKobo } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import type { CountState } from '../sync/shifts';
+import type { ShopTakings } from '../till/shop-takings';
 import { Difference, Line } from '../ui';
 
 /** BR-SHF-07 in words: below zero is a shortage. */
@@ -20,6 +21,7 @@ export function varianceText(varianceKobo: bigint): string {
 export function CashFigures({
   count,
   difference = true,
+  shop,
 }: {
   count: Pick<
     CountState,
@@ -31,6 +33,8 @@ export function CashFigures({
     | 'varianceKobo'
   >;
   difference?: boolean;
+  /** POS-12: the shift's shop card and transfer sales, not cash, on their own lines. */
+  shop?: ShopTakings;
 }) {
   const naira = (kobo: bigint) => `₦${formatNaira(kobo)}`;
   const martCashKobo = shiftMartCashKobo(count);
@@ -48,6 +52,12 @@ export function CashFigures({
           label={t('cash.variance')}
           value={<Difference varianceKobo={count.varianceKobo} />}
         />
+      ) : null}
+      {shop && shop.cardKobo !== 0n ? (
+        <Line label={t('cash.martCard')} value={naira(shop.cardKobo)} />
+      ) : null}
+      {shop && shop.transferKobo !== 0n ? (
+        <Line label={t('cash.martTransfer')} value={naira(shop.transferKobo)} />
       ) : null}
     </View>
   );

@@ -939,6 +939,44 @@ describe('SHF-09 closing a shift on the device', () => {
     expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
   });
 
+  it('POS-12 SHF-13 in totals the slip totals include the shop sales; only the fuel part is sent, and less is refused', async () => {
+    const app = await signedIn(MANAGER, { shifts: [one({ mode: 'totals' })] });
+    // The shift's forecourt till took ₦1,075 by card and ₦500 by transfer.
+    const shop = { cashKobo: 0n, cardKobo: 107_500n, transferKobo: 50_000n };
+    Object.assign(app.local, {
+      till: {
+        watch: (listener: (snapshot: { tills: [] }) => void) => {
+          listener({ tills: [] });
+          return () => undefined;
+        },
+        shopTakings: async () => shop,
+      },
+    });
+    await press('Shifts');
+    await press(/, Open, /);
+    await press('Close shift');
+    await type('Closing meter of Pump 1 A', '1100.00');
+    await press('Next: count the cash');
+    await type('Cash handed in (₦)', '60000');
+    expect(await screen.findByText('Of which shop sales ₦1,075.00')).toBeTruthy();
+    expect(screen.getByText('Of which shop sales ₦500.00')).toBeTruthy();
+    await type('Total card sales (₦)', '1000');
+    await type('Total transfer sales (₦)', '10000');
+    expect(
+      screen.getByText(
+        'Type the whole slip total: it can’t be less than the shop sales of ₦1,075.00.',
+      ),
+    ).toBeTruthy();
+    expect(isDisabled('button', 'Next: check the figures')).toBe(true);
+    await type('Total card sales (₦)', '20000');
+    await press('Next: check the figures');
+    await press('Close shift');
+    expect(shiftClosingUpload.parse(app.local.saved[0]!.values)).toMatchObject({
+      card_kobo: 2_000_000n - 107_500n,
+      transfer_kobo: 1_000_000n - 50_000n,
+    });
+  });
+
   it('SHF-09 lists the nozzles in the station order, however the shift stored them', async () => {
     await closing(ATTENDANT, {
       shifts: [
@@ -1970,6 +2008,28 @@ describe('SHF-15 the shift report on the device', () => {
       expect(html).toContain(text);
     expect(html).toMatch(/Count 1, 19 Dec, \d{1,2}:\d\d (am|pm): /);
     expect(html).not.toMatch(/\d\d:\d\d(?! [ap]m)/);
+  });
+
+  it('POS-12 SHF-15 the report and its PDF give the shop sales in cash, by card and by transfer on their own lines', async () => {
+    // ₦1,075 of shop cash is expected on top of the fuel's ₦75,000; the shop also took ₦2,000 by card.
+    const { sharePdf } = await open({
+      counts: [
+        count(-50_000n, {
+          cardKobo: 2_000_000n,
+          expectedCashKobo: 7_607_500n,
+          declaredCashKobo: 7_557_500n,
+        }),
+      ],
+      shop: { cashKobo: 107_500n, cardKobo: 200_000n, transferKobo: 0n },
+    });
+    expect(screen.getByText('Shop sales in cash')).toBeTruthy();
+    expect(screen.getByText('Shop sales by card')).toBeTruthy();
+    expect(screen.queryByText('Shop sales by transfer')).toBeNull();
+    await press('Share as PDF');
+    const [html] = sharePdf.mock.calls[0]!;
+    expect(html).toMatch(/Shop sales in cash.*₦1,075\.00/s);
+    expect(html).toMatch(/Shop sales by card.*₦2,000\.00/s);
+    expect(html).not.toContain('Shop sales by transfer');
   });
 
   it('SHF-15 shares the report as a PDF in which names cannot become markup', async () => {

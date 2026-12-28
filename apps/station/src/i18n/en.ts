@@ -282,6 +282,11 @@ export const en = {
   'cash.transfer': 'Transfer',
   'cash.expected': 'Expected cash',
   'cash.mart': 'Shop sales in cash',
+  'cash.martCard': 'Shop sales by card',
+  'cash.martTransfer': 'Shop sales by transfer',
+  'close.shopPart': 'Of which shop sales ₦{amount}',
+  'close.belowShop':
+    'Type the whole slip total: it can’t be less than the shop sales of ₦{amount}.',
   'cash.declared': 'Declared cash',
   'cash.variance': 'Difference',
   'cash.short': 'Short by ₦{amount}.',

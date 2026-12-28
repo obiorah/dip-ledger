@@ -27,9 +27,9 @@ import {
   SyncRejection,
   type SyncContext,
 } from '../sync/sync-handlers.js';
-import { FORECOURT_SALE, need } from './forecourt-till.js';
+import { FORECOURT_SALE, need, tillPermission } from './forecourt-till.js';
 import { cashierLimitsAt } from './till-limits.js';
-import { approverOf, openTill } from './till-records.js';
+import { approverOf, madeBeforeCount, openTill, paidText } from './till-records.js';
 
 type Void = (typeof martSaleVoidUpload)['_output'];
 type Return = (typeof martReturnUpload)['_output'];
@@ -49,6 +49,7 @@ export class TillReturnsService implements OnModuleInit {
     // POS-12: a void at a forecourt till is the attendant's, with a manager's PIN; the handler checks.
     this.handlers.register('mart_sale_voids', {
       permission: null,
+      permissionOf: (tx, entry) => tillPermission(tx, entry, 'mart.void'),
       entitlement: 'mart.pos',
       apply: (tx, entry, context) =>
         this.void(tx, entry.id, newRecord(entry, martSaleVoidUpload), context),
@@ -147,6 +148,13 @@ export class TillReturnsService implements OnModuleInit {
       after: { voidId: id, approvedBy },
       deviceAt: context.deviceAt,
     });
+    if (till.late) {
+      const paid = await tx
+        .select({ method: martSalePayments.method, amountKobo: martSalePayments.amountKobo })
+        .from(martSalePayments)
+        .where(eq(martSalePayments.saleId, sale.id));
+      return madeBeforeCount(`void of receipt ${sale.receiptNo}, ${paidText(paid)}`);
+    }
   }
 
   /**
@@ -305,5 +313,11 @@ export class TillReturnsService implements OnModuleInit {
       },
       deviceAt: context.deviceAt,
     });
+    if (till.late)
+      return madeBeforeCount(
+        `return on receipt ${sale.receiptNo}, ${paidText([
+          { method: input.refund_method, amountKobo: refundKobo },
+        ])} refunded`,
+      );
   }
 }

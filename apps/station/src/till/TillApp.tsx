@@ -145,7 +145,10 @@ export function TillApp(props: TillAppProps) {
   if (forecourt) {
     // POS-12: the shift's till, open until the shift's cash is counted.
     const till = snapshot.tills.find(
-      (each) => each.shiftId === forecourt && tillPhase(each) === 'open',
+      (each) =>
+        each.shiftId === forecourt &&
+        each.deviceId === device.deviceId &&
+        tillPhase(each) === 'open',
     );
     if (!till) return <OpenForecourt {...props} shiftId={forecourt} />;
     return <Sell {...props} store={store} snapshot={snapshot} till={till} decideButton={null} />;

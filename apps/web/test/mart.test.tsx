@@ -78,6 +78,7 @@ const till = (more: Partial<TillSummary> = {}): TillSummary => ({
     countedBy: 'Ada Obi',
     decision: null,
   },
+  shiftId: null,
   ...more,
 });
 
@@ -206,6 +207,17 @@ describe('POS-11 the day’s tills', () => {
     expect(renderToStaticMarkup(<TillTable tills={[]} onOpen={nothing} />)).toContain(
       'No till was opened at this station on this day.',
     );
+  });
+
+  it('POS-12 marks a forecourt till as counted with the shift and links to the shift', () => {
+    const html = renderToStaticMarkup(
+      <TillTable
+        tills={[till({ shiftId: 'sh1', status: 'open', count: null })]}
+        onOpen={nothing}
+      />,
+    );
+    expect(html).toContain('Forecourt, counted with the shift');
+    expect(html).toContain('href="/shifts?shift=sh1"');
   });
 });
 
