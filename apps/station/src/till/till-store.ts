@@ -219,6 +219,8 @@ export interface TillSnapshot {
   fuelSales: (FuelSaleOffer & { tradingDay: string })[];
   /** The business's trading-day start, "06:00". */
   dayStart: string;
+  /** POS-12: this station's shifts still open on the phone; a forecourt till opens only for one. */
+  openShiftIds: string[];
 }
 
 export const EMPTY_TILL: TillSnapshot = {
@@ -242,6 +244,7 @@ export const EMPTY_TILL: TillSnapshot = {
   printer: null,
   promotions: [],
   fuelSales: [],
+  openShiftIds: [],
   dayStart: DEFAULT_TRADING_DAY_START,
 };
 
@@ -427,6 +430,11 @@ export function tillReader(db: TillDb) {
         ORDER BY f.sold_at DESC LIMIT 200`,
       [stationId],
     );
+    // POS-12: a shift closed elsewhere (a manager's count) closes its forecourt till for good.
+    const openShifts = await db.getAll<{ id: string }>(
+      `SELECT id FROM shifts WHERE station_id = ? AND ifnull(status, 'open') = 'open'`,
+      [stationId],
+    );
     const [tenant] = await db.getAll<{ day_start: string | null }>(
       'SELECT trading_day_start AS day_start FROM tenants LIMIT 1',
     );
@@ -535,6 +543,7 @@ export function tillReader(db: TillDb) {
         used: usedFuel.has(String(row.id).toLowerCase()),
       })),
       dayStart: tenant?.day_start ?? DEFAULT_TRADING_DAY_START,
+      openShiftIds: openShifts.map((row) => String(row.id)),
     };
   };
   return Object.assign(read, { changed });

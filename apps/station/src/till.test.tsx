@@ -1569,7 +1569,7 @@ describe('the forecourt till (POS-12)', () => {
 
   it('POS-12 the till of a shift opens by itself, with no float, for that shift', async () => {
     const props = setUp({
-      till: snapshot({ tills: [openTill], catalogue: atForecourt }),
+      till: snapshot({ tills: [openTill], catalogue: atForecourt, openShiftIds: [SHIFT] }),
       session: attendant,
       forecourtShiftId: SHIFT,
     });
@@ -1590,7 +1590,7 @@ describe('the forecourt till (POS-12)', () => {
 
   it('POS-12 only items marked for the forecourt are rung up there; it has no close or returns', async () => {
     const props = setUp({
-      till: snapshot({ tills: [forecourtTill], catalogue: atForecourt }),
+      till: snapshot({ tills: [forecourtTill], catalogue: atForecourt, openShiftIds: [SHIFT] }),
       session: attendant,
       forecourtShiftId: SHIFT,
     });
@@ -1610,7 +1610,11 @@ describe('the forecourt till (POS-12)', () => {
 
   it('POS-12 a second phone in the same shift opens its own till, not the other phone’s', async () => {
     const props = setUp({
-      till: snapshot({ tills: [{ ...forecourtTill, deviceId: uuid(73) }], catalogue: atForecourt }),
+      till: snapshot({
+        tills: [{ ...forecourtTill, deviceId: uuid(73) }],
+        catalogue: atForecourt,
+        openShiftIds: [SHIFT],
+      }),
       session: attendant,
       forecourtShiftId: SHIFT,
     });
@@ -1621,6 +1625,36 @@ describe('the forecourt till (POS-12)', () => {
         values: expect.objectContaining({ shift_id: SHIFT, device_id: DEVICE }),
       },
     ]);
+  });
+
+  it('POS-12 a shift a manager closed elsewhere opens no new till here, and says the till is closed', async () => {
+    const props = setUp({
+      till: snapshot({ tills: [], catalogue: atForecourt, openShiftIds: [] }),
+      session: attendant,
+      forecourtShiftId: SHIFT,
+    });
+    await show(props);
+    expect(props.saved).toEqual([]);
+    expect(
+      screen.getByText('This shift is closed, so its shop items till is closed too.'),
+    ).toBeTruthy();
+  });
+
+  it('POS-12 when the shift closes while its till is on screen, selling stops and no other till opens', async () => {
+    const props = setUp({
+      till: snapshot({ tills: [forecourtTill], catalogue: atForecourt, openShiftIds: [SHIFT] }),
+      session: attendant,
+      forecourtShiftId: SHIFT,
+    });
+    await show(props);
+    expect(screen.getByLabelText('Search by name or SKU')).toBeTruthy();
+    // The count synced down: the till is closed, and the shift with it.
+    await act(() => props.store.set({ tills: [], openShiftIds: [] }));
+    expect(screen.queryByLabelText('Search by name or SKU')).toBeNull();
+    expect(
+      screen.getByText('This shift is closed, so its shop items till is closed too.'),
+    ).toBeTruthy();
+    expect(props.saved).toEqual([]);
   });
 
   it('POS-12 POS-01 the mart till leaves a forecourt till alone', async () => {

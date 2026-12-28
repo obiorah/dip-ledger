@@ -143,6 +143,17 @@ export function TillApp(props: TillAppProps) {
     return <Screen title={t('till.title')} subtitle={t('till.notSynced')} onBack={props.onBack} />;
 
   if (forecourt) {
+    // POS-12: once the shift is closed, here or by a manager elsewhere, its till stays closed: opening
+    // another would only be refused by the server, again and again.
+    if (!snapshot.openShiftIds.includes(forecourt))
+      return (
+        <Screen
+          scroll
+          title={t('till.forecourt.title')}
+          subtitle={t('till.forecourt.closed')}
+          onBack={props.onBack}
+        />
+      );
     // POS-12: the shift's till, open until the shift's cash is counted.
     const till = snapshot.tills.find(
       (each) =>
