@@ -1,0 +1,663 @@
+import { describe, expect, it } from 'vitest';
+import {
+  adjustmentValue,
+  countDifferenceMilli,
+  countersDisagree,
+  countNeedsApproval,
+  DEFAULT_ADJUSTMENT_LIMIT_KOBO,
+  inStockOrder,
+  isLowStock,
+  lateCountCorrection,
+  nearExpiry,
+  packUnitCostMillikobo,
+  positionAt,
+  positionValueKobo,
+  receiptCheck,
+  reorderPacks,
+  replayBatches,
+  replayStock,
+  stockAt,
+  writeOffNeedsApproval,
+  type BatchEvent,
+  type StockEvent,
+} from './mart-stock.js';
+
+const units = (n: number) => BigInt(n) * 1000n;
+const naira = (n: number) => BigInt(n) * 100n;
+/** Cost of one base unit in millikobo from naira. */
+const perUnit = (n: number) => BigInt(Math.round(n * 100)) * 1000n;
+const at = (hhmm: string, day = '2026-12-29') => new Date(`${day}T${hhmm}:00Z`);
+const IKEJA = 'ikeja';
+const LEKKI = 'lekki';
+
+let seq = 0;
+function entry(e: Omit<StockEvent, 'id' | 'stationId'> & { id?: string; stationId?: string }) {
+  seq += 1;
+  return { id: e.id ?? `e${String(seq).padStart(3, '0')}`, stationId: IKEJA, ...e } as StockEvent;
+}
+
+describe('BR-MRT-05 counts by when each line was counted', () => {
+  it('BR-MRT-05 INV-01 a sale that arrives after the count was posted, made before its line was counted, is not taken off twice', () => {
+    // 50 received at 08:00; 3 sold at 09:00 (here before posting); 46 counted at 10:00.
+    const ledger: StockEvent[] = [
+      entry({
+        id: 'r1',
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(50),
+        costMillikobo: perUnit(100),
+      }),
+      entry({ id: 's1', type: 'sale', at: at('09:00'), quantityMilli: -units(3) }),
+    ];
+    const countedAt = at('10:00');
+    const difference = countDifferenceMilli(units(46), ledger, IKEJA, countedAt);
+    expect(difference).toBe(-units(1));
+    ledger.push(entry({ id: 'c1', type: 'count', at: countedAt, quantityMilli: difference }));
+    expect(stockAt(ledger, IKEJA, countedAt)).toBe(units(46));
+
+    // A phone that was offline uploads a sale of 2 made at 09:30, before the line was counted.
+    const late = entry({ id: 's2', type: 'sale', at: at('09:30'), quantityMilli: -units(2) });
+    const correction = lateCountCorrection([{ id: 'line1', stationId: IKEJA, countedAt }], late);
+    expect(correction).toEqual({ countLineId: 'line1', at: countedAt, quantityMilli: units(2) });
+    ledger.push(late);
+    ledger.push(
+      entry({
+        id: 'cc1',
+        type: 'count_correction',
+        at: correction!.at,
+        quantityMilli: correction!.quantityMilli,
+      }),
+    );
+    // Stock at the count is again what was counted, and on hand is 46.
+    expect(stockAt(ledger, IKEJA, countedAt)).toBe(units(46));
+    expect(positionAt(ledger, IKEJA).onHandMilli).toBe(units(46));
+    // The sale is still in the ledger: just before the count, stock was 45.
+    expect(stockAt(ledger, IKEJA, at('09:59'))).toBe(units(45));
+  });
+
+  it('BR-MRT-05 a sale made after the line was counted needs no correction', () => {
+    const late = { stationId: IKEJA, at: at('10:05'), quantityMilli: -units(2) };
+    expect(
+      lateCountCorrection([{ id: 'line1', stationId: IKEJA, countedAt: at('10:00') }], late),
+    ).toBeNull();
+  });
+
+  it('BR-MRT-05 only the earliest counted line after the entry is corrected; from there on the counts hold', () => {
+    const lines = [
+      { id: 'b', stationId: IKEJA, countedAt: at('12:00') },
+      { id: 'a', stationId: IKEJA, countedAt: at('10:00') },
+      { id: 'other-station', stationId: LEKKI, countedAt: at('09:45') },
+    ];
+    const late = { stationId: IKEJA, at: at('09:30'), quantityMilli: -units(2) };
+    expect(lateCountCorrection(lines, late)?.countLineId).toBe('a');
+    // A sale exactly at the moment a line was counted had already happened.
+    expect(lateCountCorrection(lines, { ...late, at: at('10:00') })?.countLineId).toBe('a');
+  });
+
+  it('BR-MRT-05 sales during the count are not part of the difference: lines counted at different times', () => {
+    const ledger = [
+      entry({
+        type: 'receipt',
+        at: at('07:00'),
+        quantityMilli: units(20),
+        costMillikobo: perUnit(50),
+      }),
+      entry({ type: 'sale', at: at('10:10'), quantityMilli: -units(4) }),
+    ];
+    expect(countDifferenceMilli(units(20), ledger, IKEJA, at('10:00'))).toBe(0n);
+    expect(countDifferenceMilli(units(16), ledger, IKEJA, at('10:20'))).toBe(0n);
+  });
+
+  it('INV-06 the items where two blind counters differ, or only one counted, go to a recount', () => {
+    const first = new Map([
+      ['water', units(10)],
+      ['bread', units(4)],
+      ['oil', units(2)],
+    ]);
+    const second = new Map([
+      ['water', units(10)],
+      ['bread', units(5)],
+      ['soap', units(1)],
+    ]);
+    expect(countersDisagree(first, second)).toEqual(['bread', 'oil', 'soap']);
+  });
+
+  it('INV-06 the count limit is the sum of the differences without their signs: +₦15,000 and −₦15,000 is ₦30,000', () => {
+    const value = adjustmentValue([
+      { quantityMilli: units(10), averageMillikobo: perUnit(1500) },
+      { quantityMilli: -units(5), averageMillikobo: perUnit(3000) },
+      { quantityMilli: 0n, averageMillikobo: null },
+    ]);
+    expect(value).toEqual({ valueKobo: naira(30_000), costMissing: false });
+    expect(countNeedsApproval(value, DEFAULT_ADJUSTMENT_LIMIT_KOBO)).toBe(true);
+    expect(
+      countNeedsApproval(
+        { valueKobo: naira(20_000), costMissing: false },
+        DEFAULT_ADJUSTMENT_LIMIT_KOBO,
+      ),
+    ).toBe(false);
+    expect(
+      countNeedsApproval(
+        { valueKobo: naira(20_000) + 1n, costMissing: false },
+        DEFAULT_ADJUSTMENT_LIMIT_KOBO,
+      ),
+    ).toBe(true);
+  });
+
+  it('INV-06 a difference on an item with no cost always needs approval', () => {
+    const value = adjustmentValue([{ quantityMilli: -units(1), averageMillikobo: null }]);
+    expect(value).toEqual({ valueKobo: 0n, costMissing: true });
+    expect(countNeedsApproval(value, DEFAULT_ADJUSTMENT_LIMIT_KOBO)).toBe(true);
+  });
+
+  it('INV-06 the value is rounded once for the whole count, not per line', () => {
+    // Three lines of ⅓ kobo a unit: 0.333 + 0.333 + 0.333 kobo rounds to 1 kobo, not 0.
+    const third = 333n;
+    const value = adjustmentValue([
+      { quantityMilli: units(1), averageMillikobo: third },
+      { quantityMilli: units(1), averageMillikobo: third },
+      { quantityMilli: -units(1), averageMillikobo: third },
+    ]);
+    expect(value.valueKobo).toBe(1n);
+  });
+});
+
+describe('BR-MRT-01 average cost per station and item', () => {
+  it('BR-MRT-02 BR-MRT-01 a carton is divided by its factor once, half-up', () => {
+    // A carton of 24 at ₦5,000: ₦208.333… a bottle, kept in millikobo.
+    expect(packUnitCostMillikobo(naira(5000), units(24))).toBe(20_833_333n);
+    // A pack of 12 at ₦4,200 is exactly ₦350 a bottle.
+    expect(packUnitCostMillikobo(naira(4200), units(12))).toBe(perUnit(350));
+    // ⅔ kobo rounds up: 2 kobo over 3 units.
+    expect(packUnitCostMillikobo(2n, units(3))).toBe(667n);
+    expect(() => packUnitCostMillikobo(1n, 0n)).toThrow(RangeError);
+  });
+
+  it('BR-MRT-01 a worked example: two receipts weighted, a sale in between', () => {
+    const ledger = [
+      entry({
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(24),
+        costMillikobo: perUnit(200),
+      }),
+      entry({ type: 'sale', at: at('09:00'), quantityMilli: -units(4) }),
+      // 20 left at ₦200; 12 more at ₦250: (20×200 + 12×250) ÷ 32 = ₦218.75.
+      entry({
+        type: 'receipt',
+        at: at('10:00'),
+        quantityMilli: units(12),
+        costMillikobo: perUnit(250),
+      }),
+    ];
+    const position = positionAt(ledger, IKEJA);
+    expect(position).toEqual({ onHandMilli: units(32), averageMillikobo: perUnit(218.75) });
+    expect(positionValueKobo(position)).toBe(naira(7000));
+  });
+
+  it('BR-MRT-01 with stock at zero or below, the average becomes the receipt cost', () => {
+    const ledger = [
+      entry({
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(5),
+        costMillikobo: perUnit(100),
+      }),
+      entry({ type: 'sale', at: at('09:00'), quantityMilli: -units(7) }),
+      entry({
+        type: 'receipt',
+        at: at('10:00'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(130),
+      }),
+    ];
+    expect(positionAt(ledger, IKEJA)).toEqual({
+      onHandMilli: units(8),
+      averageMillikobo: perUnit(130),
+    });
+  });
+
+  it('BR-MRT-01 INV-13 an item never received at a price shows Cost missing, never ₦0', () => {
+    const ledger = [
+      entry({ type: 'opening', at: at('07:00'), quantityMilli: units(6), costMillikobo: null }),
+      entry({ type: 'sale', at: at('09:00'), quantityMilli: -units(1) }),
+    ];
+    const position = positionAt(ledger, IKEJA);
+    expect(position).toEqual({ onHandMilli: units(5), averageMillikobo: null });
+    expect(positionValueKobo(position)).toBeNull();
+    // Nothing at all, nothing to value.
+    expect(positionValueKobo(positionAt([], IKEJA))).toBe(0n);
+  });
+
+  it('BR-MRT-01 a receipt with a missing price adds stock and keeps the average', () => {
+    const ledger = [
+      entry({
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(100),
+      }),
+      entry({ type: 'receipt', at: at('09:00'), quantityMilli: units(10), costMillikobo: null }),
+    ];
+    expect(positionAt(ledger, IKEJA)).toEqual({
+      onHandMilli: units(20),
+      averageMillikobo: perUnit(100),
+    });
+  });
+
+  it('BR-MRT-01 a late upload is placed by when it happened, so the average does not depend on arrival', () => {
+    const early = entry({
+      type: 'receipt',
+      at: at('08:00'),
+      quantityMilli: units(10),
+      costMillikobo: perUnit(100),
+    });
+    const sale = entry({ type: 'sale', at: at('09:00'), quantityMilli: -units(10) });
+    const later = entry({
+      type: 'receipt',
+      at: at('10:00'),
+      quantityMilli: units(10),
+      costMillikobo: perUnit(160),
+    });
+    // Arrived: receipt, receipt, then the offline sale. Happened: receipt, sale, receipt.
+    const position = positionAt([early, later, sale], IKEJA);
+    // Stock was 0 when the second receipt came, so the average is its cost, not (100+160)÷2.
+    expect(position).toEqual({ onHandMilli: units(10), averageMillikobo: perUnit(160) });
+    expect(positionAt([sale, later, early], IKEJA)).toEqual(position);
+  });
+
+  it('BR-MRT-01 a reversal counts at the time of the entry it reverses, and the average is as if neither happened', () => {
+    const good = entry({
+      id: 'r1',
+      type: 'receipt',
+      at: at('08:00'),
+      quantityMilli: units(10),
+      costMillikobo: perUnit(100),
+    });
+    const wrong = entry({
+      id: 'r2',
+      type: 'receipt',
+      at: at('09:00'),
+      quantityMilli: units(10),
+      costMillikobo: perUnit(300),
+    });
+    const sale = entry({ id: 's1', type: 'sale', at: at('11:00'), quantityMilli: -units(5) });
+    // Reversed at 15:00, but it counts at 09:00.
+    const reversal = entry({
+      id: 'v1',
+      type: 'reversal',
+      at: at('15:00'),
+      quantityMilli: -units(10),
+      reversesId: 'r2',
+    });
+    const ledger = [good, wrong, sale, reversal];
+    expect(positionAt(ledger, IKEJA)).toEqual({
+      onHandMilli: units(5),
+      averageMillikobo: perUnit(100),
+    });
+    expect(stockAt(ledger, IKEJA, at('10:00'))).toBe(units(10));
+    expect(inStockOrder(ledger).map((e) => e.id)).toEqual(['r1', 'r2', 'v1', 's1']);
+    // Entered again correctly at its own time, the average is weighted from there.
+    const again = entry({
+      id: 'r3',
+      type: 'receipt',
+      at: at('09:00'),
+      quantityMilli: units(10),
+      costMillikobo: perUnit(130),
+    });
+    expect(positionAt([...ledger, again], IKEJA)).toEqual({
+      onHandMilli: units(15),
+      averageMillikobo: perUnit(115),
+    });
+  });
+
+  it('BR-MRT-01 each station has its own average', () => {
+    const ledger = [
+      entry({
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(100),
+      }),
+      entry({
+        stationId: LEKKI,
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(120),
+      }),
+    ];
+    const { stations } = replayStock(ledger);
+    expect(stations.get(IKEJA)?.averageMillikobo).toBe(perUnit(100));
+    expect(stations.get(LEKKI)?.averageMillikobo).toBe(perUnit(120));
+  });
+
+  it('INV-13 the valuation at a past date uses only what had happened by then', () => {
+    const ledger = [
+      entry({
+        type: 'receipt',
+        at: at('08:00', '2026-12-01'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(100),
+      }),
+      entry({
+        type: 'receipt',
+        at: at('08:00', '2026-12-20'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(200),
+      }),
+    ];
+    const then = positionAt(ledger, IKEJA, at('23:59', '2026-12-15'));
+    expect(then).toEqual({ onHandMilli: units(10), averageMillikobo: perUnit(100) });
+    expect(positionValueKobo(then)).toBe(naira(1000));
+    expect(positionValueKobo(positionAt(ledger, IKEJA))).toBe(naira(3000));
+  });
+});
+
+describe('INV-10 transfers between stations', () => {
+  it('INV-10 BR-MRT-01 stock enters the receiver at the sender’s average when it left', () => {
+    const ledger = [
+      entry({
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(100),
+      }),
+      entry({
+        id: 'out',
+        type: 'transfer_out',
+        at: at('09:00'),
+        quantityMilli: -units(4),
+        transferId: 't1',
+      }),
+      // The sender's average moves after sending; the transfer keeps ₦100.
+      entry({
+        type: 'receipt',
+        at: at('10:00'),
+        quantityMilli: units(6),
+        costMillikobo: perUnit(200),
+      }),
+      entry({
+        stationId: LEKKI,
+        type: 'receipt',
+        at: at('07:00'),
+        quantityMilli: units(4),
+        costMillikobo: perUnit(150),
+      }),
+      entry({
+        id: 'in',
+        stationId: LEKKI,
+        type: 'transfer_in',
+        at: at('12:00'),
+        quantityMilli: units(4),
+        transferId: 't1',
+      }),
+    ];
+    const { stations, transferCosts } = replayStock(ledger);
+    expect(transferCosts.get('t1')).toBe(perUnit(100));
+    expect(stations.get(IKEJA)).toEqual({ onHandMilli: units(12), averageMillikobo: perUnit(150) });
+    expect(stations.get(LEKKI)).toEqual({ onHandMilli: units(8), averageMillikobo: perUnit(125) });
+  });
+
+  it('INV-10 goods on the way are in neither station’s stock until received', () => {
+    const ledger = [
+      entry({
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(100),
+      }),
+      entry({ type: 'transfer_out', at: at('09:00'), quantityMilli: -units(4), transferId: 't1' }),
+    ];
+    expect(stockAt(ledger, IKEJA, at('09:30'))).toBe(units(6));
+    expect(stockAt(ledger, LEKKI, at('09:30'))).toBe(0n);
+  });
+
+  it('INV-10 a receipt dated before its sending (a wrong phone clock) still counts after the sending', () => {
+    const ledger = [
+      entry({
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(100),
+      }),
+      entry({
+        id: 'in',
+        stationId: LEKKI,
+        type: 'transfer_in',
+        at: at('08:30'),
+        quantityMilli: units(4),
+        transferId: 't1',
+      }),
+      entry({
+        id: 'out',
+        type: 'transfer_out',
+        at: at('09:00'),
+        quantityMilli: -units(4),
+        transferId: 't1',
+      }),
+    ];
+    expect(replayStock(ledger).stations.get(LEKKI)).toEqual({
+      onHandMilli: units(4),
+      averageMillikobo: perUnit(100),
+    });
+    expect(stockAt(ledger, LEKKI, at('08:45'))).toBe(0n);
+  });
+});
+
+describe('INV-04 receiving against an order line', () => {
+  const order = { quantityMilli: units(10), factorMilli: units(12), unitCostKobo: naira(4200) };
+
+  it('INV-04 exactly 10% above needs no approval; a little more does', () => {
+    expect(
+      receiptCheck(order, 0n, {
+        quantityMilli: units(11),
+        factorMilli: units(12),
+        unitCostKobo: naira(4620),
+      }),
+    ).toEqual({
+      quantityOver: false,
+      costOver: false,
+      needsApproval: false,
+    });
+    expect(
+      receiptCheck(order, 0n, {
+        quantityMilli: units(11),
+        factorMilli: units(12),
+        unitCostKobo: naira(4620) + 1n,
+      }),
+    ).toEqual({ quantityOver: false, costOver: true, needsApproval: true });
+    // 133 bottles is more than 11 packs of 12 (132).
+    expect(
+      receiptCheck(order, 0n, {
+        quantityMilli: units(133),
+        factorMilli: units(1),
+        unitCostKobo: naira(350),
+      }).quantityOver,
+    ).toBe(true);
+  });
+
+  it('INV-04 two part deliveries cannot slip past the 10% together', () => {
+    // 6 packs received already (72 bottles in base thousandths), 6 more arrive: 12 of 10 ordered.
+    const second = receiptCheck(order, units(72), {
+      quantityMilli: units(6),
+      factorMilli: units(12),
+      unitCostKobo: naira(4200),
+    });
+    expect(second).toEqual({ quantityOver: true, costOver: false, needsApproval: true });
+    // 5 more after 6 is 11: exactly 10% over, no approval.
+    expect(
+      receiptCheck(order, units(72), {
+        quantityMilli: units(5),
+        factorMilli: units(12),
+        unitCostKobo: naira(4200),
+      }).needsApproval,
+    ).toBe(false);
+  });
+
+  it('INV-04 the cost is compared per base unit, whatever unit was received', () => {
+    // ₦385 a bottle against ₦350 (₦4,200 ÷ 12) is exactly 10% over.
+    expect(
+      receiptCheck(order, 0n, {
+        quantityMilli: units(12),
+        factorMilli: units(1),
+        unitCostKobo: naira(385),
+      }).costOver,
+    ).toBe(false);
+    expect(
+      receiptCheck(order, 0n, {
+        quantityMilli: units(12),
+        factorMilli: units(1),
+        unitCostKobo: naira(385) + 1n,
+      }).costOver,
+    ).toBe(true);
+  });
+});
+
+describe('INV-07 write-offs', () => {
+  it('INV-07 a write-off needs approval above the limit, and theft or a missing cost always', () => {
+    const small = adjustmentValue([{ quantityMilli: -units(2), averageMillikobo: perUnit(500) }]);
+    expect(small.valueKobo).toBe(naira(1000));
+    expect(writeOffNeedsApproval('damaged', small, DEFAULT_ADJUSTMENT_LIMIT_KOBO)).toBe(false);
+    expect(writeOffNeedsApproval('theft', small, DEFAULT_ADJUSTMENT_LIMIT_KOBO)).toBe(true);
+    const large = adjustmentValue([{ quantityMilli: -units(41), averageMillikobo: perUnit(500) }]);
+    expect(writeOffNeedsApproval('expired', large, DEFAULT_ADJUSTMENT_LIMIT_KOBO)).toBe(true);
+    const unknown = adjustmentValue([{ quantityMilli: -units(1), averageMillikobo: null }]);
+    expect(writeOffNeedsApproval('internal_use', unknown, DEFAULT_ADJUSTMENT_LIMIT_KOBO)).toBe(
+      true,
+    );
+  });
+});
+
+describe('INV-09 batches, first expiry first out', () => {
+  const batch = (
+    id: string,
+    hhmm: string,
+    n: number,
+    key: string,
+    expiresOn: string,
+  ): BatchEvent => ({
+    id,
+    at: at(hhmm),
+    quantityMilli: units(n),
+    batch: { key, expiresOn },
+  });
+  const sale = (id: string, hhmm: string, n: number): BatchEvent => ({
+    id,
+    at: at(hhmm),
+    quantityMilli: -units(n),
+  });
+
+  it('INV-09 sales take the batch that expires first, then the next', () => {
+    const { batches, taken, unbatchedMilli } = replayBatches([
+      batch('r1', '08:00', 10, 'B-LATE', '2027-03-01'),
+      batch('r2', '08:30', 5, 'B-SOON', '2027-01-10'),
+      sale('s1', '09:00', 7),
+    ]);
+    expect(taken.get('s1')).toEqual([
+      { key: 'B-SOON', quantityMilli: units(5) },
+      { key: 'B-LATE', quantityMilli: units(2) },
+    ]);
+    expect(batches).toEqual([
+      { key: 'B-SOON', expiresOn: '2027-01-10', remainingMilli: 0n },
+      { key: 'B-LATE', expiresOn: '2027-03-01', remainingMilli: units(8) },
+    ]);
+    expect(unbatchedMilli).toBe(0n);
+  });
+
+  it('INV-09 a batch received after a sale was not there for it, and selling is never blocked', () => {
+    const { batches, unbatchedMilli } = replayBatches([
+      sale('s1', '08:00', 3),
+      batch('r1', '09:00', 10, 'B1', '2027-01-10'),
+    ]);
+    expect(unbatchedMilli).toBe(-units(3));
+    expect(batches[0]?.remainingMilli).toBe(units(10));
+  });
+
+  it('INV-09 stock that came back without a batch is sold last', () => {
+    const { taken, unbatchedMilli } = replayBatches([
+      { id: 'ret', at: at('07:00'), quantityMilli: units(2) },
+      batch('r1', '08:00', 3, 'B1', '2027-01-10'),
+      sale('s1', '09:00', 4),
+    ]);
+    expect(taken.get('s1')).toEqual([{ key: 'B1', quantityMilli: units(3) }]);
+    expect(unbatchedMilli).toBe(units(1));
+  });
+
+  it('INV-09 a reversed receipt takes its own batch back', () => {
+    const { batches } = replayBatches([
+      batch('r1', '08:00', 5, 'B-SOON', '2027-01-10'),
+      batch('r2', '08:30', 5, 'B-LATE', '2027-03-01'),
+      {
+        id: 'v2',
+        at: at('08:30'),
+        quantityMilli: -units(5),
+        batch: { key: 'B-LATE', expiresOn: '2027-03-01' },
+      },
+    ]);
+    expect(batches.map((b) => [b.key, b.remainingMilli])).toEqual([
+      ['B-SOON', units(5)],
+      ['B-LATE', 0n],
+    ]);
+  });
+
+  it('INV-09 near expiry lists batches with stock expiring within 30 days, expired ones too', () => {
+    const balances = [
+      { key: 'gone', expiresOn: '2026-12-20', remainingMilli: 0n },
+      { key: 'expired', expiresOn: '2026-12-27', remainingMilli: units(1) },
+      { key: 'day30', expiresOn: '2027-01-28', remainingMilli: units(2) },
+      { key: 'day31', expiresOn: '2027-01-29', remainingMilli: units(2) },
+    ];
+    expect(nearExpiry(balances, '2026-12-29').map((b) => b.key)).toEqual(['expired', 'day30']);
+    expect(nearExpiry(balances, '2026-12-29', 31).map((b) => b.key)).toEqual([
+      'expired',
+      'day30',
+      'day31',
+    ]);
+  });
+});
+
+describe('INV-08 low stock and reorder', () => {
+  it('INV-08 the alert fires at or below the reorder level', () => {
+    expect(isLowStock(units(5), units(5))).toBe(true);
+    expect(isLowStock(units(6), units(5))).toBe(false);
+  });
+
+  it('INV-08 the suggestion reaches the target in whole packs; twice the reorder level until a target is set', () => {
+    // Level 24, no target: 48. On hand 20: 28 short, in packs of 12 is 3 packs.
+    expect(
+      reorderPacks({
+        onHandMilli: units(20),
+        reorderLevelMilli: units(24),
+        targetLevelMilli: null,
+        packFactorMilli: units(12),
+      }),
+    ).toBe(3n);
+    expect(
+      reorderPacks({
+        onHandMilli: units(20),
+        reorderLevelMilli: units(24),
+        targetLevelMilli: units(44),
+        packFactorMilli: units(12),
+      }),
+    ).toBe(2n);
+    // Negative stock: everything to the target.
+    expect(
+      reorderPacks({
+        onHandMilli: -units(4),
+        reorderLevelMilli: units(24),
+        targetLevelMilli: null,
+        packFactorMilli: units(12),
+      }),
+    ).toBe(5n);
+    // Above the level: nothing.
+    expect(
+      reorderPacks({
+        onHandMilli: units(25),
+        reorderLevelMilli: units(24),
+        targetLevelMilli: null,
+        packFactorMilli: units(12),
+      }),
+    ).toBe(0n);
+  });
+});
