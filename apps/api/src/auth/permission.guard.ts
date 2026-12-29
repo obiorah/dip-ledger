@@ -47,21 +47,21 @@ export class EntitlementGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const feature = this.reflector.getAllAndOverride<FeatureKey | undefined>(REQUIRED_ENTITLEMENT, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const feature = this.reflector.getAllAndOverride<
+      FeatureKey | readonly FeatureKey[] | undefined
+    >(REQUIRED_ENTITLEMENT, [context.getHandler(), context.getClass()]);
     if (!feature) return true;
+    const features: readonly FeatureKey[] = typeof feature === 'string' ? [feature] : feature;
     const auth = context.switchToHttp().getRequest<ApiRequest>().auth;
     if (!auth?.tenantId) throw new ForbiddenException({ code: 'NO_ACTIVE_TENANT' });
     const current = await this.db.withTenant(
       { tenantId: auth.tenantId, userId: auth.userId },
       (tx) => this.entitlements.load(tx),
     );
-    if (current.entitlements.features[feature]) return true;
+    if (features.some((each) => current.entitlements.features[each])) return true;
     throw new ForbiddenException({
       code: 'FEATURE_NOT_IN_PLAN',
-      message: `Your plan does not include ${feature}`,
+      message: `Your plan does not include ${features.join(' or ')}`,
     });
   }
 }

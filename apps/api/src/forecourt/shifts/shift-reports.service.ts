@@ -43,6 +43,11 @@ import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { tenantContext } from '../../staff/staff-access.js';
 import { forecourtTakings, NO_SHOP_TAKINGS } from '../../mart/forecourt-till.js';
+import {
+  afterExpensesOf,
+  cashExpensesOf,
+  sessionExpensesItem,
+} from '../../expenses/expense-cash.js';
 import { closesForOthers, declarationItem, mayCorrect, namesOf } from './shift-records.js';
 
 /** SHF-13, SHF-15, SHF-17: the shifts of one trading day that closed, with their versions and card terminals. */
@@ -162,6 +167,19 @@ export class ShiftReportsService {
           ...(decision ? [decision.decidedBy] : []),
         ]),
       ]);
+      // EXP1-03, EXP1-04: the cash expenses, and the figures after those decided since the count.
+      const after = await afterExpensesOf(tx, {
+        declarationIds: counts.map(({ declaration }) => declaration.id),
+      });
+      const spent = await cashExpensesOf(tx, { shiftIds: ids });
+      const spentItems = new Map(
+        await Promise.all(
+          closed.map(
+            async (shift) =>
+              [shift.id, await sessionExpensesItem(tx, spent.get(shift.id))] as const,
+          ),
+        ),
+      );
       const versionOf = (closing: typeof shiftClosings.$inferSelect): ShiftVersion => {
         const reopening = reopenings.find((each) => each.closingId === closing.id);
         return {
@@ -195,7 +213,7 @@ export class ShiftReportsService {
             }),
           declarations: counts
             .filter(({ declaration }) => declaration.closingId === closing.id)
-            .map((row) => declarationItem(row, name)),
+            .map((row) => declarationItem(row, name, after)),
           reopened: reopening
             ? {
                 reason: reopening.reason,
@@ -236,6 +254,7 @@ export class ShiftReportsService {
             cardKobo: takings.cardKobo.toString(),
             transferKobo: takings.transferKobo.toString(),
           },
+          expenses: spentItems.get(shift.id)!,
         };
       });
       return {
