@@ -12,6 +12,7 @@ import { client, deviceSignIn, leaks, type ApiClient, type World } from '../supp
 import { createForecourt } from './fixtures.js';
 import { WET_STOCK_ROUTES } from './wet-stock-routes.js';
 import { DOCUMENT_ROUTES } from './documents-routes.js';
+import { EXPENSE_ROUTES } from './expenses-routes.js';
 import { martRoutes } from './mart-routes.js';
 import { martStockRoutes } from './mart-stock-routes.js';
 
@@ -1604,6 +1605,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   },
   ...WET_STOCK_ROUTES,
   ...DOCUMENT_ROUTES,
+  ...EXPENSE_ROUTES,
   ...martRoutes({ clean, refused, unchanged }),
   ...martStockRoutes({ clean, refused, unchanged }),
 };
