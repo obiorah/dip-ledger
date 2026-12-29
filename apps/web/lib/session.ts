@@ -155,6 +155,14 @@ export const PAGES: readonly Page[] = [
     group: 'operations',
     icon: 'box',
   },
+  // EXP1-01, EXP1-02, EXP1-05: the stations' expenses, their totals, categories and limits.
+  {
+    href: '/expenses',
+    label: 'Expenses',
+    permission: 'expense.request',
+    group: 'operations',
+    icon: 'cash',
+  },
 ];
 
 /**
