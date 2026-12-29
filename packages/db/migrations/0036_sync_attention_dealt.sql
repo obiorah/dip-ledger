@@ -8,8 +8,11 @@ CREATE TABLE "sync_attention_dealt" (
 	CONSTRAINT "sync_attention_dealt_upload_key" UNIQUE("tenant_id","upload_id")
 );
 --> statement-breakpoint
+ALTER TABLE "sync_uploads" ADD CONSTRAINT "sync_uploads_tenant_id_id_key" UNIQUE("tenant_id","id");
+--> statement-breakpoint
 ALTER TABLE "sync_attention_dealt" ADD CONSTRAINT "sync_attention_dealt_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "sync_attention_dealt" ADD CONSTRAINT "sync_attention_dealt_upload_id_sync_uploads_id_fk" FOREIGN KEY ("upload_id") REFERENCES "public"."sync_uploads"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "sync_attention_dealt" ADD CONSTRAINT "sync_attention_dealt_upload_fk" FOREIGN KEY ("tenant_id","upload_id") REFERENCES "public"."sync_uploads"("tenant_id","id") ON DELETE no action ON UPDATE no action;
+--> statement-breakpoint
 SELECT app_private.enable_tenant_rls('sync_attention_dealt');
 --> statement-breakpoint
 -- Hard rule 4 and DEV-09 (CTO, 28 Dec 2026): a mark is never changed or taken back; the upload it

@@ -1,5 +1,5 @@
 {
-  "id": "c38018e9-5487-40ed-82ce-2c866cad3c6b",
+  "id": "71d4076f-fab8-4fb0-84c7-8816a113879d",
   "prevId": "acbd88fc-676f-4466-83fc-102104d8291d",
   "version": "7",
   "dialect": "postgresql",
@@ -2685,14 +2685,16 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "sync_attention_dealt_upload_id_sync_uploads_id_fk": {
-          "name": "sync_attention_dealt_upload_id_sync_uploads_id_fk",
+        "sync_attention_dealt_upload_fk": {
+          "name": "sync_attention_dealt_upload_fk",
           "tableFrom": "sync_attention_dealt",
           "tableTo": "sync_uploads",
           "columnsFrom": [
+            "tenant_id",
             "upload_id"
           ],
           "columnsTo": [
+            "tenant_id",
             "id"
           ],
           "onDelete": "no action",
@@ -2887,6 +2889,14 @@
             "tenant_id",
             "device_id",
             "op_id"
+          ]
+        },
+        "sync_uploads_tenant_id_id_key": {
+          "name": "sync_uploads_tenant_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "id"
           ]
         }
       },

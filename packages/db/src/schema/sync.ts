@@ -51,6 +51,8 @@ export const syncUploads = pgTable(
   },
   (table) => [
     unique('sync_uploads_device_op_key').on(table.tenantId, table.deviceId, table.opId),
+    // DEV-09: a mark that it was dealt with points at its upload within the same business.
+    unique('sync_uploads_tenant_id_id_key').on(table.tenantId, table.id),
     // DEV-05: a record is created once. A second PUT of the same record id, under a new opId or from
     // another device, conflicts here while the first is applied or held, and is a duplicate. A
     // refused PUT leaves the index, so a corrected re-upload of the record can still apply.
@@ -106,13 +108,18 @@ export const syncAttentionDealt = pgTable(
     tenantId: uuid('tenant_id')
       .notNull()
       .references(() => tenants.id),
-    uploadId: uuid('upload_id')
-      .notNull()
-      .references(() => syncUploads.id),
+    uploadId: uuid('upload_id').notNull(),
     dealtBy: uuid('dealt_by').notNull(),
     note: text('note'),
     dealtAt: timestamp('dealt_at', { withTimezone: true }).notNull().defaultNow(),
   },
   // Dealt with once: a second mark of the same entry is a no-op.
-  (table) => [unique('sync_attention_dealt_upload_key').on(table.tenantId, table.uploadId)],
+  (table) => [
+    unique('sync_attention_dealt_upload_key').on(table.tenantId, table.uploadId),
+    foreignKey({
+      name: 'sync_attention_dealt_upload_fk',
+      columns: [table.tenantId, table.uploadId],
+      foreignColumns: [syncUploads.tenantId, syncUploads.id],
+    }),
+  ],
 );
