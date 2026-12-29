@@ -215,6 +215,39 @@ describe('receiving the shop’s goods', () => {
     ).toBeTruthy();
   });
 
+  it('INV-04 INV-09 one delivery with two expiry dates: another part of the line, checked on their sum', async () => {
+    const yoghurtLine: OrderLineState = {
+      ...breadLine,
+      id: uuid(33),
+      productId: YOGHURT,
+      productName: 'Yoghurt',
+      unitName: 'cup',
+      unitCostKobo: 30_000n,
+    };
+    const rows = await receiveScreen(snapshotWith([orderWith([yoghurtLine])]));
+    await press('Receive');
+    await fireEvent.changeText(screen.getByLabelText('Quantity received (cup)'), '60');
+    await fireEvent.changeText(screen.getByLabelText('Expiry date (YYYY-MM-DD)'), '2027-01-04');
+    await press('Add another expiry date');
+    const quantities = screen.getAllByLabelText('Quantity received (cup)');
+    expect(quantities).toHaveLength(2);
+    await fireEvent.changeText(quantities[1]!, '51');
+    await fireEvent.changeText(
+      screen.getAllByLabelText('Expiry date (YYYY-MM-DD)')[1]!,
+      '2027-01-06',
+    );
+    // 60 + 51 = 111 of 100: the second part takes the line above 10%.
+    expect(screen.getByText(/stay on the premises/)).toBeTruthy();
+    await fireEvent.changeText(screen.getAllByLabelText('Quantity received (cup)')[1]!, '50');
+    expect(screen.queryByText(/stay on the premises/)).toBeNull();
+    await act(async () => press('Save the goods received'));
+    expect(rows[0]).toMatchObject({ status: 'posted' });
+    expect(linesOf(rows[0]!)).toMatchObject([
+      { orderLineId: uuid(33), quantityMilli: '60000', expiresOn: '2027-01-04' },
+      { orderLineId: uuid(33), quantityMilli: '50000', expiresOn: '2027-01-06' },
+    ]);
+  });
+
   it('INV-04 a cost more than 10% above the order’s price waits too; exactly 10% does not', async () => {
     await receiveScreen(snapshotWith([orderWith([breadLine])]));
     await press('Receive');

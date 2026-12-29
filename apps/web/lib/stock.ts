@@ -175,6 +175,28 @@ export const NO_RECEIPT: ReceiptForm = {
   lines: [NO_RECEIPT_LINE],
 };
 
+/**
+ * INV-04, INV-09 (CTO, 29 Dec): one delivery may bring an item with two expiry dates. Adds a line after
+ * `index` for the same item (and order line, unit and cost), with its own quantity, batch and expiry.
+ */
+export function withAnotherExpiry(form: ReceiptForm, index: number): ReceiptForm {
+  const line = form.lines[index];
+  if (!line) return form;
+  const part: ReceiptLineForm = { ...line, quantity: '', batchNo: '', expiresOn: '' };
+  return {
+    ...form,
+    lines: [...form.lines.slice(0, index + 1), part, ...form.lines.slice(index + 1)],
+  };
+}
+
+/** Whether the line is a further part of an order line that an earlier line already names. */
+export function isFurtherPart(form: ReceiptForm, index: number): boolean {
+  const orderLineId = form.lines[index]?.orderLineId;
+  return (
+    !!orderLineId && form.lines.slice(0, index).some((line) => line.orderLineId === orderLineId)
+  );
+}
+
 /** What is left to receive on an order line, in thousandths of its unit: in stock and waiting both count. */
 export function leftOnLineMilli(line: PurchaseOrderRow['lines'][number]): bigint {
   const factor = BigInt(line.factorMilli);
@@ -233,20 +255,25 @@ export function linesOver(
 ): Set<number> {
   const over = new Set<number>();
   if (!order) return over;
+  // INV-04 (CTO, 29 Dec): an order line in parts (two expiry dates) is checked on their sum, as the server does.
+  const partsSoFar = new Map<string, bigint>();
   form.lines.forEach((line, index) => {
     const orderLine = order.lines.find((each) => each.id === line.orderLineId);
     const quantity = parseQuantity(line.quantity.trim());
     const cost = parseNaira(line.unitCost.trim());
     if (!orderLine || quantity === null || quantity === 0n || cost === null) return;
+    const factorMilli = factorOf(line, items);
+    const earlier = partsSoFar.get(orderLine.id) ?? 0n;
     const check = receiptCheck(
       {
         quantityMilli: BigInt(orderLine.quantityMilli),
         factorMilli: BigInt(orderLine.factorMilli),
         unitCostKobo: BigInt(orderLine.unitCostKobo),
       },
-      BigInt(orderLine.receivedBaseMilli) + BigInt(orderLine.waitingBaseMilli),
-      { quantityMilli: quantity, factorMilli: factorOf(line, items), unitCostKobo: cost },
+      BigInt(orderLine.receivedBaseMilli) + BigInt(orderLine.waitingBaseMilli) + earlier,
+      { quantityMilli: quantity, factorMilli, unitCostKobo: cost },
     );
+    partsSoFar.set(orderLine.id, earlier + baseQuantityMilli(quantity, factorMilli));
     if (check.needsApproval) over.add(index);
   });
   return over;

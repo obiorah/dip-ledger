@@ -27,7 +27,9 @@ import {
   NO_RECEIPT_LINE,
   RECEIPT_STATUS_LABEL,
   leftOnLineMilli,
+  isFurtherPart,
   linesOver,
+  withAnotherExpiry,
   receiptFormOf,
   receiptInputOf,
   type ReceiptForm,
@@ -173,7 +175,15 @@ export function ReceiptPanel({
             {receipt.orderNumber ? ` Against ${receipt.orderNumber}.` : ' Without an order.'}
             {receipt.supplierInvoiceNo ? ` Invoice ${receipt.supplierInvoiceNo}.` : null}
           </p>
-          {receipt.status === 'pending_approval' ? (
+          {receipt.status === 'pending_approval' && receipt.orderCancelled ? (
+            <p className="sm">
+              The order was cancelled. These goods were received on a phone that was offline; they
+              stay on the premises, not in stock, until they are approved. The order stays
+              cancelled.
+            </p>
+          ) : null}
+          {receipt.status === 'pending_approval' &&
+          receipt.lines.some((line) => line.quantityOver || line.costOver) ? (
             <p className="sm">
               More than 10% above the order. The goods stay on the premises, not in stock, until
               they are approved.
@@ -479,10 +489,19 @@ export function ReceiptSetup({
                   </label>
                 </>
               ) : null}
+              {item?.trackExpiry ? (
+                <button
+                  type="button"
+                  className="btn alt"
+                  onClick={() => setForm(withAnotherExpiry(form, index))}
+                >
+                  Add another expiry date
+                </button>
+              ) : null}
               {over.has(index) ? (
                 <p className="sm">More than 10% above the order: this item waits for approval.</p>
               ) : null}
-              {!orderLine && form.lines.length > 1 ? (
+              {(!orderLine || isFurtherPart(form, index)) && form.lines.length > 1 ? (
                 <button
                   type="button"
                   className="btn alt"
@@ -562,7 +581,20 @@ export function StockLevelTable({
     );
   const columns: Column<StockLevelRow>[] = [
     { label: 'Item', title: true, cell: (row) => row.productName },
-    { label: 'On hand', figure: true, cell: (row) => quantity(row.onHandMilli, row.unit) },
+    {
+      label: 'On hand',
+      figure: true,
+      // INV-05: a count is blind, so its items show no quantity to those who do not approve counts.
+      cell: (row) =>
+        row.onHandMilli === null ? (
+          <Chip tone="wait">Being counted</Chip>
+        ) : (
+          <>
+            {quantity(row.onHandMilli, row.unit)}
+            {row.beingCounted ? ' (being counted)' : ''}
+          </>
+        ),
+    },
     // Without supplier.manage the API sends no average: only whether the cost is missing.
     { label: showsCost ? 'Average cost' : 'Cost', figure: showsCost, cell: cost },
   ];

@@ -359,6 +359,7 @@ export class GoodsReceiptsService implements OnModuleInit {
       no('NOT_FOUND', 'There is no such supplier.');
 
     let orderLines: (typeof purchaseOrderLines.$inferSelect)[] = [];
+    let orderCancelled = false;
     if (input.orderId) {
       const [order] = await tx
         .select()
@@ -368,7 +369,11 @@ export class GoodsReceiptsService implements OnModuleInit {
         )
         .for('update');
       if (!order) no('NOT_FOUND', 'There is no such order at this station.');
-      if (order!.status === 'draft' || order!.status === 'cancelled')
+      // INV-04 (CTO, 29 Dec): a phone that was offline may have received goods against an order cancelled
+      // meanwhile. The goods are on the premises, so the receipt is kept and waits for approval ("The order
+      // was cancelled"); the order stays cancelled. The back office still may not receive against it.
+      orderCancelled = by.fromDevice && order!.status === 'cancelled';
+      if (order!.status === 'draft' || (order!.status === 'cancelled' && !orderCancelled))
         no(
           'ORDER_NOT_SENT',
           order!.status === 'draft'
@@ -416,6 +421,9 @@ export class GoodsReceiptsService implements OnModuleInit {
       COUNTED,
     );
 
+    // INV-04, INV-09 (CTO, 29 Dec): an order line may come in parts with their own expiry dates; the 10%
+    // is checked on everything received on it before, plus the earlier parts of this receipt.
+    const partsSoFar = new Map<string, bigint>();
     const lines = input.lines.map((line: GoodsReceiptLineInput, index) => {
       const item = itemOf.get(line.productId);
       if (!item || item.kind !== 'mart')
@@ -436,14 +444,24 @@ export class GoodsReceiptsService implements OnModuleInit {
         if (!ordered) no('NOT_FOUND', 'A line is not one of this order’s.');
         if (ordered!.productId !== line.productId)
           no('INVALID_RECORD', `A line of ${item!.name} names an order line of another item.`);
+        const earlier = partsSoFar.get(ordered!.id);
+        if (earlier !== undefined && !item!.trackExpiry)
+          no(
+            'INVALID_RECORD',
+            `${item!.name} does not track expiry, so it is received on one line of the order.`,
+          );
         const check = receiptCheck(
           {
             quantityMilli: ordered!.quantityMilli,
             factorMilli: ordered!.factorMilli,
             unitCostKobo: ordered!.unitCostKobo,
           },
-          already.get(ordered!.id)?.counted ?? 0n,
+          (already.get(ordered!.id)?.counted ?? 0n) + (earlier ?? 0n),
           { quantityMilli, factorMilli, unitCostKobo },
+        );
+        partsSoFar.set(
+          ordered!.id,
+          (earlier ?? 0n) + baseQuantityMilli(quantityMilli, factorMilli),
         );
         quantityOver = check.quantityOver;
         costOver = check.costOver;
@@ -471,7 +489,7 @@ export class GoodsReceiptsService implements OnModuleInit {
       };
     });
 
-    const waits = lines.some((line) => line.quantityOver || line.costOver);
+    const waits = orderCancelled || lines.some((line) => line.quantityOver || line.costOver);
     const tradingDay = await tradingDayAt(tx, by.at);
     const [receipt] = await tx
       .insert(goodsReceipts)
@@ -606,6 +624,7 @@ export class GoodsReceiptsService implements OnModuleInit {
         stationName: stations.name,
         supplierName: suppliers.name,
         orderNo: purchaseOrders.orderNo,
+        orderStatus: purchaseOrders.status,
       })
       .from(goodsReceipts)
       .innerJoin(
@@ -640,7 +659,7 @@ export class GoodsReceiptsService implements OnModuleInit {
         ),
       ),
     ]);
-    return receipts.map(({ receipt, stationName, supplierName, orderNo }) => {
+    return receipts.map(({ receipt, stationName, supplierName, orderNo, orderStatus }) => {
       const own = lines.filter(({ line }) => line.receiptId === receipt.id);
       const totals = own.map(({ line }) =>
         receiptLineTotalKobo(line.quantityMilli, line.unitCostKobo),
@@ -653,6 +672,7 @@ export class GoodsReceiptsService implements OnModuleInit {
         supplierName,
         orderId: receipt.orderId,
         orderNumber: orderNo === null ? null : purchaseOrderNumber(orderNo),
+        orderCancelled: orderStatus === 'cancelled',
         supplierInvoiceNo: receipt.supplierInvoiceNo,
         note: receipt.note,
         status: receipt.status as GoodsReceiptStatus,
