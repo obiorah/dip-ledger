@@ -5,9 +5,10 @@ name: dip-ledger
 services:
   postgres:
     image: docker.io/library/postgres:16-bookworm
-    # A small init runs as PID 1, not Postgres. Without it, a healthcheck that times out leaves an
-    # orphan that Postgres reaps; when the orphan dies of a broken pipe, Postgres takes it for a
-    # crashed backend and restarts every connection into crash recovery (29 Dec 2026 crashes).
+    # Do not remove (ADR 0013): every Postgres container runs with `init: true`. A small init runs
+    # as PID 1, not Postgres. Without it, a healthcheck that times out leaves an orphan that Postgres
+    # reaps; when the orphan dies of a broken pipe, Postgres takes it for a crashed backend and
+    # restarts every connection into crash recovery (29 Dec 2026 crashes).
     init: true
     # PowerSync streams changes by logical replication (DEV-02, ADR 0003).
     # syncfs: crash recovery syncs the disk once instead of fsyncing every file (minutes here).
@@ -32,7 +33,7 @@ services:
   # databases, and tests run faster. Never use these settings on the main `postgres` service.
   postgres-test:
     image: docker.io/library/postgres:16-bookworm
-    init: true
+    init: true # do not remove: Postgres must not be PID 1 (ADR 0013, see the postgres service)
     command:
       ['postgres', '-c', 'fsync=off', '-c', 'synchronous_commit=off', '-c', 'full_page_writes=off']
     environment:
