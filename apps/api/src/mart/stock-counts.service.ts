@@ -80,7 +80,7 @@ const APPROVE = 'stock.adjustment.approve' as const;
 const OPEN: StockCountStatus[] = ['open', 'pending_approval'];
 /** A count's items are written in parts of this size. */
 const CHUNK = 1000;
-/** A device's clock may run this far ahead of the server's (DEV-03). */
+/** A device's clock may run this far ahead of, or behind, the server's (DEV-03). */
 const CLOCK_SLACK_MS = 5 * 60 * 1000;
 
 /**
@@ -364,12 +364,15 @@ export class StockCountsService implements OnModuleInit {
       : null;
     const rows = entries.map((entry) => {
       if (!inScope.has(entry.productId)) no('NOT_IN_COUNT', 'An item is not in this count.');
-      const countedAt = entry.countedAt ? new Date(entry.countedAt) : now;
+      const typedAt = entry.countedAt ? new Date(entry.countedAt) : now;
+      // DEV-03 (CTO, 29 Dec): a phone's clock may run a little behind the server's. A figure up to 5
+      // minutes before the count started is taken, dated at the start of the count.
       if (
-        countedAt.getTime() < count.startedAt.getTime() ||
-        countedAt.getTime() > now.getTime() + CLOCK_SLACK_MS
+        typedAt.getTime() < count.startedAt.getTime() - CLOCK_SLACK_MS ||
+        typedAt.getTime() > now.getTime() + CLOCK_SLACK_MS
       )
         no('INVALID_RECORD', 'An item was counted before the count started, or in the future.');
+      const countedAt = typedAt < count.startedAt ? count.startedAt : typedAt;
       if (entry.unitCostKobo !== null && !count.opening)
         no('INVALID_RECORD', 'A cost is typed on an opening count only.');
       if (

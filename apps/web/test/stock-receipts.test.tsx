@@ -7,7 +7,14 @@ import type {
   StockLevelRow,
 } from '@dip-ledger/contracts';
 import { ReceiptPanel, StockLevelTable } from '../components/stock-receipts';
-import { leftOnLineMilli, linesOver, receiptFormOf, receiptInputOf } from '../lib/stock';
+import {
+  isFurtherPart,
+  leftOnLineMilli,
+  linesOver,
+  receiptFormOf,
+  receiptInputOf,
+  withAnotherExpiry,
+} from '../lib/stock';
 import { stockApi } from '../lib/stock-api';
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -102,6 +109,30 @@ describe('goods received in the back office', () => {
     ).toBe(1);
   });
 
+  it('INV-04 INV-09 an order line with two expiry dates: another part, checked on their sum', () => {
+    const before = order([line(1)]);
+    const form = withAnotherExpiry(receiptFormOf(before), 0);
+    expect(form.lines).toHaveLength(2);
+    expect(form.lines[1]).toMatchObject({
+      orderLineId: form.lines[0]!.orderLineId,
+      productId: BREAD,
+      quantity: '',
+      expiresOn: '',
+      unitCost: '250.00',
+    });
+    expect([isFurtherPart(form, 0), isFurtherPart(form, 1)]).toEqual([false, true]);
+    const parts = (first: string, second: string) => ({
+      ...form,
+      lines: [
+        { ...form.lines[0]!, quantity: first, expiresOn: '2027-01-04' },
+        { ...form.lines[1]!, quantity: second, expiresOn: '2027-01-06' },
+      ],
+    });
+    // 60 + 50 = 110 of 100: exactly 10% above; 60 + 51 takes the second part over.
+    expect(linesOver(parts('60', '50'), before, items).size).toBe(0);
+    expect(linesOver(parts('60', '51'), before, items)).toEqual(new Set([1]));
+  });
+
   it('INV-03 INV-09 empty lines are not received; an item that keeps batches needs its expiry date', () => {
     const form = {
       orderId: '',
@@ -165,6 +196,7 @@ describe('goods received in the back office', () => {
         productName: 'Bread',
         unit: 'loaf',
         onHandMilli: '110000',
+        beingCounted: false,
         averageMillikobo: '26250000',
         costMissing: false,
       },
@@ -173,6 +205,7 @@ describe('goods received in the back office', () => {
         productName: 'Water 75cl',
         unit: 'bottle',
         onHandMilli: '0',
+        beingCounted: false,
         averageMillikobo: null,
         costMissing: true,
       },
@@ -191,12 +224,32 @@ describe('goods received in the back office', () => {
     expect(manager).toContain('Cost missing');
   });
 
+  it('INV-05 an item in an open count shows Being counted instead of its quantity', () => {
+    const row: StockLevelRow = {
+      productId: BREAD,
+      productName: 'Bread',
+      unit: 'loaf',
+      onHandMilli: null,
+      beingCounted: true,
+      averageMillikobo: null,
+      costMissing: false,
+    };
+    const storekeeper = renderToStaticMarkup(<StockLevelTable rows={[row]} showsCost={false} />);
+    expect(storekeeper).toContain('Being counted');
+    expect(storekeeper).not.toContain('loaf');
+    const approver = renderToStaticMarkup(
+      <StockLevelTable rows={[{ ...row, onHandMilli: '110000' }]} showsCost={false} />,
+    );
+    expect(approver).toContain('(being counted)');
+  });
+
   it('INV-01 a station with many items shows its stock 50 at a time, with a search', () => {
     const rows: StockLevelRow[] = Array.from({ length: 120 }, (_, n) => ({
       productId: uuid(1000 + n),
       productName: `Item ${String(n + 1).padStart(3, '0')}`,
       unit: 'piece',
       onHandMilli: '0',
+      beingCounted: false,
       averageMillikobo: null,
       costMissing: true,
     }));
@@ -216,6 +269,7 @@ describe('goods received in the back office', () => {
       supplierName: 'Chivita',
       orderId: null,
       orderNumber: null,
+      orderCancelled: false,
       supplierInvoiceNo: null,
       note: null,
       status: 'pending_approval',
@@ -245,6 +299,46 @@ describe('goods received in the back office', () => {
       );
     expect(panel(uuid(60))).toContain('someone else approves them');
     expect(panel(uuid(61))).toContain('Approve: put them in stock');
+  });
+
+  it('INV-04 a receipt against an order cancelled while the phone was offline says why it waits', () => {
+    const receipt = {
+      id: uuid(51),
+      stationId: STATION,
+      stationName: 'Ikeja',
+      supplierId: uuid(5),
+      supplierName: 'Chivita',
+      orderId: uuid(70),
+      orderNumber: 'PO-00007',
+      orderCancelled: true,
+      supplierInvoiceNo: null,
+      note: null,
+      status: 'pending_approval',
+      receivedAt: '2026-12-29T09:00:00.000Z',
+      tradingDay: '2026-12-29',
+      receivedBy: uuid(60),
+      receivedByName: 'Ada',
+      decidedAt: null,
+      decidedByName: null,
+      decisionNote: null,
+      reversedAt: null,
+      reversedByName: null,
+      reverseReason: null,
+      totalKobo: '0',
+      lines: [],
+    } satisfies GoodsReceiptRow;
+    const html = renderToStaticMarkup(
+      <ReceiptPanel
+        receipt={receipt}
+        myUserId={uuid(61)}
+        mayApprove
+        onClose={() => undefined}
+        onDecide={async () => true}
+        onReverse={async () => true}
+      />,
+    );
+    expect(html).toContain('The order was cancelled');
+    expect(html).not.toContain('More than 10% above the order');
   });
 });
 
