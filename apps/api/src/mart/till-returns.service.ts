@@ -9,7 +9,6 @@ import {
   martSales,
   martSaleVoids,
   sql,
-  stockLedger,
   type TenantTx,
 } from '@dip-ledger/db';
 import {
@@ -29,6 +28,7 @@ import {
 } from '../sync/sync-handlers.js';
 import { FORECOURT_SALE, need, tillPermission } from './forecourt-till.js';
 import { cashierLimitsAt } from './till-limits.js';
+import { postStock } from './stock-ledger.js';
 import { approverOf, madeBeforeCount, openTill, paidText } from './till-records.js';
 
 type Void = (typeof martSaleVoidUpload)['_output'];
@@ -126,13 +126,14 @@ export class TillReturnsService implements OnModuleInit {
       .from(martSaleLines)
       .where(eq(martSaleLines.saleId, sale.id));
     const tradingDay = await tradingDayAt(tx, context.deviceAt);
-    await tx.insert(stockLedger).values(
+    await postStock(
+      tx,
       lines.map((line) => ({
         tenantId: context.tenantId,
         stationId: sale.stationId,
         productId: line.productId,
         quantityMilli: line.baseQuantityMilli,
-        entryType: 'sale_void',
+        entryType: 'sale_void' as const,
         sourceId: line.id,
         occurredAt: context.deviceAt,
         tradingDay,
@@ -284,13 +285,14 @@ export class TillReturnsService implements OnModuleInit {
     // INV-01: a saleable item is back on this station's shelf.
     const back = rows.filter((row) => row.condition === 'saleable');
     if (back.length > 0)
-      await tx.insert(stockLedger).values(
+      await postStock(
+        tx,
         back.map((row) => ({
           tenantId: context.tenantId,
           stationId: context.stationId,
           productId: row.productId,
           quantityMilli: row.baseQuantityMilli,
-          entryType: 'return',
+          entryType: 'return' as const,
           sourceId: row.id,
           occurredAt: context.deviceAt,
           tradingDay,

@@ -2183,3 +2183,22 @@ main.auth {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+
+/* INV-05: the start form's choice of what to count, and the figures typed in a count. */
+.count-scope {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 100%;
+}
+
+.count-scope legend {
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+
+.count-figure {
+  width: 7.5rem;
+  text-align: right;
+  font-family: var(--dl-font-figures);
+}

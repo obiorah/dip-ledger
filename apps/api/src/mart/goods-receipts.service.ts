@@ -48,6 +48,7 @@ import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { newRecord, namesOf, tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { postStock } from './stock-ledger.js';
 import { assertActiveStation, assertInScope, plain, refuse } from '../setup/setup-access.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import {
@@ -247,13 +248,14 @@ export class GoodsReceiptsService implements OnModuleInit {
           ),
         );
       if (entries.length > 0)
-        await tx.insert(stockLedger).values(
+        await postStock(
+          tx,
           entries.map((entry) => ({
             tenantId: entry.tenantId,
             stationId: entry.stationId,
             productId: entry.productId,
             quantityMilli: -entry.quantityMilli,
-            entryType: 'reversal',
+            entryType: 'reversal' as const,
             sourceId: entry.sourceId,
             reversesId: entry.id,
             occurredAt: entry.occurredAt,
@@ -501,13 +503,14 @@ export class GoodsReceiptsService implements OnModuleInit {
       .select()
       .from(goodsReceiptLines)
       .where(eq(goodsReceiptLines.receiptId, receipt.id));
-    await tx.insert(stockLedger).values(
+    await postStock(
+      tx,
       lines.map((line) => ({
         tenantId: receipt.tenantId,
         stationId: receipt.stationId,
         productId: line.productId,
         quantityMilli: line.baseQuantityMilli,
-        entryType: 'receipt',
+        entryType: 'receipt' as const,
         sourceId: line.id,
         occurredAt: at,
         tradingDay,

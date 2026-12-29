@@ -1,4 +1,4 @@
-// INV-02 to INV-04, INV-11: the back office's calls for suppliers, purchase orders and goods received. createApi (api.ts) gives them
+// INV-02 to INV-06, INV-11: the back office's calls for suppliers, purchase orders, goods received and counts. createApi (api.ts) gives them
 // its `json` and `call`.
 import type {
   GoodsReceiptInput,
@@ -7,6 +7,10 @@ import type {
   PurchaseOrderInput,
   PurchaseOrderRow,
   PurchaseOrderStatus,
+  StockCountDetail,
+  StockCountEntryInput,
+  StockCountRow,
+  StockCountStartInput,
   SupplierInput,
   StockItemOption,
   StockLevelRow,
@@ -65,5 +69,28 @@ export function stockApi(json: Json, call: Call) {
       json<GoodsReceiptRow>('POST', `/mart/goods-receipts/${id}/decide`, { decision, note }),
     reverseReceipt: (id: string, reason: string) =>
       json<GoodsReceiptRow>('POST', `/mart/goods-receipts/${id}/reverse`, { reason }),
+    // INV-05, INV-06: stock counts.
+    counts: (stationId: string) =>
+      json<StockCountRow[]>(
+        'GET',
+        `/mart/stock-counts?${new URLSearchParams({ stationId }).toString()}`,
+      ),
+    countsToApprove: (stationId: string) =>
+      json<StockCountRow[]>(
+        'GET',
+        `/mart/stock-counts/to-approve?${new URLSearchParams({ stationId }).toString()}`,
+      ),
+    count: (id: string, review = false) =>
+      json<StockCountDetail>('GET', `/mart/stock-counts/${id}${review ? '/review' : ''}`),
+    startCount: (input: Partial<StockCountStartInput> & { stationId: string }) =>
+      json<StockCountDetail>('POST', '/mart/stock-counts', input),
+    enterCount: (id: string, entries: StockCountEntryInput[]) =>
+      json<StockCountDetail>('POST', `/mart/stock-counts/${id}/entries`, { entries }),
+    submitCount: (id: string) =>
+      json<StockCountDetail>('POST', `/mart/stock-counts/${id}/submit`, {}),
+    decideCount: (id: string, decision: 'approve' | 'reject', note: string) =>
+      json<StockCountDetail>('POST', `/mart/stock-counts/${id}/decide`, { decision, note }),
+    cancelCount: (id: string, reason: string) =>
+      json<StockCountDetail>('POST', `/mart/stock-counts/${id}/cancel`, { reason }),
   };
 }
