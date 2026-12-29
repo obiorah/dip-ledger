@@ -395,6 +395,76 @@ describe('stock counts', () => {
     expect((await read<{ name: string }[]>(response)).map((each) => each.name)).toContain('Snacks');
   });
 
+  it('INV-06 a phone counts through /sync/upload: the figure is the signed-in counter’s, dated when typed; refusals are kept', async () => {
+    await received([{ productId: t.water, quantityMilli: '24000', unitCostKobo: '20000' }]);
+    const count = await start(t.owner, { kind: 'cycle', productIds: [t.water] });
+    const figure = (product: string, counted: string, more: object = {}) => ({
+      count_id: count.id,
+      product_id: product,
+      round: 1,
+      counted_milli: counted,
+      counted_at: new Date().toISOString(),
+      unit_cost_kobo: null,
+      // Only shows the phone its own figure: the server takes whoever was signed in (DEV-03).
+      counted_by: t.world.manager.userId,
+      ...more,
+    });
+
+    // A cashier may not count (the matrix gives stock.count to managers and storekeepers).
+    const cashier = await put('stock_count_entries', 60, figure(t.water, '1000'));
+    expect(cashier).toMatchObject({ status: 'rejected', code: 'PERMISSION_DENIED' });
+
+    const phone = await storekeeper();
+    const countedAt = new Date().toISOString();
+    const typed = await put(
+      'stock_count_entries',
+      60,
+      figure(t.water, '22000', { counted_at: countedAt }),
+      t.world.attendant,
+      phone,
+    );
+    expect(typed).toMatchObject({ status: 'applied' });
+    const [row] = await rows<{ counted_by: string; device_id: string | null; counted_at: Date }>(
+      'SELECT counted_by, device_id, counted_at FROM stock_count_entries WHERE id = $1',
+      [typed.id],
+    );
+    expect(row!.counted_by).toBe(t.world.attendant.userId);
+    expect(row!.device_id).not.toBeNull();
+    expect(row!.counted_at.toISOString()).toBe(countedAt);
+    expect(itemOf(await countOf(phone, count.id), t.water).mine.map((e) => e.countedMilli)).toEqual(
+      ['22000'],
+    );
+
+    // An item outside the count, and a cost on a count that is not an opening one, are refused and kept.
+    expect(
+      await put('stock_count_entries', 60, figure(t.bread, '1000'), t.world.attendant, phone),
+    ).toMatchObject({ status: 'rejected', code: 'NOT_IN_COUNT' });
+    expect(
+      await put(
+        'stock_count_entries',
+        60,
+        figure(t.water, '1000', { unit_cost_kobo: '20000' }),
+        t.world.attendant,
+        phone,
+      ),
+    ).toMatchObject({ status: 'rejected', code: 'INVALID_RECORD' });
+
+    const posted = await made<StockCountDetail>(
+      t.owner,
+      `/mart/stock-counts/${count.id}/submit`,
+      {},
+    );
+    expect(itemOf(posted, t.water)).toMatchObject({
+      countedMilli: '22000',
+      countedAt,
+      differenceMilli: '-2000',
+    });
+    // A figure typed offline that arrives after the count closed waits in "Needs attention".
+    expect(
+      await put('stock_count_entries', 60, figure(t.water, '23000'), t.world.attendant, phone),
+    ).toMatchObject({ status: 'rejected', code: 'COUNT_NOT_OPEN' });
+  });
+
   it('INV-05 a cashier may neither start a count nor see one', async () => {
     expect(
       (await t.cashier.post('/mart/stock-counts', { stationId: t.world.stationId, kind: 'full' }))

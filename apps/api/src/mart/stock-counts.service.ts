@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  type OnModuleInit,
+} from '@nestjs/common';
 import {
   and,
   asc,
@@ -43,16 +49,25 @@ import type {
   StockCountRow,
   StockCountStartInput,
   StockCountStatus,
+  SyncUploadEntry,
 } from '@dip-ledger/contracts';
+import { stockCountEntryUpload } from '@dip-ledger/contracts';
 import { AuditService } from '../audit/audit.service.js';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
-import { namesOf, tradingDayAt } from '../forecourt/shifts/shift-records.js';
+import { namesOf, newRecord, tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { assertActiveStation, assertInScope, plain, refuse } from '../setup/setup-access.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import { lockStationStock, postStock } from './stock-ledger.js';
 import { stationEvents } from './stock-levels.service.js';
+import {
+  auditActorFor,
+  SyncHandlerRegistry,
+  SyncRejection,
+  type SyncContext,
+} from '../sync/sync-handlers.js';
+import type { AuditActor } from '../audit/audit.service.js';
 
 type Count = typeof stockCounts.$inferSelect;
 type Entry = typeof stockCountEntries.$inferSelect;
@@ -71,6 +86,14 @@ const CLOCK_SLACK_MS = 5 * 60 * 1000;
  * uses the PRD's default, ₦20,000 a count, until one is added.
  */
 const ADJUSTMENT_LIMIT_KOBO = DEFAULT_ADJUSTMENT_LIMIT_KOBO;
+
+/** Who adds figures: a counter in the back office, or on a phone (DEV-03). */
+interface Counter {
+  userId: string;
+  deviceId: string | null;
+  actor: AuditActor;
+  fromDevice: boolean;
+}
 
 /** One item of a count, worked out from its entries and the ledger. */
 interface Worked {
@@ -97,12 +120,22 @@ interface Worked {
  * stock at the cost typed (TODO(PRD-GAP), CTO default 28 Dec 2026).
  */
 @Injectable()
-export class StockCountsService {
+export class StockCountsService implements OnModuleInit {
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly handlers: SyncHandlerRegistry,
   ) {}
+
+  onModuleInit(): void {
+    // INV-05, INV-06: counting on the phone, offline (P1.6 PR 4b).
+    this.handlers.register('stock_count_entries', {
+      permission: COUNT,
+      entitlement: 'mart.pos',
+      apply: (tx, entry, context) => this.enterFromDevice(tx, entry, context),
+    });
+  }
 
   /** INV-05: starts a count at a station, fixing the items it covers and what the ledger says now. */
   start(auth: TenantAuth, input: StockCountStartInput): Promise<StockCountDetail> {
@@ -241,81 +274,132 @@ export class StockCountsService {
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       const count = await this.load(tx, id, true);
       assertInScope(auth, COUNT, count.stationId);
-      if (count.status !== 'open') refuse('COUNT_NOT_OPEN', 'This count is no longer open');
-      const now = new Date();
-      const inScope = new Set(
-        (
-          await tx
-            .select({ productId: stockCountItems.productId })
-            .from(stockCountItems)
-            .where(
-              and(
-                eq(stockCountItems.countId, id),
-                inArray(
-                  stockCountItems.productId,
-                  entries.map((entry) => entry.productId),
-                ),
-              ),
-            )
-        ).map((row) => row.productId),
-      );
-      const recounting = entries.some((entry) => entry.round === 2)
-        ? await this.work(tx, count)
-        : null;
-      const rows = entries.map((entry) => {
-        if (!inScope.has(entry.productId))
-          throw new BadRequestException({
-            code: 'NOT_IN_COUNT',
-            message: 'An item is not in this count.',
-          });
-        const countedAt = entry.countedAt ? new Date(entry.countedAt) : now;
-        if (
-          countedAt.getTime() < count.startedAt.getTime() ||
-          countedAt.getTime() > now.getTime() + CLOCK_SLACK_MS
-        )
-          throw new BadRequestException({
-            code: 'INVALID_RECORD',
-            message: 'An item was counted before the count started, or in the future.',
-          });
-        if (entry.unitCostKobo !== null && !count.opening)
-          throw new BadRequestException({
-            code: 'INVALID_RECORD',
-            message: 'A cost is typed on an opening count only.',
-          });
-        if (
-          entry.round === 2 &&
-          recounting!.find((item) => item.productId === entry.productId)?.outcome.state !==
-            'recount'
-        )
-          refuse('NO_RECOUNT', 'This item does not need a recount');
-        return {
-          id: entry.id,
-          tenantId: count.tenantId,
-          stationId: count.stationId,
-          countId: id,
-          productId: entry.productId,
-          round: entry.round,
-          countedMilli: BigInt(entry.countedMilli),
-          countedAt,
-          countedBy: auth.userId,
-          unitCostKobo: entry.unitCostKobo === null ? null : BigInt(entry.unitCostKobo),
-        };
+      await this.enter(tx, count, entries, {
+        userId: auth.userId,
+        deviceId: null,
+        actor: actorOf(auth),
+        fromDevice: false,
       });
-      const added = await tx
-        .insert(stockCountEntries)
-        .values(rows)
-        .onConflictDoNothing({ target: stockCountEntries.id })
-        .returning({ id: stockCountEntries.id });
-      if (added.length > 0)
-        await this.audit.record(tx, actorOf(auth), {
-          action: 'stock_count.enter',
-          entityType: 'stock_count',
-          entityId: id,
-          stationId: count.stationId,
-          after: plain({ entries: rows.filter((row) => added.some((one) => one.id === row.id)) }),
-        });
       return this.detail(tx, auth, count);
     });
+  }
+
+  /**
+   * INV-06: one figure counted on a phone, offline, through /sync/upload (DEV-03: the counter is whoever was
+   * signed in when it was typed). The same checks as the back office; a refusal, such as a count closed in
+   * the meantime, is kept for "Needs attention" (DEV-09), never dropped.
+   */
+  private async enterFromDevice(
+    tx: TenantTx,
+    entry: SyncUploadEntry,
+    context: SyncContext,
+  ): Promise<void> {
+    const upload = newRecord(entry, stockCountEntryUpload);
+    const [count] = await tx
+      .select()
+      .from(stockCounts)
+      .where(eq(stockCounts.id, upload.count_id))
+      .for('update');
+    if (!count || count.stationId !== context.stationId)
+      throw new SyncRejection('NOT_FOUND', 'This count is not at this station');
+    await this.enter(
+      tx,
+      count,
+      [
+        {
+          id: entry.id,
+          productId: upload.product_id,
+          round: upload.round,
+          countedMilli: upload.counted_milli,
+          countedAt: upload.counted_at,
+          unitCostKobo: upload.unit_cost_kobo,
+        },
+      ],
+      {
+        userId: context.userId,
+        deviceId: context.deviceId,
+        actor: auditActorFor(context),
+        fromDevice: true,
+      },
+    );
+  }
+
+  /** INV-06: checks and adds one counter's figures to an open count (locked by the caller). */
+  private async enter(
+    tx: TenantTx,
+    count: Count,
+    entries: StockCountEntryInput[],
+    by: Counter,
+  ): Promise<void> {
+    const no = (code: string, message: string, conflict = false): never => {
+      if (by.fromDevice) throw new SyncRejection(code, message);
+      if (conflict) refuse(code, message);
+      throw new BadRequestException({ code, message });
+    };
+    if (count.status !== 'open') no('COUNT_NOT_OPEN', 'This count is no longer open', true);
+    const id = count.id;
+    const now = new Date();
+    const inScope = new Set(
+      (
+        await tx
+          .select({ productId: stockCountItems.productId })
+          .from(stockCountItems)
+          .where(
+            and(
+              eq(stockCountItems.countId, id),
+              inArray(
+                stockCountItems.productId,
+                entries.map((entry) => entry.productId),
+              ),
+            ),
+          )
+      ).map((row) => row.productId),
+    );
+    const recounting = entries.some((entry) => entry.round === 2)
+      ? await this.work(tx, count)
+      : null;
+    const rows = entries.map((entry) => {
+      if (!inScope.has(entry.productId)) no('NOT_IN_COUNT', 'An item is not in this count.');
+      const countedAt = entry.countedAt ? new Date(entry.countedAt) : now;
+      if (
+        countedAt.getTime() < count.startedAt.getTime() ||
+        countedAt.getTime() > now.getTime() + CLOCK_SLACK_MS
+      )
+        no('INVALID_RECORD', 'An item was counted before the count started, or in the future.');
+      if (entry.unitCostKobo !== null && !count.opening)
+        no('INVALID_RECORD', 'A cost is typed on an opening count only.');
+      if (
+        entry.round === 2 &&
+        recounting!.find((item) => item.productId === entry.productId)?.outcome.state !== 'recount'
+      )
+        no('NO_RECOUNT', 'This item does not need a recount', true);
+      return {
+        id: entry.id,
+        tenantId: count.tenantId,
+        stationId: count.stationId,
+        countId: id,
+        productId: entry.productId,
+        round: entry.round,
+        countedMilli: BigInt(entry.countedMilli),
+        countedAt,
+        countedBy: by.userId,
+        unitCostKobo: entry.unitCostKobo === null ? null : BigInt(entry.unitCostKobo),
+        deviceId: by.deviceId,
+      };
+    });
+    const added = await tx
+      .insert(stockCountEntries)
+      .values(rows)
+      .onConflictDoNothing({ target: stockCountEntries.id })
+      .returning({ id: stockCountEntries.id });
+    if (added.length > 0)
+      await this.audit.record(tx, by.actor, {
+        action: 'stock_count.enter',
+        entityType: 'stock_count',
+        entityId: id,
+        stationId: count.stationId,
+        after: plain({ entries: rows.filter((row) => added.some((one) => one.id === row.id)) }),
+      });
   }
 
   /**

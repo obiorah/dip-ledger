@@ -85,6 +85,8 @@ import { TransferScreen, transfersToReceive } from './wet-stock/TransferScreen';
 import { recordArrival, sendTransfer } from './wet-stock/transfer-saves';
 import { ReceiveScreen } from './stock/ReceiveScreen';
 import { receiptWaits, saveReceipt } from './stock/receive-saves';
+import { CountScreen } from './stock/CountScreen';
+import { saveCountEntry } from './stock/count-saves';
 import { useStock } from './stock/stock-store';
 import { usePhotos, type TakenPhoto } from './photos/photo-store';
 import { PhotoNotice } from './photos/PhotoNotice';
@@ -179,6 +181,8 @@ type Phase =
   | { kind: 'transfers'; device: RegisteredDevice; session: StaffSession }
   /** INV-03, INV-04: the shop's goods received, against an order or without one. */
   | { kind: 'receive'; device: RegisteredDevice; session: StaffSession }
+  /** INV-05, INV-06: counting the shop's stock, blind. */
+  | { kind: 'count'; device: RegisteredDevice; session: StaffSession }
   /** EXP1-01 to EXP1-06: the station's expenses. */
   | { kind: 'expenses'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
@@ -244,6 +248,7 @@ const OPEN_KINDS = [
   'deliveries',
   'transfers',
   'receive',
+  'count',
   'expenses',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
@@ -259,6 +264,7 @@ const FORMS: readonly string[] = [
   'deliveries',
   'transfers',
   'receive',
+  'count',
   'expenses',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
@@ -950,6 +956,12 @@ export function StationApp({
                 : undefined
             }
             ordersToReceive={stock.orders.length}
+            onCount={
+              local?.stock && may(phase.session, 'stock.count')
+                ? () => setPhase({ ...phase, kind: 'count' })
+                : undefined
+            }
+            countsOpen={stock.counts.length}
             onExpenses={
               local?.expenses && may(phase.session, 'expense.request')
                 ? () => setPhase({ ...phase, kind: 'expenses' })
@@ -1510,6 +1522,23 @@ export function StationApp({
                 orderLines,
               });
               return receiptWaits(receipt, orderLines);
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'count':
+        return (
+          <CountScreen
+            snapshot={stock}
+            userId={phase.session.userId}
+            Camera={BarcodeScanner}
+            onSave={async (entry) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              await saveCountEntry({
+                save: (table, values) => save(table, values, phase.session),
+                entry,
+                userId: phase.session.userId,
+              });
             }}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
