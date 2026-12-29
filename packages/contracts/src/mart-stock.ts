@@ -391,6 +391,19 @@ export const stockCountEntryInput = z.object({
 });
 export type StockCountEntryInput = z.infer<typeof stockCountEntryInput>;
 
+/**
+ * INV-06: one figure counted on a phone, as it arrives through /sync/upload (the row's id is the entry's).
+ * Who counted it is whoever was signed in when it was typed (DEV-03), never a column the phone sends.
+ */
+export const stockCountEntryUpload = z.object({
+  count_id: id,
+  product_id: id,
+  round: z.union([z.literal(1), z.literal(2)]).default(1),
+  counted_milli: countedMilli,
+  counted_at: z.iso.datetime({ offset: true }),
+  unit_cost_kobo: kobo.nullable().default(null),
+});
+
 export const stockCountEntriesInput = z.object({
   entries: z.array(stockCountEntryInput).min(1, 'Count an item').max(500),
 });

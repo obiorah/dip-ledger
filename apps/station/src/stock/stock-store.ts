@@ -3,7 +3,7 @@ import { baseQuantityMilli, purchaseOrderNumber } from '@dip-ledger/domain';
 import { inOrder } from '../sync/in-order';
 import type { WetStockDb } from '../wet-stock/wet-stock-store';
 
-// INV-02 to INV-04: the shop stock screens' view of the device's database. It reads the synced tables itself;
+// INV-02 to INV-06: the shop stock screens' view of the device's database. It reads the synced tables itself;
 // what it writes goes through the device outbox like every other record (StationApp's save).
 
 export type StockDb = Pick<WetStockDb, 'getAll' | 'onChangeWithCallback'>;
@@ -63,12 +63,47 @@ export interface ReceiptState {
   pending: boolean;
 }
 
+/** INV-06: a figure this device holds: the counter's own, never another's (the sync rules send only those). */
+export interface CountEntryState {
+  id: string;
+  round: number;
+  /** In thousandths of the item's base unit. */
+  countedMilli: bigint;
+  countedAt: string;
+  countedBy: string;
+  /** On an opening count: the cost of one base unit typed, kobo, with VAT. */
+  unitCostKobo: bigint | null;
+  /** Not yet uploaded. */
+  pending: boolean;
+}
+
+export interface CountItemState {
+  productId: string;
+  name: string;
+  unit: string;
+  barcodes: string[];
+  entries: CountEntryState[];
+}
+
+/** INV-05: a count open at this station. What the books say is not on the phone (blind, INV-06). */
+export interface CountState {
+  id: string;
+  kind: 'full' | 'cycle';
+  opening: boolean;
+  doubleCount: boolean;
+  categoryName: string | null;
+  note: string | null;
+  startedAt: string;
+  items: CountItemState[];
+}
+
 export interface StockSnapshot {
   stationId: string | null;
   suppliers: { id: string; name: string }[];
   items: StockItem[];
   orders: OrderState[];
   receipts: ReceiptState[];
+  counts: CountState[];
 }
 
 export const EMPTY_STOCK: StockSnapshot = {
@@ -77,6 +112,7 @@ export const EMPTY_STOCK: StockSnapshot = {
   items: [],
   orders: [],
   receipts: [],
+  counts: [],
 };
 
 /** The tables whose change reads the stock again. */
@@ -90,6 +126,11 @@ export const STOCK_WATCHED = [
   'purchase_order_lines',
   'goods_receipts',
   'goods_receipt_lines',
+  'stock_counts',
+  'stock_count_items',
+  'stock_count_entries',
+  'barcodes',
+  'product_categories',
 ];
 
 export interface StockStore {
@@ -194,6 +235,7 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
       ),
     ]);
 
+  const counts = await readCounts(db);
   const factorOf = new Map(units.map((unit) => [unit.id, big(unit.factor_milli)]));
   const received = new Map<string, bigint>();
   const add = (orderLineId: string | null, baseMilli: bigint) => {
@@ -270,7 +312,87 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
       lineCount: lineCounts.get(receipt.id) ?? 0,
       pending: Boolean(receipt.pending),
     })),
+    counts,
   };
+}
+
+/** INV-05, INV-06: the open counts, their items and this device's counter's figures. */
+async function readCounts(db: StockDb): Promise<CountState[]> {
+  const counts = await db.getAll<{
+    id: string;
+    kind: string;
+    opening: number | null;
+    double_count: number | null;
+    category_name: string | null;
+    note: string | null;
+    started_at: string | null;
+  }>(
+    `SELECT c.id, c.kind, c.opening, c.double_count, k.name AS category_name, c.note, c.started_at
+         FROM stock_counts c LEFT JOIN product_categories k ON k.id = c.category_id
+        WHERE c.status = 'open' ORDER BY c.started_at DESC`,
+  );
+  if (counts.length === 0) return [];
+  const [items, entries, codes] = await Promise.all([
+    db.getAll<{ count_id: string; product_id: string; name: string | null; unit: string | null }>(
+      `SELECT i.count_id, i.product_id, p.name, p.unit
+         FROM stock_count_items i LEFT JOIN products p ON p.id = i.product_id
+        ORDER BY lower(p.name)`,
+    ),
+    db.getAll<{
+      id: string;
+      count_id: string;
+      product_id: string;
+      round: number | null;
+      counted_milli: string | null;
+      counted_at: string | null;
+      counted_by: string | null;
+      unit_cost_kobo: string | null;
+      pending: number;
+    }>(
+      `SELECT e.id, e.count_id, e.product_id, e.round, CAST(e.counted_milli AS TEXT) AS counted_milli,
+              e.counted_at, e.counted_by, CAST(e.unit_cost_kobo AS TEXT) AS unit_cost_kobo,
+              EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || e.id || '%') AS pending
+         FROM stock_count_entries e ORDER BY e.counted_at`,
+    ),
+    db.getAll<{ product_id: string; code: string }>('SELECT product_id, code FROM barcodes'),
+  ]);
+  const codesOf = new Map<string, string[]>();
+  for (const { product_id, code } of codes)
+    codesOf.set(product_id, [...(codesOf.get(product_id) ?? []), code]);
+  const entriesOf = new Map<string, CountEntryState[]>();
+  for (const entry of entries) {
+    const key = `${entry.count_id}:${entry.product_id}`;
+    entriesOf.set(key, [
+      ...(entriesOf.get(key) ?? []),
+      {
+        id: entry.id,
+        round: entry.round ?? 1,
+        countedMilli: big(entry.counted_milli),
+        countedAt: entry.counted_at ?? '',
+        countedBy: entry.counted_by ?? '',
+        unitCostKobo: entry.unit_cost_kobo === null ? null : big(entry.unit_cost_kobo),
+        pending: Boolean(entry.pending),
+      },
+    ]);
+  }
+  return counts.map((count) => ({
+    id: count.id,
+    kind: count.kind === 'full' ? 'full' : 'cycle',
+    opening: Boolean(count.opening),
+    doubleCount: Boolean(count.double_count),
+    categoryName: count.category_name,
+    note: count.note,
+    startedAt: count.started_at ?? '',
+    items: items
+      .filter((item) => item.count_id === count.id)
+      .map((item) => ({
+        productId: item.product_id,
+        name: item.name ?? '',
+        unit: item.unit ?? '',
+        barcodes: codesOf.get(item.product_id) ?? [],
+        entries: entriesOf.get(`${count.id}:${item.product_id}`) ?? [],
+      })),
+  }));
 }
 
 export function sqliteStockStore(db: StockDb): StockStore {

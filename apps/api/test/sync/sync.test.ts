@@ -1457,4 +1457,18 @@ describe('sync config (DEV-08, ADR 0003)', () => {
       expect(query, query).toMatch(/\b(station_)?id\s+IN\s+auth\.parameter\('station_ids'\)/);
     }
   });
+
+  it('INV-06 a phone counts blind: no books figure, and only its counter’s own figures', () => {
+    const queries = streamQueries();
+    const of = (table: string) =>
+      queries.filter((query) => new RegExp(`\\bFROM ${table}\\b`).test(query));
+    expect(of('stock_count_items')).toHaveLength(1);
+    expect(of('stock_count_items')[0]).not.toMatch(/start_on_hand_milli/);
+    expect(of('stock_count_lines')).toEqual([]);
+    expect(of('stock_ledger')).toEqual([]);
+    expect(of('stock_count_entries')).toHaveLength(1);
+    expect(of('stock_count_entries')[0]).toMatch(
+      /AND counted_by = auth\.parameter\('user_id'\) AND count_id IN \(SELECT id FROM stock_counts .* AND status = 'open'\)$/,
+    );
+  });
 });
