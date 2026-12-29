@@ -1,5 +1,5 @@
 // PLT-01 cross-tenant suite for the mart till (POS-01 to POS-14), the stock ledger (INV-01), suppliers and
-// purchase orders (INV-02, INV-11). The
+// purchase orders (INV-02, INV-11), receipts (INV-03, INV-04) and counts (INV-05, INV-06). The
 // tables whose rows never change, or change only in a few columns, are append-only for the battery:
 // app_user's UPDATE of tenant_id and its DELETE are both refused.
 import { randomUUID } from 'node:crypto';
@@ -17,6 +17,9 @@ export interface MartRefs {
   supplierId: string;
   purchaseOrderId: string;
   goodsReceiptId: string;
+  /** INV-05: a count with no item rows (the battery adds them) and one whose item is already there. */
+  stockCountId: string;
+  countedStockCountId: string;
 }
 
 function mart(refs: TenantRefs | undefined): TenantRefs & { mart: MartRefs } {
@@ -51,6 +54,25 @@ const goodsReceiptRow = (tenantId: string, refs: TenantRefs & { mart: MartRefs }
   received_at: '2026-12-19T09:00:00Z',
   trading_day: DAY,
   received_by: refs.userId,
+});
+
+const stockCountRow = (tenantId: string, refs: TenantRefs, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  kind: 'cycle',
+  status: 'open',
+  started_at: '2026-12-19T08:00:00Z',
+  started_by: refs.userId,
+  trading_day: DAY,
+});
+
+const stockCountItemRow = (tenantId: string, refs: TenantRefs, countId: string) => ({
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  count_id: countId,
+  product_id: refs.itemId,
+  start_on_hand_milli: '5000',
 });
 
 const tillRow = (tenantId: string, refs: TenantRefs, id: string) => ({
@@ -349,6 +371,46 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
       cost_millikobo: '25000000',
     }),
   },
+  stock_counts: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => stockCountRow(tenantId, mart(refs), randomUUID()),
+  },
+  stock_count_items: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) =>
+      stockCountItemRow(tenantId, mart(refs), mart(refs).mart.stockCountId),
+  },
+  stock_count_entries: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      count_id: mart(refs).mart.countedStockCountId,
+      product_id: mart(refs).itemId,
+      round: 1,
+      counted_milli: '4000',
+      counted_at: '2026-12-19T08:30:00Z',
+      counted_by: mart(refs).userId,
+    }),
+  },
+  stock_count_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      count_id: mart(refs).mart.countedStockCountId,
+      product_id: mart(refs).itemId,
+      counted_milli: '4000',
+      counted_at: '2026-12-19T08:30:00Z',
+      system_milli: '5000',
+      difference_milli: '-1000',
+    }),
+  },
   receipt_emails: {
     column: 'tenant_id',
     appendOnly: true,
@@ -375,6 +437,8 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
     supplierId: randomUUID(),
     purchaseOrderId: randomUUID(),
     goodsReceiptId: randomUUID(),
+    stockCountId: randomUUID(),
+    countedStockCountId: randomUUID(),
   };
   const full = { ...refs, mart: ids };
   const insert = (table: string, row: Record<string, unknown>) =>
@@ -391,5 +455,8 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
   await insert('suppliers', supplierRow(tenantId, refs, ids.supplierId));
   await insert('purchase_orders', purchaseOrderRow(tenantId, full, ids.purchaseOrderId));
   await insert('goods_receipts', goodsReceiptRow(tenantId, full, ids.goodsReceiptId));
+  await insert('stock_counts', stockCountRow(tenantId, refs, ids.stockCountId));
+  await insert('stock_counts', stockCountRow(tenantId, refs, ids.countedStockCountId));
+  await insert('stock_count_items', stockCountItemRow(tenantId, refs, ids.countedStockCountId));
   return ids;
 }

@@ -281,6 +281,13 @@
       "when": 1798548294555,
       "tag": "0039_expense_receipt",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798549888839,
+      "tag": "0040_stock_counts",
+      "breakpoints": true
     }
   ]
 }
