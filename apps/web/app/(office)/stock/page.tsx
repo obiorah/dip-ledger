@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { SupplierRow } from '@dip-ledger/contracts';
+import type { GoodsReceiptRow, SupplierRow } from '@dip-ledger/contracts';
 import { PageHead } from '../../../components/PageHead';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
@@ -13,16 +13,30 @@ import {
   SupplierSetup,
   SupplierTable,
 } from '../../../components/stock';
+import {
+  ReceiptPanel,
+  ReceiptSetup,
+  ReceiptTable,
+  StockLevelTable,
+  SupplierPrices,
+} from '../../../components/stock-receipts';
 import { Card, Loading, LoadError, Switch } from '../../../components/ui';
 import { Outcome, saveFile, useData } from '../../../components/useData';
 import { useTabParam } from '../../../components/useTabParam';
 import { can } from '../../../lib/session';
 
-type Tab = 'orders' | 'suppliers';
-const TABS: readonly Tab[] = ['orders', 'suppliers'];
-const TAB_LABEL: Record<Tab, string> = { orders: 'Orders', suppliers: 'Suppliers' };
+type Tab = 'orders' | 'receipts' | 'stock' | 'suppliers';
+const TABS: readonly Tab[] = ['orders', 'receipts', 'stock', 'suppliers'];
+const TAB_LABEL: Record<Tab, string> = {
+  orders: 'Orders',
+  receipts: 'Goods received',
+  stock: 'Stock',
+  suppliers: 'Suppliers',
+};
+/** Tabs for one station at a time. */
+const AT_STATION: readonly Tab[] = ['orders', 'receipts', 'stock'];
 
-/** INV-02, INV-11: the shop's purchase orders and its suppliers. */
+/** INV-01 to INV-04, INV-11: the shop's stock, purchase orders, goods received and suppliers. */
 export default function StockPage() {
   // W150: without purchase.order.create, the back office shows its no-access state instead of this page.
   return (
@@ -65,7 +79,7 @@ function Stock() {
           options={TABS.map((each) => ({ value: each, label: TAB_LABEL[each] }))}
         />
         <div className="actions">
-          {tab === 'orders' && stations.length > 1 ? (
+          {AT_STATION.includes(tab) && stations.length > 1 ? (
             <label className="filter-field">
               <span>Station</span>
               <select
@@ -85,6 +99,31 @@ function Stock() {
       </div>
       {tab === 'suppliers' ? (
         <Suppliers mayManage={can(me, 'supplier.manage')} />
+      ) : !stationId ? (
+        <Card>
+          <p className="muted">Add a station first: the shop&apos;s stock is kept at a station.</p>
+        </Card>
+      ) : tab === 'stock' ? (
+        <Levels
+          key={stationId}
+          stationId={stationId}
+          showsCost={can(me, 'supplier.manage', stationId)}
+        />
+      ) : tab === 'receipts' ? (
+        can(me, 'goods.receive', stationId) ? (
+          <Receipts
+            key={stationId}
+            stationId={stationId}
+            myUserId={me?.user?.id ?? null}
+            mayApprove={can(me, 'stock.adjustment.approve', stationId)}
+          />
+        ) : (
+          <Card>
+            <p className="muted">
+              Goods are received by the station&apos;s storekeeper and manager.
+            </p>
+          </Card>
+        )
       ) : stationId ? (
         <Orders key={stationId} stationId={stationId} />
       ) : (
@@ -156,6 +195,122 @@ function Orders({ stationId }: { stationId: string }) {
   );
 }
 
+/** INV-01, BR-MRT-01: the station's stock on hand; the average cost with supplier.manage only. */
+function Levels({ stationId, showsCost }: { stationId: string; showsCost: boolean }) {
+  const load = useCallback(() => api.stock.levels(stationId), [stationId]);
+  const { data, loadFailed, reload } = useData(load);
+  return (
+    <Card
+      title="Stock on hand"
+      sub={
+        showsCost
+          ? 'Average cost of one base unit, with VAT, from the goods received.'
+          : 'Counted in each item’s base unit.'
+      }
+    >
+      {data ? (
+        <StockLevelTable rows={data} showsCost={showsCost} />
+      ) : loadFailed ? (
+        <LoadError onRetry={reload}>The stock could not be loaded.</LoadError>
+      ) : (
+        <Loading lines={6} label="Loading the stock" />
+      )}
+    </Card>
+  );
+}
+
+/** INV-03, INV-04: goods received at the station, the form, and those waiting for a decision. */
+function Receipts({
+  stationId,
+  myUserId,
+  mayApprove,
+}: {
+  stationId: string;
+  myUserId: string | null;
+  mayApprove: boolean;
+}) {
+  const load = useCallback(async () => {
+    const [receipts, waiting, orders, suppliers, items] = await Promise.all([
+      api.stock.receipts(stationId),
+      // INV-04: the receipts above 10% waiting at this station, for someone who may approve them here.
+      mayApprove ? api.stock.receiptsToApprove(stationId) : Promise.resolve<GoodsReceiptRow[]>([]),
+      api.stock.orders(stationId),
+      api.stock.suppliers(),
+      api.stock.items(stationId),
+    ]);
+    return {
+      receipts,
+      waiting,
+      open: orders.filter((each) => each.status === 'sent' || each.status === 'partly_received'),
+      suppliers,
+      items,
+    };
+  }, [stationId, mayApprove]);
+  const { data, act, message, loadFailed, reload } = useData(load);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open =
+    data?.receipts.find((each) => each.id === openId) ??
+    data?.waiting.find((each) => each.id === openId) ??
+    null;
+  return (
+    <>
+      <Outcome message={message} />
+      {data && data.waiting.length > 0 ? (
+        <Card title="Waiting for your approval" sub="More than 10% above their order.">
+          <ReceiptTable
+            rows={data.waiting}
+            openId={openId}
+            onOpen={(row) => setOpenId(row.id)}
+            showStation
+            empty="Nothing waits for your approval."
+          />
+        </Card>
+      ) : null}
+      <Card title="Goods received">
+        {data ? (
+          <ReceiptTable rows={data.receipts} openId={openId} onOpen={(row) => setOpenId(row.id)} />
+        ) : loadFailed ? (
+          <LoadError onRetry={reload}>The goods received could not be loaded.</LoadError>
+        ) : (
+          <Loading lines={6} label="Loading the goods received" />
+        )}
+      </Card>
+      {data ? (
+        <ReceiptSetup
+          stationId={stationId}
+          orders={data.open}
+          suppliers={data.suppliers}
+          items={data.items}
+          onCreate={(input) =>
+            act(async () => {
+              const made = await api.stock.createReceipt(input);
+              setOpenId(made.id);
+            }, 'Goods received saved.')
+          }
+        />
+      ) : null}
+      <ReceiptPanel
+        key={openId ?? 'none'}
+        receipt={open}
+        myUserId={myUserId}
+        mayApprove={open ? mayApprove || open.stationId !== stationId : false}
+        onClose={() => setOpenId(null)}
+        onDecide={(decision, note) =>
+          act(
+            async () => api.stock.decideReceipt(open!.id, decision, note),
+            decision === 'approve'
+              ? 'Approved: the goods are in stock.'
+              : 'Rejected: the goods go back.',
+          )
+        }
+        onReverse={(reason) =>
+          act(async () => api.stock.reverseReceipt(open!.id, reason), 'The receipt is reversed.')
+        }
+      />
+    </>
+  );
+}
+
 function Suppliers({ mayManage }: { mayManage: boolean }) {
   const [archived, setArchived] = useState(false);
   const load = useCallback(() => api.stock.suppliers(archived), [archived]);
@@ -213,6 +368,9 @@ function Suppliers({ mayManage }: { mayManage: boolean }) {
               : act(async () => api.stock.createSupplier(input), 'Supplier added.')
           }
         />
+      ) : null}
+      {mayManage && data ? (
+        <SupplierPrices suppliers={data} load={(id) => api.stock.supplierPrices(id)} />
       ) : null}
     </>
   );

@@ -3,6 +3,7 @@
 // column the server sets (such as a pump test's witness, SHF-08) fails in tests, not on the phone.
 import { TILL_SHOWN_UNTIL_SYNCED, TILL_WRITABLE } from '../till/till-writable';
 import { WET_STOCK_SHOWN_UNTIL_SYNCED, WET_STOCK_WRITABLE } from '../wet-stock/wet-stock-writable';
+import { STOCK_SHOWN_UNTIL_SYNCED, STOCK_WRITABLE } from '../stock/stock-writable';
 import { EXPENSE_SHOWN_UNTIL_SYNCED, EXPENSE_WRITABLE } from '../expenses/expense-writable';
 
 /** SHF-10: the columns of a count of the cash, written with a closing or a declaration. */
@@ -55,6 +56,7 @@ export const WRITABLE: Readonly<Record<string, readonly string[]>> = {
   notification_reads: ['notification_id'],
   ...TILL_WRITABLE,
   ...WET_STOCK_WRITABLE,
+  ...STOCK_WRITABLE,
   ...EXPENSE_WRITABLE,
 };
 
@@ -77,6 +79,7 @@ export const SHOWN_UNTIL_SYNCED: Readonly<Record<string, readonly string[]>> = {
   terminal_totals: ['entered_at'],
   ...TILL_SHOWN_UNTIL_SYNCED,
   ...WET_STOCK_SHOWN_UNTIL_SYNCED,
+  ...STOCK_SHOWN_UNTIL_SYNCED,
   ...EXPENSE_SHOWN_UNTIL_SYNCED,
 };
 

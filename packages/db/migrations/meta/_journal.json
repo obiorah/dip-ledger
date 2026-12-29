@@ -267,6 +267,13 @@
       "when": 1798534218048,
       "tag": "0037_expenses",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798539646031,
+      "tag": "0038_goods_receipts",
+      "breakpoints": true
     }
   ]
 }

@@ -67,6 +67,8 @@ import { rememberTillDevice, sqliteTillStore } from '../till/till-store';
 import { TILL_LOCAL_TABLES } from '../till/till-tables';
 import { WET_STOCK_TABLES } from '../wet-stock/wet-stock-tables';
 import { sqliteWetStockStore } from '../wet-stock/wet-stock-store';
+import { STOCK_TABLES } from '../stock/stock-tables';
+import { sqliteStockStore } from '../stock/stock-store';
 import { PHOTO_TABLES } from '../photos/photo-tables';
 import { EXPENSE_TABLES } from '../expenses/expense-tables';
 import { sqliteExpenseStore } from '../expenses/expense-store';
@@ -479,6 +481,7 @@ export const schema = new Schema({
   ...MART_TABLES,
   ...TILL_LOCAL_TABLES,
   ...WET_STOCK_TABLES,
+  ...STOCK_TABLES,
   ...PHOTO_TABLES,
   ...EXPENSE_TABLES,
 });
@@ -832,6 +835,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   return {
     till: sqliteTillStore(db),
     wetStock: sqliteWetStockStore(db),
+    stock: sqliteStockStore(db),
     photos: sqlitePhotoStore(db),
     expenses: sqliteExpenseStore(db),
     async connect(_device: RegisteredDevice, next: StaffSession) {

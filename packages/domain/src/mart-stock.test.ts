@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   orderLineTotalKobo,
+  orderStatusAfterReceipts,
+  receiptLineTotalKobo,
   orderTotalKobo,
   purchaseOrderNumber,
   adjustmentValue,
@@ -677,5 +679,26 @@ describe('purchase orders', () => {
         { quantityMilli: 12_000n, unitCostKobo: 25_000n },
       ]),
     ).toBe(308_638n + 300_000n);
+  });
+});
+
+describe('INV-03 receipts against an order', () => {
+  it('INV-03 an order is partly received after part of it, received when every line has had enough', () => {
+    const line = (ordered: number, received: number) => ({
+      orderedBaseMilli: units(ordered),
+      receivedBaseMilli: units(received),
+    });
+    expect(orderStatusAfterReceipts([line(24, 0), line(12, 0)])).toBe('sent');
+    expect(orderStatusAfterReceipts([line(24, 10), line(12, 0)])).toBe('partly_received');
+    expect(orderStatusAfterReceipts([line(24, 24), line(12, 11)])).toBe('partly_received');
+    // More than ordered (approved above 10%) still counts as received.
+    expect(orderStatusAfterReceipts([line(24, 30), line(12, 12)])).toBe('received');
+    expect(orderStatusAfterReceipts([])).toBe('sent');
+  });
+
+  it('INV-03 a receipt line costs its quantity times the unit cost, rounded once', () => {
+    // 1.5 cartons at ₦5,000.01 is ₦7,500.015, half-up to ₦7,500.02.
+    expect(receiptLineTotalKobo(1_500n, 500_001n)).toBe(750_002n);
+    expect(receiptLineTotalKobo(units(3), naira(250))).toBe(naira(750));
   });
 });

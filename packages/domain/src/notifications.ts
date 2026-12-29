@@ -163,7 +163,7 @@ export interface NotificationParams {
   meter?: string;
   previousMeter?: string;
   /** DEV-09: the approval is for a record a device sent, which the server holds. `person` made it. */
-  record?: 'held' | 'till' | 'expense';
+  record?: 'held' | 'till' | 'goods_receipt' | 'expense';
   /** P1.4: the tank, its product and the trading day an alert is about. */
   tank?: string;
   product?: string;
@@ -211,6 +211,25 @@ export function notificationText(
   if (params.record === 'till') return tillNotificationText(type, params);
   if (params.record === 'expense') return expenseNotificationText(type, params);
   const at = params.station ? ` at ${params.station}` : '';
+  // INV-04: goods received above their order wait on the premises for a decision.
+  if (params.record === 'goods_receipt' && type === 'approval_requested')
+    return {
+      title: 'Goods received to approve',
+      body: `Goods received${at} are more than was ordered and wait for your decision.`,
+      detail: params.person ? `${params.person} received them.` : '',
+    };
+  if (params.record === 'goods_receipt' && type === 'approval_decided')
+    return {
+      title:
+        params.decision === 'reject' ? 'Goods received were rejected' : 'Goods received approved',
+      body:
+        params.decision === 'reject'
+          ? `Goods received${at} were rejected and go back to the supplier.`
+          : `Goods received${at} were approved and are now in stock.`,
+      detail: params.comment
+        ? `${params.decidedBy ? `${params.decidedBy} wrote` : 'Comment'}: ${params.comment}`
+        : '',
+    };
   const whose = params.person ? `${params.person}’s shift` : 'The shift';
   const variance = params.varianceKobo === undefined ? null : BigInt(params.varianceKobo);
   const varianceDetail =

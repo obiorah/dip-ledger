@@ -26,6 +26,11 @@ export function pageFor(
 ): string | null {
   if (entityType === 'sync_upload')
     return can(me, 'sync.attention.decide', stationId) ? '/attention' : null;
+  // INV-04: goods received above their order open Shop stock, where they are approved.
+  if (entityType === 'goods_receipt')
+    return can(me, 'goods.receive', stationId)
+      ? `/stock?tab=receipts${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}`
+      : null;
   if (entityType === 'till_session')
     return tillPage(can(me, 'reports.station.view', stationId), stationId, entityId);
   const toDecide = type === 'approval_requested' || type === 'variance_above_tier2';

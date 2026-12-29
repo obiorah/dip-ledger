@@ -1,0 +1,325 @@
+import { useEffect, useState } from 'react';
+import { baseQuantityMilli, purchaseOrderNumber } from '@dip-ledger/domain';
+import { inOrder } from '../sync/in-order';
+import type { WetStockDb } from '../wet-stock/wet-stock-store';
+
+// INV-02 to INV-04: the shop stock screens' view of the device's database. It reads the synced tables itself;
+// what it writes goes through the device outbox like every other record (StationApp's save).
+
+export type StockDb = Pick<WetStockDb, 'getAll' | 'onChangeWithCallback'>;
+
+export interface StockUnit {
+  /** Null for the item's own unit. */
+  id: string | null;
+  name: string;
+  factorMilli: bigint;
+}
+
+export interface StockItem {
+  id: string;
+  name: string;
+  /** The base unit, such as `bottle`. */
+  unit: string;
+  /** INV-09: its batches and expiry dates are recorded. */
+  trackExpiry: boolean;
+  /** The base unit first, then its packs. */
+  units: StockUnit[];
+}
+
+export interface OrderLineState {
+  id: string;
+  productId: string;
+  productName: string;
+  unitId: string | null;
+  unitName: string;
+  factorMilli: bigint;
+  /** In thousandths of the line's unit. */
+  quantityMilli: bigint;
+  /** What one of the line's unit costs on the order, kobo. */
+  unitCostKobo: bigint;
+  /** INV-03, INV-04: received so far, in stock or waiting for approval, in base thousandths. */
+  receivedBaseMilli: bigint;
+}
+
+export interface OrderState {
+  id: string;
+  number: string;
+  supplierId: string;
+  supplierName: string;
+  status: string;
+  expectedOn: string | null;
+  lines: OrderLineState[];
+}
+
+export interface ReceiptState {
+  id: string;
+  supplierName: string;
+  orderNumber: string | null;
+  /** `posted`, `pending_approval`, `rejected` or `reversed`; the phone's guess until it syncs. */
+  status: string;
+  receivedAt: string;
+  lineCount: number;
+  /** Not yet uploaded. */
+  pending: boolean;
+}
+
+export interface StockSnapshot {
+  stationId: string | null;
+  suppliers: { id: string; name: string }[];
+  items: StockItem[];
+  orders: OrderState[];
+  receipts: ReceiptState[];
+}
+
+export const EMPTY_STOCK: StockSnapshot = {
+  stationId: null,
+  suppliers: [],
+  items: [],
+  orders: [],
+  receipts: [],
+};
+
+/** The tables whose change reads the stock again. */
+export const STOCK_WATCHED = [
+  'ps_crud',
+  'stations',
+  'products',
+  'product_units',
+  'mart_suppliers',
+  'purchase_orders',
+  'purchase_order_lines',
+  'goods_receipts',
+  'goods_receipt_lines',
+];
+
+export interface StockStore {
+  /** Calls `onChange` now and whenever the snapshot changes; returns the unsubscribe. */
+  watch(onChange: (snapshot: StockSnapshot) => void): () => void;
+}
+
+/** A line as it goes up in a receipt's JSON (contracts goodsReceiptLineInput). */
+export interface UploadedLine {
+  orderLineId: string | null;
+  productId: string;
+  unitId: string | null;
+  quantityMilli: string;
+  unitCostKobo: string;
+  batchNo: string | null;
+  expiresOn: string | null;
+}
+
+const big = (value: unknown): bigint => {
+  try {
+    return value === null || value === undefined || value === '' ? 0n : BigInt(value as string);
+  } catch {
+    return 0n;
+  }
+};
+
+/** Receipts whose goods count against their order line: in stock, or waiting on the premises (INV-04). */
+const COUNTED = new Set(['posted', 'pending_approval']);
+
+function uploadedLines(text: string | null): UploadedLine[] {
+  if (!text) return [];
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return Array.isArray(parsed) ? (parsed as UploadedLine[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function readStock(db: StockDb): Promise<StockSnapshot> {
+  const [here] = await db.getAll<{ id: string }>('SELECT id FROM stations LIMIT 1');
+  const [suppliers, products, units, orders, orderLines, receipts, receiptLines] =
+    await Promise.all([
+      db.getAll<{ id: string; name: string }>(
+        'SELECT id, name FROM mart_suppliers WHERE archived_at IS NULL ORDER BY lower(name)',
+      ),
+      db.getAll<{ id: string; name: string; unit: string; track_expiry: number | null }>(
+        `SELECT id, name, unit, track_expiry FROM products
+        WHERE kind = 'mart' AND archived_at IS NULL ORDER BY lower(name)`,
+      ),
+      db.getAll<{ id: string; product_id: string; name: string; factor_milli: string }>(
+        `SELECT id, product_id, name, CAST(factor_milli AS TEXT) AS factor_milli FROM product_units
+        WHERE archived_at IS NULL ORDER BY factor_milli`,
+      ),
+      db.getAll<{
+        id: string;
+        order_no: number;
+        supplier_id: string;
+        supplier_name: string | null;
+        status: string;
+        expected_on: string | null;
+      }>(
+        `SELECT o.id, o.order_no, o.supplier_id, s.name AS supplier_name, o.status, o.expected_on
+         FROM purchase_orders o LEFT JOIN mart_suppliers s ON s.id = o.supplier_id
+        WHERE o.status IN ('sent', 'partly_received') ORDER BY o.order_no DESC`,
+      ),
+      db.getAll<{
+        id: string;
+        order_id: string;
+        product_id: string;
+        product_name: string | null;
+        unit_id: string | null;
+        unit_name: string;
+        factor_milli: string;
+        quantity_milli: string;
+        unit_cost_kobo: string;
+      }>(
+        `SELECT l.id, l.order_id, l.product_id, p.name AS product_name, l.unit_id, l.unit_name,
+              l.factor_milli, l.quantity_milli, l.unit_cost_kobo
+         FROM purchase_order_lines l LEFT JOIN products p ON p.id = l.product_id
+        ORDER BY l.order_id, l.line_no`,
+      ),
+      db.getAll<{
+        id: string;
+        supplier_name: string | null;
+        order_id: string | null;
+        order_no: number | null;
+        status: string | null;
+        received_at: string | null;
+        lines: string | null;
+        pending: number;
+      }>(
+        `SELECT r.id, s.name AS supplier_name, r.order_id, o.order_no, r.status, r.received_at, r.lines,
+              EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || r.id || '%') AS pending
+         FROM goods_receipts r
+         LEFT JOIN mart_suppliers s ON s.id = r.supplier_id
+         LEFT JOIN purchase_orders o ON o.id = r.order_id
+        ORDER BY r.received_at DESC LIMIT 50`,
+      ),
+      db.getAll<{ receipt_id: string; order_line_id: string | null; base_quantity_milli: string }>(
+        'SELECT receipt_id, order_line_id, base_quantity_milli FROM goods_receipt_lines',
+      ),
+    ]);
+
+  const factorOf = new Map(units.map((unit) => [unit.id, big(unit.factor_milli)]));
+  const received = new Map<string, bigint>();
+  const add = (orderLineId: string | null, baseMilli: bigint) => {
+    if (orderLineId) received.set(orderLineId, (received.get(orderLineId) ?? 0n) + baseMilli);
+  };
+  const serverLines = new Map<string, typeof receiptLines>();
+  for (const line of receiptLines) {
+    const list = serverLines.get(line.receipt_id) ?? [];
+    list.push(line);
+    serverLines.set(line.receipt_id, list);
+  }
+  const lineCounts = new Map<string, number>();
+  for (const receipt of receipts) {
+    const fromServer = serverLines.get(receipt.id);
+    const own = uploadedLines(receipt.lines);
+    lineCounts.set(receipt.id, fromServer?.length ?? own.length);
+    if (!COUNTED.has(receipt.status ?? 'posted')) continue;
+    // The server's lines once they sync; until then this phone's own.
+    if (fromServer)
+      for (const line of fromServer) add(line.order_line_id, big(line.base_quantity_milli));
+    else
+      for (const line of own)
+        add(
+          line.orderLineId,
+          baseQuantityMilli(
+            big(line.quantityMilli),
+            line.unitId ? (factorOf.get(line.unitId) ?? 1000n) : 1000n,
+          ),
+        );
+  }
+
+  return {
+    stationId: here?.id ?? null,
+    suppliers,
+    items: products.map((product) => ({
+      id: product.id,
+      name: product.name,
+      unit: product.unit,
+      trackExpiry: Boolean(product.track_expiry),
+      units: [
+        { id: null, name: product.unit, factorMilli: 1000n },
+        ...units
+          .filter((unit) => unit.product_id === product.id)
+          .map((unit) => ({ id: unit.id, name: unit.name, factorMilli: big(unit.factor_milli) })),
+      ],
+    })),
+    orders: orders.map((order) => ({
+      id: order.id,
+      number: purchaseOrderNumber(order.order_no),
+      supplierId: order.supplier_id,
+      supplierName: order.supplier_name ?? '',
+      status: order.status,
+      expectedOn: order.expected_on,
+      lines: orderLines
+        .filter((line) => line.order_id === order.id)
+        .map((line) => ({
+          id: line.id,
+          productId: line.product_id,
+          productName: line.product_name ?? '',
+          unitId: line.unit_id,
+          unitName: line.unit_name,
+          factorMilli: big(line.factor_milli),
+          quantityMilli: big(line.quantity_milli),
+          unitCostKobo: big(line.unit_cost_kobo),
+          receivedBaseMilli: received.get(line.id) ?? 0n,
+        })),
+    })),
+    receipts: receipts.map((receipt) => ({
+      id: receipt.id,
+      supplierName: receipt.supplier_name ?? '',
+      orderNumber: receipt.order_no === null ? null : purchaseOrderNumber(receipt.order_no),
+      status: receipt.status ?? 'posted',
+      receivedAt: receipt.received_at ?? '',
+      lineCount: lineCounts.get(receipt.id) ?? 0,
+      pending: Boolean(receipt.pending),
+    })),
+  };
+}
+
+export function sqliteStockStore(db: StockDb): StockStore {
+  return {
+    watch(onChange) {
+      let live = true;
+      const emit = inOrder(
+        () => readStock(db).catch(() => EMPTY_STOCK),
+        (snapshot) => {
+          if (live) onChange(snapshot);
+        },
+      );
+      emit();
+      const abort = new AbortController();
+      db.onChangeWithCallback({ onChange: emit }, { tables: STOCK_WATCHED, signal: abort.signal });
+      return () => {
+        live = false;
+        abort.abort();
+      };
+    },
+  };
+}
+
+/** For tests and previews: keeps the stock in memory. */
+export function memoryStockStore(initial: Partial<StockSnapshot> = {}) {
+  let snapshot: StockSnapshot = { ...EMPTY_STOCK, ...initial };
+  const listeners = new Set<(snapshot: StockSnapshot) => void>();
+  const store = {
+    get snapshot() {
+      return snapshot;
+    },
+    set(next: Partial<StockSnapshot>) {
+      snapshot = { ...snapshot, ...next };
+      listeners.forEach((listener) => listener(snapshot));
+    },
+    watch(onChange: (snapshot: StockSnapshot) => void) {
+      listeners.add(onChange);
+      onChange(snapshot);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+  };
+  return store;
+}
+
+/** The store's snapshot, kept current; the empty one where there is no store (older tests and previews). */
+export function useStock(store: StockStore | undefined): StockSnapshot {
+  const [snapshot, setSnapshot] = useState<StockSnapshot>(EMPTY_STOCK);
+  useEffect(() => (store ? store.watch(setSnapshot) : undefined), [store]);
+  return snapshot;
+}

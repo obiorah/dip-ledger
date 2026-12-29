@@ -467,10 +467,12 @@ export const stockLedger = pgTable(
     stationId: uuid('station_id').notNull(),
     productId: uuid('product_id').notNull(),
     quantityMilli: kobo('quantity_milli').notNull(),
-    /** sale, sale_void or return (P1.6 adds receipts, counts, write-offs and transfers). */
+    /** STOCK_ENTRY_TYPES in @dip-ledger/domain: sale, sale_void, return, receipt, reversal (P1.6 adds more). */
     entryType: text('entry_type').notNull(),
-    /** The record that moved it: a mart_sale_lines or mart_return_lines id. */
+    /** The record that moved it: a mart_sale_lines, mart_return_lines or goods_receipt_lines id. */
     sourceId: uuid('source_id').notNull(),
+    /** On a `reversal`: the entry it takes back whole, which it counts at the time of (ADR 0021). */
+    reversesId: uuid('reverses_id'),
     occurredAt: at('occurred_at').notNull(),
     tradingDay: date('trading_day').notNull(),
     createdAt: at('created_at').notNull().defaultNow(),

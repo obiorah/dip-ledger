@@ -83,6 +83,9 @@ import { DeliveryScreen } from './wet-stock/DeliveryScreen';
 import { confirmDelivery, startDelivery } from './wet-stock/delivery-saves';
 import { TransferScreen, transfersToReceive } from './wet-stock/TransferScreen';
 import { recordArrival, sendTransfer } from './wet-stock/transfer-saves';
+import { ReceiveScreen } from './stock/ReceiveScreen';
+import { receiptWaits, saveReceipt } from './stock/receive-saves';
+import { useStock } from './stock/stock-store';
 import { usePhotos, type TakenPhoto } from './photos/photo-store';
 import { PhotoNotice } from './photos/PhotoNotice';
 
@@ -174,6 +177,8 @@ type Phase =
   | { kind: 'deliveries'; device: RegisteredDevice; session: StaffSession }
   /** WET-13: transfers between tanks, here or to another station. */
   | { kind: 'transfers'; device: RegisteredDevice; session: StaffSession }
+  /** INV-03, INV-04: the shop's goods received, against an order or without one. */
+  | { kind: 'receive'; device: RegisteredDevice; session: StaffSession }
   /** EXP1-01 to EXP1-06: the station's expenses. */
   | { kind: 'expenses'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
@@ -238,6 +243,7 @@ const OPEN_KINDS = [
   'dips',
   'deliveries',
   'transfers',
+  'receive',
   'expenses',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
@@ -252,6 +258,7 @@ const FORMS: readonly string[] = [
   'dips',
   'deliveries',
   'transfers',
+  'receive',
   'expenses',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
@@ -583,6 +590,7 @@ export function StationApp({
   };
   const data = sync ?? EMPTY_SNAPSHOT;
   const wetStock = useWetStock(local?.wetStock);
+  const stock = useStock(local?.stock);
   const expenses = useExpenses(local?.expenses);
   // NFR-22: photos go up once their record has, while someone is signed in with the server.
   const photos = usePhotos(local?.photos, api, syncToken, sync?.attention);
@@ -936,6 +944,12 @@ export function StationApp({
                 : undefined
             }
             transfersWaiting={transfersToReceive(wetStock).length}
+            onReceive={
+              local?.stock && may(phase.session, 'goods.receive')
+                ? () => setPhase({ ...phase, kind: 'receive' })
+                : undefined
+            }
+            ordersToReceive={stock.orders.length}
             onExpenses={
               local?.expenses && may(phase.session, 'expense.request')
                 ? () => setPhase({ ...phase, kind: 'expenses' })
@@ -1484,6 +1498,22 @@ export function StationApp({
           />
         );
       }
+      case 'receive':
+        return (
+          <ReceiveScreen
+            snapshot={stock}
+            onSave={async (receipt, orderLines) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              await saveReceipt({
+                save: (table, values) => save(table, values, phase.session),
+                receipt,
+                orderLines,
+              });
+              return receiptWaits(receipt, orderLines);
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
       case 'pump-tests':
         return (
           <PumpTestsScreen

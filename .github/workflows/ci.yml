@@ -106,3 +106,6 @@ jobs:
           echo 'SYNC_URL=http://127.0.0.1:8080' >> "$GITHUB_ENV"
       - name: Check what each device downloads (DEV-08)
         run: pnpm --filter api test:sync
+      - name: Show the PowerSync log when the sync check fails
+        if: failure()
+        run: docker logs powersync 2>&1 | tail -200
