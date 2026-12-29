@@ -2,17 +2,26 @@
 // counted against the plan's storage (storage_gb, per tenant).
 
 /** The kinds of photo a record can carry. */
-export const DOCUMENT_TYPES = ['meter_photo', 'terminal_summary', 'dip_photo'] as const;
+export const DOCUMENT_TYPES = [
+  'meter_photo',
+  'terminal_summary',
+  'dip_photo',
+  'expense_receipt',
+] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
 /** The records a photo can belong to, by document type. */
-export const DOCUMENT_ENTITY: Readonly<Record<DocumentType, 'shift' | 'terminal_total' | 'dip'>> = {
+export const DOCUMENT_ENTITY: Readonly<
+  Record<DocumentType, 'shift' | 'terminal_total' | 'dip' | 'expense'>
+> = {
   /** SHF-01: an opening meter, so the shift and its nozzle. */
   meter_photo: 'shift',
   /** SHF-13: the terminal's printed summary. */
   terminal_summary: 'terminal_total',
   /** WET-01: the dipstick at its reading, an optional photo of the dip. */
   dip_photo: 'dip',
+  /** EXP1-01: the receipt of an expense, an optional photo kept under RECEIPT_MAX_BYTES (EXP1-06). */
+  expense_receipt: 'expense',
 };
 
 /** Photos are JPEG only: the camera writes JPEG, and one type keeps the check simple. */

@@ -184,6 +184,13 @@ export class NotificationsService {
         .map(([userId]) => userId);
   }
 
+  /** BR-APR-04: the business's active owners. */
+  async owners(tx: TenantTx): Promise<string[]> {
+    return [...(await this.staff(tx))]
+      .filter(([, assignments]) => assignments.some((each) => each.role === 'owner'))
+      .map(([userId]) => userId);
+  }
+
   /** The active staff with one of these roles at the station itself. */
   async withRoles(tx: TenantTx, stationId: string, roles: readonly string[]): Promise<string[]> {
     return [...(await this.staff(tx))]
