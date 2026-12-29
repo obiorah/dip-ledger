@@ -41,6 +41,7 @@ const expenseRow = (
 export const EXPENSE_FIXTURES: Record<string, TableFixture> = {
   expense_categories: {
     column: 'tenant_id',
+    noDelete: true,
     values: (tenantId) => ({
       tenant_id: tenantId,
       kind: 'operational',

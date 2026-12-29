@@ -1416,6 +1416,7 @@ describe('sync config (DEV-08, ADR 0003)', () => {
       'product_variants',
       'barcodes',
       'product_categories',
+      'expense_categories',
     ];
     const queries = streamQueries();
     expect(queries.length).toBeGreaterThan(0);

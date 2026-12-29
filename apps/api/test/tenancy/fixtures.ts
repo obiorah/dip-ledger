@@ -58,6 +58,8 @@ export interface TableFixture {
    * then expects those statements to be refused rather than to touch nothing.
    */
   appendOnly?: boolean;
+  /** Rows may change but are never deleted (archived instead): the battery expects DELETE to be refused. */
+  noDelete?: boolean;
   values(tenantId: string, refs: TenantRefs | undefined): Record<string, unknown>;
 }
 

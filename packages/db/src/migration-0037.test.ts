@@ -62,7 +62,10 @@ describe('migration 0037', () => {
 
     await withClient(database.ownerUrl, async (c) => {
       await c.query('BEGIN');
+      // In 0037 the backfill runs before expense_categories gets its RLS; replay it in that state.
+      await c.query('ALTER TABLE expense_categories NO FORCE ROW LEVEL SECURITY');
       for (const statement of backfill) await c.query(statement);
+      await c.query('ALTER TABLE expense_categories FORCE ROW LEVEL SECURITY');
       await c.query('COMMIT');
     });
 
