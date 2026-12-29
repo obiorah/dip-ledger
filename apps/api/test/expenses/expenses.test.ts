@@ -28,7 +28,9 @@ let diesel: string;
 let nozzle: string;
 
 const MINUTE = 60_000;
-const at = (minutes: number) => new Date(testNow() - 60 * MINUTE + minutes * MINUTE);
+/** An hour ago, fixed for each test, so the same minute is the same moment. */
+let start: number;
+const at = (minutes: number) => new Date(start - 60 * MINUTE + minutes * MINUTE);
 const naira = (amount: number) => String(amount * 100);
 
 beforeAll(async () => {
@@ -38,6 +40,7 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 
 beforeEach(async () => {
+  start = testNow();
   world = await createWorld(adminUrl);
   owner = await signIn(baseUrl, world.owner.email, world.tenantId);
   attendant = await deviceClient(baseUrl, world, world.attendant);
@@ -65,6 +68,12 @@ beforeEach(async () => {
     await owner.get(`/stations/${world.stationId}`),
   );
   nozzle = station.pumps[0]!.nozzles[0]!.id;
+  // SHF-01: no shift opens on a product with no price.
+  await rows(
+    `INSERT INTO prices (tenant_id, product_id, price_kobo, effective_at, set_by)
+     VALUES ($1, $2, 95000, $3, $4)`,
+    [world.tenantId, pms!.id, new Date(Date.now() - 86_400_000), world.owner.userId],
+  );
 });
 
 const read = async <T>(response: Response) => (await response.json()) as T;
@@ -113,7 +122,8 @@ async function openShift(person = world.attendant, from = attendant) {
     person,
     from,
   );
-  expect(shift).toMatchObject({ status: 'applied' });
+  // The reason shows when it fails.
+  expect([shift.status, shift.reason]).toEqual(['applied', undefined]);
   return shift.id;
 }
 
