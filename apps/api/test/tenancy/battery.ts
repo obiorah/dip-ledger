@@ -83,9 +83,13 @@ export async function isolationFailures(
     const updated = await update();
     if (updated.rowCount !== 0)
       failures.push(`update: changed ${updated.rowCount} of the other tenant's rows`);
-    const deleted = await remove();
-    if (deleted.rowCount !== 0)
-      failures.push(`delete: removed ${deleted.rowCount} of the other tenant's rows`);
+    if (fixture.noDelete) {
+      failures.push(...(await expectRlsViolation('delete on a table that never deletes', remove)));
+    } else {
+      const deleted = await remove();
+      if (deleted.rowCount !== 0)
+        failures.push(`delete: removed ${deleted.rowCount} of the other tenant's rows`);
+    }
   }
   if ((await countFor(b)) !== bRowsBefore)
     failures.push(`delete: the other tenant's rows are gone`);

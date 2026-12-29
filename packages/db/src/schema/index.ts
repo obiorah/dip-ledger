@@ -17,3 +17,4 @@ export * from './mart.js';
 export * from './wet-stock.js';
 export * from './documents.js';
 export * from './mart-stock.js';
+export * from './expenses.js';

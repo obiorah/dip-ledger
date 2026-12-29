@@ -23,3 +23,4 @@ export * from './receipt.js';
 export * from './tank-alerts.js';
 export * from './documents.js';
 export * from './mart-stock.js';
+export * from './expenses.js';
