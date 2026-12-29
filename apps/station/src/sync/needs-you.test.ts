@@ -10,6 +10,7 @@ const ME = 'manager-1';
 const count = (over: Partial<CountState> = {}): CountState => ({
   id: 'count-1',
   expectedSalesKobo: 1_000_000n,
+  pettyCashKobo: 0n,
   cardKobo: 200_000n,
   transferKobo: 0n,
   expectedCashKobo: 800_000n,

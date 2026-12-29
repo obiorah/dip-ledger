@@ -149,6 +149,7 @@ const waiting = shift({
     {
       id: 'count-1',
       expectedSalesKobo: 1_000_000n,
+      pettyCashKobo: 0n,
       cardKobo: 0n,
       transferKobo: 0n,
       expectedCashKobo: 1_000_000n,

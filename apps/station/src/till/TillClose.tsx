@@ -55,14 +55,19 @@ const BAND_TEXT = {
 } as const satisfies Record<VarianceBand, string>;
 
 /** POS-11: the cash expected in a till, from what this device knows of it. */
-export function expectedOf(till: TillState, declaredKobo: bigint, limits: VarianceThresholds) {
+export function expectedOf(
+  till: TillState,
+  declaredKobo: bigint,
+  limits: VarianceThresholds,
+  pettyCashKobo = 0n,
+) {
   return tillVariance(
     declaredKobo,
     {
       cashSalesKobo: till.takings.cashKobo,
       cashRefundsKobo: till.takings.cashRefundsKobo,
-      // TODO(P1.6): expenses paid from the till.
-      pettyCashKobo: 0n,
+      // EXP1-03: approved expenses paid from the till's cash.
+      pettyCashKobo,
       openingFloatKobo: till.openingFloatKobo,
     },
     limits,
@@ -82,6 +87,7 @@ export function CloseTill({
   device,
   session,
   onBack,
+  pettyCashKobo = 0n,
 }: {
   till: TillState;
   session: StaffSession;
@@ -91,6 +97,8 @@ export function CloseTill({
   save: Save;
   device: RegisteredDevice;
   onBack: (() => void) | undefined;
+  /** EXP1-03: the approved expenses paid from this mart till's cash (a forecourt till's are its shift's). */
+  pettyCashKobo?: bigint;
 }) {
   const [byNotes, setByNotes] = useState(false);
   const [cash, setCash] = useState('');
@@ -121,7 +129,7 @@ export function CloseTill({
     : typed !== null && typed >= 0n
       ? typed
       : null;
-  const result = declared === null ? null : expectedOf(till, declared, limits);
+  const result = declared === null ? null : expectedOf(till, declared, limits, pettyCashKobo);
 
   const close = async () => {
     if (declared === null || !result) return;
@@ -176,6 +184,9 @@ export function CloseTill({
             label={t('till.close.cashRefunds')}
             value={`−₦${naira(till.takings.cashRefundsKobo)}`}
           />
+          {pettyCashKobo !== 0n ? (
+            <Line label={t('cash.expenses')} value={`−₦${naira(pettyCashKobo)}`} />
+          ) : null}
           <Line label={t('cash.expected')} value={`₦${naira(result.expectedKobo)}`} sum />
           <Line label={t('cash.declared')} value={`₦${naira(declared)}`} />
           <Difference varianceKobo={result.varianceKobo} large />

@@ -843,6 +843,7 @@ describe('L10N-01 strings', () => {
 const count = (varianceKobo: bigint, more: Partial<CountState> = {}): CountState => ({
   id: uuid(41),
   expectedSalesKobo: 9_500_000n,
+  pettyCashKobo: 0n,
   cardKobo: 0n,
   transferKobo: 0n,
   expectedCashKobo: 9_500_000n,

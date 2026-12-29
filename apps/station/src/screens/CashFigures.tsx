@@ -31,7 +31,8 @@ export function CashFigures({
     | 'expectedCashKobo'
     | 'declaredCashKobo'
     | 'varianceKobo'
-  >;
+  > &
+    Partial<Pick<CountState, 'pettyCashKobo' | 'afterExpenses'>>;
   difference?: boolean;
   /** POS-12: the shift's shop card and transfer sales, not cash, on their own lines. */
   shop?: ShopTakings;
@@ -44,14 +45,31 @@ export function CashFigures({
       <Line label={t('cash.card')} value={naira(count.cardKobo)} />
       <Line label={t('cash.transfer')} value={naira(count.transferKobo)} />
       {martCashKobo !== 0n ? <Line label={t('cash.mart')} value={naira(martCashKobo)} /> : null}
+      {/* EXP1-03: approved expenses paid from the shift's cash. */}
+      {count.pettyCashKobo ? (
+        <Line label={t('cash.expenses')} value={`−${naira(count.pettyCashKobo)}`} />
+      ) : null}
       <Line sum label={t('cash.expected')} value={naira(count.expectedCashKobo)} />
       <Line label={t('cash.declared')} value={naira(count.declaredCashKobo)} />
       {difference ? (
         <Line
           sum
-          label={t('cash.variance')}
+          label={t(count.afterExpenses ? 'cash.atClose' : 'cash.variance')}
           value={<Difference varianceKobo={count.varianceKobo} />}
         />
+      ) : null}
+      {count.afterExpenses ? (
+        <>
+          <Line
+            label={t('cash.expectedAfter')}
+            value={naira(count.afterExpenses.expectedCashKobo)}
+          />
+          <Line
+            sum
+            label={t('cash.varianceAfter')}
+            value={<Difference varianceKobo={count.afterExpenses.varianceKobo} />}
+          />
+        </>
       ) : null}
       {shop && shop.cardKobo !== 0n ? (
         <Line label={t('cash.martCard')} value={naira(shop.cardKobo)} />

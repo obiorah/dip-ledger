@@ -287,6 +287,12 @@ export const en = {
   'cash.mart': 'Shop sales in cash',
   'cash.martCard': 'Shop sales by card',
   'cash.martTransfer': 'Shop sales by transfer',
+  'cash.expenses': 'Less approved expenses',
+  'cash.atClose': 'Difference at the close',
+  'cash.expectedAfter': 'Expected cash after expenses',
+  'cash.varianceAfter': 'Difference after expenses',
+  'cash.pendingExpenses': '₦{amount} of expenses waits for approval and is not taken off.',
+  'cash.rejectedExpenses': 'Unapproved cash out: ₦{amount} was paid out and rejected.',
   'close.shopPart': 'Of which shop sales ₦{amount}',
   'close.belowShop':
     'Type the whole slip total: it can’t be less than the shop sales of ₦{amount}.',
