@@ -12,6 +12,7 @@ import {
   dips,
   documents,
   eq,
+  expenses,
   shiftNozzles,
   shifts,
   sql,
@@ -25,6 +26,7 @@ import {
   effectiveGrant,
   hasRoomFor,
   looksLikeJpeg,
+  receiptFits,
   type DocumentType,
 } from '@dip-ledger/domain';
 import type {
@@ -177,7 +179,8 @@ export class DocumentsService {
   /**
    * The record a photo belongs to, and whether the caller may add its photo: SHF-01, whoever may open that
    * shift (an attendant their own); SHF-13, whoever enters the station's terminal totals (a manager);
-   * WET-01, whoever records dips at the dip's station. TODO(PRD-GAP): "whoever may make the record may add
+   * WET-01, whoever records dips at the dip's station; EXP1-01, whoever may request expenses there (with
+   * own scope, only the one who made it), and EXP1-06, a receipt under RECEIPT_MAX_BYTES. TODO(PRD-GAP): "whoever may make the record may add
    * its photo" is the CTO's default (28 Dec).
    * Another business's record, or one not yet arrived, is not found.
    */
@@ -221,6 +224,22 @@ export class DocumentsService {
       if (!dip || !effectiveGrant(auth.assignments, 'tank.dip.record', dip.stationId))
         throw notFound;
       return { stationId: dip.stationId };
+    }
+    if (input.docType === 'expense_receipt') {
+      if (!receiptFits(input.sizeBytes))
+        throw new BadRequestException({
+          code: 'INVALID_RECORD',
+          message: 'A receipt photo must be under 300 KB. Take it again.',
+        });
+      const [expense] = await tx
+        .select({ stationId: expenses.stationId, createdBy: expenses.createdBy })
+        .from(expenses)
+        .where(eq(expenses.id, input.entityId));
+      const grant =
+        expense && effectiveGrant(auth.assignments, 'expense.request', expense.stationId);
+      if (!expense || !grant) throw notFound;
+      if (grant.scope === 'own' && expense.createdBy !== auth.userId) throw denied;
+      return { stationId: expense.stationId };
     }
     const [row] = await tx
       .select({ stationId: terminalTotals.stationId })

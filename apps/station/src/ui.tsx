@@ -788,6 +788,9 @@ export function Notice({ tone = 'warn', children }: { tone?: 'warn' | 'ok'; chil
           <Mark shape="✓" color={colors.balanced} size={16} />
           <View style={styles.okText}>{children}</View>
         </View>
+      ) : typeof children === 'string' ? (
+        // Plain words, such as "This device has no local database yet": React Native needs them in a Text.
+        <Text style={styles.label}>{children}</Text>
       ) : (
         children
       )}

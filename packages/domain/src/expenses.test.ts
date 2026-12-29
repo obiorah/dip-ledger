@@ -12,6 +12,7 @@ import {
   receiptFits,
   settingInForce,
 } from './expenses.js';
+import { notificationText } from './notifications.js';
 import { shiftTotals } from './shifts.js';
 import { tillExpectedCashKobo } from './mart.js';
 
@@ -205,5 +206,29 @@ describe('EXP1 expenses', () => {
       naira(22_000),
       naira(7_000),
     ]);
+  });
+
+  it('EXP1-02 asks for an approval without an amount or a name in the push text (NOT-05)', () => {
+    const asked = notificationText('approval_requested', {
+      record: 'expense',
+      station: 'Lekki',
+      person: 'Kemi Adebayo',
+      amountKobo: naira(25_000).toString(),
+      category: 'Generator diesel',
+      payee: 'Tunde Fuels',
+    });
+    expect(asked.title).toBe('Expense to approve');
+    expect(asked.body).toBe('An expense at Lekki waits for your decision.');
+    expect(asked.body).not.toMatch(/₦|Kemi|25/);
+    expect(asked.detail).toBe(
+      'Kemi Adebayo spent ₦25,000.00 for Generator diesel paid to Tunde Fuels.',
+    );
+    const decided = notificationText('approval_decided', {
+      record: 'expense',
+      decision: 'reject',
+      amountKobo: '100',
+    });
+    expect(decided.title).toBe('Expense rejected');
+    expect(decided.body).not.toMatch(/₦/);
   });
 });
