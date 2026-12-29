@@ -539,3 +539,29 @@ export function orderTotalKobo(
     0n,
   );
 }
+
+/** One order line, for its order's status: what was ordered and what has been taken into stock, base units. */
+export interface OrderLineProgress {
+  /** Ordered, in thousandths of the base unit (quantity × factor). */
+  orderedBaseMilli: bigint;
+  /** Posted receipts against the line, in thousandths of the base unit. Waiting ones are not counted. */
+  receivedBaseMilli: bigint;
+}
+
+/**
+ * INV-02, INV-03: a sent order's status after its receipts: received when every line has had at least what
+ * was ordered, partly received when anything has come in, otherwise still sent. A receipt waiting for
+ * approval (INV-04) has not entered stock, so it moves nothing.
+ */
+export function orderStatusAfterReceipts(
+  lines: readonly OrderLineProgress[],
+): 'sent' | 'partly_received' | 'received' {
+  if (lines.length > 0 && lines.every((line) => line.receivedBaseMilli >= line.orderedBaseMilli))
+    return 'received';
+  return lines.some((line) => line.receivedBaseMilli > 0n) ? 'partly_received' : 'sent';
+}
+
+/** INV-03: one receipt line's cost, quantity (thousandths of its unit) × the cost of one unit, rounded once. */
+export function receiptLineTotalKobo(quantityMilli: bigint, unitCostKobo: bigint): bigint {
+  return lineAmountKobo(quantityMilli, unitCostKobo);
+}
