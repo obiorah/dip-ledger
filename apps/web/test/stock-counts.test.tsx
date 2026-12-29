@@ -32,6 +32,8 @@ const item = (more: Partial<StockCountItemRow> = {}): StockCountItemRow => ({
   differenceMilli: null,
   valueKobo: null,
   costMissing: false,
+  typedCostKobo: null,
+  averageKobo: null,
   ...more,
 });
 
@@ -213,6 +215,38 @@ describe('the count panel', () => {
     expect(shown).toContain('Someone who did not take part');
     expect(panel({ ...waiting, mayDecide: true })).toContain('Approve: post the differences');
     expect(panel({ ...waiting, costMissing: true })).toContain('An item has no cost yet');
+  });
+
+  it('INV-06 an opening count waits whatever its value, with each cost typed beside the item’s average', () => {
+    const waiting = count({
+      status: 'pending_approval',
+      opening: true,
+      valueKobo: '19800000',
+      countedCount: 1,
+      items: [
+        item({
+          state: 'ready',
+          countedMilli: '10000',
+          systemMilli: '1000000',
+          differenceMilli: '-990000',
+          valueKobo: '19800000',
+          typedCostKobo: '1',
+          averageKobo: '20000',
+        }),
+      ],
+    });
+    const shown = panel(waiting);
+    expect(shown).toContain('An opening count always waits for approval');
+    expect(shown).toContain('Cost typed, one');
+    expect(shown).toContain('₦0.01');
+    expect(shown).toContain('Average now, one');
+    expect(shown).toContain('₦200.00');
+    // Without supplier.manage the server sends neither cost, and the columns are not there.
+    const blindToCost = count({
+      ...waiting,
+      items: waiting.items.map((one) => ({ ...one, typedCostKobo: null, averageKobo: null })),
+    });
+    expect(panel(blindToCost)).not.toContain('Cost typed, one');
   });
 });
 

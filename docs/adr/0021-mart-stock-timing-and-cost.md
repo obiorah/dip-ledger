@@ -1,6 +1,6 @@
 # 0021: Mart stock: figures placed by when things happened, worked out on read
 
-- Status: proposed (28 December 2026), P1.6 PR 1 (INV-01, INV-05, INV-06, INV-08, INV-09, INV-10, INV-13,
+- Status: accepted by the CTO (29 December 2026); proposed 28 December 2026, P1.6 PR 1 (INV-01, INV-05, INV-06, INV-08, INV-09, INV-10, INV-13,
   BR-MRT-01, BR-MRT-02, BR-MRT-05).
 - Date: 28 December 2026
 - Builds on: [0012](0012-wet-stock-costs-and-derived-figures.md) (unit costs in millikobo, figures worked out
