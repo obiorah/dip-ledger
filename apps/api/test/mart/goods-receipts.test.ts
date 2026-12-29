@@ -429,6 +429,38 @@ describe('receiving goods', () => {
     ).toBe(409);
   });
 
+  it('INV-04 a receipt against an order refuses a line that names no order line, so nothing escapes the 10%', async () => {
+    const manager = await managerOf();
+    const supplier = await supplierId();
+    const { order, bread } = await sentOrder(supplier);
+    // 100 loaves on the order's line and 500 more, at ₦900, on a line without one.
+    const lines = [
+      receiptLine(bread, t.bread, null, '100000', '25000'),
+      receiptLine(null, t.bread, null, '500000', '90000'),
+    ];
+    const refused = await manager.post('/mart/goods-receipts', {
+      stationId: t.world.stationId,
+      supplierId: supplier,
+      orderId: order.id,
+      supplierInvoiceNo: '',
+      note: '',
+      lines,
+    });
+    expect(refused.status).toBe(400);
+    expect(await read<{ code: string }>(refused)).toMatchObject({ code: 'NOT_ON_ORDER' });
+    // From a phone, too: the upload is refused and kept, never dropped.
+    const phone = await storekeeper();
+    const result = await put(
+      'goods_receipts',
+      5,
+      upload(supplier, order.id, lines),
+      t.world.attendant,
+      phone,
+    );
+    expect(result).toMatchObject({ status: 'rejected', code: 'NOT_ON_ORDER' });
+    expect(await stockOf(t.owner, t.bread)).toMatchObject({ onHandMilli: '0' });
+  });
+
   it('INV-11 a supplier’s prices come from goods in stock, for supplier.manage only', async () => {
     const manager = await managerOf();
     const supplier = await supplierId();

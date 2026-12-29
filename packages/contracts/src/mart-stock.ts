@@ -452,6 +452,10 @@ export interface StockCountItemRow {
   /** The difference without its sign at average cost (kobo), with supplier.manage; null otherwise. */
   valueKobo: string | null;
   costMissing: boolean;
+  /** On an opening count, once submitted, with supplier.manage: the cost of one base unit typed (kobo). */
+  typedCostKobo: string | null;
+  /** Beside it: the item's average cost of one base unit when counted (kobo); null when never received. */
+  averageKobo: string | null;
 }
 
 export interface StockCountRow {

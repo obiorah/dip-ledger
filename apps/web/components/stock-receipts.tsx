@@ -496,13 +496,22 @@ export function ReceiptSetup({
             </fieldset>
           );
         })}
-        <button
-          type="button"
-          className="btn alt"
-          onClick={() => setForm({ ...form, lines: [...form.lines, NO_RECEIPT_LINE] })}
-        >
-          Add an item not on the order
-        </button>
+        {/* INV-04 (CTO, 29 Dec): every line of a receipt against an order is one of its lines, so the
+            server checks it against the 10%. Goods that were not ordered go on a receipt of their own. */}
+        {order ? (
+          <p className="sm muted">
+            Goods that were not on the order go on a receipt of their own: choose &ldquo;No
+            order&rdquo;.
+          </p>
+        ) : (
+          <button
+            type="button"
+            className="btn alt"
+            onClick={() => setForm({ ...form, lines: [...form.lines, NO_RECEIPT_LINE] })}
+          >
+            Add an item
+          </button>
+        )}
         <label>
           Note
           <input

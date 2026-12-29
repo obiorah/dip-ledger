@@ -441,6 +441,29 @@ export function CountPanel({
           '—'
         ),
     },
+    // INV-06 (CTO, 29 Dec): on an opening count, whoever may see averages sees each cost typed beside the
+    // item's average, to judge it before approving. The server sends both with supplier.manage only.
+    ...(count?.opening &&
+    count.items.some((item) => item.typedCostKobo !== null || item.averageKobo !== null)
+      ? [
+          {
+            label: 'Cost typed, one',
+            figure: true,
+            cell: (item: StockCountItemRow) =>
+              item.typedCostKobo !== null ? naira(item.typedCostKobo) : '—',
+          },
+          ...(count.status === 'posted'
+            ? []
+            : [
+                {
+                  label: 'Average now, one',
+                  figure: true,
+                  cell: (item: StockCountItemRow) =>
+                    item.averageKobo !== null ? naira(item.averageKobo) : 'Never received',
+                },
+              ]),
+        ]
+      : []),
   ];
 
   return (
@@ -472,9 +495,11 @@ export function CountPanel({
           ) : null}
           {count.status === 'pending_approval' ? (
             <p className="sm">
-              {count.costMissing
-                ? 'An item has no cost yet, so the count waits for approval.'
-                : `The differences come to ${count.valueKobo ? naira(count.valueKobo) : 'more than the limit'} without their signs: above ₦20,000, the count waits for approval.`}
+              {count.opening
+                ? 'An opening count always waits for approval. A manager may approve it within ₦20,000 and with every cost known; otherwise an owner or accountant decides.'
+                : count.costMissing
+                  ? 'An item has no cost yet, so the count waits for approval by an owner or accountant.'
+                  : `The differences come to ${count.valueKobo ? naira(count.valueKobo) : 'more than the limit'} without their signs: above ₦20,000, the count waits for approval.`}
             </p>
           ) : null}
           <div className="filters item-filters">

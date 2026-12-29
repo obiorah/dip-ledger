@@ -9,6 +9,7 @@ import {
   countDifferenceMilli,
   countersDisagree,
   countNeedsApproval,
+  withinApprovalLimit,
   countItemOutcome,
   DEFAULT_ADJUSTMENT_LIMIT_KOBO,
   inStockOrder,
@@ -155,6 +156,30 @@ describe('BR-MRT-05 counts by when each line was counted', () => {
     const value = adjustmentValue([{ quantityMilli: -units(1), averageMillikobo: null }]);
     expect(value).toEqual({ valueKobo: 0n, costMissing: true });
     expect(countNeedsApproval(value, DEFAULT_ADJUSTMENT_LIMIT_KOBO)).toBe(true);
+  });
+
+  it('INV-06 an opening count always needs approval, even when its differences are worth nothing', () => {
+    const nothing = { valueKobo: 0n, costMissing: false };
+    expect(countNeedsApproval(nothing, DEFAULT_ADJUSTMENT_LIMIT_KOBO, true)).toBe(true);
+    expect(countNeedsApproval(nothing, DEFAULT_ADJUSTMENT_LIMIT_KOBO, false)).toBe(false);
+  });
+
+  it('INV-06 ROLE-03 a manager approves within the limit only, and never with a cost missing', () => {
+    expect(
+      withinApprovalLimit(
+        { valueKobo: naira(20_000), costMissing: false },
+        DEFAULT_ADJUSTMENT_LIMIT_KOBO,
+      ),
+    ).toBe(true);
+    expect(
+      withinApprovalLimit(
+        { valueKobo: naira(20_000) + 1n, costMissing: false },
+        DEFAULT_ADJUSTMENT_LIMIT_KOBO,
+      ),
+    ).toBe(false);
+    expect(
+      withinApprovalLimit({ valueKobo: 0n, costMissing: true }, DEFAULT_ADJUSTMENT_LIMIT_KOBO),
+    ).toBe(false);
   });
 
   it('INV-06 the value is rounded once for the whole count, not per line', () => {
