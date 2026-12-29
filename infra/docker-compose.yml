@@ -5,8 +5,14 @@ name: dip-ledger
 services:
   postgres:
     image: docker.io/library/postgres:16-bookworm
+    # Do not remove (ADR 0013): every Postgres container runs with `init: true`. A small init runs
+    # as PID 1, not Postgres. Without it, a healthcheck that times out leaves an orphan that Postgres
+    # reaps; when the orphan dies of a broken pipe, Postgres takes it for a crashed backend and
+    # restarts every connection into crash recovery (29 Dec 2026 crashes).
+    init: true
     # PowerSync streams changes by logical replication (DEV-02, ADR 0003).
-    command: ['postgres', '-c', 'wal_level=logical']
+    # syncfs: crash recovery syncs the disk once instead of fsyncing every file (minutes here).
+    command: ['postgres', '-c', 'wal_level=logical', '-c', 'recovery_init_sync_method=syncfs']
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -21,6 +27,30 @@ services:
       timeout: 5s
       retries: 20
       start_period: 3m # the first start creates the cluster, which is slow on old disks
+
+  # The test suites' throwaway databases (createTestDatabase), on their own server and volume so a
+  # test run never loads the dev data. Durability is off on purpose: a crash here loses only test
+  # databases, and tests run faster. Never use these settings on the main `postgres` service.
+  postgres-test:
+    image: docker.io/library/postgres:16-bookworm
+    init: true # do not remove: Postgres must not be PID 1 (ADR 0013, see the postgres service)
+    command:
+      ['postgres', '-c', 'fsync=off', '-c', 'synchronous_commit=off', '-c', 'full_page_writes=off']
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: postgres
+    ports:
+      # Defaulted so an older .env without POSTGRES_TEST_PORT still starts the stack.
+      - '127.0.0.1:${POSTGRES_TEST_PORT:-5434}:5432'
+    volumes:
+      - postgres_test_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 3m
 
   redis:
     image: docker.io/library/redis:7-alpine
@@ -111,5 +141,6 @@ services:
 
 volumes:
   postgres_data:
+  postgres_test_data:
   redis_data:
   minio_data:
