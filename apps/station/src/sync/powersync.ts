@@ -68,6 +68,8 @@ import { TILL_LOCAL_TABLES } from '../till/till-tables';
 import { WET_STOCK_TABLES } from '../wet-stock/wet-stock-tables';
 import { sqliteWetStockStore } from '../wet-stock/wet-stock-store';
 import { PHOTO_TABLES } from '../photos/photo-tables';
+import { EXPENSE_TABLES } from '../expenses/expense-tables';
+import { sqliteExpenseStore } from '../expenses/expense-store';
 import { sqlitePhotoStore } from '../photos/photo-store';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
@@ -478,6 +480,7 @@ export const schema = new Schema({
   ...TILL_LOCAL_TABLES,
   ...WET_STOCK_TABLES,
   ...PHOTO_TABLES,
+  ...EXPENSE_TABLES,
 });
 
 const CLOCK_ROW = 'clock';
@@ -830,6 +833,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     till: sqliteTillStore(db),
     wetStock: sqliteWetStockStore(db),
     photos: sqlitePhotoStore(db),
+    expenses: sqliteExpenseStore(db),
     async connect(_device: RegisteredDevice, next: StaffSession) {
       session = next;
       // DEV-06: signed-out uploads end; one under way finishes before this person's upload starts.

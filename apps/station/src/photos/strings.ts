@@ -19,6 +19,7 @@ export const photoEn = {
   'photo.notKept': 'A photo was not kept: {reason}',
   'photo.recordRefused': 'its record was refused ({reason})',
   'photo.dip': 'the dipstick',
+  'photo.receipt': 'the receipt',
   'photo.needsCamera': 'Dip Ledger needs the camera to take the photo.',
   'photo.dismiss': 'Dismiss',
 };

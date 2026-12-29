@@ -1,6 +1,7 @@
 import {
   barcodeLinkUpload,
   dipUpload,
+  expenseUpload,
   deliveryUpload,
   transferArrivalUpload,
   transferUpload,
@@ -73,6 +74,7 @@ const SERVER_TAKES: Record<string, string[]> = {
   deliveries: keysOf(deliveryUpload),
   tank_transfers: keysOf(transferUpload),
   tank_transfer_arrivals: keysOf(transferArrivalUpload),
+  expenses: keysOf(expenseUpload),
 };
 const sorted = (list: Iterable<string>) => [...new Set(list)].sort();
 

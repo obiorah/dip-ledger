@@ -3,6 +3,7 @@
 import { tillEn } from '../till/strings';
 import { wetEn } from '../wet-stock/strings';
 import { photoEn } from '../photos/strings';
+import { expenseEn } from '../expenses/strings';
 
 export const en = {
   'common.back': 'Back',
@@ -500,6 +501,7 @@ export const en = {
   ...tillEn,
   ...wetEn,
   ...photoEn,
+  ...expenseEn,
   'shiftSales.see': 'See sales',
   'shiftSales.readOnly': 'For reading only',
   'shiftSales.rungUp': 'Sales rung up',

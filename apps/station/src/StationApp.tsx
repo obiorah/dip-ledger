@@ -77,6 +77,8 @@ import { TillApp } from './till/TillApp';
 import { ForecourtCloseShift } from './till/forecourt';
 import { DipsScreen, openingDipsDue } from './wet-stock/DipsScreen';
 import { useWetStock } from './wet-stock/wet-stock-store';
+import { ExpenseScreen } from './expenses/ExpenseScreen';
+import { useExpenses } from './expenses/expense-store';
 import { DeliveryScreen } from './wet-stock/DeliveryScreen';
 import { confirmDelivery, startDelivery } from './wet-stock/delivery-saves';
 import { TransferScreen, transfersToReceive } from './wet-stock/TransferScreen';
@@ -172,6 +174,8 @@ type Phase =
   | { kind: 'deliveries'; device: RegisteredDevice; session: StaffSession }
   /** WET-13: transfers between tanks, here or to another station. */
   | { kind: 'transfers'; device: RegisteredDevice; session: StaffSession }
+  /** EXP1-01 to EXP1-06: the station's expenses. */
+  | { kind: 'expenses'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
   | {
       kind: 'reports';
@@ -234,6 +238,7 @@ const OPEN_KINDS = [
   'dips',
   'deliveries',
   'transfers',
+  'expenses',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
 const FORMS: readonly string[] = [
@@ -247,6 +252,7 @@ const FORMS: readonly string[] = [
   'dips',
   'deliveries',
   'transfers',
+  'expenses',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
 
@@ -577,6 +583,7 @@ export function StationApp({
   };
   const data = sync ?? EMPTY_SNAPSHOT;
   const wetStock = useWetStock(local?.wetStock);
+  const expenses = useExpenses(local?.expenses);
   // NFR-22: photos go up once their record has, while someone is signed in with the server.
   const photos = usePhotos(local?.photos, api, syncToken, sync?.attention);
 
@@ -929,6 +936,11 @@ export function StationApp({
                 : undefined
             }
             transfersWaiting={transfersToReceive(wetStock).length}
+            onExpenses={
+              local?.expenses && may(phase.session, 'expense.request')
+                ? () => setPhase({ ...phase, kind: 'expenses' })
+                : undefined
+            }
             notice={readingsNotice(phase, 'home')}
             photos={
               <PhotoNotice summary={photos} onDismiss={(id) => void local?.photos?.drop(id)} />
@@ -1358,6 +1370,47 @@ export function StationApp({
                   docType: 'dip_photo',
                   entityId: dipId,
                   taken: dip.photo,
+                  createdBy: phase.session.userId,
+                });
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'expenses':
+        return (
+          <ExpenseScreen
+            snapshot={expenses}
+            shifts={data.shifts.filter((shift) => shift.status === 'open')}
+            userId={phase.session.userId}
+            manages={may(phase.session, MANAGES_SHIFTS)}
+            tradingDayStart={data.tradingDayStart}
+            clockOffsetMs={data.clockOffsetMs}
+            now={now}
+            onSave={async (expense) => {
+              const expenseId = await save(
+                'expenses',
+                (at) => ({
+                  category_id: expense.categoryId,
+                  amount_kobo: expense.amountKobo.toString(),
+                  payee: expense.payee,
+                  source: expense.source,
+                  shift_id: expense.shiftId,
+                  till_session_id: expense.tillSessionId,
+                  spent_on: expense.spentOn,
+                  note: expense.note,
+                  // EXP1-02: shown until the server's row comes down; the server takes its own.
+                  made_at: at.toISOString(),
+                  trading_day: tradingDayOf(at, data.tradingDayStart),
+                  limit_kobo: expense.limitKobo.toString(),
+                }),
+                phase.session,
+              );
+              // EXP1-06: the receipt waits on the device for the expense to go up.
+              if (expense.photo)
+                await local?.photos?.add({
+                  docType: 'expense_receipt',
+                  entityId: expenseId,
+                  taken: expense.photo,
                   createdBy: phase.session.userId,
                 });
             }}
