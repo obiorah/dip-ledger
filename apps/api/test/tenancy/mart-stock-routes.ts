@@ -1,4 +1,4 @@
-// PLT-01 cross-tenant suite: suppliers, purchase orders, goods received and stock (INV-01 to INV-04, INV-11). Tenant A's owner and manager aim
+// PLT-01 cross-tenant suite: suppliers, purchase orders, goods received and stock (INV-01 to INV-06, INV-11). Tenant A's owner and manager aim
 // at B's supplier, station and order: they get none of B's data and B's rows stay as they were.
 import { randomUUID } from 'node:crypto';
 import { withClient } from '@dip-ledger/db/testing';
@@ -65,6 +65,57 @@ async function insertOrderOfB({ adminUrl, b }: TwoTenants) {
   });
   return { supplierId, itemId, orderId, receiptId };
 }
+
+/** Two counts at B's station of B's item: one open, one waiting for approval with a figure. */
+const countsOfB = new WeakMap<
+  TwoTenants,
+  Promise<{ openId: string; pendingId: string; itemId: string }>
+>();
+
+function countOfB(env: TwoTenants) {
+  let counts = countsOfB.get(env);
+  if (!counts) {
+    counts = insertCountsOfB(env);
+    countsOfB.set(env, counts);
+  }
+  return counts;
+}
+
+async function insertCountsOfB(env: TwoTenants) {
+  const { itemId } = await orderOfB(env);
+  const { adminUrl, b } = env;
+  const [openId, pendingId] = [randomUUID(), randomUUID()];
+  await withClient(adminUrl, async (admin) => {
+    for (const [id, status] of [
+      [openId, 'open'],
+      [pendingId, 'pending_approval'],
+    ] as const) {
+      await admin.query(
+        `INSERT INTO stock_counts (id, tenant_id, station_id, kind, status, started_at, started_by,
+           trading_day, submitted_at, submitted_by)
+         VALUES ($1, $2, $3, 'cycle', $4, now() - interval '1 hour', $5, current_date,
+           CASE WHEN $4 = 'open' THEN NULL ELSE now() END, CASE WHEN $4 = 'open' THEN NULL ELSE $5::uuid END)`,
+        [id, b.tenantId, b.stationId, status, b.owner.userId],
+      );
+      await admin.query(
+        `INSERT INTO stock_count_items (tenant_id, station_id, count_id, product_id, start_on_hand_milli)
+         VALUES ($1, $2, $3, $4, 0)`,
+        [b.tenantId, b.stationId, id, itemId],
+      );
+      await admin.query(
+        `INSERT INTO stock_count_entries (id, tenant_id, station_id, count_id, product_id, round,
+           counted_milli, counted_at, counted_by)
+         VALUES ($1, $2, $3, $4, $5, 1, 7000, now() - interval '30 minutes', $6)`,
+        [randomUUID(), b.tenantId, b.stationId, id, itemId, b.owner.userId],
+      );
+    }
+  });
+  return { openId, pendingId, itemId };
+}
+
+const countsState = `SELECT md5(coalesce(string_agg(c.id || c.status || (SELECT count(*) FROM stock_count_entries e
+    WHERE e.count_id = c.id), '|' ORDER BY c.id), '')) || (SELECT count(*) FROM stock_ledger l
+    WHERE l.tenant_id = $1) AS value FROM stock_counts c WHERE tenant_id = $1`;
 
 const suppliersState = `SELECT md5(coalesce(string_agg(row_to_json(s)::text, '|' ORDER BY id), '')) AS value
   FROM suppliers s WHERE tenant_id = $1`;
@@ -391,6 +442,155 @@ export function martStockRoutes({
         return unchanged(env, receiptsState, [env.b.tenantId], () =>
           bothRefused(env, 'POST /mart/goods-receipts/:id/reverse', (caller) =>
             caller.post(`/mart/goods-receipts/${receiptId}/reverse`, { reason: 'x' }),
+          ),
+        );
+      },
+    },
+
+    'GET /mart/stock-counts': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await countOfB(env);
+        return [
+          ...(await clean(
+            await env.ownerA.get(`/mart/stock-counts?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/stock-counts (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/stock-counts', (caller) =>
+            caller.get(`/mart/stock-counts?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
+    'GET /mart/stock-counts/categories': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const name = `Count category of ${env.b.name}`;
+        const id = await withClient(env.adminUrl, async (admin) => {
+          const made = await admin.query<{ id: string }>(
+            `INSERT INTO product_categories (tenant_id, name) VALUES ($1, $2) RETURNING id`,
+            [env.b.tenantId, name],
+          );
+          return made.rows[0]!.id;
+        });
+        const response = await env.ownerA.get('/mart/stock-counts/categories');
+        const text = await response.clone().text();
+        const failures = await clean(response, env.b, 'GET /mart/stock-counts/categories');
+        if (text.includes(id) || text.includes(name))
+          failures.push("GET /mart/stock-counts/categories: lists B's category");
+        return failures;
+      },
+    },
+
+    'GET /mart/stock-counts/to-approve': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await countOfB(env);
+        return [
+          ...(await clean(
+            await env.managerA.get(`/mart/stock-counts/to-approve?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/stock-counts/to-approve (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/stock-counts/to-approve', (caller) =>
+            caller.get(`/mart/stock-counts/to-approve?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
+    'GET /mart/stock-counts/:id': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { openId, pendingId } = await countOfB(env);
+        return [
+          ...(await bothRefused(env, 'GET /mart/stock-counts/:id', (caller) =>
+            caller.get(`/mart/stock-counts/${openId}`),
+          )),
+          ...(await bothRefused(env, 'GET /mart/stock-counts/:id (waiting)', (caller) =>
+            caller.get(`/mart/stock-counts/${pendingId}`),
+          )),
+        ];
+      },
+    },
+
+    'GET /mart/stock-counts/:id/review': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { pendingId } = await countOfB(env);
+        return bothRefused(env, 'GET /mart/stock-counts/:id/review', (caller) =>
+          caller.get(`/mart/stock-counts/${pendingId}/review`),
+        );
+      },
+    },
+
+    'POST /mart/stock-counts': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { itemId } = await countOfB(env);
+        return unchanged(env, countsState, [env.b.tenantId], async () => [
+          ...(await bothRefused(env, 'POST /mart/stock-counts', (caller) =>
+            caller.post('/mart/stock-counts', { stationId: env.b.stationId, kind: 'full' }),
+          )),
+          // At A's own station, B's item does not exist.
+          ...(await bothRefused(env, 'POST /mart/stock-counts (own station)', (caller) =>
+            caller.post('/mart/stock-counts', {
+              stationId: env.a.stationId,
+              kind: 'cycle',
+              productIds: [itemId],
+            }),
+          )),
+        ]);
+      },
+    },
+
+    'POST /mart/stock-counts/:id/entries': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { openId, itemId } = await countOfB(env);
+        return unchanged(env, countsState, [env.b.tenantId], () =>
+          bothRefused(env, 'POST /mart/stock-counts/:id/entries', (caller) =>
+            caller.post(`/mart/stock-counts/${openId}/entries`, {
+              entries: [{ id: randomUUID(), productId: itemId, countedMilli: '1000' }],
+            }),
+          ),
+        );
+      },
+    },
+
+    'POST /mart/stock-counts/:id/submit': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { openId } = await countOfB(env);
+        return unchanged(env, countsState, [env.b.tenantId], () =>
+          bothRefused(env, 'POST /mart/stock-counts/:id/submit', (caller) =>
+            caller.post(`/mart/stock-counts/${openId}/submit`, {}),
+          ),
+        );
+      },
+    },
+
+    'POST /mart/stock-counts/:id/decide': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { pendingId } = await countOfB(env);
+        return unchanged(env, countsState, [env.b.tenantId], () =>
+          bothRefused(env, 'POST /mart/stock-counts/:id/decide', (caller) =>
+            caller.post(`/mart/stock-counts/${pendingId}/decide`, { decision: 'approve' }),
+          ),
+        );
+      },
+    },
+
+    'POST /mart/stock-counts/:id/cancel': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { openId } = await countOfB(env);
+        return unchanged(env, countsState, [env.b.tenantId], () =>
+          bothRefused(env, 'POST /mart/stock-counts/:id/cancel', (caller) =>
+            caller.post(`/mart/stock-counts/${openId}/cancel`, { reason: 'x' }),
           ),
         );
       },

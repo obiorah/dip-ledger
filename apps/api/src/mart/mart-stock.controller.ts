@@ -20,6 +20,11 @@ import {
   purchaseOrderQuery,
   purchaseOrderSendInput,
   stationQuery,
+  stockCountCancelInput,
+  stockCountDecisionInput,
+  stockCountEntriesInput,
+  stockCountQuery,
+  stockCountStartInput,
   supplierArchiveInput,
   supplierInput,
   supplierListQuery,
@@ -28,12 +33,13 @@ import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/dec
 import { parse, type TenantAuth } from '../common/http.js';
 import { GoodsReceiptsService } from './goods-receipts.service.js';
 import { PurchaseOrdersService } from './purchase-orders.service.js';
+import { StockCountsService } from './stock-counts.service.js';
 import { StockLevelsService } from './stock-levels.service.js';
 import { SuppliersService } from './suppliers.service.js';
 
 /**
  * INV-02, INV-11: suppliers and purchase orders in the back office. INV-03, INV-04: goods received and
- * their approval. INV-01: stock on hand. Station scope is in the services.
+ * their approval. INV-01: stock on hand. INV-05, INV-06: stock counts. Station scope is in the services.
  */
 @Controller('mart')
 export class MartStockController {
@@ -42,6 +48,7 @@ export class MartStockController {
     private readonly orders: PurchaseOrdersService,
     private readonly receipts: GoodsReceiptsService,
     private readonly stock: StockLevelsService,
+    private readonly counts: StockCountsService,
   ) {}
 
   /** Whoever may order sees the suppliers; bank details and terms only with supplier.manage. */
@@ -213,5 +220,93 @@ export class MartStockController {
     @Body() body: unknown,
   ) {
     return this.receipts.reverse(auth, id, parse(goodsReceiptReverseInput, body).reason);
+  }
+
+  @Get('stock-counts')
+  @RequirePermission('stock.count')
+  @RequireEntitlement('mart.pos')
+  listCounts(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    const { stationId, status } = parse(stockCountQuery, query);
+    return this.counts.list(auth, stationId, status);
+  }
+
+  @Get('stock-counts/categories')
+  @RequirePermission('stock.count')
+  @RequireEntitlement('mart.pos')
+  countCategories(@TenantCaller() auth: TenantAuth) {
+    return this.counts.categories(auth);
+  }
+
+  @Get('stock-counts/to-approve')
+  @RequirePermission('stock.adjustment.approve')
+  @RequireEntitlement('mart.pos')
+  countsToApprove(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.counts.toApprove(auth, parse(stationQuery, query).stationId);
+  }
+
+  @Get('stock-counts/:id')
+  @RequirePermission('stock.count')
+  @RequireEntitlement('mart.pos')
+  count(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.counts.get(auth, id);
+  }
+
+  /** INV-06: the same count, for an approver who does not count (an accountant). */
+  @Get('stock-counts/:id/review')
+  @RequirePermission('stock.adjustment.approve')
+  @RequireEntitlement('mart.pos')
+  reviewCount(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.counts.get(auth, id);
+  }
+
+  @Post('stock-counts')
+  @RequirePermission('stock.count')
+  @RequireEntitlement('mart.pos')
+  startCount(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.counts.start(auth, parse(stockCountStartInput, body));
+  }
+
+  @Post('stock-counts/:id/entries')
+  @HttpCode(200)
+  @RequirePermission('stock.count')
+  @RequireEntitlement('mart.pos')
+  enterCount(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.counts.addEntries(auth, id, parse(stockCountEntriesInput, body).entries);
+  }
+
+  @Post('stock-counts/:id/submit')
+  @HttpCode(200)
+  @RequirePermission('stock.count')
+  @RequireEntitlement('mart.pos')
+  submitCount(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.counts.submit(auth, id);
+  }
+
+  @Post('stock-counts/:id/decide')
+  @HttpCode(200)
+  @RequirePermission('stock.adjustment.approve')
+  @RequireEntitlement('mart.pos')
+  decideCount(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.counts.decide(auth, id, parse(stockCountDecisionInput, body));
+  }
+
+  @Post('stock-counts/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('stock.count')
+  @RequireEntitlement('mart.pos')
+  cancelCount(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.counts.cancel(auth, id, parse(stockCountCancelInput, body).reason);
   }
 }

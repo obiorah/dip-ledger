@@ -467,12 +467,17 @@ export const stockLedger = pgTable(
     stationId: uuid('station_id').notNull(),
     productId: uuid('product_id').notNull(),
     quantityMilli: kobo('quantity_milli').notNull(),
-    /** STOCK_ENTRY_TYPES in @dip-ledger/domain: sale, sale_void, return, receipt, reversal (P1.6 adds more). */
+    /** STOCK_ENTRY_TYPES in @dip-ledger/domain: sale, sale_void, return, receipt, opening, count, count_correction, reversal. */
     entryType: text('entry_type').notNull(),
-    /** The record that moved it: a mart_sale_lines, mart_return_lines or goods_receipt_lines id. */
+    /** The record that moved it: a mart_sale_lines, mart_return_lines, goods_receipt_lines or stock_count_lines id, or for a count correction the late stock_ledger entry. */
     sourceId: uuid('source_id').notNull(),
     /** On a `reversal`: the entry it takes back whole, which it counts at the time of (ADR 0021). */
     reversesId: uuid('reverses_id'),
+    /**
+     * On `opening`, `count` and `count_correction`: the stock_count_lines row. A count correction's source is
+     * the late entry it answers (BR-MRT-05), and it counts at the line's time.
+     */
+    countLineId: uuid('count_line_id'),
     occurredAt: at('occurred_at').notNull(),
     tradingDay: date('trading_day').notNull(),
     createdAt: at('created_at').notNull().defaultNow(),

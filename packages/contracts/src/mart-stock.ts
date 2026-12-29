@@ -328,3 +328,147 @@ export interface SupplierPriceRow {
   unitName: string;
   unitCostKobo: string;
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Stock counts (INV-05, INV-06, BR-MRT-05)
+
+export const STOCK_COUNT_STATUSES = [
+  'open',
+  'pending_approval',
+  'posted',
+  'rejected',
+  'cancelled',
+] as const;
+export type StockCountStatus = (typeof STOCK_COUNT_STATUSES)[number];
+export const STOCK_COUNT_KINDS = ['full', 'cycle'] as const;
+export type StockCountKind = (typeof STOCK_COUNT_KINDS)[number];
+
+/** A counted quantity in thousandths of the base unit: zero is a count too. */
+const countedMilli = z.string().regex(/^\d{1,15}$/, 'Use a quantity of zero or more');
+
+/**
+ * INV-05: a count starts at a station: full (every shop item), or cycle (a category, or chosen items).
+ * An opening count brings in a station's first stock (TODO(PRD-GAP), CTO default 28 Dec 2026). INV-06:
+ * a double count has two people count each item blind; a recount of differences has an item that differs
+ * from the ledger counted again, blind.
+ */
+export const stockCountStartInput = z
+  .object({
+    id: id.optional(),
+    stationId: id,
+    kind: z.enum(STOCK_COUNT_KINDS),
+    opening: z.boolean().default(false),
+    categoryId: id.nullable().default(null),
+    productIds: z.array(id).max(5000).default([]),
+    doubleCount: z.boolean().default(false),
+    recountDifferences: z.boolean().default(false),
+    note: optionalText(300).default(null),
+  })
+  .refine(
+    ({ kind, categoryId, productIds }) =>
+      kind === 'full' ? categoryId === null && productIds.length === 0 : true,
+    { path: ['kind'], message: 'A full count covers every item: choose no category or items' },
+  )
+  .refine(
+    ({ kind, categoryId, productIds }) =>
+      kind === 'cycle' ? (categoryId === null) !== (productIds.length === 0) : true,
+    { path: ['categoryId'], message: 'Choose a category or some items' },
+  );
+export type StockCountStartInput = z.infer<typeof stockCountStartInput>;
+
+/**
+ * INV-06: figures typed or scanned by one counter. `countedAt` is when the item was counted (the device's
+ * time); left out in the back office, it is now. Round 2 is a recount. On an opening count, the cost of
+ * one base unit, VAT included.
+ */
+export const stockCountEntryInput = z.object({
+  id: id,
+  productId: id,
+  round: z.union([z.literal(1), z.literal(2)]).default(1),
+  countedMilli,
+  countedAt: z.iso.datetime({ offset: true }).optional(),
+  unitCostKobo: kobo.nullable().default(null),
+});
+export type StockCountEntryInput = z.infer<typeof stockCountEntryInput>;
+
+export const stockCountEntriesInput = z.object({
+  entries: z.array(stockCountEntryInput).min(1, 'Count an item').max(500),
+});
+
+export const stockCountQuery = z.object({
+  stationId: id,
+  status: z.enum(STOCK_COUNT_STATUSES).optional(),
+});
+
+/** INV-06: a count waiting for approval is approved (it posts) or rejected (stock stays as it was). */
+export const stockCountDecisionInput = goodsReceiptDecisionInput;
+export type StockCountDecision = GoodsReceiptDecision;
+
+export const stockCountCancelInput = z.object({
+  reason: z.string().trim().min(1, 'Say why').max(300),
+});
+
+/** One counted figure, shown to the person who typed it only while the count is open (blind). */
+export interface StockCountEntryRow {
+  id: string;
+  round: 1 | 2;
+  countedMilli: string;
+  countedAt: string;
+  unitCostKobo: string | null;
+}
+
+/**
+ * One item of a count. While it is open, a counter sees only their own figures and where the item stands,
+ * never what the ledger says or what another counter typed (INV-06). Once submitted, a holder of
+ * stock.adjustment.approve or stock.count sees the figure that stands and its difference; its value only
+ * with supplier.manage.
+ */
+export interface StockCountItemRow {
+  productId: string;
+  productName: string;
+  unit: string;
+  barcodes: string[];
+  state: 'not_counted' | 'second_count' | 'recount' | 'ready';
+  /** How many people have counted it (round 1). */
+  counters: number;
+  mine: StockCountEntryRow[];
+  countedMilli: string | null;
+  countedAt: string | null;
+  systemMilli: string | null;
+  differenceMilli: string | null;
+  /** The difference without its sign at average cost (kobo), with supplier.manage; null otherwise. */
+  valueKobo: string | null;
+  costMissing: boolean;
+}
+
+export interface StockCountRow {
+  id: string;
+  stationId: string;
+  stationName: string;
+  kind: StockCountKind;
+  opening: boolean;
+  categoryName: string | null;
+  doubleCount: boolean;
+  recountDifferences: boolean;
+  note: string | null;
+  status: StockCountStatus;
+  startedAt: string;
+  startedByName: string | null;
+  submittedAt: string | null;
+  submittedByName: string | null;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  decisionNote: string | null;
+  postedAt: string | null;
+  itemCount: number;
+  countedCount: number;
+  /** Once submitted: the sum of the differences without their signs, with supplier.manage (kobo). */
+  valueKobo: string | null;
+  costMissing: boolean;
+  /** Whether the person asking may approve it now (INV-06, ROLE-03), worked out on the server. */
+  mayDecide: boolean;
+}
+
+export interface StockCountDetail extends StockCountRow {
+  items: StockCountItemRow[];
+}
