@@ -260,6 +260,13 @@
       "when": 1798502515456,
       "tag": "0036_sync_attention_dealt",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798534218048,
+      "tag": "0037_expenses",
+      "breakpoints": true
     }
   ]
 }

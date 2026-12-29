@@ -411,6 +411,10 @@ export const shiftDeclarations = pgTable(
     martCashKobo: bigint('mart_cash_kobo', { mode: 'bigint' })
       .notNull()
       .default(sql`0`),
+    /** EXP1-03: approved expenses paid from the shift's cash, on their own line. */
+    pettyCashKobo: bigint('petty_cash_kobo', { mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
     declaredCashKobo: bigint('declared_cash_kobo', { mode: 'bigint' }).notNull(),
     /** SHF-10: how many of each note and the coins in kobo, when counted that way. */
     cashCount: jsonb('cash_count'),

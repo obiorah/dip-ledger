@@ -8,6 +8,7 @@ import type { AdminClient } from '@dip-ledger/db/testing';
 import { createMartRefs, MART_FIXTURES, type MartRefs } from './mart-fixtures.js';
 import { createWetStockRefs, WET_STOCK_FIXTURES, type WetStockRefs } from './wet-stock-fixtures.js';
 import { DOCUMENT_FIXTURES } from './documents-fixtures.js';
+import { createExpenseRefs, EXPENSE_FIXTURES, type ExpenseRefs } from './expense-fixtures.js';
 
 /** Rows each test tenant has before the battery runs, for fixtures to point at. */
 export interface TenantRefs {
@@ -45,6 +46,8 @@ export interface TenantRefs {
   mart?: MartRefs;
   /** Wet stock and deliveries (wet-stock-fixtures.ts). */
   wetStock?: WetStockRefs;
+  /** Expenses (expense-fixtures.ts). */
+  expenses?: ExpenseRefs;
 }
 
 export interface TableFixture {
@@ -515,6 +518,7 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
   ...MART_FIXTURES,
   ...WET_STOCK_FIXTURES,
   ...DOCUMENT_FIXTURES,
+  ...EXPENSE_FIXTURES,
 };
 
 const shiftRow = (tenantId: string, refs: TenantRefs, id: string) => ({
@@ -673,6 +677,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
   );
   refs.mart = await createMartRefs(admin, tenantId, refs);
   refs.wetStock = await createWetStockRefs(admin, tenantId, refs);
+  refs.expenses = await createExpenseRefs(admin, tenantId, refs);
   return refs;
 }
 
