@@ -61,7 +61,10 @@ afterAll(() => database?.drop());
 
 beforeEach(async () => {
   await withClient(database.adminUrl, (c) =>
-    c.query(`DROP INDEX IF EXISTS sync_uploads_record_put_key; TRUNCATE sync_uploads`),
+    // Marks of uploads dealt with (0036) point at sync_uploads; they go too, past their append-only guard.
+    c.query(
+      `SET session_replication_role = replica; DROP INDEX IF EXISTS sync_uploads_record_put_key; TRUNCATE sync_uploads CASCADE`,
+    ),
   );
   await setMember(true);
 });

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, AuditEntry, Device, Invitation, StaffMember } from '../lib/api';
-import { AttentionTable, DecisionForm } from '../components/attention';
+import { AttentionTable, DealtForm, DecisionForm, moreText } from '../components/attention';
 import { auditFilters, AuditPager, AuditTable, EMPTY_AUDIT_FORM } from '../components/audit';
 import { BusinessChooser } from '../components/BusinessChooser';
 import { clockText, DeviceTable, revokeDeviceQuestion } from '../components/devices';
@@ -386,6 +386,73 @@ describe('needs attention (DEV-09)', () => {
     expect(html).toContain('Price corrected</td>');
     expect(html).toContain('sold at ₦950.00, but ₦960.00 was in force then');
     expect(html).not.toContain('<button');
+  });
+
+  it('DEV-09 offers Mark as dealt with on refused and flagged entries, never on held ones (CTO, 28 Dec)', () => {
+    const html = (item: AttentionItem, mayDecide = true) =>
+      renderToStaticMarkup(
+        <AttentionTable
+          items={[item]}
+          mayDecide={() => mayDecide}
+          onDecide={nothing}
+          chosen={new Set(['a-1'])}
+          onChoose={nothing}
+          onDealt={nothing}
+        />,
+      );
+    const refused = html(base);
+    expect(refused).toContain('>Mark as dealt with</button>');
+    expect(refused).toContain('type="checkbox"');
+    expect(refused).toContain('checked=""');
+    const flagged = html({ ...base, status: 'applied', code: 'PRICE_CORRECTED' });
+    expect(flagged).toContain('>Mark as dealt with</button>');
+    const held = html({ ...base, status: 'held', code: 'CREATOR_CHANGED' });
+    expect(held).not.toContain('Mark as dealt with');
+    expect(held).not.toContain('type="checkbox"');
+    // Without sync.attention.decide at its station, nothing to mark.
+    expect(html(base, false)).not.toContain('<button');
+  });
+
+  it('DEV-09 the Dealt with view shows who marked it, when and the note', () => {
+    const html = renderToStaticMarkup(
+      <AttentionTable
+        items={[
+          {
+            ...base,
+            dealtWith: { byName: 'Ngozi Okafor', at: '2026-12-28T15:00:00Z', note: 'Re-entered' },
+          },
+        ]}
+        mayDecide={() => true}
+        onDecide={nothing}
+        empty="Nothing has been marked as dealt with yet."
+      />,
+    );
+    expect(html).toContain('Dealt with');
+    expect(html).toContain('Ngozi Okafor, 28 Dec 2026, 4:00 pm');
+    expect(html).toContain('Re-entered');
+    expect(html).not.toContain('<button');
+    expect(
+      renderToStaticMarkup(
+        <AttentionTable
+          items={[]}
+          mayDecide={() => true}
+          onDecide={nothing}
+          empty="Nothing has been marked as dealt with yet."
+        />,
+      ),
+    ).toContain('Nothing has been marked as dealt with yet.');
+  });
+
+  it('DEV-09 marks one or several with an optional note, and says when there are more than 200', () => {
+    const one = renderToStaticMarkup(<DealtForm count={1} onSubmit={nothing} onCancel={nothing} />);
+    expect(one).toContain('Mark 1 entry as dealt with');
+    expect(one).not.toContain('required=""');
+    expect(
+      renderToStaticMarkup(<DealtForm count={96} onSubmit={nothing} onCancel={nothing} />),
+    ).toContain('Mark 96 entries as dealt with');
+    expect(moreText(200, 312)).toBe(
+      'Showing 200 of 312 open entries. Mark these as dealt with to see the rest.',
+    );
   });
 
   it('DEV-09 needs a reason to refuse, not to approve', () => {

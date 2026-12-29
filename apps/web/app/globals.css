@@ -605,6 +605,18 @@ fieldset {
   font-weight: 600;
 }
 
+/* P1.4 walk: the figure ("−₦14,250.00") never shrinks or breaks, at 390 px or with the phone's larger
+   text; the label wraps instead. */
+.line > .num {
+  flex: none;
+  white-space: nowrap;
+}
+
+.line > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .x {
   display: grid;
   place-items: center;

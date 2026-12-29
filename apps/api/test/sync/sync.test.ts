@@ -942,6 +942,138 @@ describe('needs attention on the web (DEV-09, CTO decision 18 Dec 2026)', () => 
   });
 });
 
+describe('marking entries dealt with (DEV-09, CTO 28 Dec 2026)', () => {
+  const uploadIds = (opIds: string[]) =>
+    withClient(adminUrl, async (admin) => {
+      const { rows } = await admin.query<{ id: string; op_id: string }>(
+        'SELECT id, op_id FROM sync_uploads WHERE op_id = ANY($1)',
+        [opIds],
+      );
+      return opIds.map((opId) => rows.find((row) => row.op_id === opId)!.id);
+    });
+
+  it('DEV-09 a manager marks refused entries dealt with: a new audited record, the upload unchanged, the phone told', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-dealt' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const one = entry(world, { table: 'probe_managers' });
+    const two = entry(world, { table: 'probe_managers' });
+    const later = entry(world, { createdAt: new Date(Date.now() - 3600_000).toISOString() });
+    expect((await upload(device, [one, two])).body.results).toEqual([
+      expect.objectContaining({ status: 'rejected' }),
+      expect.objectContaining({ status: 'rejected' }),
+    ]);
+    await adminQuery('UPDATE memberships SET deactivated_at = now() WHERE id = $1', [
+      world.attendant.membershipId,
+    ]);
+    const managerDevice = await deviceClient(baseUrl, world, world.manager);
+    await upload(managerDevice, [later]);
+    const [oneId, twoId, heldId] = await uploadIds([one.opId, two.opId, later.opId]);
+    const before = await journal(world);
+    const web = await signIn(baseUrl, world.manager.email, world.tenantId);
+
+    // A held one still needs approve or refuse, and then nothing is marked.
+    const held = await web.post('/sync/attention/dealt', { ids: [oneId, heldId] });
+    expect([held.status, ((await held.json()) as { code: string }).code]).toEqual([
+      409,
+      'STILL_HELD',
+    ]);
+    expect(await (await web.get('/sync/attention/summary')).json()).toEqual({ open: 3 });
+
+    const marked = await web.post('/sync/attention/dealt', {
+      ids: [oneId, twoId],
+      note: 'Entered again on the web',
+    });
+    expect([marked.status, await marked.json()]).toEqual([200, { dealt: 2 }]);
+    // Marked once: again it is a no-op.
+    expect(await (await web.post('/sync/attention/dealt', { ids: [oneId] })).json()).toEqual({
+      dealt: 0,
+    });
+
+    const open = (await (await web.get('/sync/attention')).json()) as SyncAttentionItem[];
+    expect(open.map((item) => [item.id, item.dealtWith])).toEqual([[heldId, null]]);
+    expect(await (await web.get('/sync/attention/summary')).json()).toEqual({ open: 1 });
+    const dealt = (await (
+      await web.get('/sync/attention?view=dealt')
+    ).json()) as SyncAttentionItem[];
+    expect(dealt.map((item) => item.id).sort()).toEqual([oneId, twoId].sort());
+    expect(dealt[0]!.dealtWith).toMatchObject({
+      byName: world.manager.name,
+      note: 'Entered again on the web',
+    });
+
+    // DEV-09: the upload itself never changes; the mark is audited, once per entry.
+    expect(await journal(world)).toEqual(before);
+    const audit = await withClient(adminUrl, async (admin) => {
+      const { rows } = await admin.query(
+        `SELECT user_id, station_id, entity_id, reason FROM audit_log
+         WHERE tenant_id = $1 AND action = 'sync.dealt_with' ORDER BY entity_id`,
+        [world.tenantId],
+      );
+      return rows;
+    });
+    expect(audit).toEqual(
+      [one, two]
+        .map((change) => ({
+          user_id: world.manager.userId,
+          station_id: world.stationId,
+          entity_id: change.id,
+          reason: 'Entered again on the web',
+        }))
+        .sort((a, b) => a.entity_id.localeCompare(b.entity_id)),
+    );
+
+    // It leaves the phone's list too.
+    const answer = (await (
+      await managerDevice.post('/sync/decisions', { opIds: [one.opId, later.opId] })
+    ).json()) as { decisions: { opId: string; dealtWith?: boolean }[] };
+    expect(answer.decisions.map((d) => [d.opId, d.dealtWith ?? false]).sort()).toEqual(
+      [
+        [one.opId, true],
+        [later.opId, false],
+      ].sort(),
+    );
+  });
+
+  it('DEV-09 ROLE-02 only holders of sync.attention.decide at the entry’s station mark it; the 200 limit counts open entries', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-dealt-limit' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const first = entry(world, { table: 'probe_managers' });
+    await upload(device, [first]);
+    const [firstId] = await uploadIds([first.opId]);
+    const attendant = await signIn(baseUrl, world.attendant.email, world.tenantId);
+    expect((await attendant.post('/sync/attention/dealt', { ids: [firstId] })).status).toBe(403);
+    expect((await attendant.get('/sync/attention/summary')).status).toBe(403);
+    const web = await signIn(baseUrl, world.owner.email, world.tenantId);
+    // An unknown id: nothing is marked.
+    expect((await web.post('/sync/attention/dealt', { ids: [firstId, randomUUID()] })).status).toBe(
+      404,
+    );
+    expect((await web.post('/sync/attention/dealt', { ids: [] })).status).toBe(400);
+
+    // 205 more refused entries: the list shows 200 of 206 open, and says how many there are.
+    await adminQuery(
+      `INSERT INTO sync_uploads (tenant_id, device_id, op_id, op, table_name, record_id, payload,
+         client_created_at, created_by, status, code, reason)
+       SELECT $1, $2, 'bulk-' || n, 'PUT', 'probe_managers', 'bulk-' || n, '{}', now(), $3,
+         'rejected', 'PERMISSION_DENIED', 'x'
+       FROM generate_series(1, 205) AS n`,
+      [world.tenantId, world.device.id, world.attendant.userId],
+    );
+    const page = (await (await web.get('/sync/attention')).json()) as SyncAttentionItem[];
+    expect(page).toHaveLength(200);
+    expect(await (await web.get('/sync/attention/summary')).json()).toEqual({ open: 206 });
+    expect(
+      await (await web.post('/sync/attention/dealt', { ids: page.map((item) => item.id) })).json(),
+    ).toEqual({ dealt: 200 });
+    // Dealt-with entries no longer count: the other six come up.
+    expect((await (await web.get('/sync/attention')).json()) as unknown[]).toHaveLength(6);
+    expect(await (await web.get('/sync/attention/summary')).json()).toEqual({ open: 6 });
+    expect(((await (await web.get('/sync/attention?view=dealt')).json()) as unknown[]).length).toBe(
+      200,
+    );
+  });
+});
+
 describe('deciding held uploads (DEV-09, DEV-02, DEV-03)', () => {
   const hourAgo = () => new Date(Date.now() - 3600_000).toISOString();
 

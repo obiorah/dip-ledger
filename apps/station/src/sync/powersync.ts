@@ -514,22 +514,25 @@ async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionI
 }
 
 /**
- * DEV-09: asks what managers decided about the changes held here, and updates the device's list.
+ * DEV-09: asks what managers decided about the changes listed here, and updates the device's list:
+ * held ones approved or refused, and any a manager marked dealt with (CTO, 28 Dec 2026).
  * Asked at every sync token, so at each connect and every few minutes while online.
  */
 async function refreshHeld(db: AbstractPowerSyncDatabase, api: StationApi, token: string) {
-  const held = await db.getAll<{ op_id: string }>(
-    'SELECT op_id FROM needs_attention WHERE code IN (?, ?) ORDER BY created_at LIMIT 500',
+  // Held ones first, so a long list of refused ones never keeps a decision from arriving.
+  const listed = await db.getAll<{ op_id: string }>(
+    `SELECT op_id FROM needs_attention
+     ORDER BY CASE WHEN code IN (?, ?) THEN 0 ELSE 1 END, created_at LIMIT 500`,
     [CREATOR_CHANGED, FROM_REVOKED_DEVICE],
   );
-  if (held.length === 0) return;
+  if (listed.length === 0) return;
   const answer = await api.syncDecisions(
     token,
-    held.map((row) => row.op_id),
+    listed.map((row) => row.op_id),
   );
-  const { approved, refused } = settleHeld(answer.decisions);
+  const { approved, refused, dealt } = settleHeld(answer.decisions);
   await db.writeTransaction(async (tx) => {
-    for (const opId of approved) {
+    for (const opId of [...approved, ...dealt]) {
       await tx.execute('DELETE FROM needs_attention WHERE op_id = ?', [opId]);
     }
     for (const item of refused) {

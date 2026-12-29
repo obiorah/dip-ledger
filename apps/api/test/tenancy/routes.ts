@@ -106,6 +106,21 @@ async function holdForB(env: TwoTenants): Promise<{ id: string; opId: string }> 
   });
 }
 
+/** A change of B's the server refused (DEV-09), for "Needs attention". */
+async function refuseForB(env: TwoTenants): Promise<string> {
+  const opId = `cross-tenant-refused-${randomUUID()}`;
+  return withClient(env.adminUrl, async (admin) => {
+    const { rows } = await admin.query<{ id: string }>(
+      `INSERT INTO sync_uploads (tenant_id, device_id, op_id, op, table_name, record_id, payload,
+         client_created_at, created_by, status, code, reason)
+       VALUES ($1, $2, $3, 'PUT', 'probe', $3, '{}', now(), $4, 'rejected', 'PERMISSION_DENIED', 'x')
+       RETURNING id`,
+      [env.b.tenantId, env.b.device.id, opId, env.b.attendant.userId],
+    );
+    return rows[0]!.id;
+  });
+}
+
 /** DEV-09: neither holder of sync.attention.decide in A finds B's held change, and it stays held. */
 async function decideHeldOfB(env: TwoTenants, decision: 'approve' | 'refuse'): Promise<string[]> {
   const { id } = await holdForB(env);
@@ -1037,6 +1052,50 @@ export const ROUTES: Record<string, RouteEntry> = {
           'GET /sync/attention (mgr)',
         )),
       ];
+    },
+  },
+
+  'GET /sync/attention/summary': {
+    access: 'tenant',
+    // B gets one more refused upload; the open count A's owner and station manager see stays the same.
+    crossTenant: async (env) => {
+      const failures: string[] = [];
+      for (const [caller, what] of [
+        [env.ownerA, 'GET /sync/attention/summary'],
+        [env.managerA, 'GET /sync/attention/summary (mgr)'],
+      ] as const) {
+        const before = await (await caller.get('/sync/attention/summary')).text();
+        await refuseForB(env);
+        const response = await caller.get('/sync/attention/summary');
+        const after = await response.clone().text();
+        failures.push(...(await clean(response, env.b, what)));
+        if (before !== after) failures.push(`${what}: B's upload counted: ${before} -> ${after}`);
+      }
+      return failures;
+    },
+  },
+
+  'POST /sync/attention/dealt': {
+    access: 'tenant',
+    // Neither holder of sync.attention.decide in A finds B's refused upload, and nothing is marked.
+    crossTenant: async (env) => {
+      const id = await refuseForB(env);
+      return unchanged(
+        env,
+        'SELECT count(*)::text AS value FROM sync_attention_dealt WHERE upload_id = $1',
+        [id],
+        async () => {
+          const failures: string[] = [];
+          for (const caller of [env.ownerA, env.managerA]) {
+            const response = await caller.post('/sync/attention/dealt', { ids: [id] });
+            const what = 'POST /sync/attention/dealt';
+            if (response.status !== 404)
+              failures.push(`${what}: expected 404, got ${response.status}`);
+            failures.push(...(await refused(response, env.b, what)));
+          }
+          return failures;
+        },
+      );
     },
   },
 

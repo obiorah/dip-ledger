@@ -149,16 +149,19 @@ export function isHeld(item: Pick<AttentionItem, 'code'>): boolean {
 
 /**
  * DEV-09: what managers' decisions change in the device's list. An approved change is on the server,
- * so it leaves the list; a refused one stays, with the manager's reason.
+ * so it leaves the list; a refused one stays, with the manager's reason. One a manager marked dealt
+ * with leaves it too (CTO, 28 Dec 2026), whatever became of it.
  */
 export function settleHeld(decisions: SyncDecisions['decisions']): {
   approved: string[];
   refused: { opId: string; code: string; reason: string }[];
+  dealt: string[];
 } {
   return {
-    approved: decisions.filter((d) => d.status === 'applied').map((d) => d.opId),
+    approved: decisions.filter((d) => d.status === 'applied' && !d.dealtWith).map((d) => d.opId),
+    dealt: decisions.filter((d) => d.dealtWith).map((d) => d.opId),
     refused: decisions
-      .filter((d) => d.status === 'rejected')
+      .filter((d) => d.status === 'rejected' && !d.dealtWith)
       .map((d) => ({
         opId: d.opId,
         code: d.code ?? 'REJECTED',

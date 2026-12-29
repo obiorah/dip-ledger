@@ -51,6 +51,8 @@ export const syncUploads = pgTable(
   },
   (table) => [
     unique('sync_uploads_device_op_key').on(table.tenantId, table.deviceId, table.opId),
+    // DEV-09: a mark that it was dealt with points at its upload within the same business.
+    unique('sync_uploads_tenant_id_id_key').on(table.tenantId, table.id),
     // DEV-05: a record is created once. A second PUT of the same record id, under a new opId or from
     // another device, conflicts here while the first is applied or held, and is a duplicate. A
     // refused PUT leaves the index, so a corrected re-upload of the record can still apply.
@@ -88,6 +90,36 @@ export const deviceEntitlementSyncs = pgTable(
       name: 'device_entitlement_syncs_device_fk',
       columns: [table.tenantId, table.deviceId],
       foreignColumns: [devices.tenantId, devices.id],
+    }),
+  ],
+);
+
+/**
+ * DEV-09 (CTO, 28 Dec 2026): a manager marks a refused upload, or an applied one that was flagged, as
+ * dealt with, so it leaves the open "Needs attention" list on the web and on the phone. Saved as a new
+ * record with who and when; the upload itself (sync_uploads) is never changed or deleted.
+ * TODO(PRD-GAP): DEV-09 does not say how a refused or flagged entry leaves the list. CTO default: a
+ * holder of sync.attention.decide at its station marks it dealt with, with an optional note.
+ */
+export const syncAttentionDealt = pgTable(
+  'sync_attention_dealt',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    uploadId: uuid('upload_id').notNull(),
+    dealtBy: uuid('dealt_by').notNull(),
+    note: text('note'),
+    dealtAt: timestamp('dealt_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  // Dealt with once: a second mark of the same entry is a no-op.
+  (table) => [
+    unique('sync_attention_dealt_upload_key').on(table.tenantId, table.uploadId),
+    foreignKey({
+      name: 'sync_attention_dealt_upload_fk',
+      columns: [table.tenantId, table.uploadId],
+      foreignColumns: [syncUploads.tenantId, syncUploads.id],
     }),
   ],
 );

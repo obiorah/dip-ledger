@@ -182,8 +182,39 @@ export const syncAttentionItem = z.object({
   fromRevokedDevice: z.boolean(),
   /** What the record says, so a manager can judge a held one before deciding. */
   data: z.record(z.string(), z.unknown()),
+  /** DEV-09 (CTO, 28 Dec 2026): who marked it dealt with, when, and their note; null while open. */
+  dealtWith: z
+    .object({
+      byName: z.string().nullable(),
+      at: z.iso.datetime(),
+      note: z.string().nullable(),
+    })
+    .nullable(),
 });
 export type SyncAttentionItem = z.infer<typeof syncAttentionItem>;
+
+/** How many entries one page of GET /sync/attention lists (the open ones count, held first). */
+export const ATTENTION_LIMIT = 200;
+
+/** DEV-09: GET /sync/attention?view=dealt lists the entries already dealt with, newest first. */
+export const syncAttentionQuery = z.object({
+  view: z.enum(['open', 'dealt']).default('open'),
+});
+
+/** DEV-09: GET /sync/attention/summary: how many open entries there are, so the page says so past the limit. */
+export const syncAttentionSummary = z.object({ open: z.number().int().nonnegative() });
+export type SyncAttentionSummary = z.infer<typeof syncAttentionSummary>;
+
+/**
+ * DEV-09 (CTO, 28 Dec 2026): POST /sync/attention/dealt marks one entry or several dealt with, each
+ * refused or applied and flagged; a held one still needs approve or refuse.
+ * TODO(PRD-GAP): DEV-09 is silent on clearing refused entries; this is the CTO's default.
+ */
+export const syncDealtInput = z.object({
+  ids: z.array(z.uuid()).min(1).max(ATTENTION_LIMIT),
+  note: z.string().trim().max(500).optional(),
+});
+export type SyncDealtInput = z.infer<typeof syncDealtInput>;
 
 /** DEV-09: POST /sync/attention/:id/approve. The held change is applied, with an optional note. */
 export const syncApproveInput = z
@@ -208,6 +239,8 @@ export const syncDecisions = z.object({
       status: z.enum(['applied', 'held', 'rejected']),
       code: z.string().optional(),
       reason: z.string().optional(),
+      /** DEV-09: a manager marked it dealt with, so it leaves the device's list too. */
+      dealtWith: z.boolean().optional(),
     }),
   ),
 });
