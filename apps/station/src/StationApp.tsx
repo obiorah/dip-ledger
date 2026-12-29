@@ -78,7 +78,7 @@ import { ForecourtCloseShift } from './till/forecourt';
 import { DipsScreen, openingDipsDue } from './wet-stock/DipsScreen';
 import { useWetStock } from './wet-stock/wet-stock-store';
 import { ExpenseScreen } from './expenses/ExpenseScreen';
-import { useExpenses } from './expenses/expense-store';
+import { shiftCashOut, tillCashOut, useExpenses } from './expenses/expense-store';
 import { DeliveryScreen } from './wet-stock/DeliveryScreen';
 import { confirmDelivery, startDelivery } from './wet-stock/delivery-saves';
 import { TransferScreen, transfersToReceive } from './wet-stock/TransferScreen';
@@ -706,6 +706,7 @@ export function StationApp({
         card_kobo: money.cardKobo?.toString() ?? null,
         transfer_kobo: money.transferKobo?.toString() ?? null,
         expected_cash_kobo: money.expectedCashKobo.toString(),
+        petty_cash_kobo: money.pettyCashKobo.toString(),
         // For this device until the server's copy comes; the server works these out itself.
         expected_sales_kobo: money.expectedSalesKobo.toString(),
         variance_kobo: money.varianceKobo.toString(),
@@ -1140,6 +1141,7 @@ export function StationApp({
         return (
           <TillApp
             store={local?.till}
+            tillCashOutOf={(tillId) => tillCashOut(expenses.expenses, tillId).approvedKobo}
             save={(table, values) => save(table, values, phase.session)}
             device={phase.device}
             session={phase.session}
@@ -1251,6 +1253,7 @@ export function StationApp({
             stationId={phase.device.stationId}
             limits={data.varianceLimits}
             clockOffsetMs={data.clockOffsetMs}
+            expenses={shiftCashOut(expenses.expenses, shift.id)}
             onSubmit={(count) => saveCount(phase, shift, count)}
             onReadings={() => setPhase({ ...phase, kind: 'price-readings', from: 'close-shift' })}
             onBack={back}

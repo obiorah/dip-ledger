@@ -187,6 +187,22 @@ async function pendingShiftOfB({ adminUrl, b }: TwoTenants): Promise<string> {
   return declarationId;
 }
 
+/** EXP1-02: an expense of B's above the limit, waiting for a decision. */
+async function pendingExpenseOfB({ adminUrl, b }: TwoTenants): Promise<string> {
+  const id = randomUUID();
+  await withClient(adminUrl, (admin) =>
+    admin.query(
+      `INSERT INTO expenses (id, tenant_id, station_id, category_id, amount_kobo, payee, source, spent_on,
+         made_at, trading_day, limit_kobo, created_by)
+       SELECT $1, $2, $3, c.id, 9000000, 'Payee B', 'bank_transfer', current_date, now(), current_date,
+         2000000, $4
+       FROM expense_categories c WHERE c.tenant_id = $2 ORDER BY c.id LIMIT 1`,
+      [id, b.tenantId, b.stationId, b.manager.userId],
+    ),
+  );
+  return id;
+}
+
 /**
  * SHF-17: A's owner finds no shift of B's to reopen or correct. A's manager may not reopen; since
  * BR-SHF-12 (ADR 0007, item 10) a manager with shift.close may correct, so finds no shift of B's either.
@@ -845,6 +861,31 @@ export const ROUTES: Record<string, RouteEntry> = {
           'GET /shifts/approvals (mgr)',
         )),
       ];
+    },
+  },
+
+  'POST /expenses/:expenseId/decision': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const id = await pendingExpenseOfB(env);
+      const what = 'POST /expenses/:expenseId/decision';
+      return unchanged(
+        env,
+        'SELECT count(*) AS value FROM expense_decisions WHERE expense_id = $1',
+        [id],
+        async () => {
+          const failures: string[] = [];
+          for (const caller of [env.ownerA, env.managerA]) {
+            const response = await caller.post(`/expenses/${id}/decision`, {
+              decision: 'approved',
+            });
+            if (response.status !== 404)
+              failures.push(`${what}: expected 404, got ${response.status}`);
+            failures.push(...(await refused(response, env.b, what)));
+          }
+          return failures;
+        },
+      );
     },
   },
 

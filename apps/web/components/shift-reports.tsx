@@ -14,6 +14,7 @@ import type {
 import { formatMeter, formatNaira, formatVolume, parseNaira } from '@dip-ledger/domain';
 import { naira, unitLabel } from '../lib/setup';
 import { formatLagos } from '../lib/time';
+import { AfterExpensesLines, CashExpenseList, LESS_EXPENSES } from './cash-expenses';
 import { SeePhotos } from './shift-photos';
 import { SeeSales } from './shift-sales';
 import { shopCashOf, shopNonCashLines, type ShopTakings } from './shop-takings';
@@ -254,6 +255,7 @@ function Report({
           </p>
         ) : null}
         <Figures version={shift} uncharged={shift.status === 'closed'} shop={shift.shop} />
+        <CashExpenseList expenses={shift.expenses} />
         {shift.priceCorrected.length > 0 ? <PriceCorrected sales={shift.priceCorrected} /> : null}
         <SeeSales shiftId={shift.shiftId} />
         <SeePhotos
@@ -434,6 +436,10 @@ function Figures({
               ['Card', last.cardKobo],
               ['Transfer', last.transferKobo],
               ...(shopCash !== 0n ? [['Plus shop sales in cash', shopCash.toString()]] : []),
+              // EXP1-03: approved expenses paid from the shift's cash.
+              ...(BigInt(last.pettyCashKobo ?? '0') !== 0n
+                ? [[LESS_EXPENSES, last.pettyCashKobo!]]
+                : []),
               ['Expected cash', last.expectedCashKobo],
               ['Declared cash', last.declaredCashKobo],
               ...shopNonCashLines(shop),
@@ -450,6 +456,7 @@ function Figures({
               <span className="muted sm block">Attendant shortage, uncharged</span>
             ) : null}
           </Line>
+          <AfterExpensesLines after={last.afterExpenses} varianceKobo={last.varianceKobo} />
         </div>
       ) : null}
     </>

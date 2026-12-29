@@ -40,6 +40,7 @@ import {
   type ShiftTotals,
 } from '@dip-ledger/domain';
 import { shiftClosingUpload, shiftRecountUpload } from '@dip-ledger/contracts';
+import { shiftCashExpenses } from '../../expenses/expense-cash.js';
 import { AuditService } from '../../audit/audit.service.js';
 import { ShiftAlertsService } from '../../notifications/shift-alerts.service.js';
 import {
@@ -317,8 +318,15 @@ export class ShiftClosingService implements OnModuleInit {
     // POS-12: the cash of the attendant's forecourt mart sales, on its own line; selling there stops.
     const martCashKobo = await forecourtCashKobo(tx, shift.id);
     await closeForecourtTill(tx, shift.id);
+    // EXP1-03: approved expenses paid from the shift's cash (or its forecourt till's) on a line of their own;
+    // pending ones don't count until approved, when expense_cash_changes says what changed.
+    const pettyCashKobo = (await shiftCashExpenses(tx, shift.id)).approvedKobo;
     const expectedCashKobo =
-      count.expectedSalesKobo - nonCash.cardKobo - nonCash.transferKobo + martCashKobo;
+      count.expectedSalesKobo -
+      nonCash.cardKobo -
+      nonCash.transferKobo +
+      martCashKobo -
+      pettyCashKobo;
     const varianceKobo = cashVarianceKobo(cash.declared_cash_kobo, expectedCashKobo);
     const band = varianceBand(varianceKobo, limits!);
     await tx.insert(shiftDeclarations).values({
@@ -333,6 +341,7 @@ export class ShiftClosingService implements OnModuleInit {
       expectedSalesKobo: count.expectedSalesKobo,
       expectedCashKobo,
       martCashKobo,
+      pettyCashKobo,
       declaredCashKobo: cash.declared_cash_kobo,
       cashCount: cash.cash_count
         ? { notes: cash.cash_count.notes, coinsKobo: cash.cash_count.coins_kobo.toString() }
@@ -361,6 +370,7 @@ export class ShiftClosingService implements OnModuleInit {
       transferKobo: nonCash.transferKobo.toString(),
       expectedCashKobo: expectedCashKobo.toString(),
       martCashKobo: martCashKobo.toString(),
+      pettyCashKobo: pettyCashKobo.toString(),
       declaredCashKobo: cash.declared_cash_kobo.toString(),
       varianceKobo: varianceKobo.toString(),
       // A device that had not yet downloaded something showed another figure before the person agreed.

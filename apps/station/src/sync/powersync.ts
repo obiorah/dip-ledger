@@ -728,7 +728,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       'SELECT nozzle_id, old_final, new_start, created_at FROM meter_resets',
     );
     const countColumns = `id, shift_id, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo,
-      declared_cash_kobo, variance_kobo, band, created_by, declared_at`;
+      declared_cash_kobo, variance_kobo, band, created_by, declared_at, petty_cash_kobo`;
     const closings = await db.getAll<ClosingRow>(
       `SELECT ${countColumns}, 1 AS attempt, NULL AS version, nozzles FROM shift_closings
         WHERE nozzles IS NOT NULL ORDER BY declared_at`,

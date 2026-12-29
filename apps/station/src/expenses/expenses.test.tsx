@@ -198,6 +198,8 @@ describe('recording an expense on the phone', () => {
       categoryName: 'Generator diesel',
       amountKobo: 1_500_000n,
       payee: 'Tunde Fuels',
+      shiftId: null,
+      tillSessionId: null,
       source: 'shift_cash',
       spentOn: '2026-12-29',
       madeAt: '2026-12-29T08:00:00.000Z',

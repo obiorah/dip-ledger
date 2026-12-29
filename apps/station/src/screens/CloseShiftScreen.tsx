@@ -45,6 +45,9 @@ import {
 import { formatLagos } from './NeedsAttentionScreen';
 import { unitShort } from './SellScreen';
 import type { ShopTakings } from '../till/shop-takings';
+import type { CashExpenseTotals } from '../expenses/expense-store';
+
+const NO_CASH_OUT: CashExpenseTotals = { approvedKobo: 0n, pendingKobo: 0n, rejectedKobo: 0n };
 
 /** What the person agreed to. Card and transfer are null when the shift's sales say them. */
 export interface ShiftCount {
@@ -58,6 +61,8 @@ export interface ShiftCount {
   declaredCashKobo: bigint;
   varianceKobo: bigint;
   band: VarianceBand;
+  /** EXP1-03: the approved expenses paid from the shift's cash, taken off the expected cash. */
+  pettyCashKobo: bigint;
 }
 
 const METER = /^\d{1,12}(\.\d{1,2})?$/;
@@ -110,6 +115,7 @@ export function CloseShiftScreen({
   martCashKobo: forecourtCashKobo = 0n,
   martCardKobo = 0n,
   martTransferKobo = 0n,
+  expenses = NO_CASH_OUT,
 }: {
   shift: ShiftState;
   nozzles: readonly NozzleState[];
@@ -127,6 +133,8 @@ export function CloseShiftScreen({
   /** POS-12: its shop card and transfer sales; in totals mode the slip's totals include them. */
   martCardKobo?: bigint;
   martTransferKobo?: bigint;
+  /** EXP1-03, EXP1-04: the shift's cash expenses as this device knows them. */
+  expenses?: CashExpenseTotals;
 }) {
   const last = shift.counts[shift.counts.length - 1] ?? null;
   const totalsMode = shift.mode === 'totals';
@@ -213,8 +221,10 @@ export function CloseShiftScreen({
     }
     // POS-12: a recount keeps the forecourt cash of the first count; the till closed with it.
     const martCashKobo = last ? shiftMartCashKobo(last) : forecourtCashKobo;
+    // EXP1-03: approved expenses paid from the shift's cash are taken off; pending ones wait.
+    const pettyCashKobo = expenses.approvedKobo;
     const expectedCashKobo =
-      expectedSalesKobo - nonCash.cardKobo - nonCash.transferKobo + martCashKobo;
+      expectedSalesKobo - nonCash.cardKobo - nonCash.transferKobo + martCashKobo - pettyCashKobo;
     const varianceKobo = cashVarianceKobo(declaredCashKobo, expectedCashKobo);
     return {
       sold,
@@ -230,6 +240,7 @@ export function CloseShiftScreen({
         declaredCashKobo,
         varianceKobo,
         band: varianceBand(varianceKobo, limits),
+        pettyCashKobo,
       },
     };
   };
@@ -484,6 +495,7 @@ export function CloseShiftScreen({
           shift={shift}
           held={held}
           shop={{ cashKobo: 0n, cardKobo: martCardKobo, transferKobo: martTransferKobo }}
+          expenses={expenses}
         />
       ) : null}
     </Screen>
@@ -497,12 +509,14 @@ function Figures({
   shift,
   held,
   shop,
+  expenses,
 }: {
   count: ShiftCount;
   sold: NozzleResult[];
   shift: ShiftState;
   held: readonly NozzleState[];
   shop?: ShopTakings;
+  expenses: CashExpenseTotals;
 }) {
   const last = shift.counts.at(-1) ?? null;
   const nonCash =
@@ -515,6 +529,7 @@ function Figures({
     expectedCashKobo: count.expectedCashKobo,
     cardKobo: nonCash.cardKobo,
     transferKobo: nonCash.transferKobo,
+    pettyCashKobo: count.pettyCashKobo,
   });
   return (
     <>
@@ -567,6 +582,9 @@ function Figures({
         <Line label={t('cash.card')} value={naira(nonCash.cardKobo)} />
         <Line label={t('cash.transfer')} value={naira(nonCash.transferKobo)} />
         {martCashKobo !== 0n ? <Line label={t('cash.mart')} value={naira(martCashKobo)} /> : null}
+        {count.pettyCashKobo !== 0n ? (
+          <Line label={t('cash.expenses')} value={`−${naira(count.pettyCashKobo)}`} />
+        ) : null}
         <Line sum label={t('cash.expected')} value={naira(count.expectedCashKobo)} />
         <Line label={t('cash.declared')} value={naira(count.declaredCashKobo)} />
         {shop && shop.cardKobo !== 0n ? (
@@ -574,6 +592,17 @@ function Figures({
         ) : null}
         {shop && shop.transferKobo !== 0n ? (
           <Line label={t('cash.martTransfer')} value={naira(shop.transferKobo)} />
+        ) : null}
+        {/* EXP1-03, EXP1-04: listed below the figures; they change nothing. */}
+        {expenses.pendingKobo !== 0n ? (
+          <Text style={styles.note}>
+            {t('cash.pendingExpenses', { amount: formatNaira(expenses.pendingKobo) })}
+          </Text>
+        ) : null}
+        {expenses.rejectedKobo !== 0n ? (
+          <Text style={styles.note}>
+            {t('cash.rejectedExpenses', { amount: formatNaira(expenses.rejectedKobo) })}
+          </Text>
         ) : null}
       </View>
     </>

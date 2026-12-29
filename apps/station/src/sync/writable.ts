@@ -19,6 +19,8 @@ export const COUNT_COLUMN_NAMES = [
   'band',
   'declared_at',
   'created_by',
+  // EXP1-03: the approved expenses this device took off; the server works out its own.
+  'petty_cash_kobo',
 ] as const;
 
 /** Tables the app may write, and their columns (checked by insertStatement). */
@@ -73,8 +75,22 @@ export const SHOWN_UNTIL_SYNCED: Readonly<Record<string, readonly string[]>> = {
   fuel_sale_voids: ['voided_at'],
   shift_price_readings: ['read_at'],
   pump_tests: ['tested_at'],
-  shift_closings: ['expected_sales_kobo', 'variance_kobo', 'band', 'declared_at', 'created_by'],
-  shift_declarations: ['expected_sales_kobo', 'variance_kobo', 'band', 'declared_at', 'created_by'],
+  shift_closings: [
+    'expected_sales_kobo',
+    'variance_kobo',
+    'band',
+    'declared_at',
+    'created_by',
+    'petty_cash_kobo',
+  ],
+  shift_declarations: [
+    'expected_sales_kobo',
+    'variance_kobo',
+    'band',
+    'declared_at',
+    'created_by',
+    'petty_cash_kobo',
+  ],
   shift_decisions: ['shift_id'],
   terminal_totals: ['entered_at'],
   ...TILL_SHOWN_UNTIL_SYNCED,

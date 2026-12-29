@@ -22,6 +22,7 @@ const NOZZLES = [nozzle('n-pms', 'pms'), nozzle('n-lpg', 'lpg', 'kg')];
 const count = (varianceKobo: bigint, over: Partial<CountState> = {}): CountState => ({
   id: `count-${varianceKobo}`,
   expectedSalesKobo: 500_000n,
+  pettyCashKobo: 0n,
   cardKobo: 0n,
   transferKobo: 0n,
   expectedCashKobo: 500_000n,
