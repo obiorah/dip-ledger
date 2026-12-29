@@ -59,6 +59,8 @@ export function HomeScreen({
   transfersWaiting = 0,
   onReceive,
   ordersToReceive = 0,
+  onCount,
+  countsOpen = 0,
   onExpenses,
   notice,
   noticeCount = notice ? 1 : 0,
@@ -102,6 +104,10 @@ export function HomeScreen({
   onReceive?: () => void;
   /** INV-03: this station's orders sent to suppliers and not yet all received. */
   ordersToReceive?: number;
+  /** INV-05, INV-06: counting the shop's stock, for whoever may count; missing otherwise. */
+  onCount?: () => void;
+  /** INV-05: the counts open at this station. */
+  countsOpen?: number;
   /** EXP1-01: the station's expenses, for whoever may record one; missing otherwise. */
   onExpenses?: () => void;
   /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
@@ -173,6 +179,14 @@ export function HomeScreen({
           : t('stock.receive.home'),
       icon: 'package-variant-closed',
       onPress: onReceive,
+    });
+  if (onCount)
+    more.push({
+      key: 'count',
+      title:
+        countsOpen > 0 ? t('stock.count.homeOpen', { count: countsOpen }) : t('stock.count.home'),
+      icon: 'clipboard-list-outline',
+      onPress: onCount,
     });
   if (onExpenses)
     more.push({

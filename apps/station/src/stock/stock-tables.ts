@@ -80,10 +80,59 @@ const goods_receipt_lines = new Table(
   { indexes: { receipt: ['receipt_id'] } },
 );
 
+/**
+ * INV-05: the station's counts still open. What the ledger said when each started never reaches the phone:
+ * counting is blind (INV-06).
+ */
+const stock_counts = new Table({
+  tenant_id: column.text,
+  station_id: column.text,
+  kind: column.text,
+  opening: column.integer,
+  category_id: column.text,
+  double_count: column.integer,
+  note: column.text,
+  status: column.text,
+  started_at: column.text,
+});
+
+/** INV-05: the items an open count covers; the id is the count's and the item's together. */
+const stock_count_items = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    count_id: column.text,
+    product_id: column.text,
+  },
+  { indexes: { count: ['count_id'] } },
+);
+
+/**
+ * INV-06: the figures this device's counter typed, theirs only, from the server and this device's own until
+ * they sync. Another counter's figures never reach the phone.
+ */
+const stock_count_entries = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    count_id: column.text,
+    product_id: column.text,
+    round: column.integer,
+    counted_milli: column.text,
+    counted_at: column.text,
+    counted_by: column.text,
+    unit_cost_kobo: column.text,
+  },
+  { indexes: { count: ['count_id'] }, trackMetadata: true },
+);
+
 export const STOCK_TABLES = {
   mart_suppliers,
   purchase_orders,
   purchase_order_lines,
   goods_receipts,
   goods_receipt_lines,
+  stock_counts,
+  stock_count_items,
+  stock_count_entries,
 };
