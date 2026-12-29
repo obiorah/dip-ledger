@@ -338,16 +338,16 @@ function Counts({
 }) {
   const params = useSearchParams();
   const load = useCallback(async () => {
-    const [counts, waiting, options, items] = await Promise.all([
+    const [counts, waiting, categories, items] = await Promise.all([
       mayCount ? api.stock.counts(stationId) : Promise.resolve<StockCountRow[]>([]),
       mayApprove ? api.stock.countsToApprove(stationId) : Promise.resolve<StockCountRow[]>([]),
-      mayCount ? api.catalogueOptions() : Promise.resolve(null),
+      mayCount ? api.stock.countCategories() : Promise.resolve([]),
       mayCount ? api.stock.items(stationId) : Promise.resolve([]),
     ]);
     return {
       counts,
       waiting: waiting.filter((each) => each.mayDecide),
-      categories: (options?.categories ?? []).filter((each) => !each.archived),
+      categories,
       items,
     };
   }, [stationId, mayCount, mayApprove]);

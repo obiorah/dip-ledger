@@ -464,6 +464,26 @@ export function martStockRoutes({
       },
     },
 
+    'GET /mart/stock-counts/categories': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const name = `Count category of ${env.b.name}`;
+        const id = await withClient(env.adminUrl, async (admin) => {
+          const made = await admin.query<{ id: string }>(
+            `INSERT INTO product_categories (tenant_id, name) VALUES ($1, $2) RETURNING id`,
+            [env.b.tenantId, name],
+          );
+          return made.rows[0]!.id;
+        });
+        const response = await env.ownerA.get('/mart/stock-counts/categories');
+        const text = await response.clone().text();
+        const failures = await clean(response, env.b, 'GET /mart/stock-counts/categories');
+        if (text.includes(id) || text.includes(name))
+          failures.push("GET /mart/stock-counts/categories: lists B's category");
+        return failures;
+      },
+    },
+
     'GET /mart/stock-counts/to-approve': {
       access: 'tenant',
       crossTenant: async (env) => {

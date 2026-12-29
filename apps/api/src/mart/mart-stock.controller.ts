@@ -230,6 +230,13 @@ export class MartStockController {
     return this.counts.list(auth, stationId, status);
   }
 
+  @Get('stock-counts/categories')
+  @RequirePermission('stock.count')
+  @RequireEntitlement('mart.pos')
+  countCategories(@TenantCaller() auth: TenantAuth) {
+    return this.counts.categories(auth);
+  }
+
   @Get('stock-counts/to-approve')
   @RequirePermission('stock.adjustment.approve')
   @RequireEntitlement('mart.pos')

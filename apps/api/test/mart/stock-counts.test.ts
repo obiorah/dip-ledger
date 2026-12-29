@@ -384,6 +384,17 @@ describe('stock counts', () => {
     expect((await start(t.owner)).itemCount).toBe(3);
   });
 
+  it('INV-05 a storekeeper, shut out of the catalogue set-up, still gets the categories to count', async () => {
+    await made(t.owner, '/catalogue/categories', { name: 'Snacks' });
+    // A cashier alone may not; the same person once they also keep the store may (ROLE-02).
+    expect((await t.cashier.get('/mart/stock-counts/categories')).status).toBe(403);
+    const phone = await storekeeper();
+    expect((await phone.get('/catalogue/options')).status).toBe(403);
+    const response = await phone.get('/mart/stock-counts/categories');
+    expect(response.status).toBe(200);
+    expect((await read<{ name: string }[]>(response)).map((each) => each.name)).toContain('Snacks');
+  });
+
   it('INV-05 a cashier may neither start a count nor see one', async () => {
     expect(
       (await t.cashier.post('/mart/stock-counts', { stationId: t.world.stationId, kind: 'full' }))

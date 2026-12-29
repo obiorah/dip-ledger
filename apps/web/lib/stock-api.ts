@@ -70,6 +70,9 @@ export function stockApi(json: Json, call: Call) {
     reverseReceipt: (id: string, reason: string) =>
       json<GoodsReceiptRow>('POST', `/mart/goods-receipts/${id}/reverse`, { reason }),
     // INV-05, INV-06: stock counts.
+    /** INV-05: the categories a cycle count may cover (open to whoever counts). */
+    countCategories: () =>
+      json<{ id: string; name: string }[]>('GET', '/mart/stock-counts/categories'),
     counts: (stationId: string) =>
       json<StockCountRow[]>(
         'GET',

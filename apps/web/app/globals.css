@@ -2192,6 +2192,10 @@ main.auth {
   flex: 1 1 100%;
 }
 
+.limits .count-scope label {
+  flex: 0 0 auto;
+}
+
 .count-scope legend {
   font-weight: 500;
   margin-bottom: 4px;

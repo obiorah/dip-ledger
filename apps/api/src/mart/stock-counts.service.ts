@@ -200,6 +200,20 @@ export class StockCountsService {
     return this.listAt(auth, stationId, status ? [status] : undefined);
   }
 
+  /**
+   * INV-05: the categories a cycle count may cover, for whoever counts (a storekeeper has no catalogue
+   * set-up permission, so the catalogue's own options are closed to them). Archived ones are left out.
+   */
+  categories(auth: TenantAuth): Promise<{ id: string; name: string }[]> {
+    return this.db.withTenant(tenantContext(auth), (tx) =>
+      tx
+        .select({ id: productCategories.id, name: productCategories.name })
+        .from(productCategories)
+        .where(isNull(productCategories.archivedAt))
+        .orderBy(asc(productCategories.name)),
+    );
+  }
+
   /** INV-06: the counts waiting at a station, for whoever may approve them there. */
   toApprove(auth: TenantAuth, stationId: string): Promise<StockCountRow[]> {
     assertInScope(auth, APPROVE, stationId);
