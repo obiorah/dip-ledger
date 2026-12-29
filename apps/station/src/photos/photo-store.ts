@@ -10,7 +10,7 @@ import { newId } from '../sync/ids';
 // NFR-22, SHF-01, SHF-13: the device's photos of its records. A photo is queued here at once, beside the
 // record's own save and never in its way, and goes to the server only once the record has.
 
-export type PhotoType = 'meter_photo' | 'terminal_summary' | 'dip_photo';
+export type PhotoType = 'meter_photo' | 'terminal_summary' | 'dip_photo' | 'expense_receipt';
 
 /** A photo as the camera took it. */
 export interface TakenPhoto {
@@ -231,10 +231,13 @@ export function base64Size(text: string): number {
 }
 
 /** NFR-22: a photo the camera took, or why it can't be kept. */
-export function photoOf(content: string): TakenPhoto | 'too-large' | 'unreadable' {
+export function photoOf(
+  content: string,
+  maxBytes = MAX_PHOTO_BYTES,
+): TakenPhoto | 'too-large' | 'unreadable' {
   const sizeBytes = base64Size(content);
   if (sizeBytes <= 0 || !looksLikeJpeg(base64Bytes(content.slice(0, 8)))) return 'unreadable';
-  if (sizeBytes > MAX_PHOTO_BYTES) return 'too-large';
+  if (sizeBytes > maxBytes) return 'too-large';
   return { content, sizeBytes };
 }
 

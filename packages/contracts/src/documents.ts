@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 /** As domain DOCUMENT_TYPES, MAX_PHOTO_BYTES and PHOTO_CONTENT_TYPE (the API's tests check they agree). */
-export const DOCUMENT_TYPE_VALUES = ['meter_photo', 'terminal_summary', 'dip_photo'] as const;
+export const DOCUMENT_TYPE_VALUES = [
+  'meter_photo',
+  'terminal_summary',
+  'dip_photo',
+  'expense_receipt',
+] as const;
 export const PHOTO_MAX_BYTES = 2_000_000;
 export const PHOTO_TYPE = 'image/jpeg';
 
@@ -13,7 +18,7 @@ export const documentInput = z
   .strictObject({
     id: z.uuid(),
     docType: z.enum(DOCUMENT_TYPE_VALUES),
-    /** The shift (meter_photo), terminal total (terminal_summary) or dip (dip_photo). */
+    /** The shift (meter_photo), terminal total (terminal_summary), dip (dip_photo) or expense (expense_receipt). */
     entityId: z.uuid(),
     /** SHF-01: the nozzle whose opening meter a meter photo shows. */
     nozzleId: z.uuid().nullable().default(null),

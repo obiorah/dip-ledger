@@ -54,9 +54,10 @@ export interface SyncHandler {
   permissionOf?(tx: TenantTx, entry: SyncUploadEntry): Promise<Permission | null>;
   /**
    * BIL-08: when the plan lacks it, a change made before the device was shown the removal is applied
-   * and flagged FEATURE_NOT_IN_PLAN; a later one is refused (BR-SUB-09, CTO decision 18 Dec 2026).
+   * and flagged FEATURE_NOT_IN_PLAN; a later one is refused (BR-SUB-09, CTO decision 18 Dec 2026). A list
+   * needs any one of its features (EXP1-01: forecourt.shifts or mart.pos).
    */
-  entitlement?: FeatureKey;
+  entitlement?: FeatureKey | readonly FeatureKey[];
   /** Returns a flag when the change is applied but a manager should know of it, such as SHF-03's. */
   apply(tx: TenantTx, entry: SyncUploadEntry, context: SyncContext): Promise<void | SyncFlag>;
 }

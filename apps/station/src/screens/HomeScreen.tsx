@@ -59,6 +59,7 @@ export function HomeScreen({
   transfersWaiting = 0,
   onReceive,
   ordersToReceive = 0,
+  onExpenses,
   notice,
   noticeCount = notice ? 1 : 0,
   needs = [],
@@ -101,6 +102,8 @@ export function HomeScreen({
   onReceive?: () => void;
   /** INV-03: this station's orders sent to suppliers and not yet all received. */
   ordersToReceive?: number;
+  /** EXP1-01: the station's expenses, for whoever may record one; missing otherwise. */
+  onExpenses?: () => void;
   /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
   notice?: ReactNode;
   /** How many things the notice holds: one card a shift whose meters are due. */
@@ -170,6 +173,13 @@ export function HomeScreen({
           : t('stock.receive.home'),
       icon: 'package-variant-closed',
       onPress: onReceive,
+    });
+  if (onExpenses)
+    more.push({
+      key: 'expenses',
+      title: t('expense.home'),
+      icon: 'receipt',
+      onPress: onExpenses,
     });
   if (onSettings)
     more.push({

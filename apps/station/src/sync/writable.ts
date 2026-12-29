@@ -4,6 +4,7 @@
 import { TILL_SHOWN_UNTIL_SYNCED, TILL_WRITABLE } from '../till/till-writable';
 import { WET_STOCK_SHOWN_UNTIL_SYNCED, WET_STOCK_WRITABLE } from '../wet-stock/wet-stock-writable';
 import { STOCK_SHOWN_UNTIL_SYNCED, STOCK_WRITABLE } from '../stock/stock-writable';
+import { EXPENSE_SHOWN_UNTIL_SYNCED, EXPENSE_WRITABLE } from '../expenses/expense-writable';
 
 /** SHF-10: the columns of a count of the cash, written with a closing or a declaration. */
 export const COUNT_COLUMN_NAMES = [
@@ -56,6 +57,7 @@ export const WRITABLE: Readonly<Record<string, readonly string[]>> = {
   ...TILL_WRITABLE,
   ...WET_STOCK_WRITABLE,
   ...STOCK_WRITABLE,
+  ...EXPENSE_WRITABLE,
 };
 
 /**
@@ -78,6 +80,7 @@ export const SHOWN_UNTIL_SYNCED: Readonly<Record<string, readonly string[]>> = {
   ...TILL_SHOWN_UNTIL_SYNCED,
   ...WET_STOCK_SHOWN_UNTIL_SYNCED,
   ...STOCK_SHOWN_UNTIL_SYNCED,
+  ...EXPENSE_SHOWN_UNTIL_SYNCED,
 };
 
 /** Throws as the on-device outbox does when a write names a table or column it may not write. */
