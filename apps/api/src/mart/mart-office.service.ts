@@ -40,6 +40,7 @@ import type {
   TillSettings,
   TillSummary,
 } from '@dip-ledger/contracts';
+import { afterExpensesOf, cashExpensesOf, sessionExpensesItem } from '../expenses/expense-cash.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import type { TenantAuth } from '../common/http.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -385,6 +386,13 @@ async function summaries(tx: TenantTx, tills: Till[]): Promise<TillSummary[]> {
     .groupBy(martSales.tillSessionId);
   const soldBy = new Map(sold.map((row) => [row.tillId, row]));
   const counts = await countsOf(tx, ids);
+  // EXP1-03, EXP1-04 (P1.6): a mart till's cash expenses; a forecourt till's belong to its shift.
+  const spent = await cashExpensesOf(tx, { tillIds: ids });
+  const spentItems = new Map(
+    await Promise.all(
+      ids.map(async (id) => [id, await sessionExpensesItem(tx, spent.get(id))] as const),
+    ),
+  );
   return tills.map((till) => ({
     id: till.id,
     stationId: till.stationId,
@@ -398,6 +406,7 @@ async function summaries(tx: TenantTx, tills: Till[]): Promise<TillSummary[]> {
     salesKobo: soldBy.get(till.id)?.kobo ?? '0',
     count: counts.get(till.id)?.at(-1) ?? null,
     shiftId: till.shiftId,
+    expenses: spentItems.get(till.id)!,
   }));
 }
 
@@ -413,11 +422,12 @@ async function countsOf(tx: TenantTx, tillIds: string[]): Promise<Map<string, Ti
     tx,
     rows.map(({ count }) => count.createdBy),
   );
+  const after = await afterExpensesOf(tx, { tillClosingIds: rows.map(({ count }) => count.id) });
   const byTill = new Map<string, TillCount[]>();
   for (const { count, decision } of rows)
     byTill.set(count.tillSessionId, [
       ...(byTill.get(count.tillSessionId) ?? []),
-      countItem(count, decision, name),
+      { ...countItem(count, decision, name), afterExpenses: after.get(count.id) ?? null },
     ]);
   return byTill;
 }
@@ -435,6 +445,7 @@ function countItem(
     openingFloatKobo: count.openingFloatKobo.toString(),
     cardKobo: count.cardKobo.toString(),
     transferKobo: count.transferKobo.toString(),
+    pettyCashKobo: count.pettyCashKobo.toString(),
     expectedCashKobo: count.expectedCashKobo.toString(),
     declaredCashKobo: count.declaredCashKobo.toString(),
     varianceKobo: count.varianceKobo.toString(),

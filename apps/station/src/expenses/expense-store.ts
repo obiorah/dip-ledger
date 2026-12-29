@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { expenseStatus, type ExpenseSetting, type ExpenseStatus } from '@dip-ledger/domain';
+import {
+  cashOut,
+  expenseStatus,
+  isCashSource,
+  type ExpenseSetting,
+  type ExpenseStatus,
+} from '@dip-ledger/domain';
 import { inOrder } from '../sync/in-order';
 import { syncedTime } from '../sync/station-setup';
 import type { WetStockDb } from '../wet-stock/wet-stock-store';
@@ -30,6 +36,9 @@ export interface ExpenseState {
   amountKobo: bigint;
   payee: string;
   source: ExpenseSource;
+  /** EXP1-03: the shift whose cash paid it; a forecourt till's expense belongs to its shift. */
+  shiftId: string | null;
+  tillSessionId: string | null;
   spentOn: string;
   /** ISO time it was made on the phone. */
   madeAt: string;
@@ -54,6 +63,35 @@ export interface ExpenseSnapshot {
 
 export interface ExpenseStore {
   watch(onChange: (snapshot: ExpenseSnapshot) => void): () => void;
+}
+
+/** EXP1-03, EXP1-04: what the shift's cash paid out, as this device knows it. */
+export interface CashExpenseTotals {
+  approvedKobo: bigint;
+  pendingKobo: bigint;
+  rejectedKobo: bigint;
+}
+
+/** EXP1-03: the cash expenses of a shift, its forecourt till's among them. */
+export function shiftCashOut(
+  expenses: readonly ExpenseState[],
+  shiftId: string,
+): CashExpenseTotals {
+  return cashOut(
+    expenses.filter((expense) => expense.shiftId === shiftId && isCashSource(expense.source)),
+  );
+}
+
+/** EXP1-03: the till-cash expenses of a mart till (a forecourt till's belong to its shift). */
+export function tillCashOut(expenses: readonly ExpenseState[], tillId: string): CashExpenseTotals {
+  return cashOut(
+    expenses.filter(
+      (expense) =>
+        expense.tillSessionId === tillId &&
+        expense.shiftId === null &&
+        expense.source === 'till_cash',
+    ),
+  );
 }
 
 export const EMPTY_EXPENSES: ExpenseSnapshot = {
@@ -107,7 +145,9 @@ export async function readExpenses(db: WetStockDb): Promise<ExpenseSnapshot> {
     ),
     db.getAll<Row>(
       `SELECT e.id, c.name AS category_name, CAST(e.amount_kobo AS TEXT) AS amount, e.payee, e.source,
-              e.spent_on, e.made_at, e.created_by,
+              e.spent_on, e.made_at, e.created_by, e.till_session_id,
+              COALESCE(e.shift_id,
+                (SELECT t.shift_id FROM till_sessions t WHERE t.id = e.till_session_id)) AS shift_id,
               EXISTS (SELECT 1 FROM ps_crud q WHERE q.data LIKE '%' || e.id || '%') AS pending
          FROM expenses e LEFT JOIN expense_categories c ON c.id = e.category_id
         WHERE e.station_id = ? OR e.station_id IS NULL
@@ -147,6 +187,8 @@ export async function readExpenses(db: WetStockDb): Promise<ExpenseSnapshot> {
         amountKobo: BigInt(String(row.amount ?? '0')),
         payee: String(row.payee ?? ''),
         source: String(row.source ?? 'shift_cash') as ExpenseSource,
+        shiftId: text(row.shift_id),
+        tillSessionId: text(row.till_session_id),
         spentOn: String(row.spent_on ?? ''),
         madeAt: String(row.made_at ?? ''),
         createdBy: text(row.created_by),

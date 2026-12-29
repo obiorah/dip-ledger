@@ -14,12 +14,13 @@ import type {
   ShiftReportNozzle,
   VarianceDecisionInput,
 } from '@dip-ledger/contracts';
-import { formatMeter, formatNaira, formatVolume, shiftMartCashKobo } from '@dip-ledger/domain';
+import { formatMeter, formatNaira, formatVolume } from '@dip-ledger/domain';
+import { AfterExpensesLines, CashExpenseList, LESS_EXPENSES } from './cash-expenses';
 import { naira, unitLabel } from '../lib/setup';
 import { formatClock } from '../lib/time';
 import { api } from './api-client';
 import { SeeSales } from './shift-sales';
-import { shopNonCashLines, type ShopTakings } from './shop-takings';
+import { shopCashOf, shopNonCashLines, type ShopTakings } from './shop-takings';
 import {
   Chip,
   Difference,
@@ -337,12 +338,8 @@ function CountedMoney({
   shop?: ShopTakings;
 }) {
   // POS-12: the cash of the shift's forecourt mart sales, on its own line.
-  const martCashKobo = shiftMartCashKobo({
-    expectedSalesKobo: BigInt(count.expectedSalesKobo),
-    cardKobo: BigInt(count.cardKobo),
-    transferKobo: BigInt(count.transferKobo),
-    expectedCashKobo: BigInt(count.expectedCashKobo),
-  });
+  const martCashKobo = shopCashOf(count);
+  const pettyCashKobo = count.pettyCashKobo ?? '0';
   return (
     <>
       <MoneyLine label="Sales by the meters" kobo={naira(count.expectedSalesKobo)} />
@@ -351,9 +348,14 @@ function CountedMoney({
       {martCashKobo !== 0n ? (
         <MoneyLine label="Plus shop sales in cash" kobo={naira(martCashKobo.toString())} />
       ) : null}
+      {/* EXP1-03: approved expenses paid from the shift's cash. */}
+      {BigInt(pettyCashKobo) !== 0n ? (
+        <MoneyLine label={LESS_EXPENSES} kobo={minus(pettyCashKobo)} />
+      ) : null}
       <MoneyLine label="Cash expected" kobo={naira(count.expectedCashKobo)} sum />
       <MoneyLine label="Cash counted" kobo={naira(count.declaredCashKobo)} />
       <MoneyLine label="Difference" kobo={signedNaira(count.varianceKobo)} sum />
+      <AfterExpensesLines after={count.afterExpenses} varianceKobo={count.varianceKobo} />
       {shopNonCashLines(shop).map(([label, kobo]) => (
         <MoneyLine key={label} label={label} kobo={naira(kobo)} />
       ))}
@@ -623,6 +625,7 @@ export function ShiftDetails({
           <OpenMoney open={detail.open} />
         ) : null}
       </div>
+      <CashExpenseList expenses={report?.expenses} />
       {/* SHF-15: the panel loads only for someone who reads the station's shift reports. */}
       {detail ? <SeeSales key={row.shiftId} shiftId={row.shiftId} /> : null}
       {counted && counts.length > 0 ? (

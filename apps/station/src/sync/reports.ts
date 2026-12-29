@@ -389,6 +389,13 @@ function countOf(item: ShiftDeclarationItem, closedWithout: boolean): CountState
     declaredCashKobo: BigInt(item.declaredCashKobo),
     varianceKobo: BigInt(item.varianceKobo),
     band: closedWithout && item.decision === null ? 'automatic' : 'manager',
+    pettyCashKobo: BigInt(item.pettyCashKobo ?? '0'),
+    afterExpenses: item.afterExpenses
+      ? {
+          expectedCashKobo: BigInt(item.afterExpenses.expectedCashKobo),
+          varianceKobo: BigInt(item.afterExpenses.varianceKobo),
+        }
+      : null,
     createdBy: '',
     declaredAt: new Date(item.declaredAt),
     decision: item.decision && {

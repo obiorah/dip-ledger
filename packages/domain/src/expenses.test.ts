@@ -14,7 +14,7 @@ import {
 } from './expenses.js';
 import { notificationText } from './notifications.js';
 import { shiftTotals } from './shifts.js';
-import { tillExpectedCashKobo } from './mart.js';
+import { shiftMartCashKobo, tillExpectedCashKobo } from './mart.js';
 
 const naira = (amount: number) => BigInt(amount) * 100n;
 
@@ -163,6 +163,19 @@ describe('EXP1 expenses', () => {
     });
   });
 
+  it('EXP1-03 POS-12 the shop cash worked back from a count adds back the expenses it took off', () => {
+    // Fuel ₦500,000 less card ₦100,000 and transfer ₦50,000, plus ₦8,000 of shop cash, less ₦15,000 diesel.
+    expect(
+      shiftMartCashKobo({
+        expectedSalesKobo: naira(500_000),
+        cardKobo: naira(100_000),
+        transferKobo: naira(50_000),
+        expectedCashKobo: naira(343_000),
+        pettyCashKobo: naira(15_000),
+      }),
+    ).toBe(naira(8_000));
+  });
+
   it('EXP1-06 a receipt photo is kept only under 300 KB', () => {
     expect(receiptFits(299_999)).toBe(true);
     expect(receiptFits(300_000)).toBe(false);
@@ -230,5 +243,16 @@ describe('EXP1 expenses', () => {
     });
     expect(decided.title).toBe('Expense rejected');
     expect(decided.body).not.toMatch(/₦/);
+    const reversed = notificationText('approval_decided', {
+      record: 'expense',
+      station: 'Lekki',
+      decision: 'reverse',
+      amountKobo: '100',
+      comment: 'Paid twice',
+    });
+    expect([reversed.title, reversed.body]).toEqual([
+      'Expense reversed',
+      'An approved expense at Lekki was reversed.',
+    ]);
   });
 });

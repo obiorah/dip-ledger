@@ -288,6 +288,13 @@
       "when": 1798549888839,
       "tag": "0040_stock_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798564117034,
+      "tag": "0041_shift_cash_expenses",
+      "breakpoints": true
     }
   ]
 }

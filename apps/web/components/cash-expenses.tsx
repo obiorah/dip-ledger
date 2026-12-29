@@ -1,0 +1,87 @@
+// EXP1-03, EXP1-04 (P1.6): what a shift's or till's cash expenses did to its expected cash. Approved ones are
+// a line of the figures; pending and rejected ones are listed below them and change nothing. An expense
+// approved after the count leaves the count as it was and adds the figures "after expenses".
+import type { AfterExpensesItem, SessionExpenses } from '@dip-ledger/contracts';
+import { formatNaira } from '@dip-ledger/domain';
+import { formatLagos } from '../lib/time';
+
+const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
+
+/** "−₦5,000.00", "+₦250.00", "₦0.00". */
+function signed(kobo: string): string {
+  const value = BigInt(kobo);
+  if (value === 0n) return '₦0.00';
+  return value < 0n ? `−₦${formatNaira(-value)}` : `+₦${formatNaira(value)}`;
+}
+
+/** The label of the approved expenses line. */
+export const LESS_EXPENSES = 'Less approved expenses';
+
+/** EXP1-03: the figures after expenses decided since the count, or nothing. */
+export function AfterExpensesLines({
+  after,
+  varianceKobo,
+}: {
+  after: AfterExpensesItem | null | undefined;
+  varianceKobo: string;
+}) {
+  if (!after) return null;
+  return (
+    <>
+      <div className="line">
+        <span>Difference at the close</span>
+        <span className="num">{signed(varianceKobo)}</span>
+      </div>
+      <div className="line">
+        <span>Cash expected after expenses</span>
+        <span className="num">{naira(after.expectedCashKobo)}</span>
+      </div>
+      <div className="line sum">
+        <span>Difference after expenses</span>
+        <span className="num">{signed(after.varianceKobo)}</span>
+      </div>
+      <p className="muted sm">
+        An expense was decided after the count, on {formatLagos(after.at)}. The count stays as it
+        was.
+      </p>
+    </>
+  );
+}
+
+const STATUS_TEXT: Record<string, string> = {
+  approved: 'approved',
+  pending: 'waiting for approval',
+  rejected: 'rejected, unapproved cash out',
+  withdrawn: 'withdrawn',
+  reversed: 'reversed',
+};
+
+/** EXP1-03, EXP1-04: the cash expenses, with the pending and rejected ones set apart. */
+export function CashExpenseList({ expenses }: { expenses: SessionExpenses | undefined }) {
+  if (!expenses || expenses.items.length === 0) return null;
+  return (
+    <div>
+      <h3>Expenses paid from this cash</h3>
+      <ul className="counts">
+        {expenses.items.map((item) => (
+          <li key={item.id}>
+            {item.categoryName}, {naira(item.amountKobo)} to {item.payee}, by{' '}
+            {item.madeByName ?? 'Unknown'} at {formatLagos(item.madeAt)}:{' '}
+            {STATUS_TEXT[item.status] ?? item.status}.
+          </li>
+        ))}
+      </ul>
+      {BigInt(expenses.pendingKobo) > 0n ? (
+        <p className="muted sm">
+          {naira(expenses.pendingKobo)} waits for approval and is not taken off the expected cash.
+        </p>
+      ) : null}
+      {BigInt(expenses.rejectedKobo) > 0n ? (
+        <p className="muted sm">
+          Unapproved cash out: {naira(expenses.rejectedKobo)} was paid out and rejected. It is not
+          taken off the expected cash.
+        </p>
+      ) : null}
+    </div>
+  );
+}

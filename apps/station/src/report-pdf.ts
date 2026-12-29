@@ -121,6 +121,13 @@ export function reportHtml(
         [t('cash.expected'), money(last.expectedCashKobo)],
         [t('cash.declared'), money(last.declaredCashKobo)],
         [t('cash.variance'), varianceText(last.varianceKobo)],
+        // EXP1-03: an expense decided after the count; the count stays as it was.
+        ...((last.afterExpenses
+          ? [
+              [t('cash.expectedAfter'), money(last.afterExpenses.expectedCashKobo)],
+              [t('cash.varianceAfter'), varianceText(last.afterExpenses.varianceKobo)],
+            ]
+          : []) as [string, string][]),
         ...shopLines(last, report.shop).after,
       ],
       isUncharged(report) ? line(t('report.uncharged')) : '',

@@ -75,13 +75,18 @@ export function shopLines(
     cardKobo: bigint;
     transferKobo: bigint;
     expectedCashKobo: bigint;
+    pettyCashKobo?: bigint;
   },
   shop: ShopTakings | undefined,
 ): { before: [string, string][]; after: [string, string][] } {
   const money = (kobo: bigint) => `₦${formatNaira(kobo)}`;
   const cash = shiftMartCashKobo(count);
   return {
-    before: cash !== 0n ? [[t('cash.mart'), money(cash)]] : [],
+    before: [
+      ...(cash !== 0n ? [[t('cash.mart'), money(cash)]] : []),
+      // EXP1-03: approved expenses paid from the shift's cash.
+      ...(count.pettyCashKobo ? [[t('cash.expenses'), `−${money(count.pettyCashKobo)}`]] : []),
+    ] as [string, string][],
     after: [
       ...(shop && shop.cardKobo !== 0n ? [[t('cash.martCard'), money(shop.cardKobo)]] : []),
       ...(shop && shop.transferKobo !== 0n

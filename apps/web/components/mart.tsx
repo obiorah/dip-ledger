@@ -33,6 +33,7 @@ import {
   type PromotionForm,
 } from '../lib/mart';
 import { formatLagos } from '../lib/time';
+import { AfterExpensesLines, CashExpenseList, LESS_EXPENSES } from './cash-expenses';
 import { api } from './api-client';
 import {
   Card,
@@ -123,6 +124,10 @@ function CountLines({ count }: { count: TillCount }) {
       {line('Opening float', count.openingFloatKobo)}
       {line('Cash sales', count.cashSalesKobo, '+ ')}
       {line('Cash refunds', count.cashRefundsKobo, '− ')}
+      {/* EXP1-03 (P1.6): approved expenses paid from the till's cash. */}
+      {BigInt(count.pettyCashKobo ?? '0') !== 0n
+        ? line(LESS_EXPENSES, count.pettyCashKobo!, '− ')
+        : null}
       <div className="line sum">
         <span>Expected cash</span>
         <span className="r num">{naira(count.expectedCashKobo)}</span>
@@ -130,6 +135,7 @@ function CountLines({ count }: { count: TillCount }) {
       {line('Cash counted', count.declaredCashKobo)}
       {line('Card', count.cardKobo)}
       {line('Transfer', count.transferKobo)}
+      <AfterExpensesLines after={count.afterExpenses} varianceKobo={count.varianceKobo} />
     </div>
   );
 }
@@ -266,6 +272,7 @@ export function TillPanel({
           ) : null}
           {waiting && mayDecide(till.stationId) ? <TillDecision onDecide={decide} /> : null}
           {last ? <CountLines count={last} /> : <p className="muted">Not counted yet.</p>}
+          <CashExpenseList expenses={till.expenses} />
           {till.counts.length > 0 ? (
             <>
               <h3>Counts</h3>

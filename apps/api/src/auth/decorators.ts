@@ -37,7 +37,8 @@ export const RequirePermission = (permission: Permission) =>
   SetMetadata(REQUIRED_PERMISSION, permission);
 
 /** BIL-08: the tenant's plan must include the feature. */
-export const RequireEntitlement = (feature: FeatureKey) =>
+/** One feature, or a list of which any one is enough (EXP1-01: forecourt.shifts or mart.pos). */
+export const RequireEntitlement = (feature: FeatureKey | readonly FeatureKey[]) =>
   SetMetadata(REQUIRED_ENTITLEMENT, feature);
 
 /** The caller, as AuthGuard resolved it. */

@@ -37,6 +37,7 @@ import {
   type ShiftApproval,
   type VarianceDecisionInput,
 } from '@dip-ledger/contracts';
+import { afterExpensesOf, bandNow } from '../../expenses/expense-cash.js';
 import { AuditService, type AuditActor } from '../../audit/audit.service.js';
 import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
@@ -51,6 +52,7 @@ interface Approver {
   assignments: RoleAssignment[];
 }
 interface Declared {
+  id: string;
   /** SHF-01: whose shift it is. */
   attendantId: string;
   /** Who entered the cash. */
@@ -141,6 +143,9 @@ export class ShiftApprovalService implements OnModuleInit {
               .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
               .where(inArray(shiftNozzles.shiftId, [...byShift.keys()]))
               .orderBy(asc(pumps.name));
+      const after = await afterExpensesOf(tx, {
+        declarationIds: [...byShift.values()].flat().map(({ declaration }) => declaration.id),
+      });
       const approvals: ShiftApproval[] = [];
       for (const parts of byShift.values()) {
         const last = parts[parts.length - 1]!;
@@ -158,7 +163,11 @@ export class ShiftApprovalService implements OnModuleInit {
           openedAt: shift.openedAt.toISOString(),
           closedAt: closedAt.toISOString(),
           mode: shift.mode as ShiftApproval['mode'],
-          band: declaration.band as ShiftApproval['band'],
+          band: (await bandNow(
+            tx,
+            { declarationId: declaration.id },
+            declaration.band,
+          )) as ShiftApproval['band'],
           latePriceReading: last.latePriceReading,
           testedMilli: last.testedMilli,
           canDecide: refusal === null,
@@ -166,7 +175,7 @@ export class ShiftApprovalService implements OnModuleInit {
           // SHF-17: the counts of an earlier version were against other figures; the report has them.
           declarations: parts
             .filter((part) => part.declaration.closingId === declaration.closingId)
-            .map((part) => declarationItem(part, name)),
+            .map((part) => declarationItem(part, name, after)),
         });
       }
       return approvals;
@@ -294,12 +303,14 @@ export class ShiftApprovalService implements OnModuleInit {
   ): Promise<'owner' | 'someone_else' | null> {
     const { stationId } = declared;
     const isOwner = effectiveGrant(approver.assignments, 'shift.variance.approve.tier2', stationId);
-    if (declared.band === 'owner' && !isOwner) return 'owner';
+    // EXP1-03: an expense approved or reversed since the count may have changed the band.
+    const band = await bandNow(tx, { declarationId: declared.id }, declared.band);
+    if (band === 'owner' && !isOwner) return 'owner';
     if (!isOwn(approver.userId, declared)) return null;
     if (!isOwner) return 'someone_else';
     const eligible = await this.notifications.holders(
       tx,
-      declared.band === 'owner' ? 'shift.variance.approve.tier2' : 'shift.variance.approve.tier1',
+      band === 'owner' ? 'shift.variance.approve.tier2' : 'shift.variance.approve.tier1',
       stationId,
     );
     return eligible.some((userId) => !isOwn(userId, declared)) ? 'someone_else' : null;
