@@ -31,6 +31,11 @@ export function pageFor(
     return can(me, 'goods.receive', stationId)
       ? `/stock?tab=receipts${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}`
       : null;
+  // INV-06: a count above the limit opens Shop stock's counts, where it is approved.
+  if (entityType === 'stock_count')
+    return can(me, 'stock.count', stationId) || can(me, 'stock.adjustment.approve', stationId)
+      ? `/stock?tab=counts${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}${entityId ? `&count=${encodeURIComponent(entityId)}` : ''}`
+      : null;
   if (entityType === 'till_session')
     return tillPage(can(me, 'reports.station.view', stationId), stationId, entityId);
   const toDecide = type === 'approval_requested' || type === 'variance_above_tier2';

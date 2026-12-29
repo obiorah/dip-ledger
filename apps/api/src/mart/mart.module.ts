@@ -10,6 +10,7 @@ import { PurchaseOrderEmailQueue } from './purchase-order-email-queue.js';
 import { PurchaseOrdersService } from './purchase-orders.service.js';
 import { ReceiptEmailQueue } from './receipt-email-queue.js';
 import { ReceiptEmailsService } from './receipt-emails.service.js';
+import { StockCountsService } from './stock-counts.service.js';
 import { StockLevelsService } from './stock-levels.service.js';
 import { SuppliersService } from './suppliers.service.js';
 import { TillCloseService } from './till-close.service.js';
@@ -38,6 +39,7 @@ import { TillSalesService } from './till-sales.service.js';
     PurchaseOrderEmailQueue,
     GoodsReceiptsService,
     StockLevelsService,
+    StockCountsService,
   ],
 })
 export class MartModule {}

@@ -9,6 +9,7 @@ import {
   countDifferenceMilli,
   countersDisagree,
   countNeedsApproval,
+  countItemOutcome,
   DEFAULT_ADJUSTMENT_LIMIT_KOBO,
   inStockOrder,
   isLowStock,
@@ -24,6 +25,7 @@ import {
   stockAt,
   writeOffNeedsApproval,
   type BatchEvent,
+  type CountEntry,
   type StockEvent,
 } from './mart-stock.js';
 
@@ -700,5 +702,99 @@ describe('INV-03 receipts against an order', () => {
     // 1.5 cartons at ₦5,000.01 is ₦7,500.015, half-up to ₦7,500.02.
     expect(receiptLineTotalKobo(1_500n, 500_001n)).toBe(750_002n);
     expect(receiptLineTotalKobo(units(3), naira(250))).toBe(naira(750));
+  });
+});
+
+describe('INV-06 the figure that stands for an item of a count', () => {
+  // 50 received at 08:00; 3 sold at 10:30.
+  const ledger = () => [
+    entry({
+      type: 'receipt',
+      at: at('08:00'),
+      quantityMilli: units(50),
+      costMillikobo: perUnit(100),
+    }),
+    entry({ type: 'sale', at: at('10:30'), quantityMilli: -units(3) }),
+  ];
+  const counted = (
+    id: string,
+    countedBy: string,
+    n: number,
+    hhmm: string,
+    round: 1 | 2 = 1,
+  ): CountEntry => ({ id, round, countedBy, countedMilli: units(n), countedAt: at(hhmm) });
+  const single = { doubleCount: false, recountDifferences: false };
+  const double = { doubleCount: true, recountDifferences: false };
+
+  it('INV-06 an item nobody counted is not counted', () => {
+    expect(countItemOutcome([], single, ledger(), IKEJA).state).toBe('not_counted');
+  });
+
+  it('INV-06 BR-MRT-05 a single count stands, its difference taken at the moment it was counted', () => {
+    const outcome = countItemOutcome([counted('a', 'ada', 46, '11:00')], single, ledger(), IKEJA);
+    expect(outcome).toMatchObject({ state: 'ready', differenceMilli: -units(1) });
+  });
+
+  it("INV-06 a counter's latest figure stands over their earlier one", () => {
+    const outcome = countItemOutcome(
+      [counted('a', 'ada', 40, '11:00'), counted('b', 'ada', 47, '11:05')],
+      single,
+      ledger(),
+      IKEJA,
+    );
+    expect(outcome.entry?.id).toBe('b');
+    expect(outcome.differenceMilli).toBe(0n);
+  });
+
+  it('INV-06 a double count waits for a second person', () => {
+    const outcome = countItemOutcome(
+      [counted('a', 'ada', 47, '11:00'), counted('b', 'ada', 47, '11:05')],
+      double,
+      ledger(),
+      IKEJA,
+    );
+    expect(outcome.state).toBe('second_count');
+  });
+
+  it('INV-06 BR-MRT-05 two counters agree when a sale between their counts explains the gap', () => {
+    // Ada counts 50 at 10:00; 3 are sold at 10:30; Bayo counts 47 at 11:00. Both match the ledger.
+    const outcome = countItemOutcome(
+      [counted('a', 'ada', 50, '10:00'), counted('b', 'bayo', 47, '11:00')],
+      double,
+      ledger(),
+      IKEJA,
+    );
+    expect(outcome).toMatchObject({ state: 'ready', differenceMilli: 0n });
+    expect(outcome.entry?.id).toBe('b');
+  });
+
+  it('INV-06 two counters who differ send the item to a blind recount, which settles it', () => {
+    const first = [counted('a', 'ada', 46, '11:00'), counted('b', 'bayo', 45, '11:10')];
+    expect(countItemOutcome(first, double, ledger(), IKEJA).state).toBe('recount');
+    const recounted = countItemOutcome(
+      [...first, counted('c', 'ada', 45, '11:20', 2)],
+      double,
+      ledger(),
+      IKEJA,
+    );
+    expect(recounted).toMatchObject({ state: 'ready', differenceMilli: -units(2) });
+  });
+
+  it('INV-06 with recount of differences, an item that differs from the ledger is counted again', () => {
+    const options = { doubleCount: false, recountDifferences: true };
+    expect(
+      countItemOutcome([counted('a', 'ada', 45, '11:00')], options, ledger(), IKEJA).state,
+    ).toBe('recount');
+    expect(
+      countItemOutcome([counted('a', 'ada', 47, '11:00')], options, ledger(), IKEJA).state,
+    ).toBe('ready');
+    expect(
+      countItemOutcome(
+        [counted('a', 'ada', 45, '11:00'), counted('b', 'bayo', 44, '11:30', 2)],
+        options,
+        ledger(),
+        IKEJA,
+      ),
+    ).toMatchObject({ state: 'ready', differenceMilli: -units(3) });
   });
 });

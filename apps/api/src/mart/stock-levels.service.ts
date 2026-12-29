@@ -10,6 +10,7 @@ import {
   products,
   sql,
   stations,
+  stockCountLines,
   stockLedger,
   suppliers,
   type TenantDatabase,
@@ -120,7 +121,8 @@ export class StockLevelsService {
 
 /**
  * Every stock-ledger entry of the station, by item, as the replay takes them: a receipt with the cost of
- * one base unit from its line (BR-MRT-01), a reversal with the entry it reverses.
+ * one base unit from its line, opening stock with the cost typed on its count line (BR-MRT-01), a
+ * reversal with the entry it reverses.
  */
 export async function stationEvents(
   tx: TenantTx,
@@ -135,11 +137,16 @@ export async function stationEvents(
       quantityMilli: stockLedger.quantityMilli,
       reversesId: stockLedger.reversesId,
       costMillikobo: goodsReceiptLines.costMillikobo,
+      openingCostMillikobo: stockCountLines.costMillikobo,
     })
     .from(stockLedger)
     .leftJoin(
       goodsReceiptLines,
       and(eq(stockLedger.entryType, 'receipt'), eq(goodsReceiptLines.id, stockLedger.sourceId)),
+    )
+    .leftJoin(
+      stockCountLines,
+      and(eq(stockLedger.entryType, 'opening'), eq(stockCountLines.id, stockLedger.sourceId)),
     )
     .where(eq(stockLedger.stationId, stationId));
   const byItem = new Map<string, StockEvent[]>();
@@ -151,6 +158,8 @@ export async function stationEvents(
       at: row.at,
       quantityMilli: row.quantityMilli,
       ...(row.type === 'receipt' ? { costMillikobo: row.costMillikobo } : {}),
+      // BR-MRT-01: opening stock enters at the cost typed on its count line, or "Cost missing".
+      ...(row.type === 'opening' ? { costMillikobo: row.openingCostMillikobo } : {}),
       ...(row.reversesId ? { reversesId: row.reversesId } : {}),
     };
     const list = byItem.get(row.productId) ?? [];

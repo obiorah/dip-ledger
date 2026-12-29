@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { GoodsReceiptRow, SupplierRow } from '@dip-ledger/contracts';
+import type { GoodsReceiptRow, StockCountRow, SupplierRow } from '@dip-ledger/contracts';
 import { PageHead } from '../../../components/PageHead';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
@@ -20,23 +20,25 @@ import {
   StockLevelTable,
   SupplierPrices,
 } from '../../../components/stock-receipts';
+import { CountPanel, CountSetup, CountTable } from '../../../components/stock-counts';
 import { Card, Loading, LoadError, Switch } from '../../../components/ui';
 import { Outcome, saveFile, useData } from '../../../components/useData';
 import { useTabParam } from '../../../components/useTabParam';
 import { can } from '../../../lib/session';
 
-type Tab = 'orders' | 'receipts' | 'stock' | 'suppliers';
-const TABS: readonly Tab[] = ['orders', 'receipts', 'stock', 'suppliers'];
+type Tab = 'orders' | 'receipts' | 'stock' | 'counts' | 'suppliers';
+const TABS: readonly Tab[] = ['orders', 'receipts', 'stock', 'counts', 'suppliers'];
 const TAB_LABEL: Record<Tab, string> = {
   orders: 'Orders',
   receipts: 'Goods received',
   stock: 'Stock',
+  counts: 'Counts',
   suppliers: 'Suppliers',
 };
 /** Tabs for one station at a time. */
-const AT_STATION: readonly Tab[] = ['orders', 'receipts', 'stock'];
+const AT_STATION: readonly Tab[] = ['orders', 'receipts', 'stock', 'counts'];
 
-/** INV-01 to INV-04, INV-11: the shop's stock, purchase orders, goods received and suppliers. */
+/** INV-01 to INV-06, INV-11: the shop's stock, purchase orders, goods received, counts and suppliers. */
 export default function StockPage() {
   // W150: without purchase.order.create, the back office shows its no-access state instead of this page.
   return (
@@ -109,6 +111,19 @@ function Stock() {
           stationId={stationId}
           showsCost={can(me, 'supplier.manage', stationId)}
         />
+      ) : tab === 'counts' ? (
+        can(me, 'stock.count', stationId) || can(me, 'stock.adjustment.approve', stationId) ? (
+          <Counts
+            key={stationId}
+            stationId={stationId}
+            mayCount={can(me, 'stock.count', stationId)}
+            mayApprove={can(me, 'stock.adjustment.approve', stationId)}
+          />
+        ) : (
+          <Card>
+            <p className="muted">Stock is counted by the station&apos;s storekeeper and manager.</p>
+          </Card>
+        )
       ) : tab === 'receipts' ? (
         can(me, 'goods.receive', stationId) ? (
           <Receipts
@@ -305,6 +320,115 @@ function Receipts({
         }
         onReverse={(reason) =>
           act(async () => api.stock.reverseReceipt(open!.id, reason), 'The receipt is reversed.')
+        }
+      />
+    </>
+  );
+}
+
+/** INV-05, INV-06: the station's counts, those waiting for this person's decision, and the start form. */
+function Counts({
+  stationId,
+  mayCount,
+  mayApprove,
+}: {
+  stationId: string;
+  mayCount: boolean;
+  mayApprove: boolean;
+}) {
+  const params = useSearchParams();
+  const load = useCallback(async () => {
+    const [counts, waiting, categories, items] = await Promise.all([
+      mayCount ? api.stock.counts(stationId) : Promise.resolve<StockCountRow[]>([]),
+      mayApprove ? api.stock.countsToApprove(stationId) : Promise.resolve<StockCountRow[]>([]),
+      mayCount ? api.stock.countCategories() : Promise.resolve([]),
+      mayCount ? api.stock.items(stationId) : Promise.resolve([]),
+    ]);
+    return {
+      counts,
+      waiting: waiting.filter((each) => each.mayDecide),
+      categories,
+      items,
+    };
+  }, [stationId, mayCount, mayApprove]);
+  const { data, act, message, loadFailed, reload } = useData(load);
+  // A notification opens the count it is about.
+  const [openId, setOpenId] = useState<string | null>(params.get('count'));
+  const loadOne = useCallback(
+    async () => (openId ? api.stock.count(openId, !mayCount) : null),
+    [openId, mayCount],
+  );
+  const one = useData(loadOne);
+  const open = one.data && one.data.id === openId ? one.data : null;
+  const change = async (action: () => Promise<unknown>, done: string) => {
+    const ok = await one.act(action, done);
+    if (ok) reload();
+    return ok;
+  };
+  return (
+    <>
+      <Outcome message={message} />
+      <Outcome message={one.message} />
+      {data && data.waiting.length > 0 ? (
+        <Card
+          title="Waiting for your approval"
+          sub="Differences worth more than ₦20,000 without their signs, or an item without a cost."
+        >
+          <CountTable
+            rows={data.waiting}
+            openId={openId}
+            onOpen={(row) => setOpenId(row.id)}
+            empty="Nothing waits for your approval."
+          />
+        </Card>
+      ) : null}
+      {mayCount ? (
+        <Card title="Counts">
+          {data ? (
+            <CountTable rows={data.counts} openId={openId} onOpen={(row) => setOpenId(row.id)} />
+          ) : loadFailed ? (
+            <LoadError onRetry={reload}>The counts could not be loaded.</LoadError>
+          ) : (
+            <Loading lines={6} label="Loading the counts" />
+          )}
+        </Card>
+      ) : data && data.waiting.length === 0 ? (
+        <Card>
+          <p className="muted">No count waits for your approval here.</p>
+        </Card>
+      ) : null}
+      {mayCount && data ? (
+        <CountSetup
+          stationId={stationId}
+          categories={data.categories}
+          items={data.items}
+          onStart={(input) =>
+            act(async () => {
+              const made = await api.stock.startCount(input);
+              setOpenId(made.id);
+            }, 'Count started. Type or scan what is on the shelves.')
+          }
+        />
+      ) : null}
+      <CountPanel
+        key={openId ?? 'none'}
+        count={open}
+        mayCount={mayCount}
+        onClose={() => setOpenId(null)}
+        onEnter={(entries) =>
+          change(async () => api.stock.enterCount(openId!, entries), 'Figures saved.')
+        }
+        onSubmit={() => change(async () => api.stock.submitCount(openId!), 'Counting finished.')}
+        onDecide={(decision, note) =>
+          change(
+            async () => api.stock.decideCount(openId!, decision, note),
+            decision === 'approve'
+              ? 'Approved: the differences are posted.'
+              : 'Rejected: stock stays as it was.',
+          )
+        }
+        onCancel={(reason) =>
+          change(async () => api.stock.cancelCount(openId!, reason), 'The count is cancelled.')
         }
       />
     </>

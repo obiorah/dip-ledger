@@ -270,6 +270,78 @@ export function countersDisagree(
   return [...items].filter((item) => first.get(item) !== second.get(item)).sort();
 }
 
+/** INV-06: one figure typed or scanned by one counter: round 1 is the count, round 2 a recount. */
+export interface CountEntry {
+  id: string;
+  round: 1 | 2;
+  countedBy: string;
+  countedMilli: bigint;
+  countedAt: Date;
+  /** On an opening count: the cost of one base unit typed, in kobo, VAT included. */
+  unitCostKobo?: bigint | null;
+}
+
+/**
+ * Where one item of a count stands: `not_counted`; `second_count` (a double count still waits for a
+ * second person); `recount` (the counters differ, or `recountDifferences` and it differs from the
+ * ledger: someone counts it again, blind); `ready`.
+ */
+export type CountItemState = 'not_counted' | 'second_count' | 'recount' | 'ready';
+
+export interface CountItemOutcome {
+  state: CountItemState;
+  /** The figure that stands when ready (with when it was counted), otherwise null. */
+  entry: CountEntry | null;
+  /** When ready: the figure less what the ledger says for the moment it was counted (BR-MRT-05). */
+  differenceMilli: bigint | null;
+}
+
+const later = (a: CountEntry, b: CountEntry) =>
+  a.countedAt.getTime() - b.countedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
+ * INV-06, BR-MRT-05: one item of a count, from its entries. A counter's latest entry in a round stands
+ * over their earlier ones. A recount (round 2) settles the item: its latest entry stands. In a double
+ * count, two people must have counted it, and their figures are compared by their differences from the
+ * ledger at their own moments, so a sale between the two counts is no disagreement. The figure that
+ * stands is the later of agreeing counts.
+ */
+export function countItemOutcome(
+  entries: readonly CountEntry[],
+  options: { doubleCount: boolean; recountDifferences: boolean },
+  events: readonly StockEvent[],
+  stationId: string,
+): CountItemOutcome {
+  const waiting = (state: CountItemState): CountItemOutcome => ({
+    state,
+    entry: null,
+    differenceMilli: null,
+  });
+  const ready = (entry: CountEntry): CountItemOutcome => ({
+    state: 'ready',
+    entry,
+    differenceMilli: countDifferenceMilli(entry.countedMilli, events, stationId, entry.countedAt),
+  });
+  const recounts = entries.filter((entry) => entry.round === 2).sort(later);
+  if (recounts.length > 0) return ready(recounts[recounts.length - 1]!);
+  const byCounter = new Map<string, CountEntry>();
+  for (const entry of [...entries].sort(later)) byCounter.set(entry.countedBy, entry);
+  const counted = [...byCounter.values()].sort(later);
+  if (counted.length === 0) return waiting('not_counted');
+  if (options.doubleCount) {
+    if (counted.length < 2) return waiting('second_count');
+    const differences = new Set(
+      counted.map((entry) =>
+        countDifferenceMilli(entry.countedMilli, events, stationId, entry.countedAt),
+      ),
+    );
+    if (differences.size > 1) return waiting('recount');
+  }
+  const outcome = ready(counted[counted.length - 1]!);
+  if (options.recountDifferences && outcome.differenceMilli !== 0n) return waiting('recount');
+  return outcome;
+}
+
 /** INV-06, INV-07: the default adjustment limit per count or write-off, ₦20,000. */
 export const DEFAULT_ADJUSTMENT_LIMIT_KOBO = 2_000_000n;
 

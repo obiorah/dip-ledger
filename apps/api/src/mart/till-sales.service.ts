@@ -15,7 +15,6 @@ import {
   productUnits,
   sql,
   stations,
-  stockLedger,
   tillSessions,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -61,6 +60,7 @@ import {
 } from './forecourt-till.js';
 import { checkFreeLines } from './till-promotions.js';
 import { cashierLimitsAt } from './till-limits.js';
+import { postStock } from './stock-ledger.js';
 import {
   approverOf,
   madeBeforeCount,
@@ -335,13 +335,14 @@ export class TillSalesService implements OnModuleInit {
         })),
       );
     // INV-01, BR-MRT-02: each line takes its quantity off the stock, in the item's base unit.
-    await tx.insert(stockLedger).values(
+    await postStock(
+      tx,
       lineRows.map((line) => ({
         tenantId: context.tenantId,
         stationId: context.stationId,
         productId: line.productId,
         quantityMilli: -line.baseQuantityMilli,
-        entryType: 'sale',
+        entryType: 'sale' as const,
         sourceId: line.id,
         occurredAt: context.deviceAt,
         tradingDay,

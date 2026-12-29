@@ -7,13 +7,14 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { products, productUnits } from './setup.js';
+import { productCategories, products, productUnits } from './setup.js';
 import { stations } from './staff.js';
 import { tenants } from './tenants.js';
 
@@ -277,5 +278,175 @@ export const goodsReceiptLines = pgTable(
     }),
     index('goods_receipt_lines_order_line_idx').on(table.tenantId, table.orderLineId),
     index('goods_receipt_lines_product_idx').on(table.tenantId, table.productId),
+  ],
+);
+
+/**
+ * INV-05, INV-06, BR-MRT-05: a stock count at a station, full (every shop item) or cycle (a category or a
+ * list), made in the back office or on a phone; the id is the maker's. `opening` marks the first count of a
+ * station, which brings in the first stock at the cost typed (gap default). `double_count`: two people
+ * count each item blind; `recount_differences`: an item whose count differs from the ledger is counted
+ * again, blind. Status: `open` (counting), `pending_approval` (the differences are worth more than the
+ * limit, or an item has no cost), `posted` (its lines are in the stock ledger), `rejected` or `cancelled`
+ * (never in stock). Only the status and who moved it change.
+ */
+export const stockCounts = pgTable(
+  'stock_counts',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    kind: text('kind').notNull(),
+    opening: boolean('opening').notNull().default(false),
+    categoryId: uuid('category_id'),
+    doubleCount: boolean('double_count').notNull().default(false),
+    recountDifferences: boolean('recount_differences').notNull().default(false),
+    note: text('note'),
+    status: text('status').notNull(),
+    startedAt: at('started_at').notNull(),
+    startedBy: uuid('started_by').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    deviceId: uuid('device_id'),
+    createdAt: at('created_at').notNull().defaultNow(),
+    submittedAt: at('submitted_at'),
+    submittedBy: uuid('submitted_by'),
+    decidedAt: at('decided_at'),
+    decidedBy: uuid('decided_by'),
+    decisionNote: text('decision_note'),
+    postedAt: at('posted_at'),
+  },
+  (table) => [
+    unique('stock_counts_tenant_id_station_id_id_key').on(
+      table.tenantId,
+      table.stationId,
+      table.id,
+    ),
+    foreignKey({
+      name: 'stock_counts_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'stock_counts_category_fk',
+      columns: [table.tenantId, table.categoryId],
+      foreignColumns: [productCategories.tenantId, productCategories.id],
+    }),
+    index('stock_counts_station_status_idx').on(table.tenantId, table.stationId, table.status),
+  ],
+);
+
+/**
+ * INV-05: the items a count covers, fixed when it starts, with what the ledger said then (for the record
+ * only: each line's difference is worked out at the moment it was counted, BR-MRT-05). Never changed.
+ */
+export const stockCountItems = pgTable(
+  'stock_count_items',
+  {
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    countId: uuid('count_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    startOnHandMilli: kobo('start_on_hand_milli').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'stock_count_items_pkey',
+      columns: [table.tenantId, table.countId, table.productId],
+    }),
+    foreignKey({
+      name: 'stock_count_items_count_fk',
+      columns: [table.tenantId, table.stationId, table.countId],
+      foreignColumns: [stockCounts.tenantId, stockCounts.stationId, stockCounts.id],
+    }),
+    foreignKey({
+      name: 'stock_count_items_product_fk',
+      columns: [table.tenantId, table.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+  ],
+);
+
+/**
+ * INV-06: one figure typed or scanned by one counter, in the item's base unit, with when it was counted
+ * (the device's time). Round 1 is the count, round 2 a recount. A counter who counts an item again adds an
+ * entry: their latest in a round is the one that stands. On an opening count, the cost of one base unit as
+ * typed (VAT included). Never changed.
+ */
+export const stockCountEntries = pgTable(
+  'stock_count_entries',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    countId: uuid('count_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    round: integer('round').notNull(),
+    countedMilli: kobo('counted_milli').notNull(),
+    countedAt: at('counted_at').notNull(),
+    countedBy: uuid('counted_by').notNull(),
+    unitCostKobo: kobo('unit_cost_kobo'),
+    deviceId: uuid('device_id'),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'stock_count_entries_item_fk',
+      columns: [table.tenantId, table.countId, table.productId],
+      foreignColumns: [
+        stockCountItems.tenantId,
+        stockCountItems.countId,
+        stockCountItems.productId,
+      ],
+    }),
+    foreignKey({
+      name: 'stock_count_entries_count_fk',
+      columns: [table.tenantId, table.stationId, table.countId],
+      foreignColumns: [stockCounts.tenantId, stockCounts.stationId, stockCounts.id],
+    }),
+    index('stock_count_entries_count_idx').on(table.tenantId, table.countId, table.productId),
+  ],
+);
+
+/**
+ * BR-MRT-05: a posted count's result for one item: the figure that stands, when it was counted, what the
+ * ledger said for that moment when the count was posted, and the difference posted to the ledger (none when
+ * it is zero). Its counted_at is what later entries are checked against (late count corrections). Written
+ * when the count posts; never changed.
+ */
+export const stockCountLines = pgTable(
+  'stock_count_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    countId: uuid('count_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    countedMilli: kobo('counted_milli').notNull(),
+    countedAt: at('counted_at').notNull(),
+    systemMilli: kobo('system_milli').notNull(),
+    differenceMilli: kobo('difference_milli').notNull(),
+    /** The average cost of one base unit the difference was valued at; null is "Cost missing". */
+    averageMillikobo: kobo('average_millikobo'),
+    /** On an opening count: the cost of one base unit typed, which the stock enters at. */
+    costMillikobo: kobo('cost_millikobo'),
+  },
+  (table) => [
+    unique('stock_count_lines_item_key').on(table.tenantId, table.countId, table.productId),
+    foreignKey({
+      name: 'stock_count_lines_count_fk',
+      columns: [table.tenantId, table.stationId, table.countId],
+      foreignColumns: [stockCounts.tenantId, stockCounts.stationId, stockCounts.id],
+    }),
+    foreignKey({
+      name: 'stock_count_lines_product_fk',
+      columns: [table.tenantId, table.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+    index('stock_count_lines_item_idx').on(
+      table.tenantId,
+      table.stationId,
+      table.productId,
+      table.countedAt,
+    ),
   ],
 );
