@@ -1,11 +1,16 @@
-// INV-02, INV-11: the back office's calls for suppliers and purchase orders. createApi (api.ts) gives them
+// INV-02 to INV-04, INV-11: the back office's calls for suppliers, purchase orders and goods received. createApi (api.ts) gives them
 // its `json` and `call`.
 import type {
+  GoodsReceiptInput,
+  GoodsReceiptRow,
+  GoodsReceiptStatus,
   PurchaseOrderInput,
   PurchaseOrderRow,
   PurchaseOrderStatus,
   SupplierInput,
   StockItemOption,
+  StockLevelRow,
+  SupplierPriceRow,
   SupplierRow,
 } from '@dip-ledger/contracts';
 
@@ -39,5 +44,26 @@ export function stockApi(json: Json, call: Call) {
     cancelOrder: (id: string, reason: string) =>
       json<PurchaseOrderRow>('POST', `/mart/purchase-orders/${id}/cancel`, { reason }),
     orderPdf: async (id: string) => (await call('GET', `/mart/purchase-orders/${id}/pdf`)).blob(),
+    // INV-01, BR-MRT-01: stock on hand, with the average cost for supplier.manage only.
+    levels: (stationId: string) =>
+      json<StockLevelRow[]>('GET', `/mart/stock?stationId=${encodeURIComponent(stationId)}`),
+    supplierPrices: (supplierId: string) =>
+      json<SupplierPriceRow[]>('GET', `/mart/suppliers/${supplierId}/prices`),
+    receipts: (stationId: string, status?: GoodsReceiptStatus) =>
+      json<GoodsReceiptRow[]>(
+        'GET',
+        `/mart/goods-receipts?${new URLSearchParams({ stationId, ...(status ? { status } : {}) }).toString()}`,
+      ),
+    receiptsToApprove: (stationId: string) =>
+      json<GoodsReceiptRow[]>(
+        'GET',
+        `/mart/goods-receipts/to-approve?${new URLSearchParams({ stationId }).toString()}`,
+      ),
+    createReceipt: (input: GoodsReceiptInput) =>
+      json<GoodsReceiptRow>('POST', '/mart/goods-receipts', input),
+    decideReceipt: (id: string, decision: 'approve' | 'reject', note: string) =>
+      json<GoodsReceiptRow>('POST', `/mart/goods-receipts/${id}/decide`, { decision, note }),
+    reverseReceipt: (id: string, reason: string) =>
+      json<GoodsReceiptRow>('POST', `/mart/goods-receipts/${id}/reverse`, { reason }),
   };
 }

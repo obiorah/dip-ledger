@@ -1,8 +1,12 @@
 // INV-02, INV-11: what the Shop stock page turns its forms into. Amounts are typed in naira and kept in
 // kobo; quantities are typed as numbers and kept in thousandths (BR-NUM).
-import { parseNaira, parseQuantity } from '@dip-ledger/domain';
+import { baseQuantityMilli, parseNaira, parseQuantity, receiptCheck } from '@dip-ledger/domain';
 import type {
+  GoodsReceiptInput,
+  GoodsReceiptStatus,
   PurchaseOrderInput,
+  PurchaseOrderRow,
+  StockItemOption,
   PurchaseOrderStatus,
   SupplierInput,
   SupplierRow,
@@ -120,5 +124,179 @@ export function supplierInputOf(form: SupplierForm): SupplierInput {
     bankName: form.bankName.trim() || null,
     bankAccountNumber: account || null,
     bankAccountName: form.bankAccountName.trim() || null,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// INV-03, INV-04: goods received
+
+export const RECEIPT_STATUS_LABEL: Record<GoodsReceiptStatus, string> = {
+  posted: 'In stock',
+  pending_approval: 'Waits for approval',
+  rejected: 'Rejected',
+  reversed: 'Reversed',
+};
+
+export interface ReceiptLineForm {
+  /** '' for an item that was not on the order. */
+  orderLineId: string;
+  productId: string;
+  /** '' is the item's base unit. */
+  unitId: string;
+  quantity: string;
+  unitCost: string;
+  batchNo: string;
+  expiresOn: string;
+}
+
+export interface ReceiptForm {
+  /** '' for goods that came without an order. */
+  orderId: string;
+  supplierId: string;
+  supplierInvoiceNo: string;
+  note: string;
+  lines: ReceiptLineForm[];
+}
+
+export const NO_RECEIPT_LINE: ReceiptLineForm = {
+  orderLineId: '',
+  productId: '',
+  unitId: '',
+  quantity: '',
+  unitCost: '',
+  batchNo: '',
+  expiresOn: '',
+};
+export const NO_RECEIPT: ReceiptForm = {
+  orderId: '',
+  supplierId: '',
+  supplierInvoiceNo: '',
+  note: '',
+  lines: [NO_RECEIPT_LINE],
+};
+
+/** What is left to receive on an order line, in thousandths of its unit: in stock and waiting both count. */
+export function leftOnLineMilli(line: PurchaseOrderRow['lines'][number]): bigint {
+  const factor = BigInt(line.factorMilli);
+  const left =
+    baseQuantityMilli(BigInt(line.quantityMilli), factor) -
+    BigInt(line.receivedBaseMilli) -
+    BigInt(line.waitingBaseMilli);
+  return left > 0n && factor > 0n ? (left * 1000n) / factor : 0n;
+}
+
+/** INV-03: the form for an order, each line at what is left and the order's price. */
+export function receiptFormOf(order: PurchaseOrderRow): ReceiptForm {
+  return {
+    orderId: order.id,
+    supplierId: order.supplierId,
+    supplierInvoiceNo: '',
+    note: '',
+    lines: order.lines.map((line) => {
+      const left = leftOnLineMilli(line);
+      return {
+        orderLineId: line.id,
+        productId: line.productId,
+        unitId: line.unitId ?? '',
+        quantity: left > 0n ? thousandthsText(left) : '',
+        unitCost: koboText(BigInt(line.unitCostKobo)),
+        batchNo: '',
+        expiresOn: '',
+      };
+    }),
+  };
+}
+
+const thousandthsText = (milli: bigint) => {
+  const whole = milli / 1000n;
+  const part = (milli % 1000n).toString().padStart(3, '0').replace(/0+$/, '');
+  return part ? `${whole}.${part}` : whole.toString();
+};
+const koboText = (kobo: bigint) => `${kobo / 100n}.${(kobo % 100n).toString().padStart(2, '0')}`;
+
+/** The factor of the line's unit: the pack's, or 1 for the base unit. */
+function factorOf(line: ReceiptLineForm, items: readonly StockItemOption[]): bigint {
+  const pack = items
+    .find((item) => item.id === line.productId)
+    ?.packs.find((each) => each.id === line.unitId);
+  return pack ? BigInt(pack.factorMilli) : 1000n;
+}
+
+/**
+ * INV-04: the lines that will wait for approval, on the page's figures: more than 10% above the order line
+ * with everything received on it so far, or a cost more than 10% above its price. The server checks again.
+ */
+export function linesOver(
+  form: ReceiptForm,
+  order: PurchaseOrderRow | null,
+  items: readonly StockItemOption[],
+): Set<number> {
+  const over = new Set<number>();
+  if (!order) return over;
+  form.lines.forEach((line, index) => {
+    const orderLine = order.lines.find((each) => each.id === line.orderLineId);
+    const quantity = parseQuantity(line.quantity.trim());
+    const cost = parseNaira(line.unitCost.trim());
+    if (!orderLine || quantity === null || quantity === 0n || cost === null) return;
+    const check = receiptCheck(
+      {
+        quantityMilli: BigInt(orderLine.quantityMilli),
+        factorMilli: BigInt(orderLine.factorMilli),
+        unitCostKobo: BigInt(orderLine.unitCostKobo),
+      },
+      BigInt(orderLine.receivedBaseMilli) + BigInt(orderLine.waitingBaseMilli),
+      { quantityMilli: quantity, factorMilli: factorOf(line, items), unitCostKobo: cost },
+    );
+    if (check.needsApproval) over.add(index);
+  });
+  return over;
+}
+
+/**
+ * INV-03: the receipt form as the API takes it. Lines left empty are not received. Throws a sentence to show
+ * when something is missing.
+ */
+export function receiptInputOf(
+  stationId: string,
+  form: ReceiptForm,
+  items: readonly StockItemOption[],
+): GoodsReceiptInput {
+  if (!form.supplierId) throw new Error('Choose the supplier.');
+  const lines = form.lines.flatMap((line, index) => {
+    const n = index + 1;
+    const typed = line.quantity.trim();
+    if (!typed && (line.orderLineId || !line.productId)) return [];
+    if (!line.productId) throw new Error(`Choose the item on line ${n}.`);
+    const quantity = parseQuantity(typed);
+    if (quantity === null || quantity < 0n) throw new Error(`Enter how many came on line ${n}.`);
+    if (quantity === 0n) return [];
+    const cost = parseNaira(line.unitCost.trim());
+    if (cost === null || cost < 0n) throw new Error(`Enter the unit cost in naira on line ${n}.`);
+    const item = items.find((each) => each.id === line.productId);
+    const tracks = item?.trackExpiry ?? false;
+    if (tracks && !/^\d{4}-\d{2}-\d{2}$/.test(line.expiresOn))
+      throw new Error(
+        `Enter the expiry date on line ${n}: ${item?.name ?? 'this item'} keeps its batches.`,
+      );
+    return [
+      {
+        orderLineId: line.orderLineId || null,
+        productId: line.productId,
+        unitId: line.unitId || null,
+        quantityMilli: quantity.toString(),
+        unitCostKobo: cost.toString(),
+        batchNo: tracks ? line.batchNo.trim() || null : null,
+        expiresOn: tracks ? line.expiresOn : null,
+      },
+    ];
+  });
+  if (lines.length === 0) throw new Error('Enter how many came of at least one item.');
+  return {
+    stationId,
+    supplierId: form.supplierId,
+    orderId: form.orderId || null,
+    supplierInvoiceNo: form.supplierInvoiceNo.trim() || null,
+    note: form.note.trim() || null,
+    lines,
   };
 }

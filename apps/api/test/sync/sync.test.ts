@@ -1437,6 +1437,13 @@ describe('sync config (DEV-08, ADR 0003)', () => {
         );
         continue;
       }
+      // INV-03: the names of the business's suppliers, to receive from; never balances or bank details.
+      if (table === 'suppliers') {
+        expect(query).toBe(
+          "SELECT id, tenant_id, name, archived_at FROM suppliers AS mart_suppliers WHERE tenant_id = auth.parameter('tenant_id')",
+        );
+        continue;
+      }
       // SET-10: company prices belong to no station.
       if (table === 'prices' && /\bstation_id IS NULL$/.test(query)) continue;
       // WET-13: a transfer reaches the receiving station too, and its arrival only there.

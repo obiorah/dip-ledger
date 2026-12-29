@@ -11,6 +11,10 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import {
+  goodsReceiptDecisionInput,
+  goodsReceiptInput,
+  goodsReceiptQuery,
+  goodsReceiptReverseInput,
   purchaseOrderCancelInput,
   purchaseOrderInput,
   purchaseOrderQuery,
@@ -22,15 +26,22 @@ import {
 } from '@dip-ledger/contracts';
 import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
+import { GoodsReceiptsService } from './goods-receipts.service.js';
 import { PurchaseOrdersService } from './purchase-orders.service.js';
+import { StockLevelsService } from './stock-levels.service.js';
 import { SuppliersService } from './suppliers.service.js';
 
-/** INV-02, INV-11: suppliers and purchase orders in the back office. Station scope is in the services. */
+/**
+ * INV-02, INV-11: suppliers and purchase orders in the back office. INV-03, INV-04: goods received and
+ * their approval. INV-01: stock on hand. Station scope is in the services.
+ */
 @Controller('mart')
 export class MartStockController {
   constructor(
     private readonly suppliers: SuppliersService,
     private readonly orders: PurchaseOrdersService,
+    private readonly receipts: GoodsReceiptsService,
+    private readonly stock: StockLevelsService,
   ) {}
 
   /** Whoever may order sees the suppliers; bank details and terms only with supplier.manage. */
@@ -39,6 +50,14 @@ export class MartStockController {
   @RequireEntitlement('mart.pos')
   listSuppliers(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
     return this.suppliers.list(auth, parse(supplierListQuery, query).archived === 'true');
+  }
+
+  /** INV-11: what the supplier charged, from goods in stock. */
+  @Get('suppliers/:id/prices')
+  @RequirePermission('supplier.manage')
+  @RequireEntitlement('mart.pos')
+  supplierPrices(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.stock.prices(auth, id);
   }
 
   @Post('suppliers')
@@ -133,5 +152,66 @@ export class MartStockController {
     @Body() body: unknown,
   ) {
     return this.orders.cancel(auth, id, parse(purchaseOrderCancelInput, body).reason);
+  }
+
+  /** INV-01, BR-MRT-01: stock on hand from the ledger; the average cost only with supplier.manage. */
+  @Get('stock')
+  @RequirePermission('purchase.order.create')
+  @RequireEntitlement('mart.pos')
+  stockLevels(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.stock.levels(auth, parse(stationQuery, query).stationId);
+  }
+
+  @Get('goods-receipts')
+  @RequirePermission('goods.receive')
+  @RequireEntitlement('mart.pos')
+  listReceipts(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    const { stationId, status } = parse(goodsReceiptQuery, query);
+    return this.receipts.list(auth, stationId, status);
+  }
+
+  @Get('goods-receipts/to-approve')
+  @RequirePermission('stock.adjustment.approve')
+  @RequireEntitlement('mart.pos')
+  receiptsToApprove(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.receipts.toApprove(auth, parse(stationQuery, query).stationId);
+  }
+
+  @Get('goods-receipts/:id')
+  @RequirePermission('goods.receive')
+  @RequireEntitlement('mart.pos')
+  receipt(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.receipts.get(auth, id);
+  }
+
+  @Post('goods-receipts')
+  @RequirePermission('goods.receive')
+  @RequireEntitlement('mart.pos')
+  receive(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.receipts.create(auth, parse(goodsReceiptInput, body));
+  }
+
+  @Post('goods-receipts/:id/decide')
+  @HttpCode(200)
+  @RequirePermission('stock.adjustment.approve')
+  @RequireEntitlement('mart.pos')
+  decideReceipt(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.receipts.decide(auth, id, parse(goodsReceiptDecisionInput, body));
+  }
+
+  @Post('goods-receipts/:id/reverse')
+  @HttpCode(200)
+  @RequirePermission('stock.adjustment.approve')
+  @RequireEntitlement('mart.pos')
+  reverseReceipt(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.receipts.reverse(auth, id, parse(goodsReceiptReverseInput, body).reason);
   }
 }

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { SyncModule } from '../sync/sync.module.js';
 import { BarcodeLinksService } from './barcode-links.service.js';
+import { GoodsReceiptsService } from './goods-receipts.service.js';
 import { MartOfficeController } from './mart-office.controller.js';
 import { MartOfficeService } from './mart-office.service.js';
 import { MartPromotionsService } from './mart-promotions.service.js';
@@ -9,6 +10,7 @@ import { PurchaseOrderEmailQueue } from './purchase-order-email-queue.js';
 import { PurchaseOrdersService } from './purchase-orders.service.js';
 import { ReceiptEmailQueue } from './receipt-email-queue.js';
 import { ReceiptEmailsService } from './receipt-emails.service.js';
+import { StockLevelsService } from './stock-levels.service.js';
 import { SuppliersService } from './suppliers.service.js';
 import { TillCloseService } from './till-close.service.js';
 import { TillReceiptsService } from './till-receipts.service.js';
@@ -34,6 +36,8 @@ import { TillSalesService } from './till-sales.service.js';
     SuppliersService,
     PurchaseOrdersService,
     PurchaseOrderEmailQueue,
+    GoodsReceiptsService,
+    StockLevelsService,
   ],
 })
 export class MartModule {}

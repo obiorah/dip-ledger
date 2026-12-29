@@ -4,6 +4,8 @@ import {
   asc,
   desc,
   eq,
+  goodsReceiptLines,
+  goodsReceipts,
   inArray,
   isNull,
   productUnits,
@@ -233,6 +235,23 @@ export class PurchaseOrdersService {
           'Only a draft or a sent order with nothing received can be cancelled',
         );
       }
+      // INV-03: goods waiting for approval (INV-04) count as received here too.
+      const [received] = await tx
+        .select({ id: goodsReceipts.id })
+        .from(goodsReceipts)
+        .where(
+          and(
+            eq(goodsReceipts.orderId, id),
+            inArray(goodsReceipts.status, ['posted', 'pending_approval']),
+          ),
+        )
+        .limit(1);
+      if (received) {
+        refuse(
+          'ORDER_NOT_CANCELLABLE',
+          'Goods have been received against this order, so it cannot be cancelled',
+        );
+      }
       await tx
         .update(purchaseOrders)
         .set({
@@ -352,6 +371,24 @@ export class PurchaseOrdersService {
       .innerJoin(products, eq(products.id, purchaseOrderLines.productId))
       .where(inArray(purchaseOrderLines.orderId, ids))
       .orderBy(asc(purchaseOrderLines.lineNo));
+    // INV-03, INV-04: what came in against each line, in stock or waiting for approval.
+    const received = await tx
+      .select({
+        orderLineId: goodsReceiptLines.orderLineId,
+        status: goodsReceipts.status,
+        baseMilli: sql<string>`sum(${goodsReceiptLines.baseQuantityMilli})`,
+      })
+      .from(goodsReceiptLines)
+      .innerJoin(goodsReceipts, eq(goodsReceipts.id, goodsReceiptLines.receiptId))
+      .where(
+        and(
+          inArray(goodsReceipts.orderId, ids),
+          inArray(goodsReceipts.status, ['posted', 'pending_approval']),
+        ),
+      )
+      .groupBy(goodsReceiptLines.orderLineId, goodsReceipts.status);
+    const receivedOf = (lineId: string, status: string): string =>
+      received.find((row) => row.orderLineId === lineId && row.status === status)?.baseMilli ?? '0';
     const emails = await tx
       .select()
       .from(purchaseOrderEmails)
@@ -387,6 +424,8 @@ export class PurchaseOrdersService {
           quantityMilli: line.quantityMilli.toString(),
           unitCostKobo: line.unitCostKobo.toString(),
           lineTotalKobo: orderLineTotalKobo(line.quantityMilli, line.unitCostKobo).toString(),
+          receivedBaseMilli: receivedOf(line.id, 'posted'),
+          waitingBaseMilli: receivedOf(line.id, 'pending_approval'),
         })),
         email: email
           ? {
