@@ -16,6 +16,7 @@ export interface MartRefs {
   /** A supplier and a draft order to it (INV-02, INV-11). */
   supplierId: string;
   purchaseOrderId: string;
+  goodsReceiptId: string;
 }
 
 function mart(refs: TenantRefs | undefined): TenantRefs & { mart: MartRefs } {
@@ -39,6 +40,17 @@ const purchaseOrderRow = (tenantId: string, refs: TenantRefs & { mart: MartRefs 
   supplier_id: refs.mart.supplierId,
   order_no: Math.floor(Math.random() * 1_000_000_000) + 1,
   created_by: refs.userId,
+});
+
+const goodsReceiptRow = (tenantId: string, refs: TenantRefs & { mart: MartRefs }, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  supplier_id: refs.mart.supplierId,
+  status: 'posted',
+  received_at: '2026-12-19T09:00:00Z',
+  trading_day: DAY,
+  received_by: refs.userId,
 });
 
 const tillRow = (tenantId: string, refs: TenantRefs, id: string) => ({
@@ -314,6 +326,29 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
       created_by: mart(refs).userId,
     }),
   },
+  goods_receipts: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => goodsReceiptRow(tenantId, mart(refs), randomUUID()),
+  },
+  goods_receipt_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      receipt_id: mart(refs).mart.goodsReceiptId,
+      line_no: Math.floor(Math.random() * 1_000_000_000) + 1,
+      product_id: mart(refs).itemId,
+      unit_name: 'piece',
+      factor_milli: '1000',
+      quantity_milli: '12000',
+      base_quantity_milli: '12000',
+      unit_cost_kobo: '25000',
+      cost_millikobo: '25000000',
+    }),
+  },
   receipt_emails: {
     column: 'tenant_id',
     appendOnly: true,
@@ -339,6 +374,7 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
     tillClosingId: randomUUID(),
     supplierId: randomUUID(),
     purchaseOrderId: randomUUID(),
+    goodsReceiptId: randomUUID(),
   };
   const full = { ...refs, mart: ids };
   const insert = (table: string, row: Record<string, unknown>) =>
@@ -354,5 +390,6 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
   await insert('till_closings', tillClosingRow(tenantId, full, ids.tillClosingId, 1));
   await insert('suppliers', supplierRow(tenantId, refs, ids.supplierId));
   await insert('purchase_orders', purchaseOrderRow(tenantId, full, ids.purchaseOrderId));
+  await insert('goods_receipts', goodsReceiptRow(tenantId, full, ids.goodsReceiptId));
   return ids;
 }

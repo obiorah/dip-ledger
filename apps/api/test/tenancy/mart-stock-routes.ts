@@ -1,4 +1,4 @@
-// PLT-01 cross-tenant suite: suppliers and purchase orders (INV-02, INV-11). Tenant A's owner and manager aim
+// PLT-01 cross-tenant suite: suppliers, purchase orders, goods received and stock (INV-01 to INV-04, INV-11). Tenant A's owner and manager aim
 // at B's supplier, station and order: they get none of B's data and B's rows stay as they were.
 import { randomUUID } from 'node:crypto';
 import { withClient } from '@dip-ledger/db/testing';
@@ -8,7 +8,7 @@ import type { RouteEntry, TwoTenants } from './routes.js';
 /** A supplier of B's, an item of B's and a draft order to that supplier: one per world. */
 const ordersOfB = new WeakMap<
   TwoTenants,
-  Promise<{ supplierId: string; itemId: string; orderId: string }>
+  Promise<{ supplierId: string; itemId: string; orderId: string; receiptId: string }>
 >();
 
 function orderOfB(env: TwoTenants) {
@@ -21,7 +21,12 @@ function orderOfB(env: TwoTenants) {
 }
 
 async function insertOrderOfB({ adminUrl, b }: TwoTenants) {
-  const [supplierId, itemId, orderId] = [randomUUID(), randomUUID(), randomUUID()];
+  const [supplierId, itemId, orderId, receiptId] = [
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+  ];
   await withClient(adminUrl, async (admin) => {
     await admin.query(
       `INSERT INTO suppliers (id, tenant_id, name, bank_account_number, created_by)
@@ -44,14 +49,30 @@ async function insertOrderOfB({ adminUrl, b }: TwoTenants) {
        VALUES ($1, $2, $3, 1, $4, 'piece', 1000, 12000, 25000)`,
       [b.tenantId, b.stationId, orderId, itemId],
     );
+    // Goods received at B's station, waiting for approval.
+    await admin.query(
+      `INSERT INTO goods_receipts (id, tenant_id, station_id, supplier_id, status, received_at,
+         trading_day, received_by)
+       VALUES ($1, $2, $3, $4, 'pending_approval', now(), current_date, $5)`,
+      [receiptId, b.tenantId, b.stationId, supplierId, b.owner.userId],
+    );
+    await admin.query(
+      `INSERT INTO goods_receipt_lines (tenant_id, station_id, receipt_id, line_no, product_id, unit_name,
+         factor_milli, quantity_milli, base_quantity_milli, unit_cost_kobo, cost_millikobo)
+       VALUES ($1, $2, $3, 1, $4, 'piece', 1000, 12000, 12000, 25000, 25000000)`,
+      [b.tenantId, b.stationId, receiptId, itemId],
+    );
   });
-  return { supplierId, itemId, orderId };
+  return { supplierId, itemId, orderId, receiptId };
 }
 
 const suppliersState = `SELECT md5(coalesce(string_agg(row_to_json(s)::text, '|' ORDER BY id), '')) AS value
   FROM suppliers s WHERE tenant_id = $1`;
 const ordersState = `SELECT md5(coalesce(string_agg(o.id || o.status || (SELECT count(*) FROM purchase_order_emails e
     WHERE e.order_id = o.id), '|' ORDER BY o.id), '')) AS value FROM purchase_orders o WHERE tenant_id = $1`;
+
+const receiptsState = `SELECT md5(coalesce(string_agg(r.id || r.status, '|' ORDER BY r.id), '')) || (SELECT count(*)
+    FROM stock_ledger l WHERE l.tenant_id = $1) AS value FROM goods_receipts r WHERE tenant_id = $1`;
 
 const supplierBody = (name: string) => ({
   name,
@@ -239,6 +260,137 @@ export function martStockRoutes({
         return unchanged(env, ordersState, [env.b.tenantId], () =>
           bothRefused(env, 'POST /mart/purchase-orders/:id/cancel', (caller) =>
             caller.post(`/mart/purchase-orders/${orderId}/cancel`, { reason: 'x' }),
+          ),
+        );
+      },
+    },
+
+    'GET /mart/suppliers/:id/prices': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { supplierId } = await orderOfB(env);
+        return refused(
+          await env.ownerA.get(`/mart/suppliers/${supplierId}/prices`),
+          env.b,
+          'GET /mart/suppliers/:id/prices',
+        );
+      },
+    },
+
+    'GET /mart/stock': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await orderOfB(env);
+        return [
+          ...(await clean(
+            await env.ownerA.get(`/mart/stock?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/stock (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/stock', (caller) =>
+            caller.get(`/mart/stock?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
+    'GET /mart/goods-receipts': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await orderOfB(env);
+        return [
+          ...(await clean(
+            await env.ownerA.get(`/mart/goods-receipts?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/goods-receipts (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/goods-receipts', (caller) =>
+            caller.get(`/mart/goods-receipts?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
+    'GET /mart/goods-receipts/to-approve': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await orderOfB(env);
+        return [
+          ...(await clean(
+            await env.managerA.get(`/mart/goods-receipts/to-approve?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/goods-receipts/to-approve (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/goods-receipts/to-approve', (caller) =>
+            caller.get(`/mart/goods-receipts/to-approve?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
+    'GET /mart/goods-receipts/:id': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { receiptId } = await orderOfB(env);
+        return bothRefused(env, 'GET /mart/goods-receipts/:id', (caller) =>
+          caller.get(`/mart/goods-receipts/${receiptId}`),
+        );
+      },
+    },
+
+    'POST /mart/goods-receipts': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { supplierId, itemId, orderId } = await orderOfB(env);
+        const body = (stationId: string, order: string | null) => ({
+          stationId,
+          supplierId,
+          orderId: order,
+          supplierInvoiceNo: null,
+          note: null,
+          lines: [
+            {
+              orderLineId: null,
+              productId: itemId,
+              unitId: null,
+              quantityMilli: '1000',
+              unitCostKobo: '100',
+              batchNo: null,
+              expiresOn: null,
+            },
+          ],
+        });
+        return unchanged(env, receiptsState, [env.b.tenantId], async () => [
+          ...(await bothRefused(env, 'POST /mart/goods-receipts', (caller) =>
+            caller.post('/mart/goods-receipts', body(env.b.stationId, null)),
+          )),
+          // At A's own station, B's supplier, order and item do not exist.
+          ...(await bothRefused(env, 'POST /mart/goods-receipts (own station)', (caller) =>
+            caller.post('/mart/goods-receipts', body(env.a.stationId, orderId)),
+          )),
+        ]);
+      },
+    },
+
+    'POST /mart/goods-receipts/:id/decide': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { receiptId } = await orderOfB(env);
+        return unchanged(env, receiptsState, [env.b.tenantId], () =>
+          bothRefused(env, 'POST /mart/goods-receipts/:id/decide', (caller) =>
+            caller.post(`/mart/goods-receipts/${receiptId}/decide`, { decision: 'approve' }),
+          ),
+        );
+      },
+    },
+
+    'POST /mart/goods-receipts/:id/reverse': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { receiptId } = await orderOfB(env);
+        return unchanged(env, receiptsState, [env.b.tenantId], () =>
+          bothRefused(env, 'POST /mart/goods-receipts/:id/reverse', (caller) =>
+            caller.post(`/mart/goods-receipts/${receiptId}/reverse`, { reason: 'x' }),
           ),
         );
       },
