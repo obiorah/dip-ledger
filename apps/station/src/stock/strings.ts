@@ -50,6 +50,7 @@ export const stockEn = {
   'stock.receive.add': 'Add {item}',
   'stock.receive.noMatch': 'No item matches.',
   'stock.receive.remove': 'Remove',
+  'stock.receive.anotherExpiry': 'Add another expiry date',
   'stock.receive.unit': 'Unit',
   'stock.receive.save': 'Save the goods received',
   'stock.receive.saved': 'Goods received saved.',

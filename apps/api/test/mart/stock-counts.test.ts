@@ -554,6 +554,62 @@ describe('stock counts', () => {
     ).toMatchObject({ status: 'rejected', code: 'COUNT_NOT_OPEN' });
   });
 
+  it('INV-06 DEV-03 a phone clock up to 5 minutes behind is taken, dated at the start of the count', async () => {
+    await received([{ productId: t.water, quantityMilli: '24000', unitCostKobo: '20000' }]);
+    const count = await start(t.owner, { kind: 'cycle', productIds: [t.water] });
+    const started = new Date(count.startedAt).getTime();
+    const phone = await storekeeper();
+    const figure = (minutesBefore: number) => ({
+      count_id: count.id,
+      product_id: t.water,
+      round: 1,
+      counted_milli: '22000',
+      counted_at: new Date(started - minutesBefore * 60_000).toISOString(),
+      unit_cost_kobo: null,
+      counted_by: t.world.attendant.userId,
+    });
+    const behind = await put('stock_count_entries', 60, figure(4), t.world.attendant, phone);
+    expect(behind).toMatchObject({ status: 'applied' });
+    const [row] = await rows<{ counted_at: Date }>(
+      'SELECT counted_at FROM stock_count_entries WHERE id = $1',
+      [behind.id],
+    );
+    expect(row!.counted_at.toISOString()).toBe(count.startedAt);
+    const tooEarly = await put('stock_count_entries', 61, figure(6), t.world.attendant, phone);
+    expect(tooEarly).toMatchObject({ status: 'rejected', code: 'INVALID_RECORD' });
+  });
+
+  it('INV-05 the Stock page shows Being counted, not the quantity, to those who do not approve counts', async () => {
+    await received([
+      { productId: t.water, quantityMilli: '24000', unitCostKobo: '20000' },
+      { productId: t.bread, quantityMilli: '10000', unitCostKobo: '25000' },
+    ]);
+    await storekeeper();
+    const keeper = await signIn(t.baseUrl, t.world.attendant.email, t.world.tenantId);
+    const manager = await managerOf();
+    const levels = async (as: ApiClient) =>
+      read<StockLevelRow[]>(await as.get(`/mart/stock?stationId=${t.world.stationId}`));
+    const row = (all: StockLevelRow[], productId: string) =>
+      all.find((each) => each.productId === productId)!;
+
+    const count = await start(t.owner, { kind: 'cycle', productIds: [t.water] });
+    const seen = await levels(keeper);
+    expect(row(seen, t.water)).toMatchObject({ onHandMilli: null, beingCounted: true });
+    expect(row(seen, t.bread)).toMatchObject({ onHandMilli: '10000', beingCounted: false });
+    // A holder of stock.adjustment.approve still sees the quantity.
+    expect(row(await levels(manager), t.water)).toMatchObject({
+      onHandMilli: '24000',
+      beingCounted: true,
+    });
+
+    await entered(t.owner, count.id, [{ productId: t.water, countedMilli: '24000' }]);
+    await made(t.owner, `/mart/stock-counts/${count.id}/submit`, {});
+    expect(row(await levels(keeper), t.water)).toMatchObject({
+      onHandMilli: '24000',
+      beingCounted: false,
+    });
+  });
+
   it('INV-05 a cashier may neither start a count nor see one', async () => {
     expect(
       (await t.cashier.post('/mart/stock-counts', { stationId: t.world.stationId, kind: 'full' }))

@@ -10,7 +10,9 @@ import {
   products,
   sql,
   stations,
+  stockCountItems,
   stockCountLines,
+  stockCounts,
   stockLedger,
   suppliers,
   type TenantDatabase,
@@ -41,6 +43,10 @@ export class StockLevelsService {
   levels(auth: TenantAuth, stationId: string): Promise<StockLevelRow[]> {
     assertInScope(auth, 'purchase.order.create', stationId);
     const seesCost = effectiveGrant(auth.assignments, 'supplier.manage', stationId) !== null;
+    // INV-05 (CTO, 29 Dec): a count is blind. While an item is in an open count, only those who may approve
+    // counts see its quantity; to everyone else it is "Being counted".
+    const seesCounted =
+      effectiveGrant(auth.assignments, 'stock.adjustment.approve', stationId) !== null;
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       const [station] = await tx
         .select({ id: stations.id })
@@ -53,13 +59,24 @@ export class StockLevelsService {
         .where(and(eq(products.kind, 'mart'), isNull(products.archivedAt)))
         .orderBy(asc(sql`lower(${products.name})`));
       const events = await stationEvents(tx, stationId);
+      const counting = new Set(
+        (
+          await tx
+            .selectDistinct({ productId: stockCountItems.productId })
+            .from(stockCountItems)
+            .innerJoin(stockCounts, eq(stockCounts.id, stockCountItems.countId))
+            .where(and(eq(stockCountItems.stationId, stationId), eq(stockCounts.status, 'open')))
+        ).map((row) => row.productId),
+      );
       return items.map((item) => {
         const position = positionAt(events.get(item.id) ?? [], stationId);
+        const beingCounted = counting.has(item.id);
         return {
           productId: item.id,
           productName: item.name,
           unit: item.unit,
-          onHandMilli: position.onHandMilli.toString(),
+          onHandMilli: beingCounted && !seesCounted ? null : position.onHandMilli.toString(),
+          beingCounted,
           averageMillikobo:
             seesCost && position.averageMillikobo !== null
               ? position.averageMillikobo.toString()

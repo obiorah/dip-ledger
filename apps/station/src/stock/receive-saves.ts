@@ -32,13 +32,26 @@ export interface NewReceipt {
  * The server checks it again when the receipt arrives.
  */
 export function receiptWaits(receipt: NewReceipt, orderLines: readonly OrderLineState[]): boolean {
-  return receipt.lines.some((line) => lineWaits(line, orderLines));
+  return linesWaiting(receipt.lines, orderLines).some(Boolean);
 }
 
-export function lineWaits(line: NewReceiptLine, orderLines: readonly OrderLineState[]): boolean {
-  const orderLine = orderLines.find((each) => each.id === line.orderLineId);
-  if (!orderLine) return false;
-  return receiptCheck(orderLine, orderLine.receivedBaseMilli, line).needsApproval;
+/**
+ * INV-04, INV-09 (CTO, 29 Dec): which lines take their order line above 10%. An order line may come in parts
+ * with their own expiry dates; each part is checked with what came before it, the earlier parts included.
+ */
+export function linesWaiting(
+  lines: readonly (NewReceiptLine | null)[],
+  orderLines: readonly OrderLineState[],
+): boolean[] {
+  const partsSoFar = new Map<string, bigint>();
+  return lines.map((line) => {
+    if (!line) return false;
+    const orderLine = orderLines.find((each) => each.id === line.orderLineId);
+    if (!orderLine) return false;
+    const earlier = partsSoFar.get(orderLine.id) ?? 0n;
+    partsSoFar.set(orderLine.id, earlier + baseQuantityMilli(line.quantityMilli, line.factorMilli));
+    return receiptCheck(orderLine, orderLine.receivedBaseMilli + earlier, line).needsApproval;
+  });
 }
 
 /** What is left to receive on an order line, in its own unit's thousandths; never below zero. */

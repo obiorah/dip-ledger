@@ -199,12 +199,26 @@ const receiptLines = z
   .array(goodsReceiptLineInput)
   .min(1, 'Add an item')
   .max(200)
+  // INV-04, INV-09 (CTO, 29 Dec): one delivery may bring an order line with two expiry dates, so the line
+  // may appear more than once, each time with its own expiry (and batch). Otherwise once.
   .refine(
     (lines) => {
-      const ordered = lines.flatMap((line) => (line.orderLineId ? [line.orderLineId] : []));
-      return new Set(ordered).size === ordered.length;
+      const parts = new Map<string, GoodsReceiptLineInput[]>();
+      for (const line of lines)
+        if (line.orderLineId)
+          parts.set(line.orderLineId, [...(parts.get(line.orderLineId) ?? []), line]);
+      return [...parts.values()].every(
+        (same) =>
+          same.length === 1 ||
+          (same.every((line) => line.expiresOn !== null) &&
+            new Set(same.map((line) => `${line.expiresOn}|${line.batchNo ?? ''}`)).size ===
+              same.length),
+      );
     },
-    { message: 'An order line is received twice in this receipt' },
+    {
+      message:
+        'An order line is received twice in this receipt: give each part its own expiry date',
+    },
   );
 
 const receiptFields = {
@@ -286,6 +300,11 @@ export interface GoodsReceiptRow {
   orderId: string | null;
   /** PO-00001, when received against an order. */
   orderNumber: string | null;
+  /**
+   * INV-04 (CTO, 29 Dec): the order was cancelled. A phone that was offline received against it; the receipt
+   * waits for approval for that reason, and the order stays cancelled.
+   */
+  orderCancelled: boolean;
   supplierInvoiceNo: string | null;
   note: string | null;
   status: GoodsReceiptStatus;
@@ -312,7 +331,13 @@ export interface StockLevelRow {
   productId: string;
   productName: string;
   unit: string;
-  onHandMilli: string;
+  /**
+   * Null while the item is in an open count, for anyone without stock.adjustment.approve at the station
+   * (INV-05: the count is blind); they see "Being counted".
+   */
+  onHandMilli: string | null;
+  /** INV-05: the item is in an open count at the station. */
+  beingCounted: boolean;
   averageMillikobo: string | null;
   costMissing: boolean;
 }

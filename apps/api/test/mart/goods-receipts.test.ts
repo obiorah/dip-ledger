@@ -461,6 +461,120 @@ describe('receiving goods', () => {
     expect(await stockOf(t.owner, t.bread)).toMatchObject({ onHandMilli: '0' });
   });
 
+  it('INV-04 INV-09 one delivery brings an order line with two expiry dates; the 10% is checked on their sum', async () => {
+    const phone = await storekeeper();
+    const supplier = await supplierId();
+    await rows(`UPDATE products SET track_expiry = true WHERE tenant_id = $1 AND id = $2`, [
+      t.world.tenantId,
+      t.bread,
+    ]);
+    const parts = (first: string, second: string) => [
+      receiptLine(null, t.bread, null, first, '25000', { batchNo: 'B-1', expiresOn: '2027-01-04' }),
+      receiptLine(null, t.bread, null, second, '25000', {
+        batchNo: 'B-2',
+        expiresOn: '2027-01-06',
+      }),
+    ];
+    const onLine = (lines: object[], orderLineId: string) =>
+      lines.map((line) => ({ ...line, orderLineId }));
+
+    // 60 + 50 = 110 of 100 ordered: exactly 10% above, so it posts, as two batches.
+    const one = await sentOrder(supplier);
+    const fits = await put(
+      'goods_receipts',
+      5,
+      upload(supplier, one.order.id, onLine(parts('60000', '50000'), one.bread)),
+      t.world.attendant,
+      phone,
+    );
+    expect(fits).toMatchObject({ status: 'applied' });
+    const posted = await receiptOf(fits.id);
+    expect(posted.status).toBe('posted');
+    expect(posted.lines.map((line) => line.expiresOn)).toEqual(['2027-01-04', '2027-01-06']);
+    expect((await orderOf(one.order.id)).lines[0]).toMatchObject({ receivedBaseMilli: '110000' });
+
+    // 60 + 51 = 111: the second part takes the line above 10%, so the receipt waits.
+    const two = await sentOrder(supplier);
+    const over = await put(
+      'goods_receipts',
+      6,
+      upload(supplier, two.order.id, onLine(parts('60000', '51000'), two.bread)),
+      t.world.attendant,
+      phone,
+    );
+    const waiting = await receiptOf(over.id);
+    expect(waiting.status).toBe('pending_approval');
+    expect(waiting.lines.map((line) => line.quantityOver)).toEqual([false, true]);
+
+    // Twice with the same expiry, or an item that does not track expiry twice, is refused.
+    const same = await put(
+      'goods_receipts',
+      7,
+      upload(supplier, two.order.id, [
+        receiptLine(two.bread, t.bread, null, '1000', '25000', { expiresOn: '2027-01-04' }),
+        receiptLine(two.bread, t.bread, null, '1000', '25000', { expiresOn: '2027-01-04' }),
+      ]),
+      t.world.attendant,
+      phone,
+    );
+    expect(same).toMatchObject({ status: 'rejected' });
+    const water = await put(
+      'goods_receipts',
+      8,
+      upload(supplier, two.order.id, [
+        receiptLine(two.water, t.water, t.crate, '1000', '240000', { expiresOn: '2027-01-04' }),
+        receiptLine(two.water, t.water, t.crate, '1000', '240000', { expiresOn: '2027-02-04' }),
+      ]),
+      t.world.attendant,
+      phone,
+    );
+    expect(water).toMatchObject({ status: 'rejected', code: 'INVALID_RECORD' });
+  });
+
+  it('INV-04 a phone that was offline received against an order cancelled meanwhile: the receipt waits, the order stays cancelled', async () => {
+    const phone = await storekeeper();
+    const manager = await managerOf();
+    const supplier = await supplierId();
+    const { order, bread } = await sentOrder(supplier);
+    const cancelled = await t.owner.post(`/mart/purchase-orders/${order.id}/cancel`, {
+      reason: 'Supplier out of stock',
+    });
+    expect(cancelled.status).toBe(200);
+
+    const result = await put(
+      'goods_receipts',
+      5,
+      upload(supplier, order.id, [receiptLine(bread, t.bread, null, '50000', '25000')]),
+      t.world.attendant,
+      phone,
+    );
+    expect(result).toMatchObject({ status: 'applied' });
+    const receipt = await receiptOf(result.id);
+    expect(receipt).toMatchObject({ status: 'pending_approval', orderCancelled: true });
+    expect(receipt.lines[0]).toMatchObject({ quantityOver: false, costOver: false });
+    expect(await stockOf(t.owner, t.bread)).toMatchObject({ onHandMilli: '0' });
+
+    // The back office still may not receive against the cancelled order.
+    const office = await manager.post('/mart/goods-receipts', {
+      stationId: t.world.stationId,
+      supplierId: supplier,
+      orderId: order.id,
+      supplierInvoiceNo: '',
+      note: '',
+      lines: [receiptLine(bread, t.bread, null, '1000', '25000')],
+    });
+    expect(office.status).toBe(400);
+    expect(await read<{ code: string }>(office)).toMatchObject({ code: 'ORDER_NOT_SENT' });
+
+    const approved = await manager.post(`/mart/goods-receipts/${result.id}/decide`, {
+      decision: 'approve',
+      note: '',
+    });
+    expect(approved.status).toBeLessThan(300);
+    expect(await stockOf(t.owner, t.bread)).toMatchObject({ onHandMilli: '50000' });
+    expect((await orderOf(order.id)).status).toBe('cancelled');
+  });
+
   it('INV-11 a supplier’s prices come from goods in stock, for supplier.manage only', async () => {
     const manager = await managerOf();
     const supplier = await supplierId();

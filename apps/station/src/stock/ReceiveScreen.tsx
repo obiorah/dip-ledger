@@ -19,7 +19,7 @@ import {
 } from '../ui';
 import {
   leftToReceiveMilli,
-  lineWaits,
+  linesWaiting,
   type NewReceipt,
   type NewReceiptLine,
 } from './receive-saves';
@@ -261,7 +261,12 @@ function ReceiveForm({
     { problem: string } | undefined;
   const ready = read.filter(isLine);
   const orderLines = order?.lines ?? [];
-  const waits = ready.some((line) => lineWaits(line, orderLines));
+  // INV-04 (CTO, 29 Dec): parts of one order line (two expiry dates) are checked on their sum.
+  const waiting = linesWaiting(
+    read.map((value) => (value !== null && isLine(value) ? value : null)),
+    orderLines,
+  );
+  const waits = waiting.some(Boolean);
   const canSave = supplierId !== null && ready.length > 0 && !problem;
 
   const query = search.trim().toLowerCase();
@@ -333,11 +338,7 @@ function ReceiveForm({
         const value = read[index];
         const lineProblem = value && 'problem' in value ? value.problem : null;
         return (
-          <Card
-            key={line.key}
-            tone={value && isLine(value) && lineWaits(value, orderLines) ? 'needs' : 'plain'}
-            style={{ gap: 4 }}
-          >
+          <Card key={line.key} tone={waiting[index] ? 'needs' : 'plain'} style={{ gap: 4 }}>
             <Text style={styles.body}>{line.productName}</Text>
             {line.orderLine ? (
               <>
@@ -402,10 +403,37 @@ function ReceiveForm({
               </>
             ) : null}
             {lineProblem ? <ErrorText>{lineProblem}</ErrorText> : null}
-            {value && isLine(value) && lineWaits(value, orderLines) ? (
+            {waiting[index] ? (
               <Text style={styles.note}>{t('stock.receive.lineWaits')}</Text>
             ) : null}
-            {line.orderLine === null ? (
+            {/* INV-09 (CTO, 29 Dec): one delivery may bring the item with two expiry dates. */}
+            {line.trackExpiry ? (
+              <Button
+                title={t('stock.receive.anotherExpiry')}
+                hint={line.productName}
+                variant="text"
+                slim
+                onPress={() =>
+                  setLines((all) => {
+                    const at = all.findIndex((each) => each.key === line.key);
+                    const part: DraftLine = {
+                      ...line,
+                      key: keyOf(),
+                      quantityText: '',
+                      batchNo: '',
+                      expiresOn: '',
+                    };
+                    return [...all.slice(0, at + 1), part, ...all.slice(at + 1)];
+                  })
+                }
+              />
+            ) : null}
+            {line.orderLine === null ||
+            lines
+              .slice(0, index)
+              .some(
+                (each) => each.orderLine !== null && each.orderLine.id === line.orderLine!.id,
+              ) ? (
               <Button
                 title={t('stock.receive.remove')}
                 hint={line.productName}
