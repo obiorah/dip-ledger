@@ -188,7 +188,14 @@ export interface ExpenseSettingSummary {
   autoApproveLimitKobo: string;
   approverId: string | null;
   approverName: string | null;
-  effectiveFrom: string;
+  /** null while the station has the default limit. */
+  effectiveFrom: string | null;
+}
+
+/** EXP1-02: who may be a station's named approver: those who hold expense.approve there. */
+export interface ExpenseApproverOption {
+  id: string;
+  name: string;
 }
 
 /** Kobo as a string of digits, below zero allowed, as the API sends it. */
