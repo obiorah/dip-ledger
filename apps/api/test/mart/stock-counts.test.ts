@@ -271,6 +271,83 @@ describe('stock counts', () => {
     expect(told.map((row) => row.user_id)).toEqual([t.world.manager.userId]);
   });
 
+  it('INV-06 ROLE-03 a manager may not approve a count with a cost missing: its value is unknown, so an owner decides', async () => {
+    const phone = await storekeeper();
+    const manager = await managerOf();
+    const count = await start(phone, { kind: 'cycle', productIds: [t.bread] });
+    // 5,000 loaves found of an item never received: no cost, so no value.
+    await entered(phone, count.id, [{ productId: t.bread, countedMilli: '5000000' }]);
+    await made(phone, `/mart/stock-counts/${count.id}/submit`, {});
+    expect(await countOf(manager, count.id)).toMatchObject({ mayDecide: false, costMissing: true });
+    const refused = await manager.post(`/mart/stock-counts/${count.id}/decide`, {
+      decision: 'approve',
+    });
+    expect(refused.status).toBe(409);
+    expect(await read<{ code: string; message: string }>(refused)).toMatchObject({
+      code: 'ABOVE_YOUR_LIMIT',
+      message: expect.stringContaining('no cost'),
+    });
+    expect(await ledgerOf(t.bread)).toEqual([]);
+    expect(await countOf(t.owner, count.id)).toMatchObject({ mayDecide: true });
+    const posted = await made<StockCountDetail>(t.owner, `/mart/stock-counts/${count.id}/decide`, {
+      decision: 'approve',
+    });
+    expect(posted.status).toBe('posted');
+  });
+
+  it('INV-06 ROLE-03 an opening count cannot take stock away unasked: valued at the average, not at a low cost typed', async () => {
+    // 1,000 bottles in stock at ₦200.
+    await received([{ productId: t.water, quantityMilli: '1000000', unitCostKobo: '20000' }]);
+    const phone = await storekeeper();
+    const manager = await managerOf();
+    const count = await start(phone, { opening: true });
+    // 10 bottles typed at ₦0.01: 990 bottles, worth ₦198,000 at the average, would go.
+    await entered(phone, count.id, [
+      { productId: t.water, countedMilli: '10000', unitCostKobo: '1' },
+    ]);
+    const waiting = await made<StockCountDetail>(
+      phone,
+      `/mart/stock-counts/${count.id}/submit`,
+      {},
+    );
+    expect(waiting.status).toBe('pending_approval');
+    expect(await ledgerOf(t.water)).toEqual([]);
+    expect(await stockOf(t.water)).toMatchObject({ onHandMilli: '1000000' });
+    const seen = await countOf(t.owner, count.id);
+    expect(seen.valueKobo).toBe('19800000');
+    // The approver sees the cost typed beside the item's average; the counter sees neither.
+    expect(itemOf(seen, t.water)).toMatchObject({ typedCostKobo: '1', averageKobo: '20000' });
+    expect(itemOf(await countOf(phone, count.id), t.water)).toMatchObject({
+      typedCostKobo: null,
+      averageKobo: null,
+      valueKobo: null,
+    });
+    const above = await manager.post(`/mart/stock-counts/${count.id}/decide`, {
+      decision: 'approve',
+    });
+    expect(await read<{ code: string }>(above)).toMatchObject({ code: 'ABOVE_YOUR_LIMIT' });
+    expect(await ledgerOf(t.water)).toEqual([]);
+  });
+
+  it('INV-06 an opening count of 1,000 bottles typed at ₦0.01 waits too: it would set the average', async () => {
+    const phone = await storekeeper();
+    const count = await start(phone, { opening: true });
+    await entered(phone, count.id, [
+      { productId: t.water, countedMilli: '1000000', unitCostKobo: '1' },
+    ]);
+    const waiting = await made<StockCountDetail>(
+      phone,
+      `/mart/stock-counts/${count.id}/submit`,
+      {},
+    );
+    expect(waiting.status).toBe('pending_approval');
+    expect(await ledgerOf(t.water)).toEqual([]);
+    expect(itemOf(await countOf(t.owner, count.id), t.water)).toMatchObject({
+      typedCostKobo: '1',
+      averageKobo: null,
+    });
+  });
+
   it('INV-06 a double count: two counters are blind to each other; figures that differ are counted again before it can be submitted', async () => {
     await received([{ productId: t.water, quantityMilli: '24000', unitCostKobo: '20000' }]);
     const phone = await storekeeper();
@@ -308,7 +385,7 @@ describe('stock counts', () => {
     expect(await ledgerOf(t.water)).toEqual([]);
   });
 
-  it('INV-05 an opening count brings in first stock at the cost typed; a cost is typed on an opening count only', async () => {
+  it('INV-05 INV-06 an opening count waits for approval, then brings in first stock at the cost typed; a cost is typed on an opening count only', async () => {
     const phone = await storekeeper();
     const notFull = await t.owner.post('/mart/stock-counts', {
       stationId: t.world.stationId,
@@ -324,8 +401,20 @@ describe('stock counts', () => {
       { productId: t.water, countedMilli: '48000', unitCostKobo: '20000' },
       { productId: t.bread, countedMilli: '10000', unitCostKobo: '25000' },
     ]);
-    // 48 × ₦200 + 10 × ₦250 = ₦12,100: within the limit.
-    const posted = await made<StockCountDetail>(phone, `/mart/stock-counts/${count.id}/submit`, {});
+    // 48 × ₦200 + 10 × ₦250 = ₦12,100: within the limit, but an opening count always waits (CTO, 29 Dec).
+    const waiting = await made<StockCountDetail>(
+      phone,
+      `/mart/stock-counts/${count.id}/submit`,
+      {},
+    );
+    expect(waiting.status).toBe('pending_approval');
+    expect(await ledgerOf(t.water)).toEqual([]);
+    // A manager may approve it: within the limit, and every cost is known.
+    const posted = await made<StockCountDetail>(
+      await managerOf(),
+      `/mart/stock-counts/${count.id}/decide`,
+      { decision: 'approve' },
+    );
     expect(posted.status).toBe('posted');
     expect((await ledgerOf(t.water))[0]).toMatchObject({
       entry_type: 'opening',

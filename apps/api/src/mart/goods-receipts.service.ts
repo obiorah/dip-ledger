@@ -377,6 +377,13 @@ export class GoodsReceiptsService implements OnModuleInit {
         );
       if (order!.supplierId !== input.supplierId)
         no('INVALID_RECORD', 'The order is to another supplier.');
+      // INV-04 (CTO, 29 Dec): every line of a receipt against an order is checked against one of its
+      // lines, so nothing escapes the 10%. Goods that were not ordered go on their own receipt.
+      if (input.lines.some((line) => !line.orderLineId))
+        no(
+          'NOT_ON_ORDER',
+          'An item is not on the order: receive goods that were not ordered on a receipt of their own.',
+        );
       orderLines = await tx
         .select()
         .from(purchaseOrderLines)

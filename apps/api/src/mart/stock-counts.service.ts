@@ -29,6 +29,8 @@ import {
   adjustmentValue,
   countItemOutcome,
   countNeedsApproval,
+  divideHalfUp,
+  withinApprovalLimit,
   DEFAULT_ADJUSTMENT_LIMIT_KOBO,
   effectiveGrant,
   isSelfApproval,
@@ -105,6 +107,8 @@ interface Worked {
   valueAtMillikobo: bigint | null;
   /** On an opening count: the cost typed for the figure that stands (millikobo), or null. */
   openingCostMillikobo: bigint | null;
+  /** The item's average cost at the station when it was counted (millikobo); null when never received. */
+  averageMillikobo: bigint | null;
 }
 
 /**
@@ -426,7 +430,8 @@ export class StockCountsService implements OnModuleInit {
       if (!worked.some((item) => item.outcome.state === 'ready'))
         refuse('COUNT_EMPTY', 'Nothing has been counted yet');
       const value = valueOf(worked);
-      const waits = countNeedsApproval(value, ADJUSTMENT_LIMIT_KOBO);
+      // An opening count always waits for approval, whatever its value (CTO, 29 Dec).
+      const waits = countNeedsApproval(value, ADJUSTMENT_LIMIT_KOBO, count.opening);
       const now = new Date();
       await tx
         .update(stockCounts)
@@ -455,8 +460,8 @@ export class StockCountsService implements OnModuleInit {
    * INV-06, ROLE-03: a count waiting for approval is approved, and its differences post, dated when each
    * item was counted, or rejected, and stock stays as it was. Nobody who started, counted or submitted it
    * decides it; only a sole owner with nobody else to ask may, labelled "owner self-approved" (BR-APR-04). A
-   * manager approves up to the limit only. TODO(PRD-GAP): with an item whose cost is missing, a manager may
-   * approve when the differences that have a cost are within the limit.
+   * manager approves up to the limit only, and never with a cost missing: its value is unknown, so an owner
+   * or accountant decides (CTO, 29 Dec).
    */
   decide(auth: TenantAuth, id: string, input: StockCountDecision): Promise<StockCountDetail> {
     return this.db.withTenant(tenantContext(auth), async (tx) => {
@@ -482,10 +487,15 @@ export class StockCountsService implements OnModuleInit {
           );
         value = valueOf(worked);
         const grant = effectiveGrant(auth.assignments, APPROVE, count.stationId);
-        if (grant?.qualifier === 'below_limit' && value.valueKobo > ADJUSTMENT_LIMIT_KOBO)
+        if (
+          grant?.qualifier === 'below_limit' &&
+          !withinApprovalLimit(value, ADJUSTMENT_LIMIT_KOBO)
+        )
           refuse(
             'ABOVE_YOUR_LIMIT',
-            'These differences are worth more than you may approve: an owner or accountant decides',
+            value.costMissing
+              ? 'An item has no cost, so nobody can say it is within your limit: an owner or accountant decides'
+              : 'These differences are worth more than you may approve: an owner or accountant decides',
           );
       }
       const now = new Date();
@@ -637,6 +647,7 @@ export class StockCountsService implements OnModuleInit {
           systemMilli: null,
           valueAtMillikobo: null,
           openingCostMillikobo: null,
+          averageMillikobo: null,
         };
       const position = positionAt(itemEvents, count.stationId, standing.countedAt);
       // On an opening count, the cost typed with the figure that stands, else the latest one typed.
@@ -651,8 +662,11 @@ export class StockCountsService implements OnModuleInit {
         outcome,
         counters,
         systemMilli: position.onHandMilli,
-        valueAtMillikobo: openingCostMillikobo ?? position.averageMillikobo,
+        // CTO, 29 Dec: a difference is valued at the item's average when it has one, and at the cost typed
+        // only when it has none, so a low typed cost cannot make a difference look worthless.
+        valueAtMillikobo: position.averageMillikobo ?? openingCostMillikobo,
         openingCostMillikobo,
+        averageMillikobo: position.averageMillikobo,
       };
     });
   }
@@ -859,6 +873,8 @@ export class StockCountsService implements OnModuleInit {
           systemMilli: line ? line.systemMilli.toString() : null,
           differenceMilli: line ? line.differenceMilli.toString() : null,
           ...valued(line?.differenceMilli ?? null, line?.averageMillikobo ?? null, seesValue),
+          // The posted line keeps the cost it was valued at, not the average beside it: only the cost typed.
+          ...costs(count.opening && seesValue, line?.costMillikobo ?? null, null),
         };
       });
       countedCount = lines.length;
@@ -880,6 +896,11 @@ export class StockCountsService implements OnModuleInit {
               ...(standing
                 ? valued(each.outcome.differenceMilli, each.valueAtMillikobo, seesValue)
                 : { valueKobo: null, costMissing: false }),
+              ...costs(
+                count.opening && seesValue && standing !== null,
+                each.openingCostMillikobo,
+                each.averageMillikobo,
+              ),
             };
           })
         : [];
@@ -894,9 +915,8 @@ export class StockCountsService implements OnModuleInit {
     let mayDecideNow = false;
     const grant = effectiveGrant(auth.assignments, APPROVE, count.stationId);
     if (count.status === 'pending_approval' && grant && value) {
-      const withinLimit = !(
-        grant.qualifier === 'below_limit' && value.valueKobo > ADJUSTMENT_LIMIT_KOBO
-      );
+      const withinLimit =
+        grant.qualifier !== 'below_limit' || withinApprovalLimit(value, ADJUSTMENT_LIMIT_KOBO);
       mayDecideNow =
         withinLimit &&
         (await this.mayDecide(tx, auth, count).then(
@@ -995,6 +1015,20 @@ function valued(
   if (averageMillikobo === null) return { valueKobo: null, costMissing: true };
   const value = adjustmentValue([{ quantityMilli: differenceMilli, averageMillikobo }]).valueKobo;
   return { valueKobo: seesValue ? value.toString() : null, costMissing: false };
+}
+
+/**
+ * INV-06: on an opening count, whoever may see averages (supplier.manage) sees each cost typed beside the
+ * item's average, to judge it before approving (CTO, 29 Dec). Kobo per base unit, half-up.
+ */
+function costs(
+  shown: boolean,
+  typedMillikobo: bigint | null,
+  averageMillikobo: bigint | null,
+): { typedCostKobo: string | null; averageKobo: string | null } {
+  const kobo = (millikobo: bigint | null) =>
+    shown && millikobo !== null ? divideHalfUp(millikobo, 1000n).toString() : null;
+  return { typedCostKobo: kobo(typedMillikobo), averageKobo: kobo(averageMillikobo) };
 }
 
 function itemBase(

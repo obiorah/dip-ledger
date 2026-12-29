@@ -378,11 +378,25 @@ export function adjustmentValue(lines: readonly ValuedLine[]): AdjustmentValue {
 
 /**
  * INV-06: a count needs approval by a holder of stock.adjustment.approve when its differences are worth
- * more than the station's limit. TODO(PRD-GAP): a difference on an item with no cost cannot be valued, so
- * it always needs approval.
+ * more than the station's limit. A difference on an item with no cost cannot be valued, so it always needs
+ * approval; so does an opening count, whatever its value (CTO, 29 Dec: a low typed cost would otherwise
+ * make any difference look worthless).
  */
-export function countNeedsApproval(value: AdjustmentValue, limitKobo: bigint): boolean {
-  return value.costMissing || value.valueKobo > limitKobo;
+export function countNeedsApproval(
+  value: AdjustmentValue,
+  limitKobo: bigint,
+  opening = false,
+): boolean {
+  return opening || value.costMissing || value.valueKobo > limitKobo;
+}
+
+/**
+ * INV-06, ROLE-03: a manager (stock.adjustment.approve "below_limit") may approve differences within the
+ * limit only, and only when every one has a cost: with a cost missing, nobody can say it is within the
+ * limit, so an owner or accountant decides (CTO, 29 Dec).
+ */
+export function withinApprovalLimit(value: AdjustmentValue, limitKobo: bigint): boolean {
+  return !value.costMissing && value.valueKobo <= limitKobo;
 }
 
 // ---------------------------------------------------------------------------------------------------

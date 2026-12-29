@@ -1,6 +1,6 @@
 # 0022: Documents as PDF with pdfkit and the brand's faces as static TTFs
 
-- Status: proposed (28 December 2026), P1.6 PR 2 (INV-02, NFR-25). P1.7's reports use the same library.
+- Status: accepted by the CTO (29 December 2026); proposed 28 December 2026, P1.6 PR 2 (INV-02, NFR-25). P1.7's reports use the same library.
 - Date: 28 December 2026
 - Builds on: NFR-25 (branded outputs take the brand tokens; tenant documents are headed by the tenant).
 
