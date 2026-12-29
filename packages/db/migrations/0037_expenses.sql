@@ -124,10 +124,13 @@ ALTER TABLE expense_cash_changes ADD CONSTRAINT expense_cash_changes_count_check
 --> statement-breakpoint
 -- EXP1-01, TODO(PRD-GAP): the preset categories (CTO default, 28 Dec 2026), the same keys and names as
 -- domain PRESET_EXPENSE_CATEGORIES. Every new business starts with them; the owner renames and archives.
-CREATE FUNCTION app_private.add_preset_expense_categories(business uuid) RETURNS void
-LANGUAGE sql AS $fn$
+CREATE FUNCTION app_private.add_preset_expense_categories() RETURNS trigger
+LANGUAGE plpgsql AS $fn$
+BEGIN
+  -- It runs as the role that made the business (app_user for a sign-up), which has no access to the
+  -- app_private schema, so the list is written out here and in the backfill below rather than shared.
   INSERT INTO public.expense_categories (tenant_id, kind, name, preset_key)
-  SELECT business, p.kind, p.name, p.key
+  SELECT NEW.id, p.kind, p.name, p.key
     FROM (VALUES
       ('operational', 'Generator diesel', 'generator_diesel'),
       ('operational', 'Repairs and maintenance', 'repairs'),
@@ -142,26 +145,37 @@ LANGUAGE sql AS $fn$
       ('administrative', 'Bank charges', 'bank_charges'),
       ('administrative', 'Professional fees', 'professional_fees'),
       ('administrative', 'Other administrative', 'other_administrative')
-    ) AS p(kind, name, key)
-  ON CONFLICT (tenant_id, preset_key) DO NOTHING;
-$fn$;
---> statement-breakpoint
-CREATE FUNCTION app_private.tenant_preset_expense_categories() RETURNS trigger
-LANGUAGE plpgsql AS $fn$
-BEGIN
-  PERFORM app_private.add_preset_expense_categories(NEW.id);
+    ) AS p(kind, name, key);
   RETURN NULL;
 END
 $fn$;
 --> statement-breakpoint
 CREATE TRIGGER tenants_add_preset_expense_categories AFTER INSERT ON tenants
-  FOR EACH ROW EXECUTE FUNCTION app_private.tenant_preset_expense_categories();
+  FOR EACH ROW EXECUTE FUNCTION app_private.add_preset_expense_categories();
 --> statement-breakpoint
 -- Migrations run as app_owner, and tenants forces row-level security, so the existing businesses are read
 -- with it lifted for this one statement, inside the migration's transaction.
 ALTER TABLE tenants NO FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
-SELECT app_private.add_preset_expense_categories(id) FROM tenants;
+INSERT INTO expense_categories (tenant_id, kind, name, preset_key)
+SELECT t.id, p.kind, p.name, p.key
+  FROM tenants t
+  CROSS JOIN (VALUES
+      ('operational', 'Generator diesel', 'generator_diesel'),
+      ('operational', 'Repairs and maintenance', 'repairs'),
+      ('operational', 'Cleaning', 'cleaning'),
+      ('operational', 'Security', 'security'),
+      ('operational', 'Transport', 'transport'),
+      ('operational', 'Utilities', 'utilities'),
+      ('operational', 'Staff welfare', 'staff_welfare'),
+      ('operational', 'Levies and permits', 'levies'),
+      ('operational', 'Other operational', 'other_operational'),
+      ('administrative', 'Office supplies', 'office_supplies'),
+      ('administrative', 'Bank charges', 'bank_charges'),
+      ('administrative', 'Professional fees', 'professional_fees'),
+      ('administrative', 'Other administrative', 'other_administrative')
+    ) AS p(kind, name, key)
+ON CONFLICT (tenant_id, preset_key) DO NOTHING;
 --> statement-breakpoint
 ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint

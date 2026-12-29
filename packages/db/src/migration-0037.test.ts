@@ -45,9 +45,13 @@ const presets = [...PRESET_EXPENSE_CATEGORIES]
 describe('migration 0037', () => {
   it('EXP1-01 a new business starts with the preset categories, as the domain names them', async () => {
     const tenantId = randomUUID();
-    await withClient(database.adminUrl, (c) =>
-      c.query(`INSERT INTO tenants (id, name) VALUES ($1, 'New business')`, [tenantId]),
-    );
+    // As the seed and a sign-up make it: the app role, inside the new business's tenant context.
+    await withClient(database.appUrl, async (c) => {
+      await c.query('BEGIN');
+      await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+      await c.query(`INSERT INTO tenants (id, name) VALUES ($1, 'New business')`, [tenantId]);
+      await c.query('COMMIT');
+    });
     expect(await categoriesOf(tenantId)).toEqual(presets);
   });
 
