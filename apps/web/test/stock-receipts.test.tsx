@@ -8,6 +8,7 @@ import type {
 } from '@dip-ledger/contracts';
 import { ReceiptPanel, StockLevelTable } from '../components/stock-receipts';
 import { leftOnLineMilli, linesOver, receiptFormOf, receiptInputOf } from '../lib/stock';
+import { stockApi } from '../lib/stock-api';
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STATION = uuid(1);
@@ -190,6 +191,22 @@ describe('goods received in the back office', () => {
     expect(manager).toContain('Cost missing');
   });
 
+  it('INV-01 a station with many items shows its stock 50 at a time, with a search', () => {
+    const rows: StockLevelRow[] = Array.from({ length: 120 }, (_, n) => ({
+      productId: uuid(1000 + n),
+      productName: `Item ${String(n + 1).padStart(3, '0')}`,
+      unit: 'piece',
+      onHandMilli: '0',
+      averageMillikobo: null,
+      costMissing: true,
+    }));
+    const html = renderToStaticMarkup(<StockLevelTable rows={rows} showsCost={false} />);
+    expect(html).toContain('Item 050');
+    expect(html).not.toContain('Item 051');
+    expect(html).toContain('1 to 50 of 120');
+    expect(html).toContain('Find an item');
+  });
+
   it('ROLE-03 the person who received goods does not approve them', () => {
     const receipt = {
       id: uuid(50),
@@ -228,5 +245,22 @@ describe('goods received in the back office', () => {
       );
     expect(panel(uuid(60))).toContain('someone else approves them');
     expect(panel(uuid(61))).toContain('Approve: put them in stock');
+  });
+});
+
+describe('the goods received page asks for one station', () => {
+  it('INV-04 the receipts waiting for approval are asked for at the chosen station', async () => {
+    const paths: string[] = [];
+    const json = async <T,>(_method: string, path: string) => {
+      paths.push(path);
+      return [] as T;
+    };
+    const api = stockApi(json, async () => new Response());
+    await api.receiptsToApprove('station-1');
+    await api.receipts('station-1');
+    expect(paths).toEqual([
+      '/mart/goods-receipts/to-approve?stationId=station-1',
+      '/mart/goods-receipts?stationId=station-1',
+    ]);
   });
 });

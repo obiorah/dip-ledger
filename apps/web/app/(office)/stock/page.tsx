@@ -116,7 +116,6 @@ function Stock() {
             stationId={stationId}
             myUserId={me?.user?.id ?? null}
             mayApprove={can(me, 'stock.adjustment.approve', stationId)}
-            approvesAnywhere={can(me, 'stock.adjustment.approve')}
           />
         ) : (
           <Card>
@@ -225,17 +224,16 @@ function Receipts({
   stationId,
   myUserId,
   mayApprove,
-  approvesAnywhere,
 }: {
   stationId: string;
   myUserId: string | null;
   mayApprove: boolean;
-  approvesAnywhere: boolean;
 }) {
   const load = useCallback(async () => {
     const [receipts, waiting, orders, suppliers, items] = await Promise.all([
       api.stock.receipts(stationId),
-      approvesAnywhere ? api.stock.receiptsToApprove() : Promise.resolve<GoodsReceiptRow[]>([]),
+      // INV-04: the receipts above 10% waiting at this station, for someone who may approve them here.
+      mayApprove ? api.stock.receiptsToApprove(stationId) : Promise.resolve<GoodsReceiptRow[]>([]),
       api.stock.orders(stationId),
       api.stock.suppliers(),
       api.stock.items(stationId),
@@ -247,7 +245,7 @@ function Receipts({
       suppliers,
       items,
     };
-  }, [stationId, approvesAnywhere]);
+  }, [stationId, mayApprove]);
   const { data, act, message, loadFailed, reload } = useData(load);
   const [openId, setOpenId] = useState<string | null>(null);
   const open =

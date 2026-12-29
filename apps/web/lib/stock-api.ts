@@ -54,7 +54,11 @@ export function stockApi(json: Json, call: Call) {
         'GET',
         `/mart/goods-receipts?${new URLSearchParams({ stationId, ...(status ? { status } : {}) }).toString()}`,
       ),
-    receiptsToApprove: () => json<GoodsReceiptRow[]>('GET', '/mart/goods-receipts/to-approve'),
+    receiptsToApprove: (stationId: string) =>
+      json<GoodsReceiptRow[]>(
+        'GET',
+        `/mart/goods-receipts/to-approve?${new URLSearchParams({ stationId }).toString()}`,
+      ),
     createReceipt: (input: GoodsReceiptInput) =>
       json<GoodsReceiptRow>('POST', '/mart/goods-receipts', input),
     decideReceipt: (id: string, decision: 'approve' | 'reject', note: string) =>

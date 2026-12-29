@@ -537,6 +537,12 @@ export function StockLevelTable({
   rows: readonly StockLevelRow[];
   showsCost: boolean;
 }) {
+  // A station can carry thousands of items: find them by name and show a page at a time.
+  const [typed, setTyped] = useState('');
+  const [offset, setOffset] = useState(0);
+  const words = typed.trim().toLowerCase();
+  const found = words ? rows.filter((row) => row.productName.toLowerCase().includes(words)) : rows;
+  const shown = found.slice(offset, offset + LEVELS_PAGE);
   const cost = (row: StockLevelRow) =>
     row.costMissing ? (
       <Chip tone="wait">Cost missing</Chip>
@@ -552,14 +558,59 @@ export function StockLevelTable({
     { label: showsCost ? 'Average cost' : 'Cost', figure: showsCost, cell: cost },
   ];
   return (
-    <DataTable
-      columns={columns}
-      rows={rows}
-      rowKey={(row) => row.productId}
-      empty="The station's shop items appear here once they are in the catalogue."
-    />
+    <>
+      <div className="filters item-filters">
+        <label className="filter-field grow">
+          <span>Find an item</span>
+          <input
+            className="field"
+            type="search"
+            value={typed}
+            onChange={(event) => {
+              setTyped(event.target.value);
+              setOffset(0);
+            }}
+          />
+        </label>
+      </div>
+      <DataTable
+        columns={columns}
+        rows={shown}
+        rowKey={(row) => row.productId}
+        empty={
+          words
+            ? 'No item has that name.'
+            : "The station's shop items appear here once they are in the catalogue."
+        }
+      />
+      {found.length > LEVELS_PAGE ? (
+        <div className="pager">
+          <span className="muted">
+            {`${offset + 1} to ${offset + shown.length} of ${found.length}`}
+          </span>
+          <button
+            type="button"
+            className="btn alt"
+            disabled={offset === 0}
+            onClick={() => setOffset(Math.max(0, offset - LEVELS_PAGE))}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            className="btn alt"
+            disabled={offset + shown.length >= found.length}
+            onClick={() => setOffset(offset + LEVELS_PAGE)}
+          >
+            Next
+          </button>
+        </div>
+      ) : null}
+    </>
   );
 }
+
+const LEVELS_PAGE = 50;
 
 /** Millikobo as naira, to the kobo, half-up: the figure only, the average itself is kept exact. */
 function perUnit(millikobo: string): string {
