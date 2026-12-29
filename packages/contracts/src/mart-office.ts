@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AfterExpensesItem, SessionExpenses } from './expenses.js';
 
 // POS-02, POS-06, POS-11: what the back office sends for the mart: a station's quick keys, the till's
 // limits, and a decision on a till's cash difference. Amounts are strings of kobo.
@@ -85,6 +86,8 @@ export interface TillSummary {
   count: TillCount | null;
   /** POS-12: the shift of a forecourt till, which is counted with the shift; null for a mart till. */
   shiftId: string | null;
+  /** EXP1-03, EXP1-04: the expenses paid from the till's cash. Missing from an older server. */
+  expenses?: SessionExpenses;
 }
 
 export interface TillCount {
@@ -100,6 +103,10 @@ export interface TillCount {
   varianceKobo: string;
   /** automatic, manager or owner. */
   band: string;
+  /** EXP1-03: the approved till-cash expenses this count took off. Missing from an older server. */
+  pettyCashKobo?: string;
+  /** EXP1-03: the figures after an expense approved or reversed since; null when none was. */
+  afterExpenses?: AfterExpensesItem | null;
   closedAt: string;
   countedBy: string | null;
   decision: {

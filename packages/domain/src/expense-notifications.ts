@@ -24,10 +24,18 @@ export function expenseNotificationText(
       ? `${what}.`
       : '';
   if (type === 'approval_decided') {
-    const rejected = params.decision === 'reject';
+    const word =
+      params.decision === 'reject'
+        ? 'rejected'
+        : params.decision === 'reverse'
+          ? 'reversed'
+          : 'approved';
     return {
-      title: rejected ? 'Expense rejected' : 'Expense approved',
-      body: rejected ? `An expense${at} was rejected.` : `An expense${at} was approved.`,
+      title: `Expense ${word}`,
+      body:
+        params.decision === 'reverse'
+          ? `An approved expense${at} was reversed.`
+          : `An expense${at} was ${word}.`,
       detail: [
         made,
         params.comment

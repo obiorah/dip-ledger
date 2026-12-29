@@ -190,3 +190,41 @@ export interface ExpenseSettingSummary {
   approverName: string | null;
   effectiveFrom: string;
 }
+
+/** Kobo as a string of digits, below zero allowed, as the API sends it. */
+const figure = z.string().regex(/^-?\d{1,18}$/, 'Not a whole number');
+
+/**
+ * EXP1-03, EXP1-04: the cash expenses of one shift or till, as its report shows them. Only approved ones are
+ * in the figures; pending ones wait, and rejected ones are "unapproved cash out".
+ */
+export const sessionExpenses = z.object({
+  approvedKobo: figure,
+  pendingKobo: figure,
+  rejectedKobo: figure,
+  items: z.array(
+    z.object({
+      id: z.string(),
+      categoryName: z.string(),
+      amountKobo: figure,
+      payee: z.string(),
+      status: z.enum(EXPENSE_STATUS_VALUES),
+      madeAt: z.string(),
+      madeByName: z.string().nullable(),
+    }),
+  ),
+});
+export type SessionExpenses = z.infer<typeof sessionExpenses>;
+
+/**
+ * EXP1-03 (CTO, 28 Dec 2026): a count's figures after an expense was approved or reversed later. The count
+ * itself stays as it was.
+ */
+export const afterExpensesItem = z.object({
+  expectedCashKobo: figure,
+  varianceKobo: figure,
+  /** automatic, manager or owner: the band the difference then needs. */
+  band: z.string(),
+  at: z.string(),
+});
+export type AfterExpensesItem = z.infer<typeof afterExpensesItem>;

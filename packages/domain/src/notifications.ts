@@ -156,7 +156,8 @@ export interface NotificationParams {
   /** Whose shift it is. */
   person?: string;
   varianceKobo?: string;
-  decision?: 'approve' | 'reject';
+  /** 'reverse' only of an approved expense (EXP1-03). */
+  decision?: 'approve' | 'reject' | 'reverse';
   decidedBy?: string;
   comment?: string;
   nozzle?: string;
