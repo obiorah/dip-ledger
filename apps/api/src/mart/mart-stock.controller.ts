@@ -5,6 +5,7 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -21,6 +22,7 @@ import {
   purchaseOrderSendInput,
   stationQuery,
   stockAdjustmentLimitInput,
+  stockAlertSettingsInput,
   stockCountCancelInput,
   stockCountDecisionInput,
   stockCountEntriesInput,
@@ -39,6 +41,7 @@ import {
 import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
 import { GoodsReceiptsService } from './goods-receipts.service.js';
+import { StockAlertsService } from './stock-alerts.service.js';
 import { PurchaseOrdersService } from './purchase-orders.service.js';
 import { StockCountsService } from './stock-counts.service.js';
 import { StockLevelsService } from './stock-levels.service.js';
@@ -49,7 +52,7 @@ import { SuppliersService } from './suppliers.service.js';
 /**
  * INV-02, INV-11: suppliers and purchase orders in the back office. INV-03, INV-04: goods received and
  * their approval. INV-01: stock on hand. INV-05, INV-06: stock counts. INV-07: write-offs, and the station's
- * adjustment limit. INV-10: transfers between stations. Station scope is in the services.
+ * adjustment limit. INV-10: transfers between stations. INV-08, INV-09: the reorder list and stock near expiry. Station scope is in the services.
  */
 @Controller('mart')
 export class MartStockController {
@@ -61,6 +64,7 @@ export class MartStockController {
     private readonly counts: StockCountsService,
     private readonly writeOffs: StockWriteOffsService,
     private readonly transfers: StockTransfersService,
+    private readonly alerts: StockAlertsService,
   ) {}
 
   /** Whoever may order sees the suppliers; bank details and terms only with supplier.manage. */
@@ -427,5 +431,36 @@ export class MartStockController {
   @RequireEntitlement('mart.pos')
   setAdjustmentLimit(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     return this.writeOffs.setLimit(auth, parse(stockAdjustmentLimitInput, body));
+  }
+
+  /** INV-08: the station's items at or below their reorder level, with what to order. */
+  @Get('reorder')
+  @RequirePermission('purchase.order.create')
+  @RequireEntitlement('mart.pos')
+  reorder(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.alerts.reorder(auth, parse(stationQuery, query).stationId);
+  }
+
+  /** INV-09: the station's batches near expiry, or expired, still in stock. */
+  @Get('near-expiry')
+  @RequirePermission('purchase.order.create')
+  @RequireEntitlement('mart.pos')
+  nearExpiry(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.alerts.nearExpiry(auth, parse(stationQuery, query).stationId);
+  }
+
+  /** INV-09: every member may read the near-expiry window, as /settings. */
+  @Get('stock-alert-settings')
+  @RequireEntitlement('mart.pos')
+  alertSettings(@TenantCaller() auth: TenantAuth) {
+    return this.alerts.settings(auth);
+  }
+
+  /** INV-09: a company setting, as the till's (BR-MRT-04), audited. */
+  @Patch('stock-alert-settings')
+  @RequirePermission('company.settings.manage')
+  @RequireEntitlement('mart.pos')
+  updateAlertSettings(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.alerts.updateSettings(auth, parse(stockAlertSettingsInput, body));
   }
 }

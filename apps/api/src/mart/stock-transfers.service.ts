@@ -436,9 +436,8 @@ export class StockTransfersService implements OnModuleInit {
         })),
       )
       .returning();
-    // TODO(PRD-GAP): INV-10 says nothing of expiry batches on a transfer. Meanwhile the sending takes from the
-    // sender's batches first-expiry-first (replayBatches, on read), and what arrives is unbatched at the
-    // receiver. Carrying the batches across (replayBatches' `taken`) is left for PR 6 (INV-09).
+    // INV-09: the sending takes from the sender's batches first-expiry-first, on read, and what arrives
+    // carries those batches (stock-alerts.service.ts, batchesNearExpiry). TODO(PRD-GAP) noted there.
     await postStock(
       tx,
       arrivalLines

@@ -12,6 +12,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { MailService } from './mail/mail.service.js';
 import { PurchaseOrderEmailRunner, PurchaseOrderMailer } from './mart/purchase-order-mailer.js';
 import { ReceiptEmailRunner, ReceiptMailer } from './mart/receipt-mailer.js';
+import { StockDigestsService } from './mart/stock-alerts.service.js';
 import { DeliveryService } from './notifications/delivery.service.js';
 import { JOBS_QUEUE, jobsCaptured, redisUrl, type Job } from './notifications/job-queue.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
@@ -61,6 +62,7 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     PurchaseOrderMailer,
     PurchaseOrderEmailRunner,
     TankAlertsService,
+    StockDigestsService,
   ],
   exports: [DeliveryService],
 })

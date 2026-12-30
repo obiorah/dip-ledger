@@ -203,6 +203,8 @@ const supplierBody = (name: string) => ({
   bankAccountName: null,
 });
 
+const alertSettingsState = `SELECT near_expiry_days::text AS value FROM tenants WHERE id = $1`;
+
 export function martStockRoutes({
   clean,
   refused,
@@ -855,6 +857,56 @@ export function martStockRoutes({
               stationId: env.b.stationId,
               limitKobo: '1',
             }),
+          ),
+        ),
+    },
+
+    'GET /mart/reorder': {
+      access: 'tenant',
+      crossTenant: async (env) => [
+        ...(await clean(
+          await env.ownerA.get(`/mart/reorder?stationId=${env.a.stationId}`),
+          env.b,
+          'GET /mart/reorder (own)',
+        )),
+        ...(await bothRefused(env, 'GET /mart/reorder', (caller) =>
+          caller.get(`/mart/reorder?stationId=${env.b.stationId}`),
+        )),
+      ],
+    },
+
+    'GET /mart/near-expiry': {
+      access: 'tenant',
+      crossTenant: async (env) => [
+        ...(await clean(
+          await env.ownerA.get(`/mart/near-expiry?stationId=${env.a.stationId}`),
+          env.b,
+          'GET /mart/near-expiry (own)',
+        )),
+        ...(await bothRefused(env, 'GET /mart/near-expiry', (caller) =>
+          caller.get(`/mart/near-expiry?stationId=${env.b.stationId}`),
+        )),
+      ],
+    },
+
+    'GET /mart/stock-alert-settings': {
+      access: 'tenant',
+      crossTenant: async (env) =>
+        clean(
+          await env.managerA.get('/mart/stock-alert-settings'),
+          env.b,
+          'GET /mart/stock-alert-settings',
+        ),
+    },
+
+    'PATCH /mart/stock-alert-settings': {
+      access: 'tenant',
+      crossTenant: (env) =>
+        unchanged(env, alertSettingsState, [env.b.tenantId], async () =>
+          clean(
+            await env.ownerA.patch('/mart/stock-alert-settings', { nearExpiryDays: 45 }),
+            env.b,
+            'PATCH /mart/stock-alert-settings',
           ),
         ),
     },
