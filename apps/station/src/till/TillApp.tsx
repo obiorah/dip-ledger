@@ -381,9 +381,11 @@ function Sell({
   }, [promoted, cart]);
   const fuelPromotions = running.filter((each) => each.kind === 'fuel_free_item');
 
+  /** POS-02: the shelf price shown beside each way to sell an item in the search results. */
+  const priceOf = (item: TillItem) => shelfPriceKobo(snapshot.prices, item, stationId, at());
   /** POS-02, POS-03: one of an item at its shelf price. */
   const ring = (item: TillItem) => {
-    const price = shelfPriceKobo(snapshot.prices, item, stationId, at());
+    const price = priceOf(item);
     if (price === null) return showMessage(t('till.noPrice', { name: item.name }));
     setCart((current) => addItem(current, item, price, newId));
     setSearch('');
@@ -575,6 +577,7 @@ function Sell({
       <UnknownBarcode
         code={view.code}
         snapshot={snapshot}
+        priceOf={priceOf}
         onPick={async (item, link) => {
           setView({ kind: 'sell' });
           ring(item);
@@ -815,7 +818,13 @@ function Sell({
         <Text style={ui.note}>{t('till.noResults', { text: search.trim() })}</Text>
       ) : null}
       {results.map((item) => (
-        <ItemRow key={item.productId} item={item} snapshot={snapshot} onPick={ring} />
+        <ItemRow
+          key={item.productId}
+          item={item}
+          snapshot={snapshot}
+          priceOf={priceOf}
+          onPick={ring}
+        />
       ))}
 
       {!search.trim() && keys.length > 0 ? (
@@ -1029,10 +1038,13 @@ function ScanAwareField({
 function ItemRow({
   item,
   snapshot,
+  priceOf,
   onPick,
 }: {
   item: TillItem;
   snapshot: TillSnapshot;
+  /** POS-02: the shelf price of one way to sell the item, or null when it has none. */
+  priceOf: (way: TillItem) => bigint | null;
   onPick: (item: TillItem) => void;
 }) {
   const ways = snapshot.catalogue.unitsOf(item.productId);
@@ -1043,7 +1055,7 @@ function ItemRow({
         {ways.map((way) => (
           <Button
             key={way.unitId ?? 'base'}
-            title={way.unitName}
+            title={unitPriceTitle(way.unitName, priceOf(way))}
             variant="secondary"
             slim
             onPress={() => onPick(way)}
@@ -1052,6 +1064,11 @@ function ItemRow({
       </View>
     </Card>
   );
+}
+
+/** POS-02: "piece · ₦200.50", or "piece · No price" when the station has no price for it. */
+function unitPriceTitle(unitName: string, priceKobo: bigint | null): string {
+  return `${unitName} · ${priceKobo === null ? t('till.noPriceShort') : `₦${naira(priceKobo)}`}`;
 }
 
 /** POS-06: a promotion's free item: nothing to pay, no quantity to change. */
@@ -1332,11 +1349,13 @@ function Pay({
 function UnknownBarcode({
   code,
   snapshot,
+  priceOf,
   onPick,
   onBack,
 }: {
   code: string;
   snapshot: TillSnapshot;
+  priceOf: (way: TillItem) => bigint | null;
   onPick: (item: TillItem, link: boolean) => void;
   onBack: () => void;
 }) {
@@ -1364,6 +1383,7 @@ function UnknownBarcode({
           key={item.productId}
           item={item}
           snapshot={snapshot}
+          priceOf={priceOf}
           onPick={(way) => onPick(way, link)}
         />
       ))}
