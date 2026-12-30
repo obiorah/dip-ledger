@@ -86,6 +86,7 @@ export const APPEND_ONLY_TABLES = [
   'stock_count_items',
   'stock_count_entries',
   'stock_count_lines',
+  'stock_adjustment_settings',
   'sync_attention_dealt',
   'expense_settings',
   'expense_decisions',

@@ -164,7 +164,7 @@ export interface NotificationParams {
   meter?: string;
   previousMeter?: string;
   /** DEV-09: the approval is for a record a device sent, which the server holds. `person` made it. */
-  record?: 'held' | 'till' | 'goods_receipt' | 'stock_count' | 'expense';
+  record?: 'held' | 'till' | 'goods_receipt' | 'stock_count' | 'stock_write_off' | 'expense';
   /** P1.4: the tank, its product and the trading day an alert is about. */
   tank?: string;
   product?: string;
@@ -245,6 +245,24 @@ export function notificationText(
         params.decision === 'reject'
           ? `A stock count${at} was rejected: stock stays as it was.`
           : `A stock count${at} was approved and its differences are in stock.`,
+      detail: params.comment
+        ? `${params.decidedBy ? `${params.decidedBy} wrote` : 'Comment'}: ${params.comment}`
+        : '',
+    };
+  // INV-07: a write-off above the limit, or for theft or a missing cost, waits for a decision.
+  if (params.record === 'stock_write_off' && type === 'approval_requested')
+    return {
+      title: 'Write-off to approve',
+      body: `A stock write-off${at} waits for your decision.`,
+      detail: params.person ? `${params.person} asked for it.` : '',
+    };
+  if (params.record === 'stock_write_off' && type === 'approval_decided')
+    return {
+      title: params.decision === 'reject' ? 'Write-off rejected' : 'Write-off approved',
+      body:
+        params.decision === 'reject'
+          ? `A stock write-off${at} was rejected: stock stays as it was.`
+          : `A stock write-off${at} was approved and taken off stock.`,
       detail: params.comment
         ? `${params.decidedBy ? `${params.decidedBy} wrote` : 'Comment'}: ${params.comment}`
         : '',

@@ -1,4 +1,4 @@
-// PLT-01 cross-tenant suite: suppliers, purchase orders, goods received and stock (INV-01 to INV-06, INV-11). Tenant A's owner and manager aim
+// PLT-01 cross-tenant suite: suppliers, purchase orders, goods received and stock (INV-01 to INV-07, INV-11). Tenant A's owner and manager aim
 // at B's supplier, station and order: they get none of B's data and B's rows stay as they were.
 import { randomUUID } from 'node:crypto';
 import { withClient } from '@dip-ledger/db/testing';
@@ -116,6 +116,34 @@ async function insertCountsOfB(env: TwoTenants) {
 const countsState = `SELECT md5(coalesce(string_agg(c.id || c.status || (SELECT count(*) FROM stock_count_entries e
     WHERE e.count_id = c.id), '|' ORDER BY c.id), '')) || (SELECT count(*) FROM stock_ledger l
     WHERE l.tenant_id = $1) AS value FROM stock_counts c WHERE tenant_id = $1`;
+
+/** A write-off of B's waiting for approval: one per world. */
+const writeOffsOfB = new WeakMap<TwoTenants, Promise<{ writeOffId: string; itemId: string }>>();
+
+function writeOffOfB(env: TwoTenants) {
+  let found = writeOffsOfB.get(env);
+  if (!found) {
+    found = (async () => {
+      const { itemId } = await orderOfB(env);
+      const writeOffId = randomUUID();
+      await withClient(env.adminUrl, (admin) =>
+        admin.query(
+          `INSERT INTO stock_write_offs (id, tenant_id, station_id, product_id, quantity_milli, reason,
+             status, requested_at, requested_by, trading_day, limit_kobo)
+           VALUES ($1, $2, $3, $4, 1000, 'theft', 'pending_approval', now(), $5, current_date, 2000000)`,
+          [writeOffId, env.b.tenantId, env.b.stationId, itemId, env.b.owner.userId],
+        ),
+      );
+      return { writeOffId, itemId };
+    })();
+    writeOffsOfB.set(env, found);
+  }
+  return found;
+}
+
+const writeOffsState = `SELECT md5(coalesce(string_agg(w.id || w.status, '|' ORDER BY w.id), '')) || (SELECT count(*)
+    FROM stock_ledger l WHERE l.tenant_id = $1) || (SELECT count(*) FROM stock_adjustment_settings a
+    WHERE a.tenant_id = $1) AS value FROM stock_write_offs w WHERE tenant_id = $1`;
 
 const suppliersState = `SELECT md5(coalesce(string_agg(row_to_json(s)::text, '|' ORDER BY id), '')) AS value
   FROM suppliers s WHERE tenant_id = $1`;
@@ -594,6 +622,123 @@ export function martStockRoutes({
           ),
         );
       },
+    },
+
+    'GET /mart/write-offs': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await writeOffOfB(env);
+        return [
+          ...(await clean(
+            await env.ownerA.get(`/mart/write-offs?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/write-offs (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/write-offs', (caller) =>
+            caller.get(`/mart/write-offs?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
+    'GET /mart/write-offs/to-approve': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await writeOffOfB(env);
+        return [
+          ...(await clean(
+            await env.managerA.get(`/mart/write-offs/to-approve?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/write-offs/to-approve (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/write-offs/to-approve', (caller) =>
+            caller.get(`/mart/write-offs/to-approve?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
+    'GET /mart/write-offs/:id': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { writeOffId } = await writeOffOfB(env);
+        return bothRefused(env, 'GET /mart/write-offs/:id', (caller) =>
+          caller.get(`/mart/write-offs/${writeOffId}`),
+        );
+      },
+    },
+
+    'GET /mart/write-offs/:id/review': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { writeOffId } = await writeOffOfB(env);
+        return bothRefused(env, 'GET /mart/write-offs/:id/review', (caller) =>
+          caller.get(`/mart/write-offs/${writeOffId}/review`),
+        );
+      },
+    },
+
+    'POST /mart/write-offs': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { itemId } = await writeOffOfB(env);
+        const body = (stationId: string) => ({
+          id: randomUUID(),
+          stationId,
+          productId: itemId,
+          quantityMilli: '1000',
+          reason: 'damaged',
+          note: '',
+        });
+        return unchanged(env, writeOffsState, [env.b.tenantId], async () => [
+          ...(await bothRefused(env, 'POST /mart/write-offs', (caller) =>
+            caller.post('/mart/write-offs', body(env.b.stationId)),
+          )),
+          // At A's own station, B's item does not exist.
+          ...(await bothRefused(env, 'POST /mart/write-offs (own station)', (caller) =>
+            caller.post('/mart/write-offs', body(env.a.stationId)),
+          )),
+        ]);
+      },
+    },
+
+    'POST /mart/write-offs/:id/decide': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { writeOffId } = await writeOffOfB(env);
+        return unchanged(env, writeOffsState, [env.b.tenantId], () =>
+          bothRefused(env, 'POST /mart/write-offs/:id/decide', (caller) =>
+            caller.post(`/mart/write-offs/${writeOffId}/decide`, { decision: 'approve' }),
+          ),
+        );
+      },
+    },
+
+    'GET /mart/adjustment-limit': {
+      access: 'tenant',
+      crossTenant: async (env) => [
+        ...(await clean(
+          await env.ownerA.get(`/mart/adjustment-limit?stationId=${env.a.stationId}`),
+          env.b,
+          'GET /mart/adjustment-limit (own)',
+        )),
+        ...(await bothRefused(env, 'GET /mart/adjustment-limit', (caller) =>
+          caller.get(`/mart/adjustment-limit?stationId=${env.b.stationId}`),
+        )),
+      ],
+    },
+
+    'PUT /mart/adjustment-limit': {
+      access: 'tenant',
+      crossTenant: async (env) =>
+        unchanged(env, writeOffsState, [env.b.tenantId], () =>
+          bothRefused(env, 'PUT /mart/adjustment-limit', (caller) =>
+            caller.request('PUT', '/mart/adjustment-limit', {
+              stationId: env.b.stationId,
+              limitKobo: '1',
+            }),
+          ),
+        ),
     },
   };
 }

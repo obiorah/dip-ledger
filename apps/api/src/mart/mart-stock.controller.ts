@@ -20,6 +20,7 @@ import {
   purchaseOrderQuery,
   purchaseOrderSendInput,
   stationQuery,
+  stockAdjustmentLimitInput,
   stockCountCancelInput,
   stockCountDecisionInput,
   stockCountEntriesInput,
@@ -28,6 +29,9 @@ import {
   supplierArchiveInput,
   supplierInput,
   supplierListQuery,
+  stockWriteOffDecisionInput,
+  stockWriteOffInput,
+  stockWriteOffQuery,
 } from '@dip-ledger/contracts';
 import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
@@ -35,11 +39,13 @@ import { GoodsReceiptsService } from './goods-receipts.service.js';
 import { PurchaseOrdersService } from './purchase-orders.service.js';
 import { StockCountsService } from './stock-counts.service.js';
 import { StockLevelsService } from './stock-levels.service.js';
+import { StockWriteOffsService } from './stock-write-offs.service.js';
 import { SuppliersService } from './suppliers.service.js';
 
 /**
  * INV-02, INV-11: suppliers and purchase orders in the back office. INV-03, INV-04: goods received and
- * their approval. INV-01: stock on hand. INV-05, INV-06: stock counts. Station scope is in the services.
+ * their approval. INV-01: stock on hand. INV-05, INV-06: stock counts. INV-07: write-offs, and the station's
+ * adjustment limit. Station scope is in the services.
  */
 @Controller('mart')
 export class MartStockController {
@@ -49,6 +55,7 @@ export class MartStockController {
     private readonly receipts: GoodsReceiptsService,
     private readonly stock: StockLevelsService,
     private readonly counts: StockCountsService,
+    private readonly writeOffs: StockWriteOffsService,
   ) {}
 
   /** Whoever may order sees the suppliers; bank details and terms only with supplier.manage. */
@@ -308,5 +315,70 @@ export class MartStockController {
     @Body() body: unknown,
   ) {
     return this.counts.cancel(auth, id, parse(stockCountCancelInput, body).reason);
+  }
+
+  @Get('write-offs')
+  @RequirePermission('stock.writeoff.request')
+  @RequireEntitlement('mart.pos')
+  listWriteOffs(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    const { stationId, status } = parse(stockWriteOffQuery, query);
+    return this.writeOffs.list(auth, stationId, status);
+  }
+
+  @Get('write-offs/to-approve')
+  @RequirePermission('stock.adjustment.approve')
+  @RequireEntitlement('mart.pos')
+  writeOffsToApprove(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.writeOffs.toApprove(auth, parse(stationQuery, query).stationId);
+  }
+
+  @Get('write-offs/:id')
+  @RequirePermission('stock.writeoff.request')
+  @RequireEntitlement('mart.pos')
+  writeOff(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.writeOffs.get(auth, id);
+  }
+
+  /** INV-07: the same write-off, for an approver who does not ask for any (an accountant). */
+  @Get('write-offs/:id/review')
+  @RequirePermission('stock.adjustment.approve')
+  @RequireEntitlement('mart.pos')
+  reviewWriteOff(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.writeOffs.get(auth, id);
+  }
+
+  @Post('write-offs')
+  @RequirePermission('stock.writeoff.request')
+  @RequireEntitlement('mart.pos')
+  requestWriteOff(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.writeOffs.request(auth, parse(stockWriteOffInput, body));
+  }
+
+  @Post('write-offs/:id/decide')
+  @HttpCode(200)
+  @RequirePermission('stock.adjustment.approve')
+  @RequireEntitlement('mart.pos')
+  decideWriteOff(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.writeOffs.decide(auth, id, parse(stockWriteOffDecisionInput, body));
+  }
+
+  /** INV-06, INV-07: the station's adjustment limit, for whoever approves. */
+  @Get('adjustment-limit')
+  @RequirePermission('stock.adjustment.approve')
+  @RequireEntitlement('mart.pos')
+  adjustmentLimit(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.writeOffs.limit(auth, parse(stationQuery, query).stationId);
+  }
+
+  /** INV-06, INV-07 (CTO, 29 Dec): only an owner sets it, audited. */
+  @Put('adjustment-limit')
+  @RequirePermission('company.settings.manage')
+  @RequireEntitlement('mart.pos')
+  setAdjustmentLimit(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.writeOffs.setLimit(auth, parse(stockAdjustmentLimitInput, body));
   }
 }

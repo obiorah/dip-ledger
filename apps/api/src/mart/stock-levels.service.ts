@@ -6,6 +6,7 @@ import {
   eq,
   goodsReceiptLines,
   goodsReceipts,
+  inArray,
   isNull,
   products,
   sql,
@@ -144,6 +145,8 @@ export class StockLevelsService {
 export async function stationEvents(
   tx: TenantTx,
   stationId: string,
+  /** Only these items' entries; all the station's without. */
+  productIds?: readonly string[],
 ): Promise<Map<string, StockEvent[]>> {
   const rows = await tx
     .select({
@@ -165,7 +168,12 @@ export async function stationEvents(
       stockCountLines,
       and(eq(stockLedger.entryType, 'opening'), eq(stockCountLines.id, stockLedger.sourceId)),
     )
-    .where(eq(stockLedger.stationId, stationId));
+    .where(
+      and(
+        eq(stockLedger.stationId, stationId),
+        productIds ? inArray(stockLedger.productId, [...productIds]) : undefined,
+      ),
+    );
   const byItem = new Map<string, StockEvent[]>();
   for (const row of rows) {
     const event: StockEvent = {

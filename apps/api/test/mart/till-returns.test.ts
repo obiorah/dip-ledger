@@ -299,6 +299,41 @@ describe('mart_returns', () => {
     condition,
   });
 
+  it('INV-07 POS-09 a damaged item brought back becomes a write-off request, which never takes it off stock', async () => {
+    await managerOnDevice();
+    const { tillId, saleId, loaf } = await soldTill();
+    const loaf1 = back(loaf.id, '1000', 'damaged');
+    const result = await put(
+      'mart_returns',
+      3,
+      returnOf(tillId, saleId, [loaf1], '120000', { approved_by: world.manager.userId }),
+    );
+    expect(result).toMatchObject({ status: 'applied' });
+    const [writeOff] = await rows<{
+      id: string;
+      reason: string;
+      status: string;
+      quantity_milli: string;
+    }>(
+      'SELECT id, reason, status, quantity_milli FROM stock_write_offs WHERE return_line_id = $1',
+      [loaf1.id],
+    );
+    // Bread was never received, so its cost is missing: the loss waits for a decision.
+    expect(writeOff).toMatchObject({
+      reason: 'damaged',
+      status: 'pending_approval',
+      quantity_milli: '1000',
+    });
+    const approved = await owner.post(`/mart/write-offs/${writeOff!.id}/decide`, {
+      decision: 'approve',
+      note: '',
+    });
+    expect(approved.status).toBe(200);
+    expect(await approved.json()).toMatchObject({ status: 'posted', fromReturn: true });
+    // The loaf never came back into stock, so nothing leaves it.
+    expect(await stock([loaf1.id, writeOff!.id])).toEqual([]);
+  });
+
   it('POS-09 part of a receipt comes back: refunded exactly, saleable to stock, damaged not', async () => {
     await managerOnDevice();
     const { tillId, saleId, waters, loaf } = await soldTill();

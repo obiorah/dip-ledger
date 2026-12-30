@@ -542,3 +542,93 @@ export interface StockCountDetail extends StockCountRow {
   /** Once submitted, to an approver: items counted while goods of them waited for approval (INV-04). */
   overlaps: StockOverlap[];
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Write-offs and the station's adjustment limit (INV-06, INV-07)
+
+export const WRITE_OFF_REASONS = ['damaged', 'expired', 'internal_use', 'theft', 'other'] as const;
+export type WriteOffReasonCode = (typeof WRITE_OFF_REASONS)[number];
+export const WRITE_OFF_STATUSES = ['pending_approval', 'posted', 'rejected'] as const;
+export type StockWriteOffStatus = (typeof WRITE_OFF_STATUSES)[number];
+
+/** INV-07: goods taken off stock, in the item's base unit. "Other" says what happened. */
+const writeOffFields = {
+  productId: id,
+  quantityMilli: milli,
+  reason: z.enum(WRITE_OFF_REASONS),
+  note: z.string().trim().max(500).default(''),
+};
+const otherNeedsNote = ({ reason, note }: { reason: WriteOffReasonCode; note: string }) =>
+  reason !== 'other' || note.length > 0;
+
+/** INV-07: a write-off asked for in the back office. Its id is made by the client (UUIDv7). */
+export const stockWriteOffInput = z
+  .object({ id, stationId: id, ...writeOffFields })
+  .refine(otherNeedsNote, { path: ['note'], message: 'Say what happened' });
+export type StockWriteOffInput = z.infer<typeof stockWriteOffInput>;
+
+/**
+ * INV-07: a write-off asked for on a phone, through /sync/upload, at its station when the row was made
+ * (DEV-03). Who asked is whoever was signed in, never a column the phone sends.
+ */
+export const stockWriteOffUpload = z
+  .object({
+    product_id: id,
+    quantity_milli: milli,
+    reason: z.enum(WRITE_OFF_REASONS),
+    note: z.string().trim().max(500).default(''),
+  })
+  .refine(otherNeedsNote, { path: ['note'], message: 'Say what happened' });
+
+export const stockWriteOffQuery = z.object({
+  stationId: id,
+  status: z.enum(WRITE_OFF_STATUSES).optional(),
+});
+
+/** INV-07: a write-off waiting for approval is approved (it posts) or rejected (stock stays). */
+export const stockWriteOffDecisionInput = goodsReceiptDecisionInput;
+
+export interface StockWriteOffRow {
+  id: string;
+  stationId: string;
+  stationName: string;
+  productId: string;
+  productName: string;
+  unit: string;
+  quantityMilli: string;
+  reason: WriteOffReasonCode;
+  note: string | null;
+  /** POS-09: a damaged item brought back at the till; it never came back into stock, so none leaves. */
+  fromReturn: boolean;
+  status: StockWriteOffStatus;
+  requestedAt: string;
+  requestedBy: string;
+  requestedByName: string | null;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  decisionNote: string | null;
+  /** Its value at the average cost when asked for (kobo), with supplier.manage; null otherwise. */
+  valueKobo: string | null;
+  /** The item had no cost when it was asked for, so its value is unknown. */
+  costMissing: boolean;
+  /** The documents row of its photo, if one was taken. */
+  photoId: string | null;
+  /** Whether the person asking may decide it now (INV-07, ROLE-03), worked out on the server. */
+  mayDecide: boolean;
+}
+
+/** INV-06, INV-07: the station's adjustment limit; only an owner sets it, and the change is audited. */
+export const stockAdjustmentLimitInput = z.object({
+  stationId: id,
+  limitKobo: kobo,
+});
+export type StockAdjustmentLimitInput = z.infer<typeof stockAdjustmentLimitInput>;
+
+export interface StockAdjustmentLimitRow {
+  stationId: string;
+  limitKobo: string;
+  /** False while the station keeps the PRD's default (₦20,000). */
+  set: boolean;
+  effectiveFrom: string | null;
+  setByName: string | null;
+}
