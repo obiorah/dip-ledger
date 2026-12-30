@@ -361,6 +361,10 @@ export interface StockLevelRow {
   beingCounted: boolean;
   averageMillikobo: string | null;
   costMissing: boolean;
+  /** INV-10: sent to this station by another and not arrived yet; not in its stock. */
+  incomingMilli: string;
+  /** INV-10: sent from this station to another and not arrived yet; already out of its stock. */
+  outgoingMilli: string;
 }
 
 /** INV-11: what a supplier charged for an item, from posted receipts, newest first. */
@@ -631,4 +635,107 @@ export interface StockAdjustmentLimitRow {
   set: boolean;
   effectiveFrom: string | null;
   setByName: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Transfers between stations (INV-10)
+
+export const STOCK_TRANSFER_STATUSES = ['sent', 'received', 'received_with_differences'] as const;
+export type StockTransferStatus = (typeof STOCK_TRANSFER_STATUSES)[number];
+
+/** INV-10: the items sent, in each one's base unit, each item once. */
+const transferLines = z
+  .array(z.object({ productId: id, quantityMilli: milli }))
+  .min(1, 'Add an item')
+  .max(200)
+  .refine((lines) => new Set(lines.map((line) => line.productId)).size === lines.length, {
+    message: 'An item is in this transfer twice: put it on one line',
+  });
+
+/** INV-10: what arrived of each line, zero or more; every line of the transfer once. */
+const arrivalLines = z
+  .array(
+    z.object({
+      lineId: id,
+      receivedMilli: z.string().regex(/^\d{1,15}$/, 'Use a quantity of zero or more'),
+    }),
+  )
+  .min(1)
+  .max(200)
+  .refine((lines) => new Set(lines.map((line) => line.lineId)).size === lines.length, {
+    message: 'A line is received twice',
+  });
+
+/** INV-10: stock sent from the back office. Its id is made by the client (UUIDv7). */
+export const stockTransferInput = z
+  .object({
+    id,
+    stationId: id,
+    toStationId: id,
+    note: optionalText(500),
+    lines: transferLines,
+  })
+  .refine(({ stationId, toStationId }) => stationId !== toStationId, {
+    path: ['toStationId'],
+    message: 'Choose another station to send to',
+  });
+export type StockTransferInput = z.infer<typeof stockTransferInput>;
+
+/**
+ * INV-10: a row of `stock_transfers` from a phone, sent from its station when the row was made (DEV-03);
+ * the lines come as JSON. Who sent it is whoever was signed in, never a column the phone sends.
+ */
+export const stockTransferUpload = z.object({
+  to_station_id: id,
+  note: optionalText(500),
+  lines: json.pipe(transferLines),
+});
+
+/** INV-10: the arrival of a transfer, from the receiving station's back office. */
+export const stockTransferArrivalInput = z.object({
+  id,
+  note: optionalText(500),
+  lines: arrivalLines,
+});
+export type StockTransferArrivalInput = z.infer<typeof stockTransferArrivalInput>;
+
+/** INV-10: a row of `stock_transfer_arrivals` from the receiving station's phone, dated when it was made. */
+export const stockTransferArrivalUpload = z.object({
+  transfer_id: id,
+  note: optionalText(500),
+  lines: json.pipe(arrivalLines),
+});
+
+export const stockTransferQuery = z.object({
+  stationId: id,
+  status: z.enum(STOCK_TRANSFER_STATUSES).optional(),
+});
+
+export interface StockTransferLineRow {
+  id: string;
+  productId: string;
+  productName: string;
+  unit: string;
+  quantityMilli: string;
+  /** Null until it arrives. */
+  receivedMilli: string | null;
+}
+
+/** INV-10: a transfer as either station sees it. No cost: it moves at the sender's average, on the server. */
+export interface StockTransferRow {
+  id: string;
+  fromStationId: string;
+  fromStationName: string;
+  toStationId: string;
+  toStationName: string;
+  status: StockTransferStatus;
+  note: string | null;
+  sentAt: string;
+  sentByName: string | null;
+  arrivedAt: string | null;
+  receivedByName: string | null;
+  arrivalNote: string | null;
+  lines: StockTransferLineRow[];
+  /** Whether the person asking may record its arrival now: stock.transfer at the receiver, still on the way. */
+  mayReceive: boolean;
 }

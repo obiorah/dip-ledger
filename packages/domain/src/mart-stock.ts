@@ -418,6 +418,38 @@ export function writeOffNeedsApproval(
 }
 
 // ---------------------------------------------------------------------------------------------------
+// Transfers between stations (INV-10)
+
+export const STOCK_TRANSFER_STATUSES = ['sent', 'received', 'received_with_differences'] as const;
+export type StockTransferStatus = (typeof STOCK_TRANSFER_STATUSES)[number];
+
+/** One line of a transfer: how much left the sender, and how much arrived once it has. */
+export interface TransferLineOutcome {
+  productId: string;
+  sentMilli: bigint;
+  receivedMilli: bigint;
+}
+
+/** INV-10: what arrived less what was sent, for each line where they differ (negative is short). */
+export function transferDifferences(
+  lines: readonly TransferLineOutcome[],
+): { productId: string; differenceMilli: bigint }[] {
+  return lines
+    .map((line) => ({
+      productId: line.productId,
+      differenceMilli: line.receivedMilli - line.sentMilli,
+    }))
+    .filter((line) => line.differenceMilli !== 0n);
+}
+
+/** INV-10: received, or received with differences when any line arrived other than it left. */
+export function transferArrivalStatus(
+  lines: readonly TransferLineOutcome[],
+): Exclude<StockTransferStatus, 'sent'> {
+  return transferDifferences(lines).length > 0 ? 'received_with_differences' : 'received';
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Receiving against an order (INV-03, INV-04)
 
 /** INV-04: a receipt more than this share above its order line, quantity or cost, needs approval. */
