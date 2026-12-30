@@ -89,6 +89,14 @@ export function SyncIndicator({
                   count: sync.pending,
                 })}
           </Text>
+          {/* NFR-22: with records still waiting, the photos waiting are said here too, and only here. */}
+          {sync.pending > 0 && photosWaiting > 0 ? (
+            <Text style={bar.note}>
+              {photosWaiting === 1
+                ? t('photo.waitingOne')
+                : t('photo.waitingMany', { count: photosWaiting })}
+            </Text>
+          ) : null}
           <Text style={bar.note}>
             {sync.lastSyncedAt
               ? t('sync.last', { at: formatLagos(sync.lastSyncedAt) })

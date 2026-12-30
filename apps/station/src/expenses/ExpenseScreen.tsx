@@ -17,7 +17,7 @@ import {
 } from '../photos/PhotoCamera';
 import type { TakenPhoto } from '../photos/photo-store';
 import { t } from '../i18n';
-import { formatLagosTime } from '../screens/NeedsAttentionScreen';
+import { formatLagos, formatLagosTime } from '../screens/NeedsAttentionScreen';
 import {
   Button,
   Card,
@@ -39,6 +39,8 @@ export interface OpenShift {
   id: string;
   attendantId: string;
   attendantName: string | null;
+  /** Told apart by when it opened when two open shifts read the same (walk, 30 Dec). */
+  openedAt?: Date | null;
 }
 
 /** What an expense writes on the device; the server decides whether it is approved (EXP1-02). */
@@ -107,6 +109,19 @@ export function sourcesFor({
             ? t('expense.source.myTill')
             : t('expense.source.till', { name: till.cashierName ?? '–' }),
       });
+  // Walk, 30 Dec: two open shifts or tills of one person read alike, so a repeated title also says when
+  // its shift or till opened.
+  const opened = new Map<string, Date | null>([
+    ...shifts.map((shift) => [`shift:${shift.id}`, shift.openedAt ?? null] as const),
+    ...tills.map((till) => [`till:${till.id}`, till.openedAt ?? null] as const),
+  ]);
+  const count = new Map<string, number>();
+  for (const option of options) count.set(option.title, (count.get(option.title) ?? 0) + 1);
+  for (const option of options) {
+    const at = opened.get(option.key);
+    if ((count.get(option.title) ?? 0) > 1 && at)
+      option.title = t('expense.source.opened', { title: option.title, at: formatLagos(at) });
+  }
   if (manages)
     for (const source of ['bank_transfer', 'card'] as const)
       options.push({

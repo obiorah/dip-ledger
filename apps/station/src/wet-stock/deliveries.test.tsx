@@ -194,6 +194,38 @@ describe('receiving a delivery', () => {
     expect(screen.getByText(/waybill WB-001/)).toBeTruthy();
   });
 
+  it('WET-04 the list says Over for an over delivery and Short for a short one, never a minus (walk, 30 Dec)', async () => {
+    const delivery = (id: number, shortMilli: bigint) => ({
+      id: uuid(id),
+      productId: PRODUCT,
+      waybillNo: `WB-${id}`,
+      supplier: 'Lekki Oil',
+      waybillMilli: 20_000_000n,
+      receivedMilli: 20_000_000n - shortMilli,
+      shortMilli,
+      endedAt: '2026-12-28T10:00:00.000Z',
+      tradingDay: '2026-12-28',
+      pending: false,
+    });
+    await render(
+      <DeliveryScreen
+        snapshot={{
+          ...snapshotWith(null),
+          deliveries: [delivery(91, -3_200n), delivery(92, 5_000n)],
+        }}
+        onStart={async () => undefined}
+        onConfirm={async () => undefined}
+        onCancel={async () => undefined}
+        onBack={() => undefined}
+      />,
+    );
+    expect(screen.getByText('Over')).toBeTruthy();
+    expect(screen.getByText('3.2 L')).toBeTruthy();
+    expect(screen.getByText('Short')).toBeTruthy();
+    expect(screen.getByText('5.0 L')).toBeTruthy();
+    expect(screen.queryByText(/−/)).toBeNull();
+  });
+
   it('WET-03 a tank with nothing sold during the discharge needs no meters', async () => {
     const { started } = await deliveryScreen(snapshotWith());
     await fireEvent.press(screen.getByRole('button', { name: 'Receive a delivery' }));

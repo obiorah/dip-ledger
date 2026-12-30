@@ -330,6 +330,19 @@ describe('NFR-22 the sync line while photos wait (walk finding 8)', () => {
       <SyncIndicator sync={{ ...synced, pending: 3 }} onSyncNow={syncNow} photosWaiting={2} />,
     );
     expect(screen.getByText('3 changes waiting to upload.')).toBeTruthy();
+    // The photos are said on the sync line too, once.
+    expect(screen.getAllByText('2 photos waiting to be sent')).toHaveLength(1);
+  });
+
+  it('NFR-22 Home says the photos waiting once: on the sync line, not again under it (walk, 30 Dec)', async () => {
+    await render(
+      <>
+        <SyncIndicator sync={synced} onSyncNow={syncNow} photosWaiting={1} />
+        <PhotoNotice summary={{ waiting: 1, notKept: [] }} onDismiss={() => undefined} />
+      </>,
+    );
+    expect(screen.getByText('Records are uploaded. 1 photo is waiting to be sent.')).toBeTruthy();
+    expect(screen.queryByText('1 photo waiting to be sent')).toBeNull();
   });
 });
 
