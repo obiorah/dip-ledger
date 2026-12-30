@@ -1,5 +1,6 @@
 'use client';
 
+import '../../wet-stock.css';
 import { Suspense, useCallback, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type {
@@ -36,6 +37,7 @@ import {
   WriteOffTable,
 } from '../../../components/stock-write-offs';
 import { NearExpiryTable, NearExpiryWindow, ReorderTable } from '../../../components/stock-alerts';
+import { SupplierMoney } from '../../../components/supplier-money';
 import {
   OnTheWayHere,
   TransferPanel,
@@ -819,6 +821,8 @@ function Suppliers({ mayManage }: { mayManage: boolean }) {
       {mayManage && data ? (
         <SupplierPrices suppliers={data} load={(id) => api.stock.supplierPrices(id)} />
       ) : null}
+      {/* INV-12: balances, statements, invoices and payments: supplier.manage only. */}
+      {mayManage && data && !archived ? <SupplierMoney suppliers={data} /> : null}
     </>
   );
 }
