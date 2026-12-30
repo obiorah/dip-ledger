@@ -4,6 +4,7 @@
  * everything is placed by when it happened, never by when it reached the server.
  */
 import { divideHalfUp, lineAmountKobo } from './money.js';
+import { tradingDayBounds, tradingDayOf } from './trading-day.js';
 import { stockValueKobo } from './wet-stock.js';
 
 const THOUSANDTHS = 1000n;
@@ -636,6 +637,47 @@ export function reorderPacks(input: {
   if (need <= 0n) return 0n;
   // A pack's factor is also its size in base thousandths: a pack of 12 is 12,000.
   return (need + input.packFactorMilli - 1n) / input.packFactorMilli;
+}
+
+/**
+ * INV-08, INV-09: the digests go out this long after the trading day starts.
+ * TODO(PRD-GAP): the PRD names no time. Default (CTO, 28 Dec): low stock daily, 30 minutes after the day
+ * starts; near expiry on Mondays at the same time; nothing is sent when there is nothing to say.
+ */
+export const STOCK_DIGEST_AFTER_START_MS = 30 * 60_000;
+
+/** INV-08, INV-09: when the trading day's digests are due. */
+export function stockDigestAt(tradingDay: string, dayStart: string): Date {
+  return new Date(
+    tradingDayBounds(tradingDay, dayStart).from.getTime() + STOCK_DIGEST_AFTER_START_MS,
+  );
+}
+
+/** A trading day (YYYY-MM-DD) that falls on a Monday. */
+export function isMonday(tradingDay: string): boolean {
+  return new Date(`${tradingDay}T00:00:00.000Z`).getUTCDay() === 1;
+}
+
+/**
+ * INV-08, INV-09: the digests due at `now`: none before today's digest time; after it, low stock every day
+ * and near expiry on Mondays. Each is sent once a day by its dedupe key, so asking again changes nothing.
+ */
+export function dueStockDigests(
+  now: Date,
+  dayStart: string,
+): { tradingDay: string; lowStock: boolean; nearExpiry: boolean } {
+  const tradingDay = tradingDayOf(now, dayStart);
+  const due = stockDigestAt(tradingDay, dayStart).getTime() <= now.getTime();
+  return { tradingDay, lowStock: due, nearExpiry: due && isMonday(tradingDay) };
+}
+
+/** INV-08, INV-09: the first digest time after `now`: today's, or the next trading day's. */
+export function nextStockDigest(now: Date, dayStart: string): Date {
+  const tradingDay = tradingDayOf(now, dayStart);
+  const today = stockDigestAt(tradingDay, dayStart);
+  if (today.getTime() > now.getTime()) return today;
+  const { to } = tradingDayBounds(tradingDay, dayStart);
+  return stockDigestAt(tradingDayOf(to, dayStart), dayStart);
 }
 
 /** INV-02: an order's number as people say it: order 1 is PO-00001. */

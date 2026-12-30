@@ -21,6 +21,10 @@ import {
   positionValueKobo,
   receiptCheck,
   reorderPacks,
+  dueStockDigests,
+  isMonday,
+  nextStockDigest,
+  stockDigestAt,
   replayBatches,
   replayStock,
   stockAt,
@@ -837,5 +841,55 @@ describe('INV-06 the figure that stands for an item of a count', () => {
         IKEJA,
       ),
     ).toMatchObject({ state: 'ready', differenceMilli: -units(3) });
+  });
+});
+
+describe('stock digests (INV-08, INV-09)', () => {
+  // Lagos is UTC+1; a 06:00 day start makes the digest 06:30 Lagos, 05:30Z.
+  it('INV-08 sends the low-stock digest 30 minutes after the trading day starts, every day', () => {
+    expect(stockDigestAt('2026-12-30', '06:00').toISOString()).toBe('2026-12-30T05:30:00.000Z');
+    expect(dueStockDigests(new Date('2026-12-30T04:59:59Z'), '06:00')).toEqual({
+      tradingDay: '2026-12-29',
+      lowStock: true,
+      nearExpiry: false,
+    });
+    expect(dueStockDigests(new Date('2026-12-30T04:00:00Z'), '06:00').tradingDay).toBe(
+      '2026-12-29',
+    );
+    expect(dueStockDigests(new Date('2026-12-30T05:30:00Z'), '06:00')).toEqual({
+      tradingDay: '2026-12-30',
+      lowStock: true,
+      nearExpiry: false,
+    });
+  });
+
+  it('INV-08 sends nothing between the day start and the digest time', () => {
+    expect(dueStockDigests(new Date('2026-12-30T05:10:00Z'), '06:00')).toEqual({
+      tradingDay: '2026-12-30',
+      lowStock: false,
+      nearExpiry: false,
+    });
+  });
+
+  it('INV-09 sends the near-expiry digest on Mondays only', () => {
+    expect(isMonday('2026-12-28')).toBe(true);
+    expect(isMonday('2026-12-29')).toBe(false);
+    expect(dueStockDigests(new Date('2026-12-28T09:00:00Z'), '06:00')).toEqual({
+      tradingDay: '2026-12-28',
+      lowStock: true,
+      nearExpiry: true,
+    });
+  });
+
+  it('INV-08 comes back at the next digest time', () => {
+    expect(nextStockDigest(new Date('2026-12-30T05:10:00Z'), '06:00').toISOString()).toBe(
+      '2026-12-30T05:30:00.000Z',
+    );
+    expect(nextStockDigest(new Date('2026-12-30T05:30:00Z'), '06:00').toISOString()).toBe(
+      '2026-12-31T05:30:00.000Z',
+    );
+    expect(nextStockDigest(new Date('2026-12-30T22:00:00Z'), '06:00').toISOString()).toBe(
+      '2026-12-31T05:30:00.000Z',
+    );
   });
 });

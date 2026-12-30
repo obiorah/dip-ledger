@@ -49,6 +49,8 @@ export const tenants = pgTable('tenants', {
   cashierReturnLimitKobo: bigint('cashier_return_limit_kobo', { mode: 'bigint' })
     .notNull()
     .default(sql`0`),
+  /** INV-09: batches expiring within this many days are near expiry (a tenant setting, 30 by default). */
+  nearExpiryDays: integer('near_expiry_days').notNull().default(30),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

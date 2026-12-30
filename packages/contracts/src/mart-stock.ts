@@ -739,3 +739,64 @@ export interface StockTransferRow {
   /** Whether the person asking may record its arrival now: stock.transfer at the receiver, still on the way. */
   mayReceive: boolean;
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Low stock and reorder (INV-08), near expiry (INV-09)
+
+/** INV-08: an item at or below its reorder level at the station, with what to order to reach the target. */
+export interface ReorderRow {
+  productId: string;
+  productName: string;
+  unit: string;
+  onHandMilli: string;
+  reorderLevelMilli: string;
+  /** TODO(PRD-GAP): no target is kept per item yet; twice the reorder level. */
+  targetLevelMilli: string;
+  /** INV-10: sent to the station by transfer and not arrived yet; shown, not taken off the suggestion. */
+  incomingMilli: string;
+  /** The pack it was last received in at the station, else the base unit. */
+  packName: string;
+  packFactorMilli: string;
+  /** Whole packs to order (rounded up), and the same in thousandths of the base unit. */
+  suggestedPacks: string;
+  suggestedBaseMilli: string;
+  /** Who it was last received from at the station, if anyone. */
+  lastSupplierId: string | null;
+  lastSupplierName: string | null;
+}
+
+export interface ReorderList {
+  stationId: string;
+  rows: ReorderRow[];
+  /** INV-05: items in an open count are left out for anyone who may not see counted stock. */
+  beingCounted: number;
+}
+
+/** INV-09: a batch still in stock that expires within the tenant's window, or has expired. */
+export interface NearExpiryRow {
+  productId: string;
+  productName: string;
+  unit: string;
+  batchNo: string | null;
+  expiresOn: string;
+  remainingMilli: string;
+  expired: boolean;
+}
+
+export interface NearExpiryList {
+  stationId: string;
+  /** The trading day the window starts from. */
+  today: string;
+  days: number;
+  rows: NearExpiryRow[];
+}
+
+/** INV-09: the tenant's near-expiry window. */
+export const stockAlertSettingsInput = z.object({
+  nearExpiryDays: z
+    .number()
+    .int('Use whole days')
+    .min(1, 'Use at least 1 day')
+    .max(365, 'Use at most 365 days'),
+});
+export type StockAlertSettings = z.infer<typeof stockAlertSettingsInput>;
