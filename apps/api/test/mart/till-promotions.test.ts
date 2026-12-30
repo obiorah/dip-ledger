@@ -218,6 +218,11 @@ describe('free items at the till', () => {
     let shiftId: string;
     let nozzleId: string;
     let tradingDay: string;
+    /**
+     * The first till-world minute of these tests. Their fuel sale and free items must fall on one trading
+     * day, so when the day starts within minutes 0 to 12 (CI near 05:00Z), they begin just after it.
+     */
+    let m: number;
 
     /** A fuel sale today at the station, in a shift kept sale by sale unless said otherwise. */
     async function fuelSale(amountKobo: string, mode = 'per_transaction') {
@@ -227,7 +232,7 @@ describe('free items at the till', () => {
         await rows(
           `INSERT INTO shifts (id, tenant_id, station_id, attendant_id, mode, opened_at, trading_day, created_by)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $4)`,
-          [other, world.tenantId, world.stationId, world.manager.userId, mode, at(0), tradingDay],
+          [other, world.tenantId, world.stationId, world.manager.userId, mode, at(m), tradingDay],
         );
         await rows(
           `INSERT INTO shift_nozzles (tenant_id, station_id, shift_id, nozzle_id, tank_id, product_id,
@@ -246,7 +251,7 @@ describe('free items at the till', () => {
            quantity_milli, unit_price_kobo, amount_kobo, method, sold_at, trading_day, created_by)
          SELECT $1, tenant_id, station_id, shift_id, nozzle_id, product_id, 'naira', 10000, 95000, $3,
            'cash', $4, $5, $6 FROM shift_nozzles WHERE shift_id = $2`,
-        [id, shift, amountKobo, at(1), tradingDay, world.attendant.userId],
+        [id, shift, amountKobo, at(m + 1), tradingDay, world.attendant.userId],
       );
       return id;
     }
@@ -255,7 +260,9 @@ describe('free items at the till', () => {
       const [tenant] = await rows<{ start: string }>(
         `SELECT trading_day_start::text AS start FROM tenants WHERE id = $1`,
       );
-      tradingDay = tradingDayOf(at(5), tenant!.start);
+      m = 0;
+      while (tradingDayOf(at(m), tenant!.start) !== tradingDayOf(at(m + 12), tenant!.start)) m += 1;
+      tradingDay = tradingDayOf(at(m + 5), tenant!.start);
       const adminUrl = inject('testDatabase').adminUrl;
       ({ nozzleId } = await withClient(adminUrl, (admin) =>
         createForecourt(admin, world.tenantId, world.stationId),
@@ -264,7 +271,7 @@ describe('free items at the till', () => {
       await rows(
         `INSERT INTO shifts (id, tenant_id, station_id, attendant_id, mode, opened_at, trading_day, created_by)
          VALUES ($1, $2, $3, $4, 'per_transaction', $5, $6, $4)`,
-        [shiftId, world.tenantId, world.stationId, world.attendant.userId, at(0), tradingDay],
+        [shiftId, world.tenantId, world.stationId, world.attendant.userId, at(m), tradingDay],
       );
       await rows(
         `INSERT INTO shift_nozzles (tenant_id, station_id, shift_id, nozzle_id, tank_id, product_id,
@@ -287,10 +294,10 @@ describe('free items at the till', () => {
     it('POS-06 a fuel sale above ₦N earns the free item once; exactly ₦N does not', async () => {
       const promotion = await breadWithFuel();
       const big = await fuelSale('1000000');
-      const tillId = await openTill();
+      const tillId = await openTill(m);
       const first = await put(
         'mart_sales',
-        5,
+        m + 5,
         sale(
           tillId,
           1,
@@ -308,7 +315,7 @@ describe('free items at the till', () => {
 
       const again = await put(
         'mart_sales',
-        7,
+        m + 7,
         sale(
           tillId,
           3,
@@ -339,7 +346,7 @@ describe('free items at the till', () => {
       const exact = await fuelSale('500000');
       const small = await put(
         'mart_sales',
-        8,
+        m + 8,
         sale(
           tillId,
           4,
@@ -354,10 +361,10 @@ describe('free items at the till', () => {
     it('POS-06 a free item with fuel on its own is a ₦0 sale with no payment; ₦0 paid on more is refused', async () => {
       const promotion = await breadWithFuel();
       const fuel = await fuelSale('1000000');
-      const tillId = await openTill();
+      const tillId = await openTill(m);
       const alone = await put(
         'mart_sales',
-        5,
+        m + 5,
         sale(tillId, 1, [free(promotion.id, { fuel_sale_id: fuel })], [], '0'),
       );
       expect(alone).toMatchObject({ status: 'applied' });
@@ -369,7 +376,7 @@ describe('free items at the till', () => {
       expect(stock).toEqual({ quantity_milli: '-1000', entry_type: 'sale' });
       const unpaid = await put(
         'mart_sales',
-        6,
+        m + 6,
         sale(tillId, 2, [line(water, '1000', '107500')], [], '107500'),
       );
       expect(unpaid).toMatchObject({ status: 'rejected', code: 'PAYMENTS_MISMATCH' });
@@ -378,15 +385,15 @@ describe('free items at the till', () => {
     it('POS-06 POS-09 a voided sale gives its fuel sale back; a return does not', async () => {
       const promotion = await breadWithFuel();
       const fuel = await fuelSale('1000000');
-      const tillId = await openTill();
+      const tillId = await openTill(m);
       const mistake = await put(
         'mart_sales',
-        5,
+        m + 5,
         sale(tillId, 1, [free(promotion.id, { fuel_sale_id: fuel })], [], '0'),
       );
       await deviceClient(baseUrl, world, world.manager);
       expect(
-        await put('mart_sale_voids', 6, {
+        await put('mart_sale_voids', m + 6, {
           till_session_id: tillId,
           sale_id: mistake.id,
           reason: 'mistake',
@@ -397,7 +404,7 @@ describe('free items at the till', () => {
       const waterLine = line(water, '1000', '107500');
       const again = await put(
         'mart_sales',
-        7,
+        m + 7,
         sale(
           tillId,
           2,
@@ -409,7 +416,7 @@ describe('free items at the till', () => {
       expect(again).toMatchObject({ status: 'applied' });
       expect(again.code).toBeUndefined();
       expect(
-        await put('mart_returns', 8, {
+        await put('mart_returns', m + 8, {
           till_session_id: tillId,
           sale_id: again.id,
           reason: 'faulty',
@@ -429,7 +436,7 @@ describe('free items at the till', () => {
       ).toMatchObject({ status: 'applied' });
       const third = await put(
         'mart_sales',
-        9,
+        m + 9,
         sale(tillId, 3, [free(promotion.id, { fuel_sale_id: fuel })], [], '0'),
       );
       expect(third).toMatchObject({ status: 'applied', code: 'FREE_ITEM_TO_CHECK' });
@@ -448,15 +455,15 @@ describe('free items at the till', () => {
           world.stationId,
           shiftId,
           fuel,
-          at(2),
+          at(m + 2),
           world.attendant.userId,
           world.manager.userId,
         ],
       );
-      const tillId = await openTill();
+      const tillId = await openTill(m);
       const given = await put(
         'mart_sales',
-        5,
+        m + 5,
         sale(
           tillId,
           1,
@@ -476,10 +483,10 @@ describe('free items at the till', () => {
 
     it('POS-06 a free item with fuel needs a fuel sale of a shift kept sale by sale', async () => {
       const promotion = await breadWithFuel();
-      const tillId = await openTill();
+      const tillId = await openTill(m);
       const none = await put(
         'mart_sales',
-        5,
+        m + 5,
         sale(
           tillId,
           1,
@@ -492,7 +499,7 @@ describe('free items at the till', () => {
       const totals = await fuelSale('1000000', 'totals');
       const fromTotals = await put(
         'mart_sales',
-        6,
+        m + 6,
         sale(
           tillId,
           2,
