@@ -44,7 +44,7 @@ export function AtCloseNote({
   count,
   words,
 }: {
-  count: { varianceKobo: string; afterExpenses?: AfterExpensesItem | null } | undefined;
+  count: { varianceKobo: string; afterExpenses?: AfterExpensesItem | null } | null | undefined;
   words: (varianceKobo: string) => string;
 }) {
   if (!count?.afterExpenses) return null;
