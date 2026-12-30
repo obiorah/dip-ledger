@@ -18,6 +18,7 @@ import {
   products,
   purchaseOrderLines,
   purchaseOrders,
+  sql,
   stations,
   stockLedger,
   suppliers,
@@ -52,6 +53,7 @@ import { newRecord, namesOf, tradingDayAt } from '../forecourt/shifts/shift-reco
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { postStock } from './stock-ledger.js';
 import { stockOverlaps } from './stock-overlaps.js';
+import { liveInvoiceOf } from './supplier-invoices.service.js';
 import { assertActiveStation, assertInScope, plain, refuse } from '../setup/setup-access.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import {
@@ -233,6 +235,14 @@ export class GoodsReceiptsService implements OnModuleInit {
       assertInScope(auth, APPROVE, receipt.stationId);
       if (receipt.status !== 'posted')
         refuse('RECEIPT_NOT_POSTED', 'Only a receipt that is in stock can be reversed');
+      // INV-12: a receipt on an invoice is put right through the invoice first (CTO review, 29 Dec 2026).
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`goods_receipt:${id}`}))`);
+      const invoiceNo = await liveInvoiceOf(tx, id);
+      if (invoiceNo !== null)
+        refuse(
+          'RECEIPT_INVOICED',
+          `This receipt is on supplier invoice ${invoiceNo}: reverse that invoice's payments, void it, then reverse the receipt`,
+        );
       const selfApproved = await this.mayDecide(tx, auth, receipt);
       const lines = await tx
         .select({ id: goodsReceiptLines.id })

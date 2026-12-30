@@ -800,3 +800,137 @@ export const stockAlertSettingsInput = z.object({
     .max(365, 'Use at most 365 days'),
 });
 export type StockAlertSettings = z.infer<typeof stockAlertSettingsInput>;
+
+// ---------------------------------------------------------------------------------------------------
+// INV-12: supplier invoices, payments and the statement. All with supplier.manage; never on a phone.
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date');
+const positiveKobo = z.string().regex(/^[1-9]\d{0,14}$/, 'Use an amount above zero');
+const reason = z.string().trim().min(1, 'Give a reason').max(500);
+
+/** INV-12: an invoice recorded from posted receipts of one supplier; its amount is their value. */
+export const supplierInvoiceInput = z.object({
+  id,
+  invoiceNo: z.string().trim().min(1, 'Give the invoice number').max(60),
+  invoiceDate: day,
+  receiptIds: z.array(id).min(1, 'Choose the goods received this invoice is for').max(100),
+  note: optionalText(500),
+});
+export type SupplierInvoiceInput = z.infer<typeof supplierInvoiceInput>;
+
+export const SUPPLIER_PAYMENT_METHODS = ['bank', 'cash', 'transfer'] as const;
+export type SupplierPaymentMethod = (typeof SUPPLIER_PAYMENT_METHODS)[number];
+
+/** INV-12: a payment to a supplier, split over its invoices; the amount is the sum of the parts. */
+export const supplierPaymentInput = z.object({
+  id,
+  paidOn: day,
+  method: z.enum(SUPPLIER_PAYMENT_METHODS),
+  reference: optionalText(120),
+  note: optionalText(500),
+  allocations: z
+    .array(z.object({ invoiceId: id, amountKobo: positiveKobo }))
+    .min(1, 'Say which invoices this pays')
+    .max(100),
+});
+export type SupplierPaymentInput = z.infer<typeof supplierPaymentInput>;
+
+/** INV-12: an invoice voided or a payment reversed, with the reason. */
+export const supplierMoneyReasonInput = z.object({ reason });
+
+/** INV-12: a posted receipt of the supplier not on a live invoice yet, with its value as received. */
+export interface ReceiptToInvoice {
+  id: string;
+  stationId: string;
+  stationName: string;
+  receivedAt: string;
+  tradingDay: string;
+  supplierInvoiceNo: string | null;
+  orderNumber: string | null;
+  valueKobo: string;
+}
+
+export const AGEING_BUCKET_LABEL = {
+  not_due: 'Not due',
+  days_1_30: '1–30 days',
+  days_31_60: '31–60 days',
+  days_61_90: '61–90 days',
+  over_90: 'Over 90 days',
+} as const;
+export type AgeingBucketKey = keyof typeof AGEING_BUCKET_LABEL;
+export type SupplierAgeingRow = Record<AgeingBucketKey, string>;
+
+export interface SupplierInvoiceRow {
+  id: string;
+  supplierId: string;
+  invoiceNo: string;
+  invoiceDate: string;
+  dueOn: string;
+  amountKobo: string;
+  /** Paid by payments not reversed. */
+  paidKobo: string;
+  /** Still owed: nothing on a voided invoice. */
+  outstandingKobo: string;
+  /** Past the due date today; 0 or less is not due. */
+  daysOverdue: number;
+  bucket: AgeingBucketKey;
+  note: string | null;
+  createdAt: string;
+  createdByName: string | null;
+  voidedAt: string | null;
+  voidedByName: string | null;
+  voidReason: string | null;
+  receipts: { id: string; stationName: string; receivedAt: string; amountKobo: string }[];
+}
+
+export interface SupplierPaymentRow {
+  id: string;
+  supplierId: string;
+  paidOn: string;
+  method: SupplierPaymentMethod;
+  amountKobo: string;
+  reference: string | null;
+  note: string | null;
+  createdAt: string;
+  createdByName: string | null;
+  reversedAt: string | null;
+  reversedByName: string | null;
+  reverseReason: string | null;
+  allocations: { invoiceId: string; invoiceNo: string; amountKobo: string }[];
+}
+
+/** INV-12: one line of the statement, oldest first; the balance is what is owed after it. */
+export interface SupplierStatementLine {
+  on: string;
+  kind: 'invoice' | 'invoice_void' | 'payment' | 'payment_reversal';
+  reference: string;
+  /** What the business owes more. */
+  debitKobo: string;
+  /** What the business owes less. */
+  creditKobo: string;
+  balanceKobo: string;
+}
+
+export interface SupplierStatement {
+  supplierId: string;
+  supplierName: string;
+  paymentTermsDays: number;
+  today: string;
+  balanceKobo: string;
+  ageing: SupplierAgeingRow;
+  invoices: SupplierInvoiceRow[];
+  payments: SupplierPaymentRow[];
+  lines: SupplierStatementLine[];
+}
+
+/** INV-12, INV-S6: every supplier's balance in one place. */
+export interface SupplierBalanceRow {
+  supplierId: string;
+  supplierName: string;
+  balanceKobo: string;
+  /** Owed past the due date. */
+  overdueKobo: string;
+  /** The earliest due date of what is still owed, or null when nothing is. */
+  oldestDueOn: string | null;
+  ageing: SupplierAgeingRow;
+}

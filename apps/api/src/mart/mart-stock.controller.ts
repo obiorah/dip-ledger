@@ -30,7 +30,10 @@ import {
   stockCountStartInput,
   supplierArchiveInput,
   supplierInput,
+  supplierInvoiceInput,
   supplierListQuery,
+  supplierMoneyReasonInput,
+  supplierPaymentInput,
   stockWriteOffDecisionInput,
   stockWriteOffInput,
   stockWriteOffQuery,
@@ -47,12 +50,14 @@ import { StockCountsService } from './stock-counts.service.js';
 import { StockLevelsService } from './stock-levels.service.js';
 import { StockTransfersService } from './stock-transfers.service.js';
 import { StockWriteOffsService } from './stock-write-offs.service.js';
+import { SupplierInvoicesService } from './supplier-invoices.service.js';
 import { SuppliersService } from './suppliers.service.js';
 
 /**
  * INV-02, INV-11: suppliers and purchase orders in the back office. INV-03, INV-04: goods received and
  * their approval. INV-01: stock on hand. INV-05, INV-06: stock counts. INV-07: write-offs, and the station's
- * adjustment limit. INV-10: transfers between stations. INV-08, INV-09: the reorder list and stock near expiry. Station scope is in the services.
+ * adjustment limit. INV-10: transfers between stations. INV-08, INV-09: the reorder list and stock near expiry.
+ * INV-12: supplier invoices, payments and the statement. Station scope is in the services.
  */
 @Controller('mart')
 export class MartStockController {
@@ -65,6 +70,7 @@ export class MartStockController {
     private readonly writeOffs: StockWriteOffsService,
     private readonly transfers: StockTransfersService,
     private readonly alerts: StockAlertsService,
+    private readonly supplierMoney: SupplierInvoicesService,
   ) {}
 
   /** Whoever may order sees the suppliers; bank details and terms only with supplier.manage. */
@@ -73,6 +79,82 @@ export class MartStockController {
   @RequireEntitlement('mart.pos')
   listSuppliers(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
     return this.suppliers.list(auth, parse(supplierListQuery, query).archived === 'true');
+  }
+
+  /** INV-12, INV-S6: what is owed to every supplier, with its ageing. */
+  @Get('supplier-balances')
+  @RequirePermission('supplier.manage')
+  @RequireEntitlement('mart.pos')
+  supplierBalances(@TenantCaller() auth: TenantAuth) {
+    return this.supplierMoney.balances(auth, new Date());
+  }
+
+  /** INV-12: the supplier's invoices, payments, running balance and ageing. */
+  @Get('suppliers/:id/statement')
+  @RequirePermission('supplier.manage')
+  @RequireEntitlement('mart.pos')
+  supplierStatement(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.supplierMoney.statement(auth, id, new Date());
+  }
+
+  /** INV-12: the supplier's goods in stock that no invoice covers yet. */
+  @Get('suppliers/:id/receipts-to-invoice')
+  @RequirePermission('supplier.manage')
+  @RequireEntitlement('mart.pos')
+  receiptsToInvoice(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.supplierMoney.receiptsToInvoice(auth, id);
+  }
+
+  @Post('suppliers/:id/invoices')
+  @HttpCode(200)
+  @RequirePermission('supplier.manage')
+  @RequireEntitlement('mart.pos')
+  recordSupplierInvoice(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.supplierMoney.recordInvoice(auth, id, parse(supplierInvoiceInput, body));
+  }
+
+  @Post('suppliers/:id/payments')
+  @HttpCode(200)
+  @RequirePermission('supplier.manage')
+  @RequireEntitlement('mart.pos')
+  recordSupplierPayment(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.supplierMoney.recordPayment(auth, id, parse(supplierPaymentInput, body));
+  }
+
+  @Post('supplier-invoices/:id/void')
+  @HttpCode(200)
+  @RequirePermission('supplier.manage')
+  @RequireEntitlement('mart.pos')
+  voidSupplierInvoice(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.supplierMoney.voidInvoice(auth, id, parse(supplierMoneyReasonInput, body).reason);
+  }
+
+  @Post('supplier-payments/:id/reverse')
+  @HttpCode(200)
+  @RequirePermission('supplier.manage')
+  @RequireEntitlement('mart.pos')
+  reverseSupplierPayment(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.supplierMoney.reversePayment(
+      auth,
+      id,
+      parse(supplierMoneyReasonInput, body).reason,
+    );
   }
 
   /** INV-11: what the supplier charged, from goods in stock. */
