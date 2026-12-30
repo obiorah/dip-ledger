@@ -1471,4 +1471,26 @@ describe('sync config (DEV-08, ADR 0003)', () => {
       /AND counted_by = auth\.parameter\('user_id'\) AND count_id IN \(SELECT id FROM stock_counts .* AND status = 'open'\)$/,
     );
   });
+
+  it('INV-04 INV-05 a phone gets its station’s receipts waiting for approval, with or without an order', () => {
+    const queries = streamQueries();
+    const of = (table: string) =>
+      queries.filter((query) => new RegExp(`\\bFROM ${table}\\b`).test(query));
+    expect(
+      of('goods_receipts').filter((query) =>
+        /AND station_id IN auth\.parameter\('station_ids'\) AND status = 'pending_approval'$/.test(
+          query,
+        ),
+      ),
+    ).toHaveLength(1);
+    expect(
+      of('goods_receipt_lines').filter((query) =>
+        /AND receipt_id IN \(SELECT id FROM goods_receipts WHERE .* AND status = 'pending_approval'\)$/.test(
+          query,
+        ),
+      ),
+    ).toHaveLength(1);
+    // Costs typed on the phone come back to it; averages and the ledger never do.
+    expect(of('goods_receipts').join(' ')).not.toMatch(/average|ledger/);
+  });
 });

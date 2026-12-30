@@ -80,6 +80,7 @@ export const stockEn = {
   'stock.count.leftOnly': 'Show only items not counted yet',
   'stock.count.all': 'Show every item',
   'stock.count.yours': 'You counted {quantity} {unit}',
+  'stock.count.waiting': '{quantity} {unit} are waiting for approval. Do not count them.',
   'stock.count.recount': 'Recounts and finishing the count are done in the back office.',
   'stock.count.howMany': 'How many {unit} are there?',
   'stock.count.again': 'You counted {quantity} {unit}. What you type now replaces it.',

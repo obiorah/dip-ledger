@@ -291,6 +291,25 @@ export interface GoodsReceiptLineRow {
   costOver: boolean;
 }
 
+/**
+ * INV-04, INV-05 (CTO, 29 Dec): an item counted while goods of it waited for approval. Whoever approves the
+ * count or the receipt is warned, with both quantities (base thousandths), as one may already hold the other.
+ * Sent only to a holder of stock.adjustment.approve at the station, as the figure counted is otherwise blind.
+ */
+export interface StockOverlap {
+  productId: string;
+  productName: string;
+  unit: string;
+  receiptId: string;
+  receivedAt: string;
+  /** The receipt's goods of the item, waiting. */
+  waitingMilli: string;
+  countId: string;
+  /** The latest figure counted for the item in that count after the goods came. */
+  countedMilli: string;
+  countedAt: string;
+}
+
 export interface GoodsReceiptRow {
   id: string;
   stationId: string;
@@ -320,6 +339,8 @@ export interface GoodsReceiptRow {
   reverseReason: string | null;
   totalKobo: string;
   lines: GoodsReceiptLineRow[];
+  /** While it waits, to an approver: its items counted since it came (INV-04, INV-05). */
+  overlaps: StockOverlap[];
 }
 
 /**
@@ -481,6 +502,11 @@ export interface StockCountItemRow {
   typedCostKobo: string | null;
   /** Beside it: the item's average cost of one base unit when counted (kobo); null when never received. */
   averageKobo: string | null;
+  /**
+   * INV-04, INV-05 (CTO, 29 Dec): while the count is open, the goods of the item waiting for approval at the
+   * station (base thousandths): they are not in stock, so the counter is told not to count them. "0" if none.
+   */
+  waitingMilli: string;
 }
 
 export interface StockCountRow {
@@ -513,4 +539,6 @@ export interface StockCountRow {
 
 export interface StockCountDetail extends StockCountRow {
   items: StockCountItemRow[];
+  /** Once submitted, to an approver: items counted while goods of them waited for approval (INV-04). */
+  overlaps: StockOverlap[];
 }

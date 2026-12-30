@@ -26,6 +26,7 @@ import {
 } from '@dip-ledger/db';
 import {
   baseQuantityMilli,
+  effectiveGrant,
   isSelfApproval,
   orderStatusAfterReceipts,
   packUnitCostMillikobo,
@@ -42,6 +43,7 @@ import {
   type GoodsReceiptLineInput,
   type GoodsReceiptRow,
   type GoodsReceiptStatus,
+  type StockOverlap,
 } from '@dip-ledger/contracts';
 import { AuditService, type AuditActor } from '../audit/audit.service.js';
 import type { TenantAuth } from '../common/http.js';
@@ -49,6 +51,7 @@ import { TENANT_DATABASE } from '../database/database.module.js';
 import { newRecord, namesOf, tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { postStock } from './stock-ledger.js';
+import { stockOverlaps } from './stock-overlaps.js';
 import { assertActiveStation, assertInScope, plain, refuse } from '../setup/setup-access.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import {
@@ -131,7 +134,7 @@ export class GoodsReceiptsService implements OnModuleInit {
         actor: actorOf(auth),
         fromDevice: false,
       });
-      const [row] = await this.rows(tx, [id]);
+      const [row] = await this.rows(tx, [id], auth);
       return row!;
     });
   }
@@ -156,7 +159,7 @@ export class GoodsReceiptsService implements OnModuleInit {
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       const receipt = await this.load(tx, id);
       if (!mayView(auth, receipt.stationId)) throw new NotFoundException('No such receipt');
-      const [row] = await this.rows(tx, [id]);
+      const [row] = await this.rows(tx, [id], auth);
       return row!;
     });
   }
@@ -213,7 +216,7 @@ export class GoodsReceiptsService implements OnModuleInit {
         // BR-APR-04's own words for it.
         reason: selfApproved ? `owner self-approved: ${input.note}` : input.note || null,
       });
-      const [row] = await this.rows(tx, [id]);
+      const [row] = await this.rows(tx, [id], auth);
       return row!;
     });
   }
@@ -282,7 +285,7 @@ export class GoodsReceiptsService implements OnModuleInit {
         after: { status: 'reversed', entries: entries.length, selfApproved },
         reason: selfApproved ? `owner self-approved: ${reason}` : reason,
       });
-      const [row] = await this.rows(tx, [id]);
+      const [row] = await this.rows(tx, [id], auth);
       return row!;
     });
   }
@@ -315,6 +318,7 @@ export class GoodsReceiptsService implements OnModuleInit {
       return this.rows(
         tx,
         found.map((row) => row.id),
+        auth,
       );
     });
   }
@@ -616,7 +620,11 @@ export class GoodsReceiptsService implements OnModuleInit {
     return result;
   }
 
-  private async rows(tx: TenantTx, ids: string[]): Promise<GoodsReceiptRow[]> {
+  /**
+   * The receipts, in full. With `auth`, a waiting receipt carries its items counted since it came, for a holder
+   * of stock.adjustment.approve at its station only: the figures counted are blind to anyone else (INV-04).
+   */
+  private async rows(tx: TenantTx, ids: string[], auth?: TenantAuth): Promise<GoodsReceiptRow[]> {
     if (ids.length === 0) return [];
     const receipts = await tx
       .select({
@@ -659,6 +667,19 @@ export class GoodsReceiptsService implements OnModuleInit {
         ),
       ),
     ]);
+    const overlaps = new Map<string, StockOverlap[]>();
+    if (auth) {
+      const waiting = new Map<string, string[]>();
+      for (const { receipt } of receipts)
+        if (
+          receipt.status === 'pending_approval' &&
+          effectiveGrant(auth.assignments, APPROVE, receipt.stationId) !== null
+        )
+          waiting.set(receipt.stationId, [...(waiting.get(receipt.stationId) ?? []), receipt.id]);
+      for (const [stationId, receiptIds] of waiting)
+        for (const overlap of await stockOverlaps(tx, { stationId, receiptIds }))
+          overlaps.set(overlap.receiptId, [...(overlaps.get(overlap.receiptId) ?? []), overlap]);
+    }
     return receipts.map(({ receipt, stationName, supplierName, orderNo, orderStatus }) => {
       const own = lines.filter(({ line }) => line.receiptId === receipt.id);
       const totals = own.map(({ line }) =>
@@ -703,6 +724,7 @@ export class GoodsReceiptsService implements OnModuleInit {
           quantityOver: line.quantityOver,
           costOver: line.costOver,
         })),
+        overlaps: overlaps.get(receipt.id) ?? [],
       };
     });
   }

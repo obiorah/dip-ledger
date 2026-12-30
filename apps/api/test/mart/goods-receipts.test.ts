@@ -1,9 +1,11 @@
 // INV-03, INV-04, BR-MRT-01, INV-11: goods received at a station, against an order (in parts) or without one,
 // from a phone through /sync/upload or from the back office; approval above 10%; reversal; stock and cost.
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type {
   GoodsReceiptRow,
   PurchaseOrderRow,
+  StockCountDetail,
   StockLevelRow,
   SupplierPriceRow,
 } from '@dip-ledger/contracts';
@@ -604,5 +606,80 @@ describe('receiving goods', () => {
       '/mart/goods-receipts?stationId=00000000-0000-4000-8000-000000000000',
     );
     expect(response.status).toBe(404);
+  });
+});
+
+describe('goods waiting for approval during a count', () => {
+  it('INV-04 INV-05 the count shows what waits, and both approvals warn of the overlap with both quantities', async () => {
+    const manager = await managerOf();
+    const phone = await storekeeper();
+    const supplier = await supplierId();
+    const { order, bread } = await sentOrder(supplier);
+    const receive = (quantityMilli: string) =>
+      made<GoodsReceiptRow>(manager, '/mart/goods-receipts', {
+        stationId: t.world.stationId,
+        supplierId: supplier,
+        orderId: order.id,
+        supplierInvoiceNo: '',
+        note: '',
+        lines: [receiptLine(bread, t.bread, null, quantityMilli, '25000')],
+      });
+    expect((await receive('100000')).status).toBe('posted');
+    // 120 loaves more than the order: they wait, and are not in stock.
+    const extra = await receive('120000');
+    expect(extra.status).toBe('pending_approval');
+
+    const count = await made<StockCountDetail>(phone, '/mart/stock-counts', {
+      stationId: t.world.stationId,
+      kind: 'cycle',
+      productIds: [t.bread],
+    });
+    expect(count.items.find((item) => item.productId === t.bread)).toMatchObject({
+      waitingMilli: '120000',
+    });
+    // The counter counts the waiting loaves too: 120 more than the books, ₦30,000, so it waits.
+    const entries = await phone.post(`/mart/stock-counts/${count.id}/entries`, {
+      entries: [{ id: randomUUID(), productId: t.bread, countedMilli: '220000' }],
+    });
+    expect(entries.status).toBe(200);
+    const submitted = await made<StockCountDetail>(
+      phone,
+      `/mart/stock-counts/${count.id}/submit`,
+      {},
+    );
+    expect(submitted.status).toBe('pending_approval');
+
+    const overlap = {
+      productId: t.bread,
+      receiptId: extra.id,
+      countId: count.id,
+      waitingMilli: '120000',
+      countedMilli: '220000',
+    };
+    // At the receipt's approval.
+    expect((await receiptOf(extra.id)).overlaps).toEqual([expect.objectContaining(overlap)]);
+    expect(
+      (await read<GoodsReceiptRow>(await manager.get(`/mart/goods-receipts/${extra.id}`))).overlaps,
+    ).toEqual([expect.objectContaining(overlap)]);
+    const asStorekeeper = await phone.get(`/mart/goods-receipts/${extra.id}`);
+    if (asStorekeeper.status === 200)
+      expect((await read<GoodsReceiptRow>(asStorekeeper)).overlaps).toEqual([]);
+    // At the count's approval.
+    const forOwner = await read<StockCountDetail>(
+      await t.owner.get(`/mart/stock-counts/${count.id}`),
+    );
+    expect(forOwner.overlaps).toEqual([expect.objectContaining(overlap)]);
+    expect(
+      (await read<StockCountDetail>(await phone.get(`/mart/stock-counts/${count.id}`))).overlaps,
+    ).toEqual([]);
+
+    // Once the receipt is approved, the count's approver is still warned: the goods came in after the figure.
+    expect(
+      (await t.owner.post(`/mart/goods-receipts/${extra.id}/decide`, { decision: 'approve' }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await read<StockCountDetail>(await t.owner.get(`/mart/stock-counts/${count.id}`))).overlaps,
+    ).toEqual([expect.objectContaining(overlap)]);
   });
 });

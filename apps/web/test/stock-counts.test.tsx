@@ -8,6 +8,7 @@ import {
   countStartInputOf,
   itemByCode,
   NO_COUNT,
+  notCountedItems,
   takesFigure,
 } from '../lib/stock-counts';
 import { stockApi } from '../lib/stock-api';
@@ -34,6 +35,7 @@ const item = (more: Partial<StockCountItemRow> = {}): StockCountItemRow => ({
   costMissing: false,
   typedCostKobo: null,
   averageKobo: null,
+  waitingMilli: '0',
   ...more,
 });
 
@@ -70,6 +72,7 @@ const count = (more: Partial<StockCountDetail> = {}): StockCountDetail => ({
       barcodes: ['6151100000011'],
     }),
   ],
+  overlaps: [],
   ...more,
 });
 
@@ -247,6 +250,79 @@ describe('the count panel', () => {
       items: waiting.items.map((one) => ({ ...one, typedCostKobo: null, averageKobo: null })),
     });
     expect(panel(blindToCost)).not.toContain('Cost typed, one');
+  });
+});
+
+describe('goods waiting for approval, and items not counted (CTO, 29 Dec)', () => {
+  const overlap = {
+    productId: BREAD,
+    productName: 'Bread',
+    unit: 'loaf',
+    receiptId: uuid(70),
+    receivedAt: '2026-12-29T09:00:00.000Z',
+    waitingMilli: '120000',
+    countId: uuid(50),
+    countedMilli: '130000',
+    countedAt: '2026-12-29T10:00:00.000Z',
+  };
+
+  it('INV-04 INV-05 an open count tells how many are waiting for approval and not to count them, still blind', () => {
+    const shown = panel(count({ items: [item({ waitingMilli: '120000' })] }));
+    expect(shown).toContain('120 loaf are waiting for approval. Do not count them.');
+    expect(shown).not.toContain('Books');
+    expect(panel(count())).not.toContain('waiting for approval');
+  });
+
+  it('INV-04 INV-05 the approver of a count is warned of goods that waited while counted, with both quantities', () => {
+    const waiting = count({
+      status: 'pending_approval',
+      valueKobo: '1000000',
+      countedCount: 1,
+      mayDecide: true,
+      items: [
+        item({
+          state: 'ready',
+          countedMilli: '130000',
+          systemMilli: '10000',
+          differenceMilli: '120000',
+          valueKobo: '1000000',
+        }),
+      ],
+      overlaps: [overlap],
+    });
+    const shown = panel(waiting);
+    expect(shown).toContain('were waiting for approval when they were counted');
+    expect(shown).toContain('Bread: 120 loaf waiting since');
+    expect(shown).toContain('130 loaf counted');
+    expect(panel({ ...waiting, overlaps: [] })).not.toContain('when they were counted');
+  });
+
+  it('INV-05 an item nobody counted keeps its stock: named in the posted count, and not before', () => {
+    const posted = count({
+      status: 'posted',
+      countedCount: 1,
+      items: [
+        item({
+          state: 'ready',
+          counters: 1,
+          countedMilli: '10000',
+          systemMilli: '10000',
+          differenceMilli: '0',
+        }),
+        item({ productId: WATER, productName: 'Water 75cl', unit: 'bottle' }),
+      ],
+    });
+    expect(notCountedItems(posted).map((each) => each.productName)).toEqual(['Water 75cl']);
+    expect(panel(posted)).toContain('Not counted, so they kept their stock (1): Water 75cl.');
+    // While counting, an item someone counted, or that this person typed, is counted.
+    expect(
+      notCountedItems(
+        count({
+          items: [item({ counters: 1 }), item({ productId: WATER, productName: 'Water 75cl' })],
+        }),
+      ).map((each) => each.productName),
+    ).toEqual(['Water 75cl']);
+    expect(panel(count())).not.toContain('Not counted, so they kept');
   });
 });
 
