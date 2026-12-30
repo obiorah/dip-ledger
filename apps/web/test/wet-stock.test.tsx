@@ -212,10 +212,13 @@ describe('the words of a tank (WET-08)', () => {
 
 describe('the 30-day trend (WET-12)', () => {
   it('WET-12 draws gains above zero, losses below and missing days as a mark on the line', () => {
-    const geometry = trendGeometry(trendTank.days, 50, 600, 160);
+    // A 2.00% limit: 7.88% is within 5 times it, so the chart looks as it did before the cap.
+    const geometry = trendGeometry(trendTank.days, 200, 600, 160);
     expect(geometry.zeroY).toBe(80);
     // The largest share is 7.88%: it reaches the edge of the plot.
     expect(geometry.scaleBp).toBe(788);
+    expect(geometry.anyCut).toBe(false);
+    expect(geometry.anyNoSales).toBe(false);
     const [missing, within, loss, gain] = geometry.bars;
     expect(missing?.kind).toBe('missing');
     // 0.20% on an axis of 7.88% over 80 units: 2 units.
@@ -224,8 +227,87 @@ describe('the 30-day trend (WET-12)', () => {
     expect(gain).toMatchObject({ kind: 'gain', final: false });
     // Bars stay at most 24 wide, with air between them.
     expect(geometry.bars.every((bar) => bar.width <= 24)).toBe(true);
-    // The limit lines are where 0.50% is.
-    expect(geometry.limitUpY).toBe(80 - Math.floor((50 * 80) / 788));
+    expect(geometry.bars.every((bar) => bar.mark === null)).toBe(true);
+    // The limit lines are where 2.00% is.
+    expect(geometry.limitUpY).toBe(80 - Math.floor((200 * 80) / 788));
+  });
+
+  it('WET-12 BR-WET-03 caps the axis at 5 times the limit and cuts a larger bar at the edge', () => {
+    // The same days on a 0.50% limit: 7.88% is more than 5 times it.
+    const geometry = trendGeometry(trendTank.days, 50, 600, 160);
+    expect(geometry.scaleBp).toBe(250);
+    const [, within, loss] = geometry.bars;
+    // 0.20% on an axis of 2.50% over 80 units: 6 units.
+    expect(within).toMatchObject({ kind: 'gain', y: 74, height: 6, mark: null });
+    expect(loss).toMatchObject({ kind: 'loss', y: 80, height: 80, mark: 'cut' });
+    expect(geometry.anyCut).toBe(true);
+    expect(geometry.limitUpY).toBe(64);
+    expect(geometry.limitDownY).toBe(96);
+  });
+
+  // The two days found on the demo, 30 Dec 2026.
+  const extremeTank: WetStockTrend['tanks'][number] = {
+    ...trendTank,
+    days: [
+      trendDay('2026-12-27', {
+        varianceMilli: '-880000',
+        varianceBp: '-440000',
+        status: 'loss',
+        final: true,
+      }),
+      trendDay('2026-12-28', {
+        varianceMilli: '-132000',
+        varianceBp: null,
+        status: 'loss',
+        final: true,
+      }),
+      trendDay('2026-12-29', {
+        varianceMilli: '3000',
+        varianceBp: '20',
+        status: 'within',
+        final: true,
+      }),
+    ],
+  };
+
+  it('WET-12 BR-WET-03 draws 132 L lost with nothing sold as a mark at the bottom edge, with the litres in words', () => {
+    const geometry = trendGeometry(extremeTank.days, 50, 600, 160);
+    expect(geometry.bars[1]).toMatchObject({ kind: 'loss', y: 154, height: 6, mark: 'no-sales' });
+    expect(geometry.anyNoSales).toBe(true);
+    expect(trendDayText(extremeTank.days[1]!, 'litre')).toBe(
+      '−132.0 L, no sales, Loss beyond limit',
+    );
+    const html = renderToStaticMarkup(<TrendChart tank={extremeTank} />);
+    expect(html).toContain('Monday 28 December 2026: −132.0 L, no sales, Loss beyond limit');
+    expect(html).toContain('Nothing sold: litres only');
+  });
+
+  it('WET-12 BR-WET-03 cuts 880 L lost on 20 L sold at the edge, and the words keep the true figure', () => {
+    const geometry = trendGeometry(extremeTank.days, 50, 600, 160);
+    // The axis stays at 2.50%, so the 0.20% day is still visible.
+    expect(geometry.scaleBp).toBe(250);
+    expect(geometry.bars[0]).toMatchObject({ kind: 'loss', y: 80, height: 80, mark: 'cut' });
+    expect(geometry.bars[2]).toMatchObject({ kind: 'gain', height: 6 });
+    expect(trendDayText(extremeTank.days[0]!, 'litre')).toBe(
+      '−880.0 L, −4400.00%, Loss beyond limit',
+    );
+    const html = renderToStaticMarkup(<TrendChart tank={extremeTank} />);
+    expect(html).toContain('Goes past ±2.50%');
+    expect(html).toContain('class="cut"');
+    const table = renderToStaticMarkup(<TrendTable tank={extremeTank} />);
+    expect(table).toContain('−4400.00%');
+    expect(table).toContain('−132.0 L');
+  });
+
+  it('WET-12 BR-WET-03 the count of days beyond the limit is the same with the marks', () => {
+    expect(trendSummary(extremeTank.days)).toBe('3 days counted, 2 beyond the limit.');
+  });
+
+  it('WET-12 shows no cut or no-sales legend when no day needs one', () => {
+    const html = renderToStaticMarkup(<TrendChart tank={{ ...trendTank, toleranceBp: 200 }} />);
+    expect(html).not.toContain('Goes past');
+    expect(html).not.toContain('Nothing sold');
+    expect(html).not.toContain('class="cut"');
   });
 
   it('WET-12 keeps the limit lines inside the plot when every day is small', () => {

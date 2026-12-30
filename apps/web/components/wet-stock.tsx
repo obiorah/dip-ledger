@@ -23,6 +23,7 @@ import {
   trendDayText,
   trendGeometry,
   trendSummary,
+  type TrendBar,
   unitText,
 } from '../lib/wet-stock';
 import { formatDay, formatLagos } from '../lib/time';
@@ -138,6 +139,18 @@ type TrendTank = WetStockTrend['tanks'][number];
 
 const CHART_WIDTH = 600;
 const CHART_HEIGHT = 160;
+/** How far from the edge the gap in a cut bar sits. */
+const CUT_FROM_EDGE = 6;
+
+/** WET-12: a day with a gain or loss and nothing sold: a small arrow at the edge, pointing out of the plot. */
+function noSalesPoints(bar: TrendBar): string {
+  const left = bar.x;
+  const right = bar.x + bar.width;
+  const middle = bar.x + Math.floor(bar.width / 2);
+  return bar.kind === 'gain'
+    ? `${left},${bar.y + bar.height} ${right},${bar.y + bar.height} ${middle},${bar.y}`
+    : `${left},${bar.y} ${right},${bar.y} ${middle},${bar.y + bar.height}`;
+}
 
 /**
  * WET-12: one tank's 30 days as columns of its variance as a share of sales, gains above zero and losses below,
@@ -189,6 +202,16 @@ export function TrendChart({ tank }: { tank: TrendTank }) {
             <li>
               <span className="key missing" /> Dip missing
             </li>
+            {geometry.anyNoSales ? (
+              <li>
+                <span className="key no-sales" /> Nothing sold: litres only
+              </li>
+            ) : null}
+            {geometry.anyCut ? (
+              <li>
+                <span className="key cut" /> Goes past ±{scale}
+              </li>
+            ) : null}
           </ul>
           <div className="trend-plot">
             <div className="trend-axis sm muted" aria-hidden="true">
@@ -223,7 +246,12 @@ export function TrendChart({ tank }: { tank: TrendTank }) {
                   >
                     {/* The hit area is the whole column, not only the painted bar. */}
                     <rect className="hit" x={i * slot} y={0} width={slot} height={CHART_HEIGHT} />
-                    {bar.height > 0 ? (
+                    {bar.mark === 'no-sales' ? (
+                      <polygon
+                        className={`bar ${bar.kind} no-sales${bar.final ? '' : ' not-final'}`}
+                        points={noSalesPoints(bar)}
+                      />
+                    ) : bar.height > 0 ? (
                       <rect
                         className={`bar ${bar.kind}${bar.final ? '' : ' not-final'}`}
                         x={bar.x}
@@ -231,6 +259,16 @@ export function TrendChart({ tank }: { tank: TrendTank }) {
                         width={bar.width}
                         height={bar.height}
                         rx={bar.kind === 'missing' ? 1 : 0}
+                      />
+                    ) : null}
+                    {bar.mark === 'cut' ? (
+                      // A gap across the bar near the edge: the bar goes further than the axis.
+                      <rect
+                        className="cut"
+                        x={bar.x - 1}
+                        y={bar.kind === 'gain' ? CUT_FROM_EDGE : CHART_HEIGHT - CUT_FROM_EDGE - 3}
+                        width={bar.width + 2}
+                        height={3}
                       />
                     ) : null}
                   </g>
