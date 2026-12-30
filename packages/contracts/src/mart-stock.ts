@@ -934,3 +934,76 @@ export interface SupplierBalanceRow {
   oldestDueOn: string | null;
   ageing: SupplierAgeingRow;
 }
+
+// ---------------------------------------------------------------------------------------------------
+// INV-13: the stock valuation at a past date; INV-01: an item's movements. The valuation needs supplier.manage.
+
+/** INV-13: a station's valuation at the end of a trading day; today when the day is left out. */
+export const stockValuationQuery = z.object({ stationId: id, day: day.optional() });
+export type StockValuationQuery = z.infer<typeof stockValuationQuery>;
+
+export interface StockValuationRow {
+  productId: string;
+  productName: string;
+  unit: string;
+  onHandMilli: string;
+  /** Per base unit; null is "Cost missing", never ₦0. */
+  averageMillikobo: string | null;
+  /** On hand × average, half-up; null when the cost is missing. */
+  valueKobo: string | null;
+}
+
+export interface StockValuation {
+  stationId: string;
+  stationName: string;
+  /** The trading day valued, at its end (or now, for today). */
+  day: string;
+  today: string;
+  /** The moment the ledger is cut at. */
+  at: string;
+  /** The items whose cost is known. */
+  totalValueKobo: string;
+  /** Items with stock and no cost: not in the total. */
+  costMissing: number;
+  rows: StockValuationRow[];
+}
+
+/** INV-01: the kinds of stock-ledger entry, as STOCK_ENTRY_TYPES in @dip-ledger/domain, with their words. */
+export const STOCK_MOVEMENT_LABEL = {
+  sale: 'Sale',
+  sale_void: 'Sale voided',
+  return: 'Return',
+  receipt: 'Goods received',
+  opening: 'Opening stock',
+  count: 'Count',
+  count_correction: 'Count correction',
+  write_off: 'Write-off',
+  transfer_out: 'Sent to another station',
+  transfer_in: 'Received from another station',
+  reversal: 'Reversed',
+} as const;
+export type StockMovementType = keyof typeof STOCK_MOVEMENT_LABEL;
+
+/** INV-01: one entry of an item's stock ledger at a station, in the order entries count. */
+export interface StockMovementRow {
+  id: string;
+  type: StockMovementType;
+  /** When it counts: a reversal at the time of the entry it reverses. */
+  countsAt: string;
+  /** When it was recorded. */
+  occurredAt: string;
+  quantityMilli: string;
+  onHandAfterMilli: string;
+  reversesId: string | null;
+}
+
+export interface StockMovements {
+  productId: string;
+  productName: string;
+  unit: string;
+  stationId: string;
+  onHandMilli: string;
+  /** How many entries the item has at the station; `rows` are the latest of them. */
+  total: number;
+  rows: StockMovementRow[];
+}

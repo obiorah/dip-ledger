@@ -28,6 +28,7 @@ import {
   stockCountEntriesInput,
   stockCountQuery,
   stockCountStartInput,
+  stockValuationQuery,
   supplierArchiveInput,
   supplierInput,
   supplierInvoiceInput,
@@ -265,6 +266,26 @@ export class MartStockController {
   @RequireEntitlement('mart.pos')
   stockLevels(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
     return this.stock.levels(auth, parse(stationQuery, query).stationId);
+  }
+
+  /** INV-13: the station's stock valuation at the end of a past trading day, or now. Costs: supplier.manage. */
+  @Get('valuation')
+  @RequirePermission('supplier.manage')
+  @RequireEntitlement('mart.pos')
+  valuation(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.stock.valuation(auth, parse(stockValuationQuery, query), new Date());
+  }
+
+  /** INV-01: an item's stock-ledger entries at the station, with the running stock on hand. */
+  @Get('stock/:productId/movements')
+  @RequirePermission('purchase.order.create')
+  @RequireEntitlement('mart.pos')
+  stockMovements(
+    @TenantCaller() auth: TenantAuth,
+    @Param('productId', ParseUUIDPipe) productId: string,
+    @Query() query: unknown,
+  ) {
+    return this.stock.movements(auth, productId, parse(stationQuery, query).stationId);
   }
 
   @Get('goods-receipts')

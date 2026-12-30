@@ -23,19 +23,31 @@ import {
   stockTransferLines,
   stockTransfers,
   suppliers,
+  tenants,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
 import {
+  DEFAULT_TRADING_DAY_START,
   effectiveGrant,
   positionAt,
+  stockMovements,
+  stockValuation,
+  tradingDayBounds,
+  tradingDayOf,
   type StockEntryType,
   type StockEvent,
 } from '@dip-ledger/domain';
-import type { StockLevelRow, SupplierPriceRow } from '@dip-ledger/contracts';
+import type {
+  StockLevelRow,
+  StockMovements,
+  StockValuation,
+  StockValuationQuery,
+  SupplierPriceRow,
+} from '@dip-ledger/contracts';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
-import { assertInScope } from '../setup/setup-access.js';
+import { assertInScope, refuse } from '../setup/setup-access.js';
 import { tenantContext } from '../staff/staff-access.js';
 
 /**
@@ -98,6 +110,129 @@ export class StockLevelsService {
     });
   }
 
+  /**
+   * INV-13: the station's stock at the end of a past trading day (or now, for today): quantity, average
+   * cost and value per item, and the total. Averages are costs, so supplier.manage only. Items with no
+   * stock then are left out; an item never received at a price is "Cost missing", never ₦0.
+   */
+  valuation(auth: TenantAuth, query: StockValuationQuery, now: Date): Promise<StockValuation> {
+    assertInScope(auth, 'supplier.manage', query.stationId);
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const [station] = await tx
+        .select({ id: stations.id, name: stations.name })
+        .from(stations)
+        .where(eq(stations.id, query.stationId));
+      if (!station) throw new NotFoundException('No such station');
+      const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
+      const dayStart = tenant?.dayStart.slice(0, 5) ?? DEFAULT_TRADING_DAY_START;
+      const today = tradingDayOf(now, dayStart);
+      const day = query.day ?? today;
+      if (day > today) refuse('VALUATION_DAY_AHEAD', 'The stock can be valued up to today only');
+      // The end of the day: the last moment before the next one starts.
+      const until =
+        day === today ? now : new Date(tradingDayBounds(day, dayStart).to.getTime() - 1);
+      const events = await stationEvents(tx, station.id);
+      const valued = stockValuation(events, station.id, until);
+      // Archived items too: one archived with stock still has value.
+      const items =
+        valued.items.size === 0
+          ? []
+          : await tx
+              .select({ id: products.id, name: products.name, unit: products.unit })
+              .from(products)
+              .where(inArray(products.id, [...valued.items.keys()]))
+              .orderBy(asc(sql`lower(${products.name})`), asc(products.id));
+      return {
+        stationId: station.id,
+        stationName: station.name,
+        day,
+        today,
+        at: until.toISOString(),
+        totalValueKobo: valued.totalKobo.toString(),
+        costMissing: valued.costMissing,
+        rows: items.map((item) => {
+          const position = valued.items.get(item.id)!;
+          return {
+            productId: item.id,
+            productName: item.name,
+            unit: item.unit,
+            onHandMilli: position.onHandMilli.toString(),
+            averageMillikobo: position.averageMillikobo?.toString() ?? null,
+            valueKobo: position.valueKobo?.toString() ?? null,
+          };
+        }),
+      };
+    });
+  }
+
+  /**
+   * INV-01: an item's stock-ledger entries at the station, the latest first, each with the stock on hand
+   * after it. Quantities only, no costs. While the item is in an open count, only those who may approve
+   * counts see them: the count is blind (CTO, 29 Dec).
+   */
+  movements(
+    auth: TenantAuth,
+    productId: string,
+    stationId: string,
+    limit = MOVEMENTS_SHOWN,
+  ): Promise<StockMovements> {
+    assertInScope(auth, 'purchase.order.create', stationId);
+    const seesCounted =
+      effectiveGrant(auth.assignments, 'stock.adjustment.approve', stationId) !== null;
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const [station] = await tx
+        .select({ id: stations.id })
+        .from(stations)
+        .where(eq(stations.id, stationId));
+      const [item] = await tx
+        .select({ id: products.id, name: products.name, unit: products.unit })
+        .from(products)
+        .where(and(eq(products.id, productId), eq(products.kind, 'mart')));
+      if (!station || !item) throw new NotFoundException('No such item at this station');
+      if (!seesCounted) {
+        const [counting] = await tx
+          .select({ id: stockCountItems.countId })
+          .from(stockCountItems)
+          .innerJoin(stockCounts, eq(stockCounts.id, stockCountItems.countId))
+          .where(
+            and(
+              eq(stockCountItems.stationId, stationId),
+              eq(stockCountItems.productId, productId),
+              eq(stockCounts.status, 'open'),
+            ),
+          )
+          .limit(1);
+        if (counting)
+          refuse(
+            'ITEM_BEING_COUNTED',
+            'This item is being counted: its stock shows after the count',
+          );
+      }
+      const events = (await stationEvents(tx, stationId, [productId])).get(productId) ?? [];
+      const moves = stockMovements(events, stationId);
+      return {
+        productId: item.id,
+        productName: item.name,
+        unit: item.unit,
+        stationId,
+        onHandMilli: (moves.at(-1)?.onHandAfterMilli ?? 0n).toString(),
+        total: moves.length,
+        rows: moves
+          .slice(-limit)
+          .reverse()
+          .map((move) => ({
+            id: move.event.id,
+            type: move.event.type,
+            countsAt: move.countsAt.toISOString(),
+            occurredAt: move.event.at.toISOString(),
+            quantityMilli: move.event.quantityMilli.toString(),
+            onHandAfterMilli: move.onHandAfterMilli.toString(),
+            reversesId: move.event.reversesId ?? null,
+          })),
+      };
+    });
+  }
+
   /** INV-11: what the supplier charged, newest first, from receipts that are in stock. */
   prices(auth: TenantAuth, supplierId: string): Promise<SupplierPriceRow[]> {
     return this.db.withTenant(tenantContext(auth), async (tx) => {
@@ -146,6 +281,9 @@ export class StockLevelsService {
     });
   }
 }
+
+/** INV-01: the latest entries an item's movements show; the balance is worked out from all of them. */
+const MOVEMENTS_SHOWN = 300;
 
 /**
  * INV-10: shop stock sent and not arrived yet, by item: coming to the station (not in its stock yet) and
