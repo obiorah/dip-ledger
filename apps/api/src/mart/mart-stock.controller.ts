@@ -32,6 +32,9 @@ import {
   stockWriteOffDecisionInput,
   stockWriteOffInput,
   stockWriteOffQuery,
+  stockTransferArrivalInput,
+  stockTransferInput,
+  stockTransferQuery,
 } from '@dip-ledger/contracts';
 import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
@@ -39,13 +42,14 @@ import { GoodsReceiptsService } from './goods-receipts.service.js';
 import { PurchaseOrdersService } from './purchase-orders.service.js';
 import { StockCountsService } from './stock-counts.service.js';
 import { StockLevelsService } from './stock-levels.service.js';
+import { StockTransfersService } from './stock-transfers.service.js';
 import { StockWriteOffsService } from './stock-write-offs.service.js';
 import { SuppliersService } from './suppliers.service.js';
 
 /**
  * INV-02, INV-11: suppliers and purchase orders in the back office. INV-03, INV-04: goods received and
  * their approval. INV-01: stock on hand. INV-05, INV-06: stock counts. INV-07: write-offs, and the station's
- * adjustment limit. Station scope is in the services.
+ * adjustment limit. INV-10: transfers between stations. Station scope is in the services.
  */
 @Controller('mart')
 export class MartStockController {
@@ -56,6 +60,7 @@ export class MartStockController {
     private readonly stock: StockLevelsService,
     private readonly counts: StockCountsService,
     private readonly writeOffs: StockWriteOffsService,
+    private readonly transfers: StockTransfersService,
   ) {}
 
   /** Whoever may order sees the suppliers; bank details and terms only with supplier.manage. */
@@ -364,6 +369,48 @@ export class MartStockController {
     @Body() body: unknown,
   ) {
     return this.writeOffs.decide(auth, id, parse(stockWriteOffDecisionInput, body));
+  }
+
+  @Get('transfers')
+  @RequirePermission('stock.transfer')
+  @RequireEntitlement('mart.pos')
+  listTransfers(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    const { stationId, status } = parse(stockTransferQuery, query);
+    return this.transfers.list(auth, stationId, status);
+  }
+
+  /** INV-10: the stations the station may send to, by name. */
+  @Get('transfers/destinations')
+  @RequirePermission('stock.transfer')
+  @RequireEntitlement('mart.pos')
+  transferDestinations(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.transfers.destinations(auth, parse(stationQuery, query).stationId);
+  }
+
+  @Get('transfers/:id')
+  @RequirePermission('stock.transfer')
+  @RequireEntitlement('mart.pos')
+  transfer(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
+    return this.transfers.get(auth, id);
+  }
+
+  @Post('transfers')
+  @RequirePermission('stock.transfer')
+  @RequireEntitlement('mart.pos')
+  sendTransfer(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.transfers.send(auth, parse(stockTransferInput, body));
+  }
+
+  @Post('transfers/:id/arrival')
+  @HttpCode(200)
+  @RequirePermission('stock.transfer')
+  @RequireEntitlement('mart.pos')
+  transferArrived(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.transfers.arrive(auth, id, parse(stockTransferArrivalInput, body));
   }
 
   /** INV-06, INV-07: the station's adjustment limit, for whoever approves. */

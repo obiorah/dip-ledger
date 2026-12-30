@@ -145,6 +145,44 @@ const writeOffsState = `SELECT md5(coalesce(string_agg(w.id || w.status, '|' ORD
     FROM stock_ledger l WHERE l.tenant_id = $1) || (SELECT count(*) FROM stock_adjustment_settings a
     WHERE a.tenant_id = $1) AS value FROM stock_write_offs w WHERE tenant_id = $1`;
 
+/** A transfer of B's on the way from its station to its other station: one per world. */
+const transfersOfB = new WeakMap<
+  TwoTenants,
+  Promise<{ transferId: string; lineId: string; itemId: string }>
+>();
+
+function transferOfB(env: TwoTenants) {
+  let found = transfersOfB.get(env);
+  if (!found) {
+    found = (async () => {
+      const { itemId } = await orderOfB(env);
+      const transferId = randomUUID();
+      const lineId = randomUUID();
+      await withClient(env.adminUrl, async (admin) => {
+        await admin.query(
+          `INSERT INTO stock_transfers (id, tenant_id, station_id, to_station_id, status, sent_at, sent_by,
+             trading_day)
+           VALUES ($1, $2, $3, $4, 'sent', now(), $5, current_date)`,
+          [transferId, env.b.tenantId, env.b.stationId, env.b.otherStationId, env.b.owner.userId],
+        );
+        await admin.query(
+          `INSERT INTO stock_transfer_lines (id, tenant_id, station_id, transfer_id, line_no, product_id,
+             quantity_milli)
+           VALUES ($1, $2, $3, $4, 1, $5, 1000)`,
+          [lineId, env.b.tenantId, env.b.stationId, transferId, itemId],
+        );
+      });
+      return { transferId, lineId, itemId };
+    })();
+    transfersOfB.set(env, found);
+  }
+  return found;
+}
+
+const transfersState = `SELECT md5(coalesce(string_agg(x.id || x.status, '|' ORDER BY x.id), '')) || (SELECT count(*)
+    FROM stock_ledger l WHERE l.tenant_id = $1) || (SELECT count(*) FROM stock_transfer_arrivals a
+    WHERE a.tenant_id = $1) AS value FROM stock_transfers x WHERE tenant_id = $1`;
+
 const suppliersState = `SELECT md5(coalesce(string_agg(row_to_json(s)::text, '|' ORDER BY id), '')) AS value
   FROM suppliers s WHERE tenant_id = $1`;
 const ordersState = `SELECT md5(coalesce(string_agg(o.id || o.status || (SELECT count(*) FROM purchase_order_emails e
@@ -709,6 +747,86 @@ export function martStockRoutes({
         return unchanged(env, writeOffsState, [env.b.tenantId], () =>
           bothRefused(env, 'POST /mart/write-offs/:id/decide', (caller) =>
             caller.post(`/mart/write-offs/${writeOffId}/decide`, { decision: 'approve' }),
+          ),
+        );
+      },
+    },
+
+    'GET /mart/transfers': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await transferOfB(env);
+        return [
+          ...(await clean(
+            await env.ownerA.get(`/mart/transfers?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/transfers (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/transfers', (caller) =>
+            caller.get(`/mart/transfers?stationId=${env.b.otherStationId}`),
+          )),
+        ];
+      },
+    },
+
+    'GET /mart/transfers/destinations': {
+      access: 'tenant',
+      crossTenant: async (env) => [
+        ...(await clean(
+          await env.ownerA.get(`/mart/transfers/destinations?stationId=${env.a.stationId}`),
+          env.b,
+          'GET /mart/transfers/destinations (own)',
+        )),
+        ...(await bothRefused(env, 'GET /mart/transfers/destinations', (caller) =>
+          caller.get(`/mart/transfers/destinations?stationId=${env.b.stationId}`),
+        )),
+      ],
+    },
+
+    'GET /mart/transfers/:id': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { transferId } = await transferOfB(env);
+        return bothRefused(env, 'GET /mart/transfers/:id', (caller) =>
+          caller.get(`/mart/transfers/${transferId}`),
+        );
+      },
+    },
+
+    'POST /mart/transfers': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { itemId } = await transferOfB(env);
+        const body = (stationId: string, toStationId: string) => ({
+          id: randomUUID(),
+          stationId,
+          toStationId,
+          note: '',
+          lines: [{ productId: itemId, quantityMilli: '1000' }],
+        });
+        return unchanged(env, transfersState, [env.b.tenantId], async () => [
+          ...(await bothRefused(env, 'POST /mart/transfers', (caller) =>
+            caller.post('/mart/transfers', body(env.b.stationId, env.b.otherStationId)),
+          )),
+          // From A's own station to B's: B's station and item do not exist for A.
+          ...(await bothRefused(env, 'POST /mart/transfers (own station)', (caller) =>
+            caller.post('/mart/transfers', body(env.a.stationId, env.b.stationId)),
+          )),
+        ]);
+      },
+    },
+
+    'POST /mart/transfers/:id/arrival': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { transferId, lineId } = await transferOfB(env);
+        return unchanged(env, transfersState, [env.b.tenantId], () =>
+          bothRefused(env, 'POST /mart/transfers/:id/arrival', (caller) =>
+            caller.post(`/mart/transfers/${transferId}/arrival`, {
+              id: randomUUID(),
+              note: '',
+              lines: [{ lineId, receivedMilli: '1000' }],
+            }),
           ),
         );
       },
