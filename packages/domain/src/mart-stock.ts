@@ -198,6 +198,67 @@ export function positionValueKobo(position: StockPosition): bigint | null {
   return stockValueKobo(position.onHandMilli, position.averageMillikobo);
 }
 
+/** INV-13: one item of a valuation: its position at the moment and its value (null is "Cost missing"). */
+export interface ValuedPosition extends StockPosition {
+  valueKobo: bigint | null;
+}
+
+export interface StockValuation {
+  /** Items with stock (above or below zero) at the moment, by item id. */
+  items: Map<string, ValuedPosition>;
+  /** The value of every item whose cost is known. */
+  totalKobo: bigint;
+  /** Items with stock whose cost is missing: never counted as ₦0 in the total. */
+  costMissing: number;
+}
+
+/**
+ * INV-13, ADR 0021: a station's stock valuation at a moment (inclusive): the replay of each item's ledger
+ * cut there, quantity × average per item, half-up once, and their total. Items with no stock are left out.
+ */
+export function stockValuation(
+  eventsByItem: ReadonlyMap<string, readonly StockEvent[]>,
+  stationId: string,
+  until?: Date,
+): StockValuation {
+  const items = new Map<string, ValuedPosition>();
+  let totalKobo = 0n;
+  let costMissing = 0;
+  for (const [productId, events] of eventsByItem) {
+    const position = positionAt(events, stationId, until);
+    if (position.onHandMilli === 0n) continue;
+    const valueKobo = positionValueKobo(position);
+    if (valueKobo === null) costMissing += 1;
+    else totalKobo += valueKobo;
+    items.set(productId, { ...position, valueKobo });
+  }
+  return { items, totalKobo, costMissing };
+}
+
+/** INV-01: one entry of a station's ledger for an item, with the stock on hand after it. */
+export interface StockMovement {
+  event: StockEvent;
+  /** When it counts: a reversal at its original's time, an arrival not before its sending. */
+  countsAt: Date;
+  onHandAfterMilli: bigint;
+}
+
+/**
+ * INV-01: a station's entries of one item in the order they count, each with the running stock on hand.
+ * The last balance is the stock on hand: the sum of entries. Other stations' entries are ignored.
+ */
+export function stockMovements(events: readonly StockEvent[], stationId: string): StockMovement[] {
+  const times = effectiveTimes(events);
+  let onHand = 0n;
+  const movements: StockMovement[] = [];
+  for (const event of inStockOrder(events)) {
+    if (event.stationId !== stationId) continue;
+    onHand += event.quantityMilli;
+    movements.push({ event, countsAt: new Date(times.get(event.id)!), onHandAfterMilli: onHand });
+  }
+  return movements;
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Counts (INV-05, INV-06, BR-MRT-05)
 

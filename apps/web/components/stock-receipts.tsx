@@ -565,9 +565,15 @@ export function ReceiptSetup({
 export function StockLevelTable({
   rows,
   showsCost,
+  openId = null,
+  onMovements,
 }: {
   rows: readonly StockLevelRow[];
   showsCost: boolean;
+  /** The item whose movements are open under the table. */
+  openId?: string | null;
+  /** INV-01: opens the item's ledger entries; not offered while its stock is hidden by a count. */
+  onMovements?: (row: StockLevelRow) => void;
 }) {
   // A station can carry thousands of items: find them by name and show a page at a time.
   const [typed, setTyped] = useState('');
@@ -616,6 +622,25 @@ export function StockLevelTable({
       : []),
     // Without supplier.manage the API sends no average: only whether the cost is missing.
     { label: showsCost ? 'Average cost' : 'Cost', figure: showsCost, cell: cost },
+    ...(onMovements
+      ? [
+          {
+            label: 'Movements',
+            action: true,
+            cell: (row: StockLevelRow) =>
+              row.onHandMilli === null ? null : (
+                <button
+                  type="button"
+                  className="btn alt"
+                  aria-label={`Movements of ${row.productName}`}
+                  onClick={() => onMovements(row)}
+                >
+                  Movements
+                </button>
+              ),
+          },
+        ]
+      : []),
   ];
   return (
     <>
@@ -637,6 +662,7 @@ export function StockLevelTable({
         columns={columns}
         rows={shown}
         rowKey={(row) => row.productId}
+        selected={(row) => row.productId === openId}
         empty={
           words
             ? 'No item has that name.'
