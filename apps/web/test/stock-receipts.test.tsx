@@ -199,6 +199,8 @@ describe('goods received in the back office', () => {
         beingCounted: false,
         averageMillikobo: '26250000',
         costMissing: false,
+        incomingMilli: '0',
+        outgoingMilli: '0',
       },
       {
         productId: WATER,
@@ -208,6 +210,8 @@ describe('goods received in the back office', () => {
         beingCounted: false,
         averageMillikobo: null,
         costMissing: true,
+        incomingMilli: '0',
+        outgoingMilli: '0',
       },
     ];
     const owner = renderToStaticMarkup(<StockLevelTable rows={rows} showsCost />);
@@ -233,6 +237,8 @@ describe('goods received in the back office', () => {
       beingCounted: true,
       averageMillikobo: null,
       costMissing: false,
+      incomingMilli: '0',
+      outgoingMilli: '0',
     };
     const storekeeper = renderToStaticMarkup(<StockLevelTable rows={[row]} showsCost={false} />);
     expect(storekeeper).toContain('Being counted');
@@ -252,6 +258,8 @@ describe('goods received in the back office', () => {
       beingCounted: false,
       averageMillikobo: null,
       costMissing: true,
+      incomingMilli: '0',
+      outgoingMilli: '0',
     }));
     const html = renderToStaticMarkup(<StockLevelTable rows={rows} showsCost={false} />);
     expect(html).toContain('Item 050');
