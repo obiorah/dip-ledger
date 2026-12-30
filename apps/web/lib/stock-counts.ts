@@ -119,3 +119,17 @@ export function itemByCode(items: readonly StockCountItemRow[], code: string) {
 export function takesFigure(item: StockCountItemRow) {
   return !(item.state === 'second_count' && item.mine.length > 0);
 }
+
+/**
+ * INV-05 (CTO, 29 Dec): the items of a count that nobody counted. They keep their stock; the number is shown
+ * before the count is finished, and the names once it is posted.
+ */
+export function notCountedItems(count: StockCountDetail | null): StockCountItemRow[] {
+  return (count?.items ?? []).filter(
+    (item) =>
+      item.state === 'not_counted' &&
+      item.counters === 0 &&
+      item.mine.length === 0 &&
+      item.countedMilli === null,
+  );
+}

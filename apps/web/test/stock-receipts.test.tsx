@@ -285,6 +285,7 @@ describe('goods received in the back office', () => {
       reverseReason: null,
       totalKobo: '0',
       lines: [],
+      overlaps: [],
     } satisfies GoodsReceiptRow;
     const panel = (me: string) =>
       renderToStaticMarkup(
@@ -326,6 +327,7 @@ describe('goods received in the back office', () => {
       reverseReason: null,
       totalKobo: '0',
       lines: [],
+      overlaps: [],
     } satisfies GoodsReceiptRow;
     const html = renderToStaticMarkup(
       <ReceiptPanel
@@ -339,6 +341,63 @@ describe('goods received in the back office', () => {
     );
     expect(html).toContain('The order was cancelled');
     expect(html).not.toContain('More than 10% above the order');
+  });
+
+  it('INV-04 INV-05 whoever approves a receipt is warned when its items were counted while it waited, with both quantities', () => {
+    const receipt = {
+      id: uuid(52),
+      stationId: STATION,
+      stationName: 'Ikeja',
+      supplierId: uuid(5),
+      supplierName: 'Chivita',
+      orderId: null,
+      orderNumber: null,
+      orderCancelled: false,
+      supplierInvoiceNo: null,
+      note: null,
+      status: 'pending_approval',
+      receivedAt: '2026-12-29T09:00:00.000Z',
+      tradingDay: '2026-12-29',
+      receivedBy: uuid(60),
+      receivedByName: 'Ada',
+      decidedAt: null,
+      decidedByName: null,
+      decisionNote: null,
+      reversedAt: null,
+      reversedByName: null,
+      reverseReason: null,
+      totalKobo: '0',
+      lines: [],
+      overlaps: [
+        {
+          productId: BREAD,
+          productName: 'Bread',
+          unit: 'loaf',
+          receiptId: uuid(52),
+          receivedAt: '2026-12-29T09:00:00.000Z',
+          waitingMilli: '120000',
+          countId: uuid(80),
+          countedMilli: '220000',
+          countedAt: '2026-12-29T11:30:00.000Z',
+        },
+      ],
+    } satisfies GoodsReceiptRow;
+    const panel = (overlaps: GoodsReceiptRow['overlaps']) =>
+      renderToStaticMarkup(
+        <ReceiptPanel
+          receipt={{ ...receipt, overlaps }}
+          myUserId={uuid(61)}
+          mayApprove
+          onClose={() => undefined}
+          onDecide={async () => true}
+          onReverse={async () => true}
+        />,
+      );
+    const html = panel(receipt.overlaps);
+    expect(html).toContain('counted while these goods waited for approval');
+    expect(html).toContain('Bread: 120 loaf waiting since');
+    expect(html).toContain('220 loaf counted');
+    expect(panel([])).not.toContain('counted while these goods waited');
   });
 });
 

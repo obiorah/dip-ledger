@@ -35,6 +35,7 @@ import {
   type ReceiptForm,
 } from '../lib/stock';
 import { formatDay, formatLagos } from '../lib/time';
+import { OverlapWarning } from './stock-overlaps';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
 const quantity = (milli: string | bigint, unit: string) =>
@@ -188,6 +189,9 @@ export function ReceiptPanel({
               More than 10% above the order. The goods stay on the premises, not in stock, until
               they are approved.
             </p>
+          ) : null}
+          {receipt.status === 'pending_approval' ? (
+            <OverlapWarning overlaps={receipt.overlaps} approving="receipt" />
           ) : null}
           <DataTable
             columns={columns}

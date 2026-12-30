@@ -36,6 +36,7 @@ const item = (
   unit,
   barcodes: [],
   entries: [],
+  waitingMilli: 0n,
   ...more,
 });
 const entry = (countedBy: string, countedMilli: bigint, pending = false) => ({
@@ -226,6 +227,70 @@ function fakeDb(tables: Record<string, unknown[]>): StockDb {
     onChangeWithCallback: () => undefined,
   };
 }
+
+describe('goods waiting for approval during a count', () => {
+  it('INV-04 INV-05 tells the counter how many are waiting for approval and not to count them', async () => {
+    const waiting: CountState = {
+      ...shelfCount,
+      items: [item(BREAD, 'Bread', 'loaf', { waitingMilli: 120_000n })],
+    };
+    await countScreen(snapshotWith([waiting]));
+    await press('Count');
+    // On the list, and on the item itself; the count stays blind.
+    expect(screen.getByText('120 loaf are waiting for approval. Do not count them.')).toBeTruthy();
+    await press('Count', 0);
+    expect(screen.getByText('120 loaf are waiting for approval. Do not count them.')).toBeTruthy();
+    expect(screen.getByLabelText('How many loaf are there?')).toBeTruthy();
+  });
+
+  it('INV-04 INV-05 reads what waits from the server’s lines, and from this phone’s receipt not yet synced', async () => {
+    const snapshot = await readStock(
+      fakeDb({
+        stations: [{ id: STATION }],
+        stock_counts: [
+          {
+            id: COUNT,
+            kind: 'cycle',
+            opening: 0,
+            double_count: 0,
+            category_name: null,
+            note: null,
+            started_at: '2026-12-29T08:00:00.000Z',
+          },
+        ],
+        stock_count_items: [
+          { count_id: COUNT, product_id: BREAD, name: 'Bread', unit: 'loaf' },
+          { count_id: COUNT, product_id: WATER, name: 'Water 75cl', unit: 'bottle' },
+        ],
+        goods_receipts: [
+          { id: uuid(70), lines: null },
+          {
+            id: uuid(71),
+            lines: JSON.stringify([
+              {
+                orderLineId: null,
+                productId: BREAD,
+                unitId: null,
+                quantityMilli: '20000',
+                unitCostKobo: '90000',
+                batchNo: null,
+                expiresOn: null,
+              },
+            ]),
+          },
+        ],
+        goods_receipt_lines: [
+          { receipt_id: uuid(70), product_id: BREAD, base_quantity_milli: '100000' },
+        ],
+      }),
+    );
+    const [count] = snapshot.counts;
+    expect(count!.items.map((each) => [each.name, each.waitingMilli])).toEqual([
+      ['Bread', 120_000n],
+      ['Water 75cl', 0n],
+    ]);
+  });
+});
 
 describe('the counts read from the device', () => {
   it('INV-05 INV-06 reads the open counts, their items with barcodes and the counter’s figures', async () => {

@@ -83,6 +83,11 @@ export interface CountItemState {
   unit: string;
   barcodes: string[];
   entries: CountEntryState[];
+  /**
+   * INV-04, INV-05 (CTO, 29 Dec): goods of this item received at the station and waiting for approval, in
+   * base thousandths. They are not in stock, so the counter is told not to count them.
+   */
+  waitingMilli: bigint;
 }
 
 /** INV-05: a count open at this station. What the books say is not on the phone (blind, INV-06). */
@@ -235,8 +240,8 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
       ),
     ]);
 
-  const counts = await readCounts(db);
   const factorOf = new Map(units.map((unit) => [unit.id, big(unit.factor_milli)]));
+  const counts = await readCounts(db, await readWaiting(db, factorOf));
   const received = new Map<string, bigint>();
   const add = (orderLineId: string | null, baseMilli: bigint) => {
     if (orderLineId) received.set(orderLineId, (received.get(orderLineId) ?? 0n) + baseMilli);
@@ -316,8 +321,49 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
   };
 }
 
+/**
+ * INV-04, INV-05: per item, the goods waiting for approval at the station, in base thousandths: the server's
+ * lines once they sync (the sync rules send every waiting receipt, with or without an order), and until then
+ * this phone's own.
+ */
+async function readWaiting(
+  db: StockDb,
+  factorOf: Map<string, bigint>,
+): Promise<Map<string, bigint>> {
+  const [receipts, lines] = await Promise.all([
+    db.getAll<{ id: string; lines: string | null }>(
+      "SELECT id, lines FROM goods_receipts WHERE status = 'pending_approval'",
+    ),
+    db.getAll<{ receipt_id: string; product_id: string; base_quantity_milli: string }>(
+      `SELECT l.receipt_id, l.product_id, CAST(l.base_quantity_milli AS TEXT) AS base_quantity_milli
+         FROM goods_receipt_lines l JOIN goods_receipts r ON r.id = l.receipt_id
+        WHERE r.status = 'pending_approval'`,
+    ),
+  ]);
+  const waiting = new Map<string, bigint>();
+  const add = (productId: string, baseMilli: bigint) =>
+    waiting.set(productId, (waiting.get(productId) ?? 0n) + baseMilli);
+  const synced = new Set<string>();
+  for (const line of lines) {
+    synced.add(line.receipt_id);
+    add(line.product_id, big(line.base_quantity_milli));
+  }
+  for (const receipt of receipts) {
+    if (synced.has(receipt.id)) continue;
+    for (const line of uploadedLines(receipt.lines))
+      add(
+        line.productId,
+        baseQuantityMilli(
+          big(line.quantityMilli),
+          line.unitId ? (factorOf.get(line.unitId) ?? 1000n) : 1000n,
+        ),
+      );
+  }
+  return waiting;
+}
+
 /** INV-05, INV-06: the open counts, their items and this device's counter's figures. */
-async function readCounts(db: StockDb): Promise<CountState[]> {
+async function readCounts(db: StockDb, waiting: Map<string, bigint>): Promise<CountState[]> {
   const counts = await db.getAll<{
     id: string;
     kind: string;
@@ -391,6 +437,7 @@ async function readCounts(db: StockDb): Promise<CountState[]> {
         unit: item.unit ?? '',
         barcodes: codesOf.get(item.product_id) ?? [],
         entries: entriesOf.get(`${count.id}:${item.product_id}`) ?? [],
+        waitingMilli: waiting.get(item.product_id) ?? 0n,
       })),
   }));
 }

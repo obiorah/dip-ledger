@@ -63,6 +63,7 @@ import { assertActiveStation, assertInScope, plain, refuse } from '../setup/setu
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import { lockStationStock, postStock } from './stock-ledger.js';
 import { stationEvents } from './stock-levels.service.js';
+import { stockOverlaps, waitingGoods } from './stock-overlaps.js';
 import {
   auditActorFor,
   SyncHandlerRegistry,
@@ -804,6 +805,7 @@ export class StockCountsService implements OnModuleInit {
       for (const count of counts) {
         const detail: Partial<StockCountDetail> = await this.detail(tx, auth, count, false);
         delete detail.items;
+        delete detail.overlaps;
         rows.push(detail as StockCountRow);
       }
       return rows;
@@ -914,9 +916,20 @@ export class StockCountsService implements OnModuleInit {
       countedCount = new Set(entries.map((entry) => entry.productId)).size;
     }
     for (const item of items) item.barcodes = codes.get(item.productId) ?? [];
+    // INV-04, INV-05 (CTO, 29 Dec): goods waiting for approval are not in stock: the counter is told how many
+    // there are, so as not to count them. The count stays blind.
+    if (count.status === 'open' && items.length > 0) {
+      const waiting = await waitingGoods(tx, count.stationId);
+      for (const item of items) item.waitingMilli = (waiting.get(item.productId) ?? 0n).toString();
+    }
     items.sort((a, b) => a.productName.localeCompare(b.productName));
     let mayDecideNow = false;
     const grant = effectiveGrant(auth.assignments, APPROVE, count.stationId);
+    // INV-04, INV-05: whoever may approve is warned of items counted while goods of them waited.
+    const overlaps =
+      withItems && grant && count.status === 'pending_approval'
+        ? await stockOverlaps(tx, { stationId: count.stationId, countId: count.id })
+        : [];
     if (count.status === 'pending_approval' && grant && value) {
       const withinLimit =
         grant.qualifier !== 'below_limit' || withinApprovalLimit(value, ADJUSTMENT_LIMIT_KOBO);
@@ -968,6 +981,7 @@ export class StockCountsService implements OnModuleInit {
       costMissing: value?.costMissing ?? false,
       mayDecide: mayDecideNow,
       items,
+      overlaps,
     };
   }
 
@@ -1040,7 +1054,7 @@ function itemBase(
   userId: string,
 ): Pick<
   StockCountItemRow,
-  'productId' | 'productName' | 'unit' | 'barcodes' | 'counters' | 'mine'
+  'productId' | 'productName' | 'unit' | 'barcodes' | 'counters' | 'mine' | 'waitingMilli'
 > {
   const own = entries.filter((one) => one.productId === item.id);
   return {
@@ -1048,6 +1062,7 @@ function itemBase(
     productName: item.name,
     unit: item.unit,
     barcodes: [],
+    waitingMilli: '0',
     counters: new Set(own.filter((one) => one.round === 1).map((one) => one.countedBy)).size,
     mine: own
       .filter((one) => one.countedBy === userId)

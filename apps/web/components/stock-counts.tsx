@@ -21,11 +21,13 @@ import {
   countEntriesOf,
   countStartInputOf,
   itemByCode,
+  notCountedItems,
   takesFigure,
   type CountStartForm,
   type Typed,
 } from '../lib/stock-counts';
 import { formatLagos } from '../lib/time';
+import { OverlapWarning } from './stock-overlaps';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
 const quantity = (milli: string, unit: string) => `${formatQuantity(BigInt(milli))} ${unit}`;
@@ -314,6 +316,7 @@ export function CountPanel({
   const [note, setNote] = useState('');
   const [reason, setReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const open = count?.status === 'open';
   const words = find.trim().toLowerCase();
@@ -328,6 +331,9 @@ export function CountPanel({
   );
   const shown = found.slice(offset, offset + PAGE);
   const typedCount = Object.values(typed).filter((each) => each.quantity.trim()).length;
+  // INV-05 (CTO, 29 Dec): an item nobody counted keeps its stock; say how many before finishing, and list
+  // them in the count once it is done.
+  const notCounted = notCountedItems(count);
 
   const type = (productId: string, change: Partial<Typed>) =>
     setTyped({ ...typed, [productId]: { quantity: '', cost: '', ...typed[productId], ...change } });
@@ -361,11 +367,19 @@ export function CountPanel({
     {
       label: 'Where it stands',
       cell: (item) => (
-        <Chip tone={STATE_TONE[item.state]}>
-          {item.state === 'second_count' && item.mine.length > 0
-            ? 'Waits for the second counter'
-            : ITEM_STATE_LABEL[item.state]}
-        </Chip>
+        <>
+          <Chip tone={STATE_TONE[item.state]}>
+            {item.state === 'second_count' && item.mine.length > 0
+              ? 'Waits for the second counter'
+              : ITEM_STATE_LABEL[item.state]}
+          </Chip>
+          {/* INV-04, INV-05: goods waiting for approval are not in stock; the count stays blind. */}
+          {BigInt(item.waitingMilli) > 0n ? (
+            <p className="sm">
+              {`${quantity(item.waitingMilli, item.unit)} are waiting for approval. Do not count them.`}
+            </p>
+          ) : null}
+        </>
       ),
     },
     {
@@ -486,6 +500,9 @@ export function CountPanel({
             {count.recountDifferences ? ' Items that differ are counted again.' : null}
           </p>
           {count.note ? <p>{count.note}</p> : null}
+          {count.status === 'pending_approval' && count.mayDecide ? (
+            <OverlapWarning overlaps={count.overlaps} approving="count" />
+          ) : null}
           {open ? (
             <p className="sm muted">
               You see only your own figures. Type what is on the shelf now; typing again replaces
@@ -556,6 +573,13 @@ export function CountPanel({
               </button>
             </div>
           ) : null}
+          {count.status === 'posted' && notCounted.length > 0 ? (
+            <p className="sm">
+              {`Not counted, so they kept their stock (${notCounted.length}): ${notCounted
+                .map((item) => item.productName)
+                .join(', ')}.`}
+            </p>
+          ) : null}
           {count.decidedAt && count.status !== 'cancelled' ? (
             <p className="sm muted">
               {count.status === 'rejected' ? 'Rejected' : 'Approved'} {formatLagos(count.decidedAt)}
@@ -603,6 +627,32 @@ export function CountPanel({
                   </button>
                 </div>
               </form>
+            ) : finishing ? (
+              <div className="limits">
+                <p className="sm">
+                  {`${notCounted.length} of ${count.itemCount} ${count.itemCount === 1 ? 'item was' : 'items were'} not counted. They keep the stock the books show: ${notCounted
+                    .slice(0, 20)
+                    .map((item) => item.productName)
+                    .join(
+                      ', ',
+                    )}${notCounted.length > 20 ? `, and ${notCounted.length - 20} more` : ''}.`}
+                </p>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setFinishing(false);
+                      void onSubmit();
+                    }}
+                  >
+                    Finish anyway
+                  </button>
+                  <button type="button" className="btn alt" onClick={() => setFinishing(false)}>
+                    Keep counting
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="actions">
                 <button
@@ -619,7 +669,7 @@ export function CountPanel({
                   type="button"
                   className="btn alt"
                   disabled={typedCount > 0}
-                  onClick={() => void onSubmit()}
+                  onClick={() => (notCounted.length > 0 ? setFinishing(true) : void onSubmit())}
                 >
                   Finish counting
                 </button>

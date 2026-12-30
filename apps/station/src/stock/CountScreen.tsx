@@ -247,6 +247,7 @@ function CountItems({
                   })
                 : t('stock.count.left')}
             </Text>
+            {each.waitingMilli > 0n ? <Waiting item={each} /> : null}
             <Button
               title={t('stock.count.go')}
               hint={each.name}
@@ -264,6 +265,15 @@ function CountItems({
       ) : null}
       <Text style={styles.note}>{t('stock.count.recount')}</Text>
     </Screen>
+  );
+}
+
+/** INV-04, INV-05: goods waiting for approval are not in stock, so they are not counted (CTO, 29 Dec). */
+function Waiting({ item }: { item: CountItemState }) {
+  return (
+    <Text style={styles.body}>
+      {t('stock.count.waiting', { quantity: formatQuantity(item.waitingMilli), unit: item.unit })}
+    </Text>
   );
 }
 
@@ -326,6 +336,11 @@ function CountItem({
         />
       }
     >
+      {item.waitingMilli > 0n ? (
+        <Notice tone="warn">
+          <Waiting item={item} />
+        </Notice>
+      ) : null}
       {own ? (
         <Text style={styles.note}>
           {t('stock.count.again', { quantity: formatQuantity(own.countedMilli), unit: item.unit })}
