@@ -8,13 +8,20 @@ import {
   goodsReceipts,
   inArray,
   isNull,
+  ne,
+  or,
   products,
   sql,
+  type SQL,
   stations,
   stockCountItems,
   stockCountLines,
   stockCounts,
   stockLedger,
+  stockTransferArrivalLines,
+  stockTransferArrivals,
+  stockTransferLines,
+  stockTransfers,
   suppliers,
   type TenantDatabase,
   type TenantTx,
@@ -69,6 +76,7 @@ export class StockLevelsService {
             .where(and(eq(stockCountItems.stationId, stationId), eq(stockCounts.status, 'open')))
         ).map((row) => row.productId),
       );
+      const onTheWay = await goodsOnTheWay(tx, stationId);
       return items.map((item) => {
         const position = positionAt(events.get(item.id) ?? [], stationId);
         const beingCounted = counting.has(item.id);
@@ -83,6 +91,8 @@ export class StockLevelsService {
               ? position.averageMillikobo.toString()
               : null,
           costMissing: position.averageMillikobo === null,
+          incomingMilli: (onTheWay.incoming.get(item.id) ?? 0n).toString(),
+          outgoingMilli: (onTheWay.outgoing.get(item.id) ?? 0n).toString(),
         };
       });
     });
@@ -138,9 +148,48 @@ export class StockLevelsService {
 }
 
 /**
+ * INV-10: shop stock sent and not arrived yet, by item: coming to the station (not in its stock yet) and
+ * gone from it to another (already out of its stock).
+ */
+export async function goodsOnTheWay(
+  tx: TenantTx,
+  stationId: string,
+): Promise<{ incoming: Map<string, bigint>; outgoing: Map<string, bigint> }> {
+  const rows = await tx
+    .select({
+      productId: stockTransferLines.productId,
+      quantityMilli: stockTransferLines.quantityMilli,
+      fromStationId: stockTransfers.stationId,
+    })
+    .from(stockTransferLines)
+    .innerJoin(
+      stockTransfers,
+      and(
+        eq(stockTransfers.tenantId, stockTransferLines.tenantId),
+        eq(stockTransfers.id, stockTransferLines.transferId),
+      ),
+    )
+    .where(
+      and(
+        eq(stockTransfers.status, 'sent'),
+        or(eq(stockTransfers.stationId, stationId), eq(stockTransfers.toStationId, stationId)),
+      ),
+    );
+  const incoming = new Map<string, bigint>();
+  const outgoing = new Map<string, bigint>();
+  for (const row of rows) {
+    const into = row.fromStationId === stationId ? outgoing : incoming;
+    into.set(row.productId, (into.get(row.productId) ?? 0n) + row.quantityMilli);
+  }
+  return { incoming, outgoing };
+}
+
+/**
  * Every stock-ledger entry of the station, by item, as the replay takes them: a receipt with the cost of
  * one base unit from its line, opening stock with the cost typed on its count line (BR-MRT-01), a
- * reversal with the entry it reverses.
+ * reversal with the entry it reverses, a transfer's sending and arrival with the transfer (INV-10). An
+ * item the station received by transfer also brings every other station's entries of it, so the replay
+ * finds the sender's average when it left, however the goods came to the sender.
  */
 export async function stationEvents(
   tx: TenantTx,
@@ -148,9 +197,40 @@ export async function stationEvents(
   /** Only these items' entries; all the station's without. */
   productIds?: readonly string[],
 ): Promise<Map<string, StockEvent[]>> {
+  const own = await ledgerEvents(
+    tx,
+    and(
+      eq(stockLedger.stationId, stationId),
+      productIds ? inArray(stockLedger.productId, [...productIds]) : undefined,
+    ),
+  );
+  const transferred = [
+    ...new Set(own.filter((row) => row.event.type === 'transfer_in').map((row) => row.productId)),
+  ];
+  const others =
+    transferred.length === 0
+      ? []
+      : await ledgerEvents(
+          tx,
+          and(ne(stockLedger.stationId, stationId), inArray(stockLedger.productId, transferred)),
+        );
+  const byItem = new Map<string, StockEvent[]>();
+  for (const row of [...own, ...others]) {
+    const list = byItem.get(row.productId) ?? [];
+    list.push(row.event);
+    byItem.set(row.productId, list);
+  }
+  return byItem;
+}
+
+async function ledgerEvents(
+  tx: TenantTx,
+  where: SQL | undefined,
+): Promise<{ productId: string; event: StockEvent }[]> {
   const rows = await tx
     .select({
       id: stockLedger.id,
+      stationId: stockLedger.stationId,
       productId: stockLedger.productId,
       type: stockLedger.entryType,
       at: stockLedger.occurredAt,
@@ -158,6 +238,8 @@ export async function stationEvents(
       reversesId: stockLedger.reversesId,
       costMillikobo: goodsReceiptLines.costMillikobo,
       openingCostMillikobo: stockCountLines.costMillikobo,
+      sentTransferId: stockTransferLines.transferId,
+      arrivedTransferId: stockTransferArrivals.transferId,
     })
     .from(stockLedger)
     .leftJoin(
@@ -168,28 +250,42 @@ export async function stationEvents(
       stockCountLines,
       and(eq(stockLedger.entryType, 'opening'), eq(stockCountLines.id, stockLedger.sourceId)),
     )
-    .where(
+    .leftJoin(
+      stockTransferLines,
       and(
-        eq(stockLedger.stationId, stationId),
-        productIds ? inArray(stockLedger.productId, [...productIds]) : undefined,
+        eq(stockLedger.entryType, 'transfer_out'),
+        eq(stockTransferLines.id, stockLedger.sourceId),
       ),
-    );
-  const byItem = new Map<string, StockEvent[]>();
-  for (const row of rows) {
-    const event: StockEvent = {
-      id: row.id,
-      stationId,
-      type: row.type as StockEntryType,
-      at: row.at,
-      quantityMilli: row.quantityMilli,
-      ...(row.type === 'receipt' ? { costMillikobo: row.costMillikobo } : {}),
-      // BR-MRT-01: opening stock enters at the cost typed on its count line, or "Cost missing".
-      ...(row.type === 'opening' ? { costMillikobo: row.openingCostMillikobo } : {}),
-      ...(row.reversesId ? { reversesId: row.reversesId } : {}),
+    )
+    .leftJoin(
+      stockTransferArrivalLines,
+      and(
+        eq(stockLedger.entryType, 'transfer_in'),
+        eq(stockTransferArrivalLines.id, stockLedger.sourceId),
+      ),
+    )
+    .leftJoin(
+      stockTransferArrivals,
+      eq(stockTransferArrivals.id, stockTransferArrivalLines.arrivalId),
+    )
+    .where(where);
+  return rows.map((row) => {
+    const transferId = row.sentTransferId ?? row.arrivedTransferId;
+    return {
+      productId: row.productId,
+      event: {
+        id: row.id,
+        stationId: row.stationId,
+        type: row.type as StockEntryType,
+        at: row.at,
+        quantityMilli: row.quantityMilli,
+        ...(row.type === 'receipt' ? { costMillikobo: row.costMillikobo } : {}),
+        // BR-MRT-01: opening stock enters at the cost typed on its count line, or "Cost missing".
+        ...(row.type === 'opening' ? { costMillikobo: row.openingCostMillikobo } : {}),
+        // INV-10: an arrival enters at the sender's average when its transfer left.
+        ...(transferId ? { transferId } : {}),
+        ...(row.reversesId ? { reversesId: row.reversesId } : {}),
+      },
     };
-    const list = byItem.get(row.productId) ?? [];
-    list.push(event);
-    byItem.set(row.productId, list);
-  }
-  return byItem;
+  });
 }

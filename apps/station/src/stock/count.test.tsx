@@ -37,6 +37,7 @@ const item = (
   barcodes: [],
   entries: [],
   waitingMilli: 0n,
+  onTheWayMilli: 0n,
   ...more,
 });
 const entry = (countedBy: string, countedMilli: bigint, pending = false) => ({
@@ -229,6 +230,20 @@ function fakeDb(tables: Record<string, unknown[]>): StockDb {
 }
 
 describe('goods waiting for approval during a count', () => {
+  it('INV-10 tells the counter what is on the way from another station and not to count it', async () => {
+    const coming: CountState = {
+      ...shelfCount,
+      items: [item(WATER, 'Water 75cl', 'bottle', { onTheWayMilli: 24_000n })],
+    };
+    await countScreen(snapshotWith([coming]));
+    await press('Count');
+    const warning =
+      '24 bottle are on the way from another station. Do not count them: if they are here, record their arrival first.';
+    expect(screen.getByText(warning)).toBeTruthy();
+    await press('Count', 0);
+    expect(screen.getByText(warning)).toBeTruthy();
+  });
+
   it('INV-04 INV-05 tells the counter how many are waiting for approval and not to count them', async () => {
     const waiting: CountState = {
       ...shelfCount,

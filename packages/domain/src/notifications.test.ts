@@ -64,6 +64,7 @@ describe('notifications', () => {
       dip: 'opening' as const,
       tanks: 'Tank 1, Tank 2',
       device: 'Forecourt tablet',
+      items: 'Milo 400g 2 short',
     };
     for (const type of NOTIFICATION_TYPES)
       for (const decision of ['approve', 'reject'] as const) {

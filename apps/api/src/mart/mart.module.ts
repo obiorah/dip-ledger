@@ -12,6 +12,7 @@ import { ReceiptEmailQueue } from './receipt-email-queue.js';
 import { ReceiptEmailsService } from './receipt-emails.service.js';
 import { StockCountsService } from './stock-counts.service.js';
 import { StockLevelsService } from './stock-levels.service.js';
+import { StockTransfersService } from './stock-transfers.service.js';
 import { StockWriteOffsService } from './stock-write-offs.service.js';
 import { SuppliersService } from './suppliers.service.js';
 import { TillCloseService } from './till-close.service.js';
@@ -42,6 +43,7 @@ import { TillSalesService } from './till-sales.service.js';
     StockLevelsService,
     StockCountsService,
     StockWriteOffsService,
+    StockTransfersService,
   ],
 })
 export class MartModule {}

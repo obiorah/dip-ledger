@@ -20,6 +20,13 @@ export interface MartRefs {
   /** INV-05: a count with no item rows (the battery adds them) and one whose item is already there. */
   stockCountId: string;
   countedStockCountId: string;
+  /** INV-10: a second station, a transfer to it with one line, and that transfer's arrival. */
+  secondStationId: string;
+  stockTransferId: string;
+  stockTransferLineId: string;
+  stockTransferArrivalId: string;
+  /** A transfer still on the way, for the battery's own arrival row. */
+  arrivableTransferId: string;
 }
 
 function mart(refs: TenantRefs | undefined): TenantRefs & { mart: MartRefs } {
@@ -73,6 +80,47 @@ const stockCountItemRow = (tenantId: string, refs: TenantRefs, countId: string) 
   count_id: countId,
   product_id: refs.itemId,
   start_on_hand_milli: '5000',
+});
+
+const stockTransferRow = (tenantId: string, refs: TenantRefs & { mart: MartRefs }, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  to_station_id: refs.mart.secondStationId,
+  status: 'sent',
+  sent_at: '2026-12-19T10:00:00Z',
+  sent_by: refs.userId,
+  trading_day: DAY,
+});
+
+const stockTransferLineRow = (
+  tenantId: string,
+  refs: TenantRefs & { mart: MartRefs },
+  transferId: string,
+  id: string = randomUUID(),
+) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  transfer_id: transferId,
+  line_no: 1,
+  product_id: refs.itemId,
+  quantity_milli: '6000',
+});
+
+const stockTransferArrivalRow = (
+  tenantId: string,
+  refs: TenantRefs & { mart: MartRefs },
+  transferId: string,
+  id: string,
+) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.mart.secondStationId,
+  transfer_id: transferId,
+  arrived_at: '2026-12-19T12:00:00Z',
+  received_by: refs.userId,
+  trading_day: DAY,
 });
 
 const tillRow = (tenantId: string, refs: TenantRefs, id: string) => ({
@@ -439,6 +487,44 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
       limit_kobo: '2000000',
     }),
   },
+  stock_transfers: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => stockTransferRow(tenantId, mart(refs), randomUUID()),
+  },
+  stock_transfer_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      ...stockTransferLineRow(tenantId, mart(refs), mart(refs).mart.stockTransferId),
+      line_no: Math.floor(Math.random() * 1_000_000_000) + 1,
+      product_id: mart(refs).fuelProductId,
+    }),
+  },
+  stock_transfer_arrivals: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) =>
+      stockTransferArrivalRow(
+        tenantId,
+        mart(refs),
+        mart(refs).mart.arrivableTransferId,
+        randomUUID(),
+      ),
+  },
+  stock_transfer_arrival_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).mart.secondStationId,
+      arrival_id: mart(refs).mart.stockTransferArrivalId,
+      transfer_line_id: mart(refs).mart.stockTransferLineId,
+      product_id: mart(refs).itemId,
+      received_milli: '6000',
+    }),
+  },
   receipt_emails: {
     column: 'tenant_id',
     appendOnly: true,
@@ -467,6 +553,11 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
     goodsReceiptId: randomUUID(),
     stockCountId: randomUUID(),
     countedStockCountId: randomUUID(),
+    secondStationId: randomUUID(),
+    stockTransferId: randomUUID(),
+    stockTransferLineId: randomUUID(),
+    stockTransferArrivalId: randomUUID(),
+    arrivableTransferId: randomUUID(),
   };
   const full = { ...refs, mart: ids };
   const insert = (table: string, row: Record<string, unknown>) =>
@@ -486,5 +577,16 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
   await insert('stock_counts', stockCountRow(tenantId, refs, ids.stockCountId));
   await insert('stock_counts', stockCountRow(tenantId, refs, ids.countedStockCountId));
   await insert('stock_count_items', stockCountItemRow(tenantId, refs, ids.countedStockCountId));
+  await insert('stations', { id: ids.secondStationId, tenant_id: tenantId, name: 'Ref shop 2' });
+  await insert('stock_transfers', stockTransferRow(tenantId, full, ids.stockTransferId));
+  await insert(
+    'stock_transfer_lines',
+    stockTransferLineRow(tenantId, full, ids.stockTransferId, ids.stockTransferLineId),
+  );
+  await insert(
+    'stock_transfer_arrivals',
+    stockTransferArrivalRow(tenantId, full, ids.stockTransferId, ids.stockTransferArrivalId),
+  );
+  await insert('stock_transfers', stockTransferRow(tenantId, full, ids.arrivableTransferId));
   return ids;
 }

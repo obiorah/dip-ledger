@@ -6,6 +6,7 @@ import type {
   GoodsReceiptRow,
   StockAdjustmentLimitRow,
   StockCountRow,
+  StockTransferRow,
   StockWriteOffRow,
   SupplierRow,
 } from '@dip-ledger/contracts';
@@ -34,25 +35,47 @@ import {
   WriteOffSetup,
   WriteOffTable,
 } from '../../../components/stock-write-offs';
+import {
+  OnTheWayHere,
+  TransferPanel,
+  TransferSetup,
+  TransferTable,
+} from '../../../components/stock-transfers';
 import { Card, Loading, LoadError, Switch } from '../../../components/ui';
 import { Outcome, saveFile, useData } from '../../../components/useData';
 import { useTabParam } from '../../../components/useTabParam';
 import { can } from '../../../lib/session';
 
-type Tab = 'orders' | 'receipts' | 'stock' | 'counts' | 'write-offs' | 'suppliers';
-const TABS: readonly Tab[] = ['orders', 'receipts', 'stock', 'counts', 'write-offs', 'suppliers'];
+type Tab = 'orders' | 'receipts' | 'stock' | 'counts' | 'write-offs' | 'transfers' | 'suppliers';
+const TABS: readonly Tab[] = [
+  'orders',
+  'receipts',
+  'stock',
+  'counts',
+  'write-offs',
+  'transfers',
+  'suppliers',
+];
 const TAB_LABEL: Record<Tab, string> = {
   orders: 'Orders',
   receipts: 'Goods received',
   stock: 'Stock',
   counts: 'Counts',
   'write-offs': 'Write-offs',
+  transfers: 'Transfers',
   suppliers: 'Suppliers',
 };
 /** Tabs for one station at a time. */
-const AT_STATION: readonly Tab[] = ['orders', 'receipts', 'stock', 'counts', 'write-offs'];
+const AT_STATION: readonly Tab[] = [
+  'orders',
+  'receipts',
+  'stock',
+  'counts',
+  'write-offs',
+  'transfers',
+];
 
-/** INV-01 to INV-07, INV-11: the shop's stock, purchase orders, goods received, counts, write-offs and suppliers. */
+/** INV-01 to INV-07, INV-10, INV-11: the shop's stock, orders, goods received, counts, write-offs, transfers and suppliers. */
 export default function StockPage() {
   // W150: without purchase.order.create, the back office shows its no-access state instead of this page.
   return (
@@ -132,6 +155,7 @@ function Stock() {
             stationId={stationId}
             mayCount={can(me, 'stock.count', stationId)}
             mayApprove={can(me, 'stock.adjustment.approve', stationId)}
+            mayTransfer={can(me, 'stock.transfer', stationId)}
           />
         ) : (
           <Card>
@@ -152,6 +176,16 @@ function Stock() {
           <Card>
             <p className="muted">
               Goods are written off by the station&apos;s storekeeper and manager.
+            </p>
+          </Card>
+        )
+      ) : tab === 'transfers' ? (
+        can(me, 'stock.transfer', stationId) ? (
+          <Transfers key={stationId} stationId={stationId} />
+        ) : (
+          <Card>
+            <p className="muted">
+              Shop stock is sent between stations by their storekeepers and managers.
             </p>
           </Card>
         )
@@ -362,14 +396,16 @@ function Counts({
   stationId,
   mayCount,
   mayApprove,
+  mayTransfer,
 }: {
   stationId: string;
   mayCount: boolean;
   mayApprove: boolean;
+  mayTransfer: boolean;
 }) {
   const params = useSearchParams();
   const load = useCallback(async () => {
-    const [counts, waiting, categories, items, limit] = await Promise.all([
+    const [counts, waiting, categories, items, limit, onTheWay] = await Promise.all([
       mayCount ? api.stock.counts(stationId) : Promise.resolve<StockCountRow[]>([]),
       mayApprove ? api.stock.countsToApprove(stationId) : Promise.resolve<StockCountRow[]>([]),
       mayCount ? api.stock.countCategories() : Promise.resolve([]),
@@ -378,15 +414,20 @@ function Counts({
       mayApprove
         ? api.stock.adjustmentLimit(stationId)
         : Promise.resolve<StockAdjustmentLimitRow | null>(null),
+      // INV-10 (CTO, 29 Dec): goods on the way here are not counted.
+      mayTransfer
+        ? api.stock.transfers(stationId, 'sent')
+        : Promise.resolve<StockTransferRow[]>([]),
     ]);
     return {
+      onTheWay,
       counts,
       waiting: waiting.filter((each) => each.mayDecide),
       categories,
       items,
       limit,
     };
-  }, [stationId, mayCount, mayApprove]);
+  }, [stationId, mayCount, mayApprove, mayTransfer]);
   const { data, act, message, loadFailed, reload } = useData(load);
   // A notification opens the count it is about.
   const [openId, setOpenId] = useState<string | null>(params.get('count'));
@@ -420,6 +461,7 @@ function Counts({
           />
         </Card>
       ) : null}
+      {mayCount && data ? <OnTheWayHere rows={data.onTheWay} stationId={stationId} /> : null}
       {mayCount ? (
         <Card title="Counts">
           {data ? (
@@ -580,6 +622,77 @@ function WriteOffs({
           if (ok) reload();
           return ok;
         }}
+      />
+    </>
+  );
+}
+
+/** INV-10: shop stock sent to and from the station, the send form, and a transfer's panel. */
+function Transfers({ stationId }: { stationId: string }) {
+  const params = useSearchParams();
+  const load = useCallback(async () => {
+    const [transfers, destinations, items] = await Promise.all([
+      api.stock.transfers(stationId),
+      api.stock.transferDestinations(stationId),
+      api.stock.items(stationId),
+    ]);
+    return { transfers, destinations, items };
+  }, [stationId]);
+  const { data, act, message, loadFailed, reload } = useData(load);
+  // A notification opens the transfer it is about.
+  const [openId, setOpenId] = useState<string | null>(params.get('transfer'));
+  const open = data?.transfers.find((each) => each.id === openId) ?? null;
+  const onTheWay = data?.transfers.filter((each) => each.status === 'sent') ?? [];
+  const done = data?.transfers.filter((each) => each.status !== 'sent') ?? [];
+  return (
+    <>
+      <Outcome message={message} />
+      <Card title="On the way" sub="Out of the sender's stock and not yet in the receiver's.">
+        {data ? (
+          <TransferTable
+            rows={onTheWay}
+            stationId={stationId}
+            openId={openId}
+            onOpen={(row) => setOpenId(row.id)}
+            empty="Nothing is on the way to or from this station."
+          />
+        ) : loadFailed ? (
+          <LoadError onRetry={reload}>The transfers could not be loaded.</LoadError>
+        ) : (
+          <Loading lines={4} label="Loading the transfers" />
+        )}
+      </Card>
+      {data && done.length > 0 ? (
+        <Card title="Arrived">
+          <TransferTable
+            rows={done}
+            stationId={stationId}
+            openId={openId}
+            onOpen={(row) => setOpenId(row.id)}
+          />
+        </Card>
+      ) : null}
+      {data ? (
+        <TransferSetup
+          stationId={stationId}
+          destinations={data.destinations}
+          items={data.items}
+          onSend={(input) =>
+            act(async () => {
+              await api.stock.sendTransfer(input);
+            }, 'Stock sent. It has left this station.')
+          }
+        />
+      ) : null}
+      <TransferPanel
+        key={open ? `${open.id}:${open.status}` : 'none'}
+        transfer={open}
+        onClose={() => setOpenId(null)}
+        onArrive={(input) =>
+          act(async () => {
+            await api.stock.recordArrival(open!.id, input);
+          }, 'Arrival saved. The stock is now at this station.')
+        }
       />
     </>
   );

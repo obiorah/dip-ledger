@@ -23,6 +23,7 @@ export const NOTIFICATION_TYPES = [
   'delivery_short',
   'dip_missing',
   'device_not_synced',
+  'stock_transfer_difference',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -121,6 +122,12 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
     emailLocked: false,
     forApprovers: true,
   },
+  stock_transfer_difference: {
+    name: 'Shop stock sent between stations arrived short or over',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: true,
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -186,6 +193,8 @@ export interface NotificationParams {
   amountKobo?: string;
   category?: string;
   payee?: string;
+  /** INV-10: the items of a transfer that arrived short or over, with their differences, as text. */
+  items?: string;
 }
 
 /** "2.5%" from basis points, as text; at most 2 decimals. */
@@ -387,6 +396,13 @@ export function notificationText(
         title: 'Device not synced',
         body: `A device${at} has not synced for more than 6 hours.`,
         detail: params.device ? `It is ${params.device}.` : '',
+      };
+    // INV-10: both stations' managers hear when what arrived differs from what was sent.
+    case 'stock_transfer_difference':
+      return {
+        title: 'Transfer arrived with differences',
+        body: `Shop stock sent${at} did not arrive as it was sent.`,
+        detail: params.items ? `Different: ${params.items}.` : '',
       };
   }
 }

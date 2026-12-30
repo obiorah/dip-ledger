@@ -145,6 +145,57 @@ const stock_write_offs = new Table(
   { trackMetadata: true },
 );
 
+/** INV-10 (P1.6 PR 5c): the business's open stations, by name only, to send shop stock to. */
+const mart_transfer_stations = new Table({
+  tenant_id: column.text,
+  name: column.text,
+});
+
+/**
+ * INV-10: shop stock on the way from this station or to it, and this device's own sending until it syncs. The
+ * lines go up with the row as JSON; the server's come down in stock_transfer_lines. No cost reaches the phone.
+ */
+const stock_transfers = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    to_station_id: column.text,
+    status: column.text,
+    note: column.text,
+    sent_at: column.text,
+    sent_by: column.text,
+    // Sent with the row only.
+    lines: column.text,
+  },
+  { trackMetadata: true },
+);
+
+const stock_transfer_lines = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    transfer_id: column.text,
+    line_no: column.integer,
+    product_id: column.text,
+    quantity_milli: column.text,
+  },
+  { indexes: { transfer: ['transfer_id'] } },
+);
+
+/**
+ * INV-10: an arrival recorded on this phone, until it syncs; none come down. Once it syncs its transfer is no
+ * longer on the way and leaves the phone.
+ */
+const stock_transfer_arrivals = new Table(
+  {
+    transfer_id: column.text,
+    note: column.text,
+    lines: column.text,
+    arrived_at: column.text,
+  },
+  { trackMetadata: true },
+);
+
 export const STOCK_TABLES = {
   mart_suppliers,
   purchase_orders,
@@ -155,4 +206,8 @@ export const STOCK_TABLES = {
   stock_count_items,
   stock_count_entries,
   stock_write_offs,
+  mart_transfer_stations,
+  stock_transfers,
+  stock_transfer_lines,
+  stock_transfer_arrivals,
 };
