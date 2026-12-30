@@ -1,7 +1,10 @@
-// INV-02 to INV-07, INV-10, INV-11: the back office's calls for suppliers, purchase orders, goods received and counts. createApi (api.ts) gives them
+// INV-02 to INV-11: the back office's calls for suppliers, purchase orders, goods received and counts. createApi (api.ts) gives them
 // its `json` and `call`.
 import type {
   GoodsReceiptInput,
+  NearExpiryList,
+  ReorderList,
+  StockAlertSettings,
   GoodsReceiptRow,
   GoodsReceiptStatus,
   PurchaseOrderInput,
@@ -143,5 +146,16 @@ export function stockApi(json: Json, call: Call) {
       json<StockTransferRow>('POST', '/mart/transfers', input),
     recordArrival: (id: string, input: StockTransferArrivalInput) =>
       json<StockTransferRow>('POST', `/mart/transfers/${id}/arrival`, input),
+    // INV-08, INV-09: what to reorder, batches near expiry, and the near-expiry window.
+    reorder: (stationId: string) =>
+      json<ReorderList>('GET', `/mart/reorder?${new URLSearchParams({ stationId }).toString()}`),
+    nearExpiry: (stationId: string) =>
+      json<NearExpiryList>(
+        'GET',
+        `/mart/near-expiry?${new URLSearchParams({ stationId }).toString()}`,
+      ),
+    alertSettings: () => json<StockAlertSettings>('GET', '/mart/stock-alert-settings'),
+    setAlertSettings: (nearExpiryDays: number) =>
+      json<StockAlertSettings>('PATCH', '/mart/stock-alert-settings', { nearExpiryDays }),
   };
 }
