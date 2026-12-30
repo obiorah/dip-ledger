@@ -10,7 +10,8 @@ import { newId } from '../sync/ids';
 // NFR-22, SHF-01, SHF-13: the device's photos of its records. A photo is queued here at once, beside the
 // record's own save and never in its way, and goes to the server only once the record has.
 
-export type PhotoType = 'meter_photo' | 'terminal_summary' | 'dip_photo' | 'expense_receipt';
+export type PhotoType =
+  'meter_photo' | 'terminal_summary' | 'dip_photo' | 'expense_receipt' | 'write_off_photo';
 
 /** A photo as the camera took it. */
 export interface TakenPhoto {

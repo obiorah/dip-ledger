@@ -102,6 +102,26 @@ export interface CountState {
   items: CountItemState[];
 }
 
+/**
+ * INV-07: a write-off this phone knows of: the station's waiting for approval, and this device's own until they
+ * sync. One that posts at once leaves the phone once it syncs. Its value is not on the phone.
+ */
+export interface WriteOffState {
+  id: string;
+  productName: string;
+  unit: string;
+  /** In thousandths of the item's base unit. */
+  quantityMilli: bigint;
+  reason: string;
+  note: string;
+  /** `pending_approval` from the server; null for this phone's own until it syncs. */
+  status: string | null;
+  requestedAt: string;
+  requestedBy: string;
+  /** Not yet uploaded. */
+  pending: boolean;
+}
+
 export interface StockSnapshot {
   stationId: string | null;
   suppliers: { id: string; name: string }[];
@@ -109,6 +129,7 @@ export interface StockSnapshot {
   orders: OrderState[];
   receipts: ReceiptState[];
   counts: CountState[];
+  writeOffs: WriteOffState[];
 }
 
 export const EMPTY_STOCK: StockSnapshot = {
@@ -118,6 +139,7 @@ export const EMPTY_STOCK: StockSnapshot = {
   orders: [],
   receipts: [],
   counts: [],
+  writeOffs: [],
 };
 
 /** The tables whose change reads the stock again. */
@@ -134,6 +156,7 @@ export const STOCK_WATCHED = [
   'stock_counts',
   'stock_count_items',
   'stock_count_entries',
+  'stock_write_offs',
   'barcodes',
   'product_categories',
 ];
@@ -318,7 +341,42 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
       pending: Boolean(receipt.pending),
     })),
     counts,
+    writeOffs: await readWriteOffs(db),
   };
+}
+
+/** INV-07: the write-offs on the phone, the newest first. */
+async function readWriteOffs(db: StockDb): Promise<WriteOffState[]> {
+  const rows = await db.getAll<{
+    id: string;
+    product_name: string | null;
+    unit: string | null;
+    quantity_milli: string | null;
+    reason: string | null;
+    note: string | null;
+    status: string | null;
+    requested_at: string | null;
+    requested_by: string | null;
+    pending: number;
+  }>(
+    `SELECT w.id, p.name AS product_name, p.unit, CAST(w.quantity_milli AS TEXT) AS quantity_milli,
+            w.reason, w.note, w.status, w.requested_at, w.requested_by,
+            EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || w.id || '%') AS pending
+       FROM stock_write_offs w LEFT JOIN products p ON p.id = w.product_id
+      ORDER BY w.requested_at DESC LIMIT 50`,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    productName: row.product_name ?? '',
+    unit: row.unit ?? '',
+    quantityMilli: big(row.quantity_milli),
+    reason: row.reason ?? 'other',
+    note: row.note ?? '',
+    status: row.status,
+    requestedAt: row.requested_at ?? '',
+    requestedBy: row.requested_by ?? '',
+    pending: Boolean(row.pending),
+  }));
 }
 
 /**

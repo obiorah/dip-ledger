@@ -6,6 +6,7 @@ import { useState, type FormEvent } from 'react';
 import { formatNaira, formatQuantity } from '@dip-ledger/domain';
 import {
   WRITE_OFF_REASONS,
+  type DocumentItem,
   type StockAdjustmentLimitRow,
   type StockItemOption,
   type StockWriteOffInput,
@@ -13,7 +14,9 @@ import {
   type StockWriteOffStatus,
   type WriteOffReasonCode,
 } from '@dip-ledger/contracts';
-import { Card, Chip, DataTable, ErrorNote, Panel, type ChipTone, type Column } from './ui';
+import { api } from './api-client';
+import { PhotoGallery } from './shift-photos';
+import { Card, Chip, DataTable, ErrorNote, Loading, Panel, type ChipTone, type Column } from './ui';
 import { errorText } from './useData';
 import {
   NO_WRITE_OFF,
@@ -198,6 +201,48 @@ export function WriteOffSetup({
 }
 
 /** INV-07, ROLE-03: one write-off; an approver who did not ask for it approves or rejects it. */
+/** INV-07: the photo of the goods taken on the phone, loaded only when asked for. */
+function GoodsPhoto({ writeOff }: { writeOff: StockWriteOffRow }) {
+  const [state, setState] = useState<
+    | { kind: 'closed' }
+    | { kind: 'loading' }
+    | { kind: 'failed'; text: string }
+    | { kind: 'shown'; photos: DocumentItem[] }
+  >({ kind: 'closed' });
+  const load = async () => {
+    setState({ kind: 'loading' });
+    try {
+      const list = await api.documents('write_off_photo', writeOff.id);
+      setState({ kind: 'shown', photos: list.documents });
+    } catch (failure) {
+      setState({ kind: 'failed', text: errorText(failure) });
+    }
+  };
+  if (state.kind === 'closed')
+    return (
+      <p>
+        <button type="button" className="btn alt" onClick={load}>
+          See the photo
+        </button>
+      </p>
+    );
+  if (state.kind === 'loading') return <Loading lines={1} label="Loading the photo" />;
+  if (state.kind === 'failed')
+    return (
+      <ErrorNote>
+        <p>{state.text}</p>
+        <button type="button" className="btn alt" onClick={load}>
+          Try again
+        </button>
+      </ErrorNote>
+    );
+  return (
+    <PhotoGallery
+      photos={state.photos.map((item) => ({ item, caption: `Photo, ${writeOff.productName}` }))}
+    />
+  );
+}
+
 export function WriteOffPanel({
   writeOff,
   onClose,
@@ -232,6 +277,7 @@ export function WriteOffPanel({
             }.`}
           </p>
           {row.note ? <p>{row.note}</p> : null}
+          {row.photoId ? <GoodsPhoto key={row.id} writeOff={row} /> : null}
           {row.fromReturn ? (
             <p className="sm muted">
               It never came back into stock, so approving it takes nothing off the shelves.

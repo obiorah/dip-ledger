@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type {
+  DocumentUpload,
   StockAdjustmentLimitRow,
   StockCountDetail,
   StockLevelRow,
@@ -353,5 +354,62 @@ describe('write-offs', () => {
       {},
     );
     expect(submitted.status).toBe('pending_approval');
+  });
+});
+
+describe('write-off photos', () => {
+  const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70]);
+  const photo = (writeOffId: string) => ({
+    id: randomUUID(),
+    docType: 'write_off_photo',
+    entityId: writeOffId,
+    nozzleId: null,
+    contentType: 'image/jpeg',
+    sizeBytes: JPEG.length,
+  });
+
+  it('INV-07 a photo of the goods is kept with the write-off, added by whoever may ask for write-offs there', async () => {
+    await received(t.water, '24000', '20000');
+    const ownersOne = await asked(t.owner, {
+      productId: t.water,
+      quantityMilli: '1000',
+      reason: 'expired',
+    });
+    // The attendant does not keep the store yet: the write-off is not theirs to see.
+    expect((await t.cashier.post('/documents/uploads', photo(ownersOne.id))).status).toBe(404);
+
+    const phone = await storekeeper();
+    const saved = await put(
+      'stock_write_offs',
+      5,
+      {
+        product_id: t.water,
+        quantity_milli: '2000',
+        reason: 'damaged',
+        note: 'Crushed in the store',
+      },
+      t.world.attendant,
+      phone,
+    );
+    expect(saved).toMatchObject({ status: 'applied' });
+    const input = photo(saved.id);
+    const answer = await read<DocumentUpload>(await phone.post('/documents/uploads', input));
+    expect(answer.status).toBe('upload');
+    if (answer.status !== 'upload') return;
+    const sent = await fetch(answer.uploadUrl, {
+      method: 'PUT',
+      headers: answer.headers,
+      body: Buffer.from(JPEG),
+    });
+    expect(sent.status).toBe(200);
+    expect((await phone.post('/documents/stored', input)).status).toBe(204);
+    expect(
+      await rows<{ doc_type: string; entity_type: string; nozzle_id: string | null }>(
+        'SELECT doc_type, entity_type, nozzle_id FROM documents WHERE id = $1',
+        [input.id],
+      ),
+    ).toEqual([{ doc_type: 'write_off_photo', entity_type: 'write_off', nozzle_id: null }]);
+    // The manager who decides sees it on the write-off.
+    expect(await seen(await managerOf(), saved.id)).toMatchObject({ photoId: input.id });
   });
 });

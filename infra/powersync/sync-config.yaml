@@ -128,6 +128,9 @@ streams:
       - SELECT id, tenant_id, station_id, kind, opening, category_id, double_count, note, status, started_at FROM stock_counts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'open'
       - SELECT count_id || ':' || product_id AS id, tenant_id, station_id, count_id, product_id FROM stock_count_items WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND count_id IN (SELECT id FROM stock_counts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'open')
       - SELECT id, tenant_id, station_id, count_id, product_id, round, counted_milli, counted_at, counted_by, unit_cost_kobo FROM stock_count_entries WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND counted_by = auth.parameter('user_id') AND count_id IN (SELECT id FROM stock_counts WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'open')
+      # INV-07 (P1.6 PR 5b): the station's write-offs waiting for approval, so the phone shows what is asked for.
+      # Their value, the station's limit and average costs stay on the server.
+      - SELECT id, tenant_id, station_id, product_id, quantity_milli, reason, note, status, requested_at, requested_by FROM stock_write_offs WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'pending_approval'
   # WET-01, WET-03, WET-13 (P1.4): the station's dips, deliveries with their tanks and meter readings, and the
   # transfers it sent or receives, until `off_device_at` is set. Costs, claims, the tank ledger and tolerances
   # stay on the server: the device's stock figures are previews that the server works out again.

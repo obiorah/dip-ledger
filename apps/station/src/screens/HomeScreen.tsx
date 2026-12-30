@@ -61,6 +61,8 @@ export function HomeScreen({
   ordersToReceive = 0,
   onCount,
   countsOpen = 0,
+  onWriteOff,
+  writeOffsWaiting = 0,
   onExpenses,
   notice,
   noticeCount = notice ? 1 : 0,
@@ -108,6 +110,10 @@ export function HomeScreen({
   onCount?: () => void;
   /** INV-05: the counts open at this station. */
   countsOpen?: number;
+  /** INV-07: writing off shop stock, for whoever may ask for write-offs; missing otherwise. */
+  onWriteOff?: () => void;
+  /** INV-07: the station's write-offs waiting for approval or to be sent. */
+  writeOffsWaiting?: number;
   /** EXP1-01: the station's expenses, for whoever may record one; missing otherwise. */
   onExpenses?: () => void;
   /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
@@ -187,6 +193,16 @@ export function HomeScreen({
         countsOpen > 0 ? t('stock.count.homeOpen', { count: countsOpen }) : t('stock.count.home'),
       icon: 'clipboard-list-outline',
       onPress: onCount,
+    });
+  if (onWriteOff)
+    more.push({
+      key: 'write-off',
+      title:
+        writeOffsWaiting > 0
+          ? t('stock.writeOff.homeWaiting', { count: writeOffsWaiting })
+          : t('stock.writeOff.home'),
+      icon: 'package-variant-remove',
+      onPress: onWriteOff,
     });
   if (onExpenses)
     more.push({
