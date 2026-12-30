@@ -1,4 +1,5 @@
-// INV-02 to INV-11: the back office's calls for suppliers, purchase orders, goods received and counts. createApi (api.ts) gives them
+// INV-02 to INV-12: the back office's calls for suppliers, purchase orders, goods received, counts and
+// what is owed to suppliers. createApi (api.ts) gives them
 // its `json` and `call`.
 import type {
   GoodsReceiptInput,
@@ -22,7 +23,12 @@ import type {
   StockWriteOffInput,
   StockWriteOffRow,
   StockWriteOffStatus,
+  SupplierBalanceRow,
   SupplierInput,
+  SupplierInvoiceInput,
+  SupplierPaymentInput,
+  SupplierStatement,
+  ReceiptToInvoice,
   StockItemOption,
   StockLevelRow,
   SupplierPriceRow,
@@ -157,5 +163,19 @@ export function stockApi(json: Json, call: Call) {
     alertSettings: () => json<StockAlertSettings>('GET', '/mart/stock-alert-settings'),
     setAlertSettings: (nearExpiryDays: number) =>
       json<StockAlertSettings>('PATCH', '/mart/stock-alert-settings', { nearExpiryDays }),
+    // INV-12: supplier invoices, payments, the statement and every supplier's balance (supplier.manage).
+    supplierBalances: () => json<SupplierBalanceRow[]>('GET', '/mart/supplier-balances'),
+    supplierStatement: (supplierId: string) =>
+      json<SupplierStatement>('GET', `/mart/suppliers/${supplierId}/statement`),
+    receiptsToInvoice: (supplierId: string) =>
+      json<ReceiptToInvoice[]>('GET', `/mart/suppliers/${supplierId}/receipts-to-invoice`),
+    recordSupplierInvoice: (supplierId: string, input: SupplierInvoiceInput) =>
+      json<SupplierStatement>('POST', `/mart/suppliers/${supplierId}/invoices`, input),
+    recordSupplierPayment: (supplierId: string, input: SupplierPaymentInput) =>
+      json<SupplierStatement>('POST', `/mart/suppliers/${supplierId}/payments`, input),
+    voidSupplierInvoice: (invoiceId: string, reason: string) =>
+      json<SupplierStatement>('POST', `/mart/supplier-invoices/${invoiceId}/void`, { reason }),
+    reverseSupplierPayment: (paymentId: string, reason: string) =>
+      json<SupplierStatement>('POST', `/mart/supplier-payments/${paymentId}/reverse`, { reason }),
   };
 }
