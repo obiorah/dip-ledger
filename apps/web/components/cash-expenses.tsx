@@ -14,6 +14,43 @@ function signed(kobo: string): string {
   return value < 0n ? `−₦${formatNaira(-value)}` : `+₦${formatNaira(value)}`;
 }
 
+/**
+ * EXP1-03: the difference that stands now. It is the count's own difference, or the difference after
+ * expenses once an expense was approved or reversed after the count. The count itself is never changed.
+ */
+export function differenceNow(count: {
+  varianceKobo: string;
+  afterExpenses?: AfterExpensesItem | null;
+}): string {
+  return count.afterExpenses?.varianceKobo ?? count.varianceKobo;
+}
+
+/**
+ * EXP1-03: a count's difference in words, saying which is at the close and which is after expenses when an
+ * expense was decided after the count: "Short ₦25,000.00 at the close, no difference after expenses".
+ */
+export function bothDifferences(
+  count: { varianceKobo: string; afterExpenses?: AfterExpensesItem | null },
+  words: (varianceKobo: string) => string,
+): string {
+  const atClose = words(count.varianceKobo);
+  if (!count.afterExpenses) return atClose;
+  const after = words(count.afterExpenses.varianceKobo);
+  return `${atClose} at the close, ${after.charAt(0).toLowerCase()}${after.slice(1)} after expenses`;
+}
+
+/** EXP1-03: under a heading that shows the difference after expenses, the difference at the close. */
+export function AtCloseNote({
+  count,
+  words,
+}: {
+  count: { varianceKobo: string; afterExpenses?: AfterExpensesItem | null } | undefined;
+  words: (varianceKobo: string) => string;
+}) {
+  if (!count?.afterExpenses) return null;
+  return <p className="muted sm">After expenses. At the close: {words(count.varianceKobo)}.</p>;
+}
+
 /** The label of the approved expenses line. */
 export const LESS_EXPENSES = 'Less approved expenses';
 

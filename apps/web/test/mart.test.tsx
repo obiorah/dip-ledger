@@ -209,6 +209,23 @@ describe('POS-11 the day’s tills', () => {
     );
   });
 
+  it('EXP1-03 lists a till by its difference after expenses, once an expense was decided after the count', () => {
+    const after = {
+      expectedCashKobo: '100000',
+      varianceKobo: '0',
+      band: 'automatic',
+      at: '2026-12-26T21:00:00Z',
+    };
+    const html = renderToStaticMarkup(
+      <TillTable
+        tills={[till({ count: { ...till().count!, afterExpenses: after } })]}
+        onOpen={nothing}
+      />,
+    );
+    expect(html).not.toContain('Short ₦75.00');
+    expect(html).toContain('No difference');
+  });
+
   it('POS-12 marks a forecourt till as counted with the shift and links to the shift', () => {
     const html = renderToStaticMarkup(
       <TillTable

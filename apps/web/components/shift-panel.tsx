@@ -15,7 +15,14 @@ import type {
   VarianceDecisionInput,
 } from '@dip-ledger/contracts';
 import { formatMeter, formatNaira, formatVolume } from '@dip-ledger/domain';
-import { AfterExpensesLines, CashExpenseList, LESS_EXPENSES } from './cash-expenses';
+import {
+  AfterExpensesLines,
+  AtCloseNote,
+  CashExpenseList,
+  LESS_EXPENSES,
+  bothDifferences,
+  differenceNow,
+} from './cash-expenses';
 import { naira, unitLabel } from '../lib/setup';
 import { formatClock } from '../lib/time';
 import { api } from './api-client';
@@ -359,8 +366,9 @@ function CountedMoney({
       {shopNonCashLines(shop).map(([label, kobo]) => (
         <MoneyLine key={label} label={label} kobo={naira(kobo)} />
       ))}
-      {/* BR-SHF-13: until payroll (Phase 2) a shortage is recorded and charged to nobody. */}
-      {closed && BigInt(count.varianceKobo) < 0n ? (
+      {/* BR-SHF-13: until payroll (Phase 2) a shortage is recorded and charged to nobody. EXP1-03: the
+          shortage is the one that stands now, after any expense decided since the count. */}
+      {closed && BigInt(differenceNow(count)) < 0n ? (
         <p className="muted sm">Attendant shortage, uncharged</p>
       ) : null}
     </>
@@ -399,7 +407,11 @@ function decisionText(
     return `${count.decision.decision === 'approve' ? 'Approved' : 'Sent back'} by ${
       count.decision.decidedByName ?? 'Unknown'
     }, ${when(count.decision.decidedAt)}: ${count.decision.comment}`;
-  return last && waiting ? 'Waiting for a decision.' : 'Within the limit, no approval needed.';
+  if (last && waiting) return 'Waiting for a decision.';
+  // EXP1-03: an expense decided after the count changed the difference; the count stays as it was.
+  return count.afterExpenses
+    ? 'No approval needed. An expense decided after the count changed the difference.'
+    : 'Within the limit, no approval needed.';
 }
 
 /** SHF-12 (W026, W027): every count with its decision; with several, each count's figures fold out. */
@@ -420,7 +432,8 @@ function Counts({
       <div key={count.id} className="line count-line">
         <span>
           Count {index + 1}, {when(count.declaredAt)} by {count.declaredByName ?? 'Unknown'}:{' '}
-          {naira(count.declaredCashKobo)} counted. {differenceOf(count.varianceKobo).words}.
+          {naira(count.declaredCashKobo)} counted.{' '}
+          {bothDifferences(count, (kobo) => differenceOf(kobo).words)}.
           <span className="muted sm block">{decisionText(count, last, waiting, when)}</span>
           {counts.length > 1 ? (
             <details>
@@ -457,8 +470,10 @@ export function explainText({
       : 'Opened again to correct it.';
   if (row.status === 'closed') {
     const decision = last?.decision;
-    return decision
-      ? `Approved by ${decision.decidedByName ?? 'Unknown'}: ${decision.comment}`
+    if (decision) return `Approved by ${decision.decidedByName ?? 'Unknown'}: ${decision.comment}`;
+    // EXP1-03: the difference at the close is not the one that stands, so do not call it "within the limit".
+    return last?.afterExpenses
+      ? 'Closed with no approval needed. An expense was decided after the count, so the difference after expenses is shown.'
       : 'Within the limit, so the shift closed by itself.';
   }
   if (!approval) return 'Waiting for a decision.';
@@ -582,7 +597,12 @@ export function ShiftDetails({
   return (
     <>
       <div className="shift-box">
-        <Difference varianceKobo={row.varianceKobo} className="diff-big" />
+        {/* EXP1-03: the difference that stands now, after any expense decided since the count. */}
+        <Difference
+          varianceKobo={last ? differenceNow(last) : row.varianceKobo}
+          className="diff-big"
+        />
+        <AtCloseNote count={last} words={(kobo) => differenceOf(kobo).words} />
         <p>
           {explainText({
             row,

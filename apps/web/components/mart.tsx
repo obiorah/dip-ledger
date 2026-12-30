@@ -33,13 +33,20 @@ import {
   type PromotionForm,
 } from '../lib/mart';
 import { formatLagos } from '../lib/time';
-import { AfterExpensesLines, CashExpenseList, LESS_EXPENSES } from './cash-expenses';
+import {
+  AfterExpensesLines,
+  AtCloseNote,
+  CashExpenseList,
+  LESS_EXPENSES,
+  differenceNow,
+} from './cash-expenses';
 import { api } from './api-client';
 import {
   Card,
   Chip,
   DataTable,
   Difference,
+  differenceOf,
   ErrorNote,
   Loading,
   LoadError,
@@ -85,7 +92,7 @@ export function TillTable({
         till.shiftId ? (
           <Link href={`/shifts?shift=${till.shiftId}`}>See the shift</Link>
         ) : (
-          <Difference varianceKobo={till.count?.varianceKobo ?? null} />
+          <Difference varianceKobo={till.count ? differenceNow(till.count) : null} />
         ),
     },
     {
@@ -142,6 +149,9 @@ function CountLines({ count }: { count: TillCount }) {
 
 function countText(count: TillCount): string {
   const counted = `Count ${count.attempt} by ${count.countedBy ?? 'Unknown'}, ${formatLagos(count.closedAt)}`;
+  // EXP1-03: the count's band is the one at the close; an expense decided since changed the difference.
+  if (!count.decision && count.afterExpenses)
+    return `${counted}. An expense decided after the count changed the difference.`;
   if (!count.decision) return `${counted}. ${BAND_TEXT[count.band] ?? ''}.`;
   const what = count.decision.decision === 'accept' ? 'Accepted' : 'Sent back for recount';
   return `${counted}. ${what} by ${count.decision.by ?? 'Unknown'}, ${formatLagos(count.decision.at)}: ${count.decision.comment}`;
@@ -259,7 +269,9 @@ export function TillPanel({
             </p>
           ) : (
             <div className="shift-box">
-              <Difference varianceKobo={last?.varianceKobo ?? null} className="diff-big" />
+              {/* EXP1-03: the difference that stands now, after any expense decided since the count. */}
+              <Difference varianceKobo={last ? differenceNow(last) : null} className="diff-big" />
+              <AtCloseNote count={last} words={(kobo) => differenceOf(kobo).words} />
               <p className="muted sm">
                 <Chip tone={tillStatus(till).tone}>{tillStatus(till).label}</Chip>
               </p>
