@@ -1444,6 +1444,21 @@ describe('sync config (DEV-08, ADR 0003)', () => {
         );
         continue;
       }
+      // INV-10: the names of the business's open stations, to send shop stock to; nothing else of them.
+      if (table === 'stations' && /\bAS mart_transfer_stations\b/.test(query)) {
+        expect(query).toBe(
+          "SELECT id, tenant_id, name FROM stations AS mart_transfer_stations WHERE tenant_id = auth.parameter('tenant_id') AND archived_at IS NULL",
+        );
+        continue;
+      }
+      // INV-10: shop stock on the way reaches the receiving station too, with its lines, while it is on the way.
+      if (
+        (table === 'stock_transfers' || table === 'stock_transfer_lines') &&
+        /\bto_station_id IN auth\.parameter\('station_ids'\)/.test(query)
+      ) {
+        expect(query, query).toMatch(/\bAND status = 'sent'\)?$/);
+        continue;
+      }
       // SET-10: company prices belong to no station.
       if (table === 'prices' && /\bstation_id IS NULL$/.test(query)) continue;
       // WET-13: a transfer reaches the receiving station too, and its arrival only there.
@@ -1480,6 +1495,22 @@ describe('sync config (DEV-08, ADR 0003)', () => {
     expect(streamQueries().filter((query) => /\bstock_adjustment_settings\b/.test(query))).toEqual(
       [],
     );
+  });
+
+  it('INV-10 a phone gets goods on the way to and from its station, never their cost', () => {
+    const queries = streamQueries();
+    const of = (table: string) =>
+      queries.filter((query) => /\bFROM\s+(\w+)/i.exec(query)?.[1] === table);
+    expect(of('stock_transfers')).toHaveLength(2);
+    expect(of('stock_transfer_lines')).toHaveLength(2);
+    for (const query of [...of('stock_transfers'), ...of('stock_transfer_lines')]) {
+      expect(query).toMatch(/AND status = 'sent'\)?$/);
+      expect(query).not.toMatch(/cost|average|millikobo/);
+    }
+    // Arrivals go up from the phone; none come down, and no ledger.
+    expect(of('stock_transfer_arrivals')).toEqual([]);
+    expect(of('stock_transfer_arrival_lines')).toEqual([]);
+    expect(of('stock_ledger')).toEqual([]);
   });
 
   it('INV-04 INV-05 a phone gets its station’s receipts waiting for approval, with or without an order', () => {
