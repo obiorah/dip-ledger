@@ -87,6 +87,12 @@ import { ReceiveScreen } from './stock/ReceiveScreen';
 import { receiptWaits, saveReceipt } from './stock/receive-saves';
 import { CountScreen } from './stock/CountScreen';
 import { WriteOffScreen, writeOffRow } from './stock/WriteOffScreen';
+import {
+  StockTransferScreen,
+  stockArrivalRow,
+  stockTransferRow,
+  transfersArriving,
+} from './stock/StockTransferScreen';
 import { saveCountEntry } from './stock/count-saves';
 import { useStock } from './stock/stock-store';
 import { usePhotos, type TakenPhoto } from './photos/photo-store';
@@ -186,6 +192,8 @@ type Phase =
   | { kind: 'count'; device: RegisteredDevice; session: StaffSession }
   /** INV-07: writing off shop stock, with a reason and an optional photo. */
   | { kind: 'write-off'; device: RegisteredDevice; session: StaffSession }
+  /** INV-10: shop stock sent to another station, or arrived from one. */
+  | { kind: 'shop-transfer'; device: RegisteredDevice; session: StaffSession }
   /** EXP1-01 to EXP1-06: the station's expenses. */
   | { kind: 'expenses'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
@@ -253,6 +261,7 @@ const OPEN_KINDS = [
   'receive',
   'count',
   'write-off',
+  'shop-transfer',
   'expenses',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
@@ -270,6 +279,7 @@ const FORMS: readonly string[] = [
   'receive',
   'count',
   'write-off',
+  'shop-transfer',
   'expenses',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
@@ -974,6 +984,12 @@ export function StationApp({
                 : undefined
             }
             writeOffsWaiting={stock.writeOffs.length}
+            onShopTransfer={
+              local?.stock && may(phase.session, 'stock.transfer')
+                ? () => setPhase({ ...phase, kind: 'shop-transfer' })
+                : undefined
+            }
+            shopTransfersArriving={transfersArriving(stock).length}
             onExpenses={
               local?.expenses && may(phase.session, 'expense.request')
                 ? () => setPhase({ ...phase, kind: 'expenses' })
@@ -1576,6 +1592,25 @@ export function StationApp({
                   taken: writeOff.photo,
                   createdBy: phase.session.userId,
                 });
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'shop-transfer':
+        return (
+          <StockTransferScreen
+            snapshot={stock}
+            onSend={async (transfer) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              await save(
+                'stock_transfers',
+                stockTransferRow(transfer, phase.session.userId),
+                phase.session,
+              );
+            }}
+            onArrive={async (arrival) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              await save('stock_transfer_arrivals', stockArrivalRow(arrival), phase.session);
             }}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />

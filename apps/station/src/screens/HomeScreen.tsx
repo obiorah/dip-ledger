@@ -63,6 +63,8 @@ export function HomeScreen({
   countsOpen = 0,
   onWriteOff,
   writeOffsWaiting = 0,
+  onShopTransfer,
+  shopTransfersArriving = 0,
   onExpenses,
   notice,
   noticeCount = notice ? 1 : 0,
@@ -114,6 +116,10 @@ export function HomeScreen({
   onWriteOff?: () => void;
   /** INV-07: the station's write-offs waiting for approval or to be sent. */
   writeOffsWaiting?: number;
+  /** INV-10: shop stock between stations, for whoever may transfer stock; missing otherwise. */
+  onShopTransfer?: () => void;
+  /** INV-10: shop stock on the way to this station, to record as arrived. */
+  shopTransfersArriving?: number;
   /** EXP1-01: the station's expenses, for whoever may record one; missing otherwise. */
   onExpenses?: () => void;
   /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
@@ -203,6 +209,16 @@ export function HomeScreen({
           : t('stock.writeOff.home'),
       icon: 'package-variant-remove',
       onPress: onWriteOff,
+    });
+  if (onShopTransfer)
+    more.push({
+      key: 'shop-transfer',
+      title:
+        shopTransfersArriving > 0
+          ? t('stock.transfer.homeWaiting', { count: shopTransfersArriving })
+          : t('stock.transfer.home'),
+      icon: 'swap-horizontal',
+      onPress: onShopTransfer,
     });
   if (onExpenses)
     more.push({
