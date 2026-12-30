@@ -74,7 +74,7 @@ import { needsYou, type NeedItem } from './sync/needs-you';
 import { todaySoFar } from './sync/today';
 import { BarcodeScanner } from './till/BarcodeScanner';
 import { TillApp } from './till/TillApp';
-import { ForecourtCloseShift } from './till/forecourt';
+import { countOn, ForecourtCloseShift } from './till/forecourt';
 import { DipsScreen, openingDipsDue } from './wet-stock/DipsScreen';
 import { useWetStock } from './wet-stock/wet-stock-store';
 import { ExpenseScreen } from './expenses/ExpenseScreen';
@@ -711,7 +711,7 @@ export function StationApp({
   ) => {
     const { device, session } = current;
     const { closingMeters, ...money } = count;
-    await save(
+    const countId = await save(
       closingMeters ? 'shift_closings' : 'shift_declarations',
       (at) => ({
         shift_id: shift.id,
@@ -749,11 +749,13 @@ export function StationApp({
     }
     // Removed or signed out by the server meanwhile.
     if (phaseRef.current.kind !== 'ending') return;
+    // POS-12: the server works the cash out again; once its copy of the count is here, say its figure.
+    const said = (local && (await countOn(local, shift.id, countId))) || money;
     signOut(
       device,
       session,
-      t(money.band === 'automatic' ? 'close.signedOut' : 'close.signedOutWaiting', {
-        variance: varianceText(money.varianceKobo),
+      t(said.band === 'automatic' ? 'close.signedOut' : 'close.signedOutWaiting', {
+        variance: varianceText(said.varianceKobo),
       }),
       // Walk P1.4: red for a shortage only.
       money.varianceKobo < 0n ? 'alarm' : money.varianceKobo > 0n ? 'over' : 'ok',

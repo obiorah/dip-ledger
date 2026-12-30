@@ -1355,9 +1355,11 @@ describe('SHF-12 deciding a variance on the device', () => {
     as: StaffSession,
     counts: CountState[],
     more: Partial<ShiftState> = {},
+    data: Partial<SyncSnapshot> = {},
   ) => {
     const app = await signedIn(as, {
       shifts: [shift({ status: 'pending_approval', counts, ...more })],
+      ...data,
     });
     await press('Shifts');
     await press(/, (Waiting for|Sent back)/);
@@ -1414,6 +1416,68 @@ describe('SHF-12 deciding a variance on the device', () => {
       declared_cash_kobo: 9_500_000n,
       expected_cash_kobo: 9_500_000n,
     });
+  });
+
+  /** POS-12: the forecourt till's takings as this phone knows them now. */
+  const shopOf = (
+    local: object,
+    shop: { cashKobo: bigint; cardKobo: bigint; transferKobo: bigint },
+  ) =>
+    Object.assign(local, {
+      till: {
+        watch: (listener: (snapshot: { tills: [] }) => void) => {
+          listener({ tills: [] });
+          return () => undefined;
+        },
+        shopTakings: async () => shop,
+      },
+    });
+
+  it('POS-12 SHF-12 a recount adds the shop cash the phone knows now, also a sale that came after the first count', async () => {
+    // The first count had no shop sales; a ₦5,000 cash sale made before it reached the phone later.
+    const rejected = count(-500_000n, {
+      decision: { approved: false, comment: 'Count again', byName: null },
+    });
+    const { local } = await waiting(MANAGER, [rejected]);
+    shopOf(local, { cashKobo: 500_000n, cardKobo: 0n, transferKobo: 0n });
+    await press('Count the cash again');
+    await type('Cash handed in (₦)', '100000');
+    await press('Next: check the figures');
+    expect(await screen.findByText('No difference.')).toBeTruthy();
+    await press('Save the new count');
+    expect(shiftRecountUpload.parse(local.saved[0]!.values)).toMatchObject({
+      declared_cash_kobo: 10_000_000n,
+      expected_cash_kobo: 10_000_000n,
+    });
+  });
+
+  it('POS-12 SHF-12 when the server still works out another figure, the attendant is told the server’s', async () => {
+    const rejected = count(-500_000n, {
+      decision: { approved: false, comment: 'Count again', byName: null },
+    });
+    const { local } = await waiting(ATTENDANT, [rejected], {}, { connected: true });
+    // Another phone's shop sale of ₦2,000 reached the server only: it is ₦2,000 short there.
+    local.nextSync = async () => {
+      const mine = local.saved[0]!;
+      local.set({
+        shifts: [
+          shift({
+            status: 'pending_approval',
+            counts: [
+              rejected,
+              count(-200_000n, { id: mine.id, expectedCashKobo: 9_700_000n, band: 'automatic' }),
+            ],
+          }),
+        ],
+      });
+      return 'synced';
+    };
+    await press('Count the cash again');
+    await type('Cash handed in (₦)', '95000');
+    await press('Next: check the figures');
+    expect(await screen.findByText('No difference.')).toBeTruthy();
+    await press('Save the new count');
+    expect(await screen.findByText('Your shift is closed. Short by ₦2,000.00.')).toBeTruthy();
   });
 
   it('BR-SHF-08 ROLE-03 leaves large differences to an owner, and nobody decides their own', async () => {

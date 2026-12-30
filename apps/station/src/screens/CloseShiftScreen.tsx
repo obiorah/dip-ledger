@@ -219,8 +219,9 @@ export function CloseShiftScreen({
       if ('problem' in outcome) return { problem: outcome.problem };
       ({ expectedSalesKobo, nozzles: sold } = outcome.totals);
     }
-    // POS-12: a recount keeps the forecourt cash of the first count; the till closed with it.
-    const martCashKobo = last ? shiftMartCashKobo(last) : forecourtCashKobo;
+    // POS-12: a recount too takes the forecourt cash this device knows now, as the server adds it up
+    // again: a shop sale made before the first count may have reached the phone after it.
+    const martCashKobo = forecourtCashKobo;
     // EXP1-03: approved expenses paid from the shift's cash are taken off; pending ones wait.
     const pettyCashKobo = expenses.approvedKobo;
     const expectedCashKobo =
