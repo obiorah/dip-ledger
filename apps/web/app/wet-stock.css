@@ -89,6 +89,27 @@
   background: var(--dl-line-strong);
 }
 
+/* WET-12: a gain or loss with nothing sold: a small arrow at the edge, in the gain or loss colour. */
+.trend-legend .key.no-sales {
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 8px solid var(--trend-loss);
+  border-radius: 0;
+  vertical-align: 1px;
+}
+
+/* WET-12: a bar cut at the edge of the axis: a gap in the card colour across the bar. */
+.trend-legend .key.cut {
+  background: linear-gradient(
+    var(--trend-loss) 0 35%,
+    var(--dl-surface) 35% 60%,
+    var(--trend-loss) 60%
+  );
+  border-radius: 0;
+}
+
 .trend-legend .key.limit {
   width: 16px;
   height: 0;
@@ -160,6 +181,11 @@
 
 .trend-frame .bar.missing {
   fill: var(--dl-line-strong);
+}
+
+.trend-frame .cut {
+  fill: var(--dl-surface);
+  pointer-events: none;
 }
 
 /* A day not final yet (a shift open, or today): a lighter column, and the words say so. */
