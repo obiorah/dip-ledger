@@ -86,6 +86,7 @@ import { recordArrival, sendTransfer } from './wet-stock/transfer-saves';
 import { ReceiveScreen } from './stock/ReceiveScreen';
 import { receiptWaits, saveReceipt } from './stock/receive-saves';
 import { CountScreen } from './stock/CountScreen';
+import { WriteOffScreen, writeOffRow } from './stock/WriteOffScreen';
 import { saveCountEntry } from './stock/count-saves';
 import { useStock } from './stock/stock-store';
 import { usePhotos, type TakenPhoto } from './photos/photo-store';
@@ -183,6 +184,8 @@ type Phase =
   | { kind: 'receive'; device: RegisteredDevice; session: StaffSession }
   /** INV-05, INV-06: counting the shop's stock, blind. */
   | { kind: 'count'; device: RegisteredDevice; session: StaffSession }
+  /** INV-07: writing off shop stock, with a reason and an optional photo. */
+  | { kind: 'write-off'; device: RegisteredDevice; session: StaffSession }
   /** EXP1-01 to EXP1-06: the station's expenses. */
   | { kind: 'expenses'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
@@ -249,6 +252,7 @@ const OPEN_KINDS = [
   'transfers',
   'receive',
   'count',
+  'write-off',
   'expenses',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
@@ -265,6 +269,7 @@ const FORMS: readonly string[] = [
   'transfers',
   'receive',
   'count',
+  'write-off',
   'expenses',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
@@ -963,6 +968,12 @@ export function StationApp({
                 : undefined
             }
             countsOpen={stock.counts.length}
+            onWriteOff={
+              local?.stock && may(phase.session, 'stock.writeoff.request')
+                ? () => setPhase({ ...phase, kind: 'write-off' })
+                : undefined
+            }
+            writeOffsWaiting={stock.writeOffs.length}
             onExpenses={
               local?.expenses && may(phase.session, 'expense.request')
                 ? () => setPhase({ ...phase, kind: 'expenses' })
@@ -1542,6 +1553,29 @@ export function StationApp({
                 entry,
                 userId: phase.session.userId,
               });
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'write-off':
+        return (
+          <WriteOffScreen
+            snapshot={stock}
+            onSave={async (writeOff) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              const writeOffId = await save(
+                'stock_write_offs',
+                writeOffRow(writeOff, phase.session.userId),
+                phase.session,
+              );
+              // INV-07: the goods' photo waits on the device for the write-off to go up.
+              if (writeOff.photo)
+                await local?.photos?.add({
+                  docType: 'write_off_photo',
+                  entityId: writeOffId,
+                  taken: writeOff.photo,
+                  createdBy: phase.session.userId,
+                });
             }}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />

@@ -138,6 +138,15 @@ describe('the write-offs list and panel', () => {
     expect(html).toContain('returned damaged at the till');
     expect(html).toContain('takes nothing off the shelves');
   });
+
+  it('INV-07 the photo of the goods taken on the phone is offered when there is one', () => {
+    const panel = (photoId: string | null) =>
+      renderToStaticMarkup(
+        <WriteOffPanel writeOff={row({ photoId })} onClose={() => undefined} onDecide={noop} />,
+      );
+    expect(panel(uuid(70))).toContain('See the photo');
+    expect(panel(null)).not.toContain('See the photo');
+  });
 });
 
 describe('the station’s adjustment limit', () => {

@@ -1472,6 +1472,16 @@ describe('sync config (DEV-08, ADR 0003)', () => {
     );
   });
 
+  it('INV-07 a phone gets its station’s write-offs waiting for approval, never their value', () => {
+    const queries = streamQueries().filter((query) => /\bFROM stock_write_offs\b/.test(query));
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatch(/AND status = 'pending_approval'$/);
+    expect(queries[0]).not.toMatch(/value_kobo|limit_kobo|unit_cost|decided/);
+    expect(streamQueries().filter((query) => /\bstock_adjustment_settings\b/.test(query))).toEqual(
+      [],
+    );
+  });
+
   it('INV-04 INV-05 a phone gets its station’s receipts waiting for approval, with or without an order', () => {
     const queries = streamQueries();
     const of = (table: string) =>

@@ -8,6 +8,7 @@ import {
   fuelSaleUpload,
   goodsReceiptUpload,
   stockCountEntryUpload,
+  stockWriteOffUpload,
   fuelSaleVoidUpload,
   martSaleUpload,
   martSaleVoidUpload,
@@ -78,6 +79,7 @@ const SERVER_TAKES: Record<string, string[]> = {
   tank_transfer_arrivals: keysOf(transferArrivalUpload),
   goods_receipts: keysOf(goodsReceiptUpload),
   stock_count_entries: keysOf(stockCountEntryUpload),
+  stock_write_offs: keysOf(stockWriteOffUpload),
   expenses: keysOf(expenseUpload),
 };
 const sorted = (list: Iterable<string>) => [...new Set(list)].sort();

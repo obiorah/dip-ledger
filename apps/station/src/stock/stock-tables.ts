@@ -126,6 +126,25 @@ const stock_count_entries = new Table(
   { indexes: { count: ['count_id'] }, trackMetadata: true },
 );
 
+/**
+ * INV-07 (P1.6 PR 5b): the station's write-offs waiting for approval, and this device's own until they sync. A
+ * write-off that posts at once leaves the phone once it syncs; its value and the station's limit never reach it.
+ */
+const stock_write_offs = new Table(
+  {
+    tenant_id: column.text,
+    station_id: column.text,
+    product_id: column.text,
+    quantity_milli: column.text,
+    reason: column.text,
+    note: column.text,
+    status: column.text,
+    requested_at: column.text,
+    requested_by: column.text,
+  },
+  { trackMetadata: true },
+);
+
 export const STOCK_TABLES = {
   mart_suppliers,
   purchase_orders,
@@ -135,4 +154,5 @@ export const STOCK_TABLES = {
   stock_counts,
   stock_count_items,
   stock_count_entries,
+  stock_write_offs,
 };
