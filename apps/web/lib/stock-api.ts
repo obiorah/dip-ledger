@@ -11,6 +11,10 @@ import type {
   StockCountEntryInput,
   StockCountRow,
   StockCountStartInput,
+  StockAdjustmentLimitRow,
+  StockWriteOffInput,
+  StockWriteOffRow,
+  StockWriteOffStatus,
   SupplierInput,
   StockItemOption,
   StockLevelRow,
@@ -95,5 +99,29 @@ export function stockApi(json: Json, call: Call) {
       json<StockCountDetail>('POST', `/mart/stock-counts/${id}/decide`, { decision, note }),
     cancelCount: (id: string, reason: string) =>
       json<StockCountDetail>('POST', `/mart/stock-counts/${id}/cancel`, { reason }),
+    // INV-06, INV-07: write-offs and the station's adjustment limit.
+    writeOffs: (stationId: string, status?: StockWriteOffStatus) =>
+      json<StockWriteOffRow[]>(
+        'GET',
+        `/mart/write-offs?${new URLSearchParams(status ? { stationId, status } : { stationId }).toString()}`,
+      ),
+    writeOffsToApprove: (stationId: string) =>
+      json<StockWriteOffRow[]>(
+        'GET',
+        `/mart/write-offs/to-approve?${new URLSearchParams({ stationId }).toString()}`,
+      ),
+    writeOff: (id: string, review = false) =>
+      json<StockWriteOffRow>('GET', `/mart/write-offs/${id}${review ? '/review' : ''}`),
+    requestWriteOff: (input: StockWriteOffInput) =>
+      json<StockWriteOffRow>('POST', '/mart/write-offs', input),
+    decideWriteOff: (id: string, decision: 'approve' | 'reject', note: string) =>
+      json<StockWriteOffRow>('POST', `/mart/write-offs/${id}/decide`, { decision, note }),
+    adjustmentLimit: (stationId: string) =>
+      json<StockAdjustmentLimitRow>(
+        'GET',
+        `/mart/adjustment-limit?${new URLSearchParams({ stationId }).toString()}`,
+      ),
+    setAdjustmentLimit: (stationId: string, limitKobo: string) =>
+      json<StockAdjustmentLimitRow>('PUT', '/mart/adjustment-limit', { stationId, limitKobo }),
   };
 }

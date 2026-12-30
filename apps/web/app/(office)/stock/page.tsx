@@ -2,7 +2,14 @@
 
 import { Suspense, useCallback, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { GoodsReceiptRow, StockCountRow, SupplierRow } from '@dip-ledger/contracts';
+import type {
+  GoodsReceiptRow,
+  StockAdjustmentLimitRow,
+  StockCountRow,
+  StockWriteOffRow,
+  SupplierRow,
+} from '@dip-ledger/contracts';
+import { formatNaira } from '@dip-ledger/domain';
 import { PageHead } from '../../../components/PageHead';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
@@ -21,24 +28,31 @@ import {
   SupplierPrices,
 } from '../../../components/stock-receipts';
 import { CountPanel, CountSetup, CountTable } from '../../../components/stock-counts';
+import {
+  AdjustmentLimitCard,
+  WriteOffPanel,
+  WriteOffSetup,
+  WriteOffTable,
+} from '../../../components/stock-write-offs';
 import { Card, Loading, LoadError, Switch } from '../../../components/ui';
 import { Outcome, saveFile, useData } from '../../../components/useData';
 import { useTabParam } from '../../../components/useTabParam';
 import { can } from '../../../lib/session';
 
-type Tab = 'orders' | 'receipts' | 'stock' | 'counts' | 'suppliers';
-const TABS: readonly Tab[] = ['orders', 'receipts', 'stock', 'counts', 'suppliers'];
+type Tab = 'orders' | 'receipts' | 'stock' | 'counts' | 'write-offs' | 'suppliers';
+const TABS: readonly Tab[] = ['orders', 'receipts', 'stock', 'counts', 'write-offs', 'suppliers'];
 const TAB_LABEL: Record<Tab, string> = {
   orders: 'Orders',
   receipts: 'Goods received',
   stock: 'Stock',
   counts: 'Counts',
+  'write-offs': 'Write-offs',
   suppliers: 'Suppliers',
 };
 /** Tabs for one station at a time. */
-const AT_STATION: readonly Tab[] = ['orders', 'receipts', 'stock', 'counts'];
+const AT_STATION: readonly Tab[] = ['orders', 'receipts', 'stock', 'counts', 'write-offs'];
 
-/** INV-01 to INV-06, INV-11: the shop's stock, purchase orders, goods received, counts and suppliers. */
+/** INV-01 to INV-07, INV-11: the shop's stock, purchase orders, goods received, counts, write-offs and suppliers. */
 export default function StockPage() {
   // W150: without purchase.order.create, the back office shows its no-access state instead of this page.
   return (
@@ -122,6 +136,23 @@ function Stock() {
         ) : (
           <Card>
             <p className="muted">Stock is counted by the station&apos;s storekeeper and manager.</p>
+          </Card>
+        )
+      ) : tab === 'write-offs' ? (
+        can(me, 'stock.writeoff.request', stationId) ||
+        can(me, 'stock.adjustment.approve', stationId) ? (
+          <WriteOffs
+            key={stationId}
+            stationId={stationId}
+            mayRequest={can(me, 'stock.writeoff.request', stationId)}
+            mayApprove={can(me, 'stock.adjustment.approve', stationId)}
+            maySetLimit={can(me, 'company.settings.manage', stationId)}
+          />
+        ) : (
+          <Card>
+            <p className="muted">
+              Goods are written off by the station&apos;s storekeeper and manager.
+            </p>
           </Card>
         )
       ) : tab === 'receipts' ? (
@@ -338,17 +369,22 @@ function Counts({
 }) {
   const params = useSearchParams();
   const load = useCallback(async () => {
-    const [counts, waiting, categories, items] = await Promise.all([
+    const [counts, waiting, categories, items, limit] = await Promise.all([
       mayCount ? api.stock.counts(stationId) : Promise.resolve<StockCountRow[]>([]),
       mayApprove ? api.stock.countsToApprove(stationId) : Promise.resolve<StockCountRow[]>([]),
       mayCount ? api.stock.countCategories() : Promise.resolve([]),
       mayCount ? api.stock.items(stationId) : Promise.resolve([]),
+      // INV-06 (CTO, 29 Dec): the station's own limit, for whoever approves.
+      mayApprove
+        ? api.stock.adjustmentLimit(stationId)
+        : Promise.resolve<StockAdjustmentLimitRow | null>(null),
     ]);
     return {
       counts,
       waiting: waiting.filter((each) => each.mayDecide),
       categories,
       items,
+      limit,
     };
   }, [stationId, mayCount, mayApprove]);
   const { data, act, message, loadFailed, reload } = useData(load);
@@ -372,7 +408,9 @@ function Counts({
       {data && data.waiting.length > 0 ? (
         <Card
           title="Waiting for your approval"
-          sub="Differences worth more than ₦20,000 without their signs, or an item without a cost."
+          sub={`Differences worth more than ${
+            data.limit ? `₦${formatNaira(BigInt(data.limit.limitKobo))}` : 'the station’s limit'
+          } without their signs, or an item without a cost.`}
         >
           <CountTable
             rows={data.waiting}
@@ -430,6 +468,118 @@ function Counts({
         onCancel={(reason) =>
           change(async () => api.stock.cancelCount(openId!, reason), 'The count is cancelled.')
         }
+      />
+    </>
+  );
+}
+
+/** INV-06, INV-07: the station's write-offs, those waiting for this person's decision, the form and the limit. */
+function WriteOffs({
+  stationId,
+  mayRequest,
+  mayApprove,
+  maySetLimit,
+}: {
+  stationId: string;
+  mayRequest: boolean;
+  mayApprove: boolean;
+  maySetLimit: boolean;
+}) {
+  const params = useSearchParams();
+  const load = useCallback(async () => {
+    const [writeOffs, waiting, items, limit] = await Promise.all([
+      mayRequest ? api.stock.writeOffs(stationId) : Promise.resolve<StockWriteOffRow[]>([]),
+      mayApprove
+        ? api.stock.writeOffsToApprove(stationId)
+        : Promise.resolve<StockWriteOffRow[]>([]),
+      mayRequest ? api.stock.items(stationId) : Promise.resolve([]),
+      mayApprove
+        ? api.stock.adjustmentLimit(stationId)
+        : Promise.resolve<StockAdjustmentLimitRow | null>(null),
+    ]);
+    return { writeOffs, waiting: waiting.filter((each) => each.mayDecide), items, limit };
+  }, [stationId, mayRequest, mayApprove]);
+  const { data, act, message, loadFailed, reload } = useData(load);
+  // A notification opens the write-off it is about.
+  const [openId, setOpenId] = useState<string | null>(params.get('writeOff'));
+  const loadOne = useCallback(
+    async () => (openId ? api.stock.writeOff(openId, !mayRequest) : null),
+    [openId, mayRequest],
+  );
+  const one = useData(loadOne);
+  const open = one.data && one.data.id === openId ? one.data : null;
+  return (
+    <>
+      <Outcome message={message} />
+      <Outcome message={one.message} />
+      {data && data.waiting.length > 0 ? (
+        <Card title="Waiting for your approval">
+          <WriteOffTable
+            rows={data.waiting}
+            openId={openId}
+            onOpen={(row) => setOpenId(row.id)}
+            empty="Nothing waits for your approval."
+          />
+        </Card>
+      ) : null}
+      {mayRequest ? (
+        <Card title="Write-offs">
+          {data ? (
+            <WriteOffTable
+              rows={data.writeOffs}
+              openId={openId}
+              onOpen={(row) => setOpenId(row.id)}
+            />
+          ) : loadFailed ? (
+            <LoadError onRetry={reload}>The write-offs could not be loaded.</LoadError>
+          ) : (
+            <Loading lines={6} label="Loading the write-offs" />
+          )}
+        </Card>
+      ) : data && data.waiting.length === 0 ? (
+        <Card>
+          <p className="muted">No write-off waits for your approval here.</p>
+        </Card>
+      ) : null}
+      {mayRequest && data ? (
+        <WriteOffSetup
+          stationId={stationId}
+          items={data.items}
+          limit={data.limit}
+          onRequest={(input) =>
+            act(async () => {
+              const made = await api.stock.requestWriteOff(input);
+              setOpenId(made.id);
+            }, 'Write-off saved.')
+          }
+        />
+      ) : null}
+      {data?.limit ? (
+        <AdjustmentLimitCard
+          limit={data.limit}
+          mayChange={maySetLimit}
+          onChange={(limitKobo) =>
+            act(
+              async () => api.stock.setAdjustmentLimit(stationId, limitKobo),
+              'The limit is changed. Counts and write-offs submitted from now on use it.',
+            )
+          }
+        />
+      ) : null}
+      <WriteOffPanel
+        key={openId ?? 'none'}
+        writeOff={open}
+        onClose={() => setOpenId(null)}
+        onDecide={async (decision, note) => {
+          const ok = await one.act(
+            async () => api.stock.decideWriteOff(openId!, decision, note),
+            decision === 'approve'
+              ? 'Approved: the goods are taken off stock.'
+              : 'Rejected: stock stays as it was.',
+          );
+          if (ok) reload();
+          return ok;
+        }}
       />
     </>
   );

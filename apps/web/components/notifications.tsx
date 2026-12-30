@@ -36,6 +36,12 @@ export function pageFor(
     return can(me, 'stock.count', stationId) || can(me, 'stock.adjustment.approve', stationId)
       ? `/stock?tab=counts${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}${entityId ? `&count=${encodeURIComponent(entityId)}` : ''}`
       : null;
+  // INV-07: a write-off to decide, or decided, opens Shop stock's write-offs.
+  if (entityType === 'stock_write_off')
+    return can(me, 'stock.writeoff.request', stationId) ||
+      can(me, 'stock.adjustment.approve', stationId)
+      ? `/stock?tab=write-offs${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}${entityId ? `&writeOff=${encodeURIComponent(entityId)}` : ''}`
+      : null;
   if (entityType === 'till_session')
     return tillPage(can(me, 'reports.station.view', stationId), stationId, entityId);
   const toDecide = type === 'approval_requested' || type === 'variance_above_tier2';
