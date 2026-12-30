@@ -28,6 +28,8 @@ import type {
   SupplierInvoiceInput,
   SupplierPaymentInput,
   SupplierStatement,
+  StockMovements,
+  StockValuation,
   ReceiptToInvoice,
   StockItemOption,
   StockLevelRow,
@@ -177,5 +179,16 @@ export function stockApi(json: Json, call: Call) {
       json<SupplierStatement>('POST', `/mart/supplier-invoices/${invoiceId}/void`, { reason }),
     reverseSupplierPayment: (paymentId: string, reason: string) =>
       json<SupplierStatement>('POST', `/mart/supplier-payments/${paymentId}/reverse`, { reason }),
+    // INV-13: the valuation at the end of a trading day (supplier.manage); INV-01: an item's movements.
+    valuation: (stationId: string, day?: string) =>
+      json<StockValuation>(
+        'GET',
+        `/mart/valuation?${new URLSearchParams({ stationId, ...(day ? { day } : {}) }).toString()}`,
+      ),
+    movements: (productId: string, stationId: string) =>
+      json<StockMovements>(
+        'GET',
+        `/mart/stock/${productId}/movements?${new URLSearchParams({ stationId }).toString()}`,
+      ),
   };
 }

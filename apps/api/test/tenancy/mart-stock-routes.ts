@@ -455,6 +455,40 @@ export function martStockRoutes({
       },
     },
 
+    'GET /mart/valuation': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await orderOfB(env);
+        return [
+          ...(await clean(
+            await env.ownerA.get(`/mart/valuation?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/valuation (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/valuation', (caller) =>
+            caller.get(`/mart/valuation?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
+    'GET /mart/stock/:productId/movements': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { itemId } = await orderOfB(env);
+        return [
+          ...(await bothRefused(env, "GET /mart/stock/:productId/movements (B's item)", (caller) =>
+            caller.get(`/mart/stock/${itemId}/movements?stationId=${env.a.stationId}`),
+          )),
+          ...(await bothRefused(
+            env,
+            "GET /mart/stock/:productId/movements (B's station)",
+            (caller) => caller.get(`/mart/stock/${itemId}/movements?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
     'GET /mart/goods-receipts': {
       access: 'tenant',
       crossTenant: async (env) => {

@@ -38,6 +38,7 @@ import {
 } from '../../../components/stock-write-offs';
 import { NearExpiryTable, NearExpiryWindow, ReorderTable } from '../../../components/stock-alerts';
 import { SupplierMoney } from '../../../components/supplier-money';
+import { MovementsCard, StockValueCard } from '../../../components/stock-valuation';
 import {
   OnTheWayHere,
   TransferPanel,
@@ -82,7 +83,7 @@ const AT_STATION: readonly Tab[] = [
   'transfers',
 ];
 
-/** INV-01 to INV-11: the shop's stock, orders, goods received, reorder list, near expiry, counts, write-offs, transfers and suppliers. */
+/** INV-01 to INV-13: the shop's stock and its value, orders, goods received, reorder list, near expiry, counts, write-offs, transfers and suppliers. */
 export default function StockPage() {
   // W150: without purchase.order.create, the back office shows its no-access state instead of this page.
   return (
@@ -292,23 +293,41 @@ function Orders({ stationId }: { stationId: string }) {
 function Levels({ stationId, showsCost }: { stationId: string; showsCost: boolean }) {
   const load = useCallback(() => api.stock.levels(stationId), [stationId]);
   const { data, loadFailed, reload } = useData(load);
+  const [movesOf, setMovesOf] = useState<string | null>(null);
   return (
-    <Card
-      title="Stock on hand"
-      sub={
-        showsCost
-          ? 'Average cost of one base unit, with VAT, from the goods received.'
-          : 'Counted in each item’s base unit.'
-      }
-    >
-      {data ? (
-        <StockLevelTable rows={data} showsCost={showsCost} />
-      ) : loadFailed ? (
-        <LoadError onRetry={reload}>The stock could not be loaded.</LoadError>
-      ) : (
-        <Loading lines={6} label="Loading the stock" />
-      )}
-    </Card>
+    <>
+      <Card
+        title="Stock on hand"
+        sub={
+          showsCost
+            ? 'Average cost of one base unit, with VAT, from the goods received.'
+            : 'Counted in each item’s base unit.'
+        }
+      >
+        {data ? (
+          <StockLevelTable
+            rows={data}
+            showsCost={showsCost}
+            openId={movesOf}
+            onMovements={(row) => setMovesOf(row.productId)}
+          />
+        ) : loadFailed ? (
+          <LoadError onRetry={reload}>The stock could not be loaded.</LoadError>
+        ) : (
+          <Loading lines={6} label="Loading the stock" />
+        )}
+      </Card>
+      {movesOf ? (
+        <MovementsCard
+          key={movesOf}
+          stationId={stationId}
+          productId={movesOf}
+          onClose={() => setMovesOf(null)}
+        />
+      ) : null}
+      {/* INV-13: what the stock is worth, now or at the end of a past day: costs, so supplier.manage. */}
+      {showsCost ? <StockValueCard stationId={stationId} /> : null}
+    </>
   );
 }
 

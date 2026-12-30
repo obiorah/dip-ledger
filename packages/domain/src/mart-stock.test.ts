@@ -34,6 +34,8 @@ import {
   replayBatches,
   replayStock,
   stockAt,
+  stockMovements,
+  stockValuation,
   transferArrivalStatus,
   transferDifferences,
   writeOffNeedsApproval,
@@ -395,6 +397,103 @@ describe('BR-MRT-01 average cost per station and item', () => {
     expect(then).toEqual({ onHandMilli: units(10), averageMillikobo: perUnit(100) });
     expect(positionValueKobo(then)).toBe(naira(1000));
     expect(positionValueKobo(positionAt(ledger, IKEJA))).toBe(naira(3000));
+  });
+
+  it('INV-13 a station valuation totals the items whose cost is known and counts the ones missing, leaving out items with no stock', () => {
+    // Water: 10 at ₦100 on the 1st, 4 sold on the 10th. Biscuits: 5 from an opening count with no cost.
+    // Juice: received and all sold. Lekki's water is not Ikeja's.
+    const items = new Map<string, StockEvent[]>([
+      [
+        'water',
+        [
+          entry({
+            type: 'receipt',
+            at: at('08:00', '2026-12-01'),
+            quantityMilli: units(10),
+            costMillikobo: perUnit(100),
+          }),
+          entry({ type: 'sale', at: at('09:00', '2026-12-10'), quantityMilli: -units(4) }),
+          entry({
+            stationId: LEKKI,
+            type: 'receipt',
+            at: at('08:00', '2026-12-01'),
+            quantityMilli: units(50),
+            costMillikobo: perUnit(90),
+          }),
+        ],
+      ],
+      [
+        'biscuits',
+        [entry({ type: 'opening', at: at('07:00', '2026-12-01'), quantityMilli: units(5) })],
+      ],
+      [
+        'juice',
+        [
+          entry({
+            type: 'receipt',
+            at: at('08:00', '2026-12-02'),
+            quantityMilli: units(2),
+            costMillikobo: perUnit(300),
+          }),
+          entry({ type: 'sale', at: at('10:00', '2026-12-02'), quantityMilli: -units(2) }),
+        ],
+      ],
+    ]);
+    const now = stockValuation(items, IKEJA);
+    expect([...now.items.keys()].sort()).toEqual(['biscuits', 'water']);
+    expect(now.items.get('water')).toEqual({
+      onHandMilli: units(6),
+      averageMillikobo: perUnit(100),
+      valueKobo: naira(600),
+    });
+    expect(now.items.get('biscuits')?.valueKobo).toBeNull();
+    expect(now.totalKobo).toBe(naira(600));
+    expect(now.costMissing).toBe(1);
+    // On the 5th, before the sale: 10 waters, and the juice was all sold on the 2nd.
+    const then = stockValuation(items, IKEJA, at('04:59', '2026-12-06'));
+    expect(then.items.get('water')?.valueKobo).toBe(naira(1000));
+    expect(then.totalKobo).toBe(naira(1000));
+    // Before anything happened, nothing is valued.
+    const before = stockValuation(items, IKEJA, at('06:00', '2026-11-30'));
+    expect(before).toEqual({ items: new Map(), totalKobo: 0n, costMissing: 0 });
+  });
+
+  it('INV-01 the movements of an item at a station run in the order they count, the last balance being stock on hand', () => {
+    const ledger = [
+      entry({
+        id: 'm1',
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(100),
+      }),
+      entry({ id: 'm3', type: 'sale', at: at('11:00'), quantityMilli: -units(2) }),
+      // A sale reversed later still counts at 09:00, its original's time.
+      entry({ id: 'm2', type: 'sale', at: at('09:00'), quantityMilli: -units(1) }),
+      entry({
+        id: 'm4',
+        type: 'reversal',
+        at: at('12:00'),
+        quantityMilli: units(1),
+        reversesId: 'm2',
+      }),
+      entry({
+        id: 'm5',
+        stationId: LEKKI,
+        type: 'sale',
+        at: at('10:00'),
+        quantityMilli: -units(7),
+      }),
+    ];
+    const moves = stockMovements(ledger, IKEJA);
+    expect(moves.map((move) => [move.event.id, move.onHandAfterMilli])).toEqual([
+      ['m1', units(10)],
+      ['m2', units(9)],
+      ['m4', units(10)],
+      ['m3', units(8)],
+    ]);
+    expect(moves[2]?.countsAt).toEqual(at('09:00'));
+    expect(moves.at(-1)?.onHandAfterMilli).toBe(stockAt(ledger, IKEJA, at('23:00')));
   });
 });
 
