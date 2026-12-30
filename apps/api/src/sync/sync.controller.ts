@@ -7,11 +7,14 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import {
   APP_VERSION_HEADER,
   syncApproveInput,
+  syncAttentionQuery,
+  syncDealtInput,
   syncDecisionsInput,
   syncRefuseInput,
   syncTokenInput,
@@ -58,8 +61,26 @@ export class SyncController {
    */
   @Get('attention')
   @RequirePermission('sync.attention.view')
-  attentionList(@TenantCaller() auth: TenantAuth) {
-    return this.attention.list(auth);
+  attentionList(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.attention.list(auth, parse(syncAttentionQuery, query ?? {}).view);
+  }
+
+  /** DEV-09: how many entries are open, so the page says when there are more than it lists. */
+  @Get('attention/summary')
+  @RequirePermission('sync.attention.view')
+  attentionSummary(@TenantCaller() auth: TenantAuth) {
+    return this.attention.summary(auth);
+  }
+
+  /**
+   * DEV-09 (CTO, 28 Dec 2026): mark refused or flagged entries dealt with. The stations are checked
+   * per entry in the service.
+   */
+  @Post('attention/dealt')
+  @HttpCode(200)
+  @RequirePermission('sync.attention.decide')
+  dealt(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.attention.dealt(auth, parse(syncDealtInput, body));
   }
 
   /** DEV-09: apply a held upload. The station and the maker are checked in the service. */

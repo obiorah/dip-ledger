@@ -605,6 +605,18 @@ fieldset {
   font-weight: 600;
 }
 
+/* P1.4 walk: the figure ("−₦14,250.00") never shrinks or breaks, at 390 px or with the phone's larger
+   text; the label wraps instead. */
+.line > .num {
+  flex: none;
+  white-space: nowrap;
+}
+
+.line > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .x {
   display: grid;
   place-items: center;
@@ -1081,6 +1093,21 @@ a:not([class]):visited {
   display: block;
   width: 100%;
   margin-top: 6px;
+}
+
+/* INV-02: a purchase order's line: item, unit, quantity and cost side by side, wrapping on phones. */
+.limits .order-line {
+  flex: 1 1 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  margin: 0;
+  padding: 10px 14px 14px;
+}
+
+.limits .order-line label {
+  flex: 1 1 180px;
 }
 
 .limits-text {
@@ -2155,4 +2182,27 @@ main.auth {
   height: auto;
   border: 1px solid var(--line);
   border-radius: 8px;
+}
+
+/* INV-05: the start form's choice of what to count, and the figures typed in a count. */
+.count-scope {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 100%;
+}
+
+.limits .count-scope label {
+  flex: 0 0 auto;
+}
+
+.count-scope legend {
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+
+.count-figure {
+  width: 7.5rem;
+  text-align: right;
+  font-family: var(--dl-font-figures);
 }

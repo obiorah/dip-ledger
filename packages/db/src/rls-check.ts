@@ -82,6 +82,15 @@ export const APPEND_ONLY_TABLES = [
   'till_closings',
   'till_decisions',
   'stock_ledger',
+  'goods_receipt_lines',
+  'stock_count_items',
+  'stock_count_entries',
+  'stock_count_lines',
+  'stock_adjustment_settings',
+  'sync_attention_dealt',
+  'expense_settings',
+  'expense_decisions',
+  'expense_cash_changes',
 ];
 
 /**

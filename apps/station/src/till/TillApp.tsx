@@ -106,6 +106,8 @@ export interface TillAppProps {
   fetchLogo?: (token: string) => Promise<string | null>;
   /** POS-09: an older receipt read from the server; left out when signed in offline. */
   serverReceipt?: ServerReceipt;
+  /** EXP1-03: the approved expenses paid from a mart till's cash, as this device knows them. */
+  tillCashOutOf?: (tillId: string) => bigint;
   /**
    * POS-12: sells the forecourt items in this shift of the attendant's, on a till of its own that opens
    * with no float and closes with the shift. Left out for the mart till.
@@ -342,6 +344,7 @@ function Sell({
   printer = loadPrinter(),
   fetchLogo = fetchTenantLogo,
   serverReceipt,
+  tillCashOutOf,
   decideButton,
 }: TillAppProps & {
   store: TillStore;
@@ -555,6 +558,7 @@ function Sell({
         device={device}
         session={session}
         onBack={() => setView({ kind: 'sell' })}
+        pettyCashKobo={tillCashOutOf?.(till.id)}
       />
     );
 

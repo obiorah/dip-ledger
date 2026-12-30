@@ -942,6 +942,138 @@ describe('needs attention on the web (DEV-09, CTO decision 18 Dec 2026)', () => 
   });
 });
 
+describe('marking entries dealt with (DEV-09, CTO 28 Dec 2026)', () => {
+  const uploadIds = (opIds: string[]) =>
+    withClient(adminUrl, async (admin) => {
+      const { rows } = await admin.query<{ id: string; op_id: string }>(
+        'SELECT id, op_id FROM sync_uploads WHERE op_id = ANY($1)',
+        [opIds],
+      );
+      return opIds.map((opId) => rows.find((row) => row.op_id === opId)!.id);
+    });
+
+  it('DEV-09 a manager marks refused entries dealt with: a new audited record, the upload unchanged, the phone told', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-dealt' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const one = entry(world, { table: 'probe_managers' });
+    const two = entry(world, { table: 'probe_managers' });
+    const later = entry(world, { createdAt: new Date(Date.now() - 3600_000).toISOString() });
+    expect((await upload(device, [one, two])).body.results).toEqual([
+      expect.objectContaining({ status: 'rejected' }),
+      expect.objectContaining({ status: 'rejected' }),
+    ]);
+    await adminQuery('UPDATE memberships SET deactivated_at = now() WHERE id = $1', [
+      world.attendant.membershipId,
+    ]);
+    const managerDevice = await deviceClient(baseUrl, world, world.manager);
+    await upload(managerDevice, [later]);
+    const [oneId, twoId, heldId] = await uploadIds([one.opId, two.opId, later.opId]);
+    const before = await journal(world);
+    const web = await signIn(baseUrl, world.manager.email, world.tenantId);
+
+    // A held one still needs approve or refuse, and then nothing is marked.
+    const held = await web.post('/sync/attention/dealt', { ids: [oneId, heldId] });
+    expect([held.status, ((await held.json()) as { code: string }).code]).toEqual([
+      409,
+      'STILL_HELD',
+    ]);
+    expect(await (await web.get('/sync/attention/summary')).json()).toEqual({ open: 3 });
+
+    const marked = await web.post('/sync/attention/dealt', {
+      ids: [oneId, twoId],
+      note: 'Entered again on the web',
+    });
+    expect([marked.status, await marked.json()]).toEqual([200, { dealt: 2 }]);
+    // Marked once: again it is a no-op.
+    expect(await (await web.post('/sync/attention/dealt', { ids: [oneId] })).json()).toEqual({
+      dealt: 0,
+    });
+
+    const open = (await (await web.get('/sync/attention')).json()) as SyncAttentionItem[];
+    expect(open.map((item) => [item.id, item.dealtWith])).toEqual([[heldId, null]]);
+    expect(await (await web.get('/sync/attention/summary')).json()).toEqual({ open: 1 });
+    const dealt = (await (
+      await web.get('/sync/attention?view=dealt')
+    ).json()) as SyncAttentionItem[];
+    expect(dealt.map((item) => item.id).sort()).toEqual([oneId, twoId].sort());
+    expect(dealt[0]!.dealtWith).toMatchObject({
+      byName: world.manager.name,
+      note: 'Entered again on the web',
+    });
+
+    // DEV-09: the upload itself never changes; the mark is audited, once per entry.
+    expect(await journal(world)).toEqual(before);
+    const audit = await withClient(adminUrl, async (admin) => {
+      const { rows } = await admin.query(
+        `SELECT user_id, station_id, entity_id, reason FROM audit_log
+         WHERE tenant_id = $1 AND action = 'sync.dealt_with' ORDER BY entity_id`,
+        [world.tenantId],
+      );
+      return rows;
+    });
+    expect(audit).toEqual(
+      [one, two]
+        .map((change) => ({
+          user_id: world.manager.userId,
+          station_id: world.stationId,
+          entity_id: change.id,
+          reason: 'Entered again on the web',
+        }))
+        .sort((a, b) => a.entity_id.localeCompare(b.entity_id)),
+    );
+
+    // It leaves the phone's list too.
+    const answer = (await (
+      await managerDevice.post('/sync/decisions', { opIds: [one.opId, later.opId] })
+    ).json()) as { decisions: { opId: string; dealtWith?: boolean }[] };
+    expect(answer.decisions.map((d) => [d.opId, d.dealtWith ?? false]).sort()).toEqual(
+      [
+        [one.opId, true],
+        [later.opId, false],
+      ].sort(),
+    );
+  });
+
+  it('DEV-09 ROLE-02 only holders of sync.attention.decide at the entry’s station mark it; the 200 limit counts open entries', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-dealt-limit' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const first = entry(world, { table: 'probe_managers' });
+    await upload(device, [first]);
+    const [firstId] = await uploadIds([first.opId]);
+    const attendant = await signIn(baseUrl, world.attendant.email, world.tenantId);
+    expect((await attendant.post('/sync/attention/dealt', { ids: [firstId] })).status).toBe(403);
+    expect((await attendant.get('/sync/attention/summary')).status).toBe(403);
+    const web = await signIn(baseUrl, world.owner.email, world.tenantId);
+    // An unknown id: nothing is marked.
+    expect((await web.post('/sync/attention/dealt', { ids: [firstId, randomUUID()] })).status).toBe(
+      404,
+    );
+    expect((await web.post('/sync/attention/dealt', { ids: [] })).status).toBe(400);
+
+    // 205 more refused entries: the list shows 200 of 206 open, and says how many there are.
+    await adminQuery(
+      `INSERT INTO sync_uploads (tenant_id, device_id, op_id, op, table_name, record_id, payload,
+         client_created_at, created_by, status, code, reason)
+       SELECT $1, $2, 'bulk-' || n, 'PUT', 'probe_managers', 'bulk-' || n, '{}', now(), $3,
+         'rejected', 'PERMISSION_DENIED', 'x'
+       FROM generate_series(1, 205) AS n`,
+      [world.tenantId, world.device.id, world.attendant.userId],
+    );
+    const page = (await (await web.get('/sync/attention')).json()) as SyncAttentionItem[];
+    expect(page).toHaveLength(200);
+    expect(await (await web.get('/sync/attention/summary')).json()).toEqual({ open: 206 });
+    expect(
+      await (await web.post('/sync/attention/dealt', { ids: page.map((item) => item.id) })).json(),
+    ).toEqual({ dealt: 200 });
+    // Dealt-with entries no longer count: the other six come up.
+    expect((await (await web.get('/sync/attention')).json()) as unknown[]).toHaveLength(6);
+    expect(await (await web.get('/sync/attention/summary')).json()).toEqual({ open: 6 });
+    expect(((await (await web.get('/sync/attention?view=dealt')).json()) as unknown[]).length).toBe(
+      200,
+    );
+  });
+});
+
 describe('deciding held uploads (DEV-09, DEV-02, DEV-03)', () => {
   const hourAgo = () => new Date(Date.now() - 3600_000).toISOString();
 
@@ -1284,6 +1416,7 @@ describe('sync config (DEV-08, ADR 0003)', () => {
       'product_variants',
       'barcodes',
       'product_categories',
+      'expense_categories',
     ];
     const queries = streamQueries();
     expect(queries.length).toBeGreaterThan(0);
@@ -1304,6 +1437,28 @@ describe('sync config (DEV-08, ADR 0003)', () => {
         );
         continue;
       }
+      // INV-03: the names of the business's suppliers, to receive from; never balances or bank details.
+      if (table === 'suppliers') {
+        expect(query).toBe(
+          "SELECT id, tenant_id, name, archived_at FROM suppliers AS mart_suppliers WHERE tenant_id = auth.parameter('tenant_id')",
+        );
+        continue;
+      }
+      // INV-10: the names of the business's open stations, to send shop stock to; nothing else of them.
+      if (table === 'stations' && /\bAS mart_transfer_stations\b/.test(query)) {
+        expect(query).toBe(
+          "SELECT id, tenant_id, name FROM stations AS mart_transfer_stations WHERE tenant_id = auth.parameter('tenant_id') AND archived_at IS NULL",
+        );
+        continue;
+      }
+      // INV-10: shop stock on the way reaches the receiving station too, with its lines, while it is on the way.
+      if (
+        (table === 'stock_transfers' || table === 'stock_transfer_lines') &&
+        /\bto_station_id IN auth\.parameter\('station_ids'\)/.test(query)
+      ) {
+        expect(query, query).toMatch(/\bAND status = 'sent'\)?$/);
+        continue;
+      }
       // SET-10: company prices belong to no station.
       if (table === 'prices' && /\bstation_id IS NULL$/.test(query)) continue;
       // WET-13: a transfer reaches the receiving station too, and its arrival only there.
@@ -1316,5 +1471,67 @@ describe('sync config (DEV-08, ADR 0003)', () => {
       }
       expect(query, query).toMatch(/\b(station_)?id\s+IN\s+auth\.parameter\('station_ids'\)/);
     }
+  });
+
+  it('INV-06 a phone counts blind: no books figure, and only its counter’s own figures', () => {
+    const queries = streamQueries();
+    const of = (table: string) =>
+      queries.filter((query) => new RegExp(`\\bFROM ${table}\\b`).test(query));
+    expect(of('stock_count_items')).toHaveLength(1);
+    expect(of('stock_count_items')[0]).not.toMatch(/start_on_hand_milli/);
+    expect(of('stock_count_lines')).toEqual([]);
+    expect(of('stock_ledger')).toEqual([]);
+    expect(of('stock_count_entries')).toHaveLength(1);
+    expect(of('stock_count_entries')[0]).toMatch(
+      /AND counted_by = auth\.parameter\('user_id'\) AND count_id IN \(SELECT id FROM stock_counts .* AND status = 'open'\)$/,
+    );
+  });
+
+  it('INV-07 a phone gets its station’s write-offs waiting for approval, never their value', () => {
+    const queries = streamQueries().filter((query) => /\bFROM stock_write_offs\b/.test(query));
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatch(/AND status = 'pending_approval'$/);
+    expect(queries[0]).not.toMatch(/value_kobo|limit_kobo|unit_cost|decided/);
+    expect(streamQueries().filter((query) => /\bstock_adjustment_settings\b/.test(query))).toEqual(
+      [],
+    );
+  });
+
+  it('INV-10 a phone gets goods on the way to and from its station, never their cost', () => {
+    const queries = streamQueries();
+    const of = (table: string) =>
+      queries.filter((query) => /\bFROM\s+(\w+)/i.exec(query)?.[1] === table);
+    expect(of('stock_transfers')).toHaveLength(2);
+    expect(of('stock_transfer_lines')).toHaveLength(2);
+    for (const query of [...of('stock_transfers'), ...of('stock_transfer_lines')]) {
+      expect(query).toMatch(/AND status = 'sent'\)?$/);
+      expect(query).not.toMatch(/cost|average|millikobo/);
+    }
+    // Arrivals go up from the phone; none come down, and no ledger.
+    expect(of('stock_transfer_arrivals')).toEqual([]);
+    expect(of('stock_transfer_arrival_lines')).toEqual([]);
+    expect(of('stock_ledger')).toEqual([]);
+  });
+
+  it('INV-04 INV-05 a phone gets its station’s receipts waiting for approval, with or without an order', () => {
+    const queries = streamQueries();
+    const of = (table: string) =>
+      queries.filter((query) => new RegExp(`\\bFROM ${table}\\b`).test(query));
+    expect(
+      of('goods_receipts').filter((query) =>
+        /AND station_id IN auth\.parameter\('station_ids'\) AND status = 'pending_approval'$/.test(
+          query,
+        ),
+      ),
+    ).toHaveLength(1);
+    expect(
+      of('goods_receipt_lines').filter((query) =>
+        /AND receipt_id IN \(SELECT id FROM goods_receipts WHERE .* AND status = 'pending_approval'\)$/.test(
+          query,
+        ),
+      ),
+    ).toHaveLength(1);
+    // Costs typed on the phone come back to it; averages and the ledger never do.
+    expect(of('goods_receipts').join(' ')).not.toMatch(/average|ledger/);
   });
 });

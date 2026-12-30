@@ -23,6 +23,7 @@ import {
   type RoleAssignment,
 } from '@dip-ledger/domain';
 import { tillClosingUpload, tillDecisionUpload } from '@dip-ledger/contracts';
+import { bandNow, tillCashExpenses } from '../expenses/expense-cash.js';
 import { AuditService, type AuditActor } from '../audit/audit.service.js';
 import { namesOf, newRecord } from '../forecourt/shifts/shift-records.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -147,8 +148,8 @@ export class TillCloseService implements OnModuleInit {
     const cash = {
       cashSalesKobo: takings.cash,
       cashRefundsKobo: takings.cashRefunds,
-      // TODO(P1.6): expenses paid from the till (EXP1-03) reduce the expected cash; none exist yet.
-      pettyCashKobo: 0n,
+      // EXP1-03: approved expenses paid from the till's cash; pending ones wait (expense-cash.ts).
+      pettyCashKobo: (await tillCashExpenses(tx, till.id)).approvedKobo,
       openingFloatKobo: till.openingFloatKobo,
     };
     const [limits] = await tx
@@ -203,6 +204,7 @@ export class TillCloseService implements OnModuleInit {
         attempt,
         band,
         expectedCashKobo: expectedKobo.toString(),
+        pettyCashKobo: cash.pettyCashKobo.toString(),
         declaredCashKobo: input.declared_cash_kobo.toString(),
         varianceKobo: varianceKobo.toString(),
       },
@@ -335,12 +337,14 @@ export class TillCloseService implements OnModuleInit {
     count: Count,
   ): Promise<'owner' | 'someone_else' | null> {
     const isOwner = effectiveGrant(approver.assignments, TIER2, till.stationId);
-    if (count.band === 'owner' && !isOwner) return 'owner';
+    // EXP1-03: an expense approved or reversed since the count may have changed the band.
+    const band = await bandNow(tx, { tillClosingId: count.id }, count.band);
+    if (band === 'owner' && !isOwner) return 'owner';
     if (!isOwn(approver.userId, till, count)) return null;
     if (!isOwner) return 'someone_else';
     const eligible = await this.notifications.holders(
       tx,
-      count.band === 'owner' ? TIER2 : TIER1,
+      band === 'owner' ? TIER2 : TIER1,
       till.stationId,
     );
     return eligible.some((userId) => !isOwn(userId, till, count)) ? 'someone_else' : null;

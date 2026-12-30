@@ -13,6 +13,7 @@ export function shopCashOf(count: ShiftDeclarationItem): bigint {
     cardKobo: BigInt(count.cardKobo),
     transferKobo: BigInt(count.transferKobo),
     expectedCashKobo: BigInt(count.expectedCashKobo),
+    pettyCashKobo: BigInt(count.pettyCashKobo ?? '0'),
   });
 }
 

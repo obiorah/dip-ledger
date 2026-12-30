@@ -17,5 +17,9 @@ export const photoEn = {
   'photo.waitingOne': '1 photo waiting to be sent',
   'photo.waitingMany': '{count} photos waiting to be sent',
   'photo.notKept': 'A photo was not kept: {reason}',
+  'photo.recordRefused': 'its record was refused ({reason})',
+  'photo.dip': 'the dipstick',
+  'photo.receipt': 'the receipt',
+  'photo.needsCamera': 'Dip Ledger needs the camera to take the photo.',
   'photo.dismiss': 'Dismiss',
 };

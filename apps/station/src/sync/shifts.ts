@@ -57,6 +57,10 @@ export interface CountState {
   declaredCashKobo: bigint;
   varianceKobo: bigint;
   band: VarianceBand;
+  /** EXP1-03: the approved expenses paid from the shift's cash, taken off the expected cash. */
+  pettyCashKobo: bigint;
+  /** EXP1-03: the figures after expenses decided since this count; the count stays as it was. */
+  afterExpenses?: { expectedCashKobo: bigint; varianceKobo: bigint } | null;
   createdBy: string;
   declaredAt: Date;
   /** The name comes with the server's copy. */
@@ -175,6 +179,8 @@ export interface CountRow {
   band: string;
   created_by: string;
   declared_at: string;
+  /** EXP1-03: null on a count made before P1.6. */
+  petty_cash_kobo?: string | null;
 }
 /** A closing made here and not answered by the server yet. It is also the shift's first count. */
 export interface ClosingRow extends CountRow {
@@ -487,6 +493,7 @@ function countStates(
       declaredCashKobo: BigInt(row.declared_cash_kobo),
       varianceKobo: BigInt(row.variance_kobo),
       band: row.band as VarianceBand,
+      pettyCashKobo: BigInt(row.petty_cash_kobo ?? '0'),
       createdBy: row.created_by,
       declaredAt: syncedTime(row.declared_at),
       decision: decision

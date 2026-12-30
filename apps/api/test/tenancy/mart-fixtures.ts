@@ -1,4 +1,5 @@
-// PLT-01 cross-tenant suite for the mart till (POS-01 to POS-14) and the stock ledger (INV-01). The
+// PLT-01 cross-tenant suite for the mart till (POS-01 to POS-14), the stock ledger (INV-01), suppliers and
+// purchase orders (INV-02, INV-11), receipts (INV-03, INV-04) and counts (INV-05, INV-06). The
 // tables whose rows never change, or change only in a few columns, are append-only for the battery:
 // app_user's UPDATE of tenant_id and its DELETE are both refused.
 import { randomUUID } from 'node:crypto';
@@ -12,6 +13,20 @@ export interface MartRefs {
   martSaleLineId: string;
   martReturnId: string;
   tillClosingId: string;
+  /** A supplier and a draft order to it (INV-02, INV-11). */
+  supplierId: string;
+  purchaseOrderId: string;
+  goodsReceiptId: string;
+  /** INV-05: a count with no item rows (the battery adds them) and one whose item is already there. */
+  stockCountId: string;
+  countedStockCountId: string;
+  /** INV-10: a second station, a transfer to it with one line, and that transfer's arrival. */
+  secondStationId: string;
+  stockTransferId: string;
+  stockTransferLineId: string;
+  stockTransferArrivalId: string;
+  /** A transfer still on the way, for the battery's own arrival row. */
+  arrivableTransferId: string;
 }
 
 function mart(refs: TenantRefs | undefined): TenantRefs & { mart: MartRefs } {
@@ -20,6 +35,93 @@ function mart(refs: TenantRefs | undefined): TenantRefs & { mart: MartRefs } {
 }
 
 const DAY = '2026-12-19';
+
+const supplierRow = (tenantId: string, refs: TenantRefs, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  name: `Battery supplier ${id}`,
+  created_by: refs.userId,
+});
+
+const purchaseOrderRow = (tenantId: string, refs: TenantRefs & { mart: MartRefs }, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  supplier_id: refs.mart.supplierId,
+  order_no: Math.floor(Math.random() * 1_000_000_000) + 1,
+  created_by: refs.userId,
+});
+
+const goodsReceiptRow = (tenantId: string, refs: TenantRefs & { mart: MartRefs }, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  supplier_id: refs.mart.supplierId,
+  status: 'posted',
+  received_at: '2026-12-19T09:00:00Z',
+  trading_day: DAY,
+  received_by: refs.userId,
+});
+
+const stockCountRow = (tenantId: string, refs: TenantRefs, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  kind: 'cycle',
+  status: 'open',
+  started_at: '2026-12-19T08:00:00Z',
+  started_by: refs.userId,
+  trading_day: DAY,
+});
+
+const stockCountItemRow = (tenantId: string, refs: TenantRefs, countId: string) => ({
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  count_id: countId,
+  product_id: refs.itemId,
+  start_on_hand_milli: '5000',
+});
+
+const stockTransferRow = (tenantId: string, refs: TenantRefs & { mart: MartRefs }, id: string) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  to_station_id: refs.mart.secondStationId,
+  status: 'sent',
+  sent_at: '2026-12-19T10:00:00Z',
+  sent_by: refs.userId,
+  trading_day: DAY,
+});
+
+const stockTransferLineRow = (
+  tenantId: string,
+  refs: TenantRefs & { mart: MartRefs },
+  transferId: string,
+  id: string = randomUUID(),
+) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  transfer_id: transferId,
+  line_no: 1,
+  product_id: refs.itemId,
+  quantity_milli: '6000',
+});
+
+const stockTransferArrivalRow = (
+  tenantId: string,
+  refs: TenantRefs & { mart: MartRefs },
+  transferId: string,
+  id: string,
+) => ({
+  id,
+  tenant_id: tenantId,
+  station_id: refs.mart.secondStationId,
+  transfer_id: transferId,
+  arrived_at: '2026-12-19T12:00:00Z',
+  received_by: refs.userId,
+  trading_day: DAY,
+});
 
 const tillRow = (tenantId: string, refs: TenantRefs, id: string) => ({
   id,
@@ -256,6 +358,173 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
       created_by: mart(refs).userId,
     }),
   },
+  suppliers: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => supplierRow(tenantId, mart(refs), randomUUID()),
+  },
+  purchase_orders: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => purchaseOrderRow(tenantId, mart(refs), randomUUID()),
+  },
+  purchase_order_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      order_id: mart(refs).mart.purchaseOrderId,
+      line_no: Math.floor(Math.random() * 1_000_000_000) + 1,
+      product_id: mart(refs).itemId,
+      unit_name: 'piece',
+      factor_milli: '1000',
+      quantity_milli: '12000',
+      unit_cost_kobo: '25000',
+    }),
+  },
+  purchase_order_emails: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      order_id: mart(refs).mart.purchaseOrderId,
+      email: 'battery@example.com',
+      created_by: mart(refs).userId,
+    }),
+  },
+  goods_receipts: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => goodsReceiptRow(tenantId, mart(refs), randomUUID()),
+  },
+  goods_receipt_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      receipt_id: mart(refs).mart.goodsReceiptId,
+      line_no: Math.floor(Math.random() * 1_000_000_000) + 1,
+      product_id: mart(refs).itemId,
+      unit_name: 'piece',
+      factor_milli: '1000',
+      quantity_milli: '12000',
+      base_quantity_milli: '12000',
+      unit_cost_kobo: '25000',
+      cost_millikobo: '25000000',
+    }),
+  },
+  stock_counts: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => stockCountRow(tenantId, mart(refs), randomUUID()),
+  },
+  stock_count_items: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) =>
+      stockCountItemRow(tenantId, mart(refs), mart(refs).mart.stockCountId),
+  },
+  stock_count_entries: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      count_id: mart(refs).mart.countedStockCountId,
+      product_id: mart(refs).itemId,
+      round: 1,
+      counted_milli: '4000',
+      counted_at: '2026-12-19T08:30:00Z',
+      counted_by: mart(refs).userId,
+    }),
+  },
+  stock_count_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      count_id: mart(refs).mart.countedStockCountId,
+      product_id: mart(refs).itemId,
+      counted_milli: '4000',
+      counted_at: '2026-12-19T08:30:00Z',
+      system_milli: '5000',
+      difference_milli: '-1000',
+    }),
+  },
+  stock_adjustment_settings: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      limit_kobo: '2000000',
+      set_by: mart(refs).userId,
+    }),
+  },
+  stock_write_offs: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      product_id: mart(refs).itemId,
+      quantity_milli: '1000',
+      reason: 'damaged',
+      status: 'pending_approval',
+      requested_at: '2026-12-19T09:00:00Z',
+      requested_by: mart(refs).userId,
+      trading_day: '2026-12-19',
+      limit_kobo: '2000000',
+    }),
+  },
+  stock_transfers: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => stockTransferRow(tenantId, mart(refs), randomUUID()),
+  },
+  stock_transfer_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      ...stockTransferLineRow(tenantId, mart(refs), mart(refs).mart.stockTransferId),
+      line_no: Math.floor(Math.random() * 1_000_000_000) + 1,
+      product_id: mart(refs).fuelProductId,
+    }),
+  },
+  stock_transfer_arrivals: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) =>
+      stockTransferArrivalRow(
+        tenantId,
+        mart(refs),
+        mart(refs).mart.arrivableTransferId,
+        randomUUID(),
+      ),
+  },
+  stock_transfer_arrival_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).mart.secondStationId,
+      arrival_id: mart(refs).mart.stockTransferArrivalId,
+      transfer_line_id: mart(refs).mart.stockTransferLineId,
+      product_id: mart(refs).itemId,
+      received_milli: '6000',
+    }),
+  },
   receipt_emails: {
     column: 'tenant_id',
     appendOnly: true,
@@ -279,6 +548,16 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
     martSaleLineId: randomUUID(),
     martReturnId: randomUUID(),
     tillClosingId: randomUUID(),
+    supplierId: randomUUID(),
+    purchaseOrderId: randomUUID(),
+    goodsReceiptId: randomUUID(),
+    stockCountId: randomUUID(),
+    countedStockCountId: randomUUID(),
+    secondStationId: randomUUID(),
+    stockTransferId: randomUUID(),
+    stockTransferLineId: randomUUID(),
+    stockTransferArrivalId: randomUUID(),
+    arrivableTransferId: randomUUID(),
   };
   const full = { ...refs, mart: ids };
   const insert = (table: string, row: Record<string, unknown>) =>
@@ -292,5 +571,22 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
   await insert('mart_sale_lines', martLineRow(tenantId, full, ids.martSaleLineId, 1));
   await insert('mart_returns', martReturnRow(tenantId, full, ids.martReturnId));
   await insert('till_closings', tillClosingRow(tenantId, full, ids.tillClosingId, 1));
+  await insert('suppliers', supplierRow(tenantId, refs, ids.supplierId));
+  await insert('purchase_orders', purchaseOrderRow(tenantId, full, ids.purchaseOrderId));
+  await insert('goods_receipts', goodsReceiptRow(tenantId, full, ids.goodsReceiptId));
+  await insert('stock_counts', stockCountRow(tenantId, refs, ids.stockCountId));
+  await insert('stock_counts', stockCountRow(tenantId, refs, ids.countedStockCountId));
+  await insert('stock_count_items', stockCountItemRow(tenantId, refs, ids.countedStockCountId));
+  await insert('stations', { id: ids.secondStationId, tenant_id: tenantId, name: 'Ref shop 2' });
+  await insert('stock_transfers', stockTransferRow(tenantId, full, ids.stockTransferId));
+  await insert(
+    'stock_transfer_lines',
+    stockTransferLineRow(tenantId, full, ids.stockTransferId, ids.stockTransferLineId),
+  );
+  await insert(
+    'stock_transfer_arrivals',
+    stockTransferArrivalRow(tenantId, full, ids.stockTransferId, ids.stockTransferArrivalId),
+  );
+  await insert('stock_transfers', stockTransferRow(tenantId, full, ids.arrivableTransferId));
   return ids;
 }

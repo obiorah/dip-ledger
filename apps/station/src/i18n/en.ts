@@ -2,7 +2,9 @@
 // `{name}` is filled in by `t`. Every screen takes its text from here.
 import { tillEn } from '../till/strings';
 import { wetEn } from '../wet-stock/strings';
+import { stockEn } from '../stock/strings';
 import { photoEn } from '../photos/strings';
+import { expenseEn } from '../expenses/strings';
 
 export const en = {
   'common.back': 'Back',
@@ -202,6 +204,7 @@ export const en = {
   'report.gone': 'This report is no longer on this device. It is in the back office.',
   'card.title': 'Card terminals',
   'card.sales': 'Card sales recorded',
+  'card.inShifts': 'Card totals were entered in the shifts.',
   'card.notEntered': 'No terminal total entered.',
   'card.exact': 'No card difference.',
   'card.over': 'The terminals took ₦{amount} more than the card sales.',
@@ -284,6 +287,12 @@ export const en = {
   'cash.mart': 'Shop sales in cash',
   'cash.martCard': 'Shop sales by card',
   'cash.martTransfer': 'Shop sales by transfer',
+  'cash.expenses': 'Less approved expenses',
+  'cash.atClose': 'Difference at the close',
+  'cash.expectedAfter': 'Expected cash after expenses',
+  'cash.varianceAfter': 'Difference after expenses',
+  'cash.pendingExpenses': '₦{amount} of expenses waits for approval and is not taken off.',
+  'cash.rejectedExpenses': 'Unapproved cash out: ₦{amount} was paid out and rejected.',
   'close.shopPart': 'Of which shop sales ₦{amount}',
   'close.belowShop':
     'Type the whole slip total: it can’t be less than the shop sales of ₦{amount}.',
@@ -481,6 +490,8 @@ export const en = {
   'sync.last': 'Last synced {at}',
   'sync.never': 'Not synced yet',
   'sync.uploaded': 'Everything is uploaded.',
+  'sync.photosWaitingOne': 'Records are uploaded. 1 photo is waiting to be sent.',
+  'sync.photosWaitingMany': 'Records are uploaded. {count} photos are waiting to be sent.',
   'sync.waitingOne': '1 change waiting to upload.',
   'sync.waitingMany': '{count} changes waiting to upload.',
   'sync.failed':
@@ -496,7 +507,9 @@ export const en = {
   'report.testsLine': 'Pump tests, not sold',
   ...tillEn,
   ...wetEn,
+  ...stockEn,
   ...photoEn,
+  ...expenseEn,
   'shiftSales.see': 'See sales',
   'shiftSales.readOnly': 'For reading only',
   'shiftSales.rungUp': 'Sales rung up',

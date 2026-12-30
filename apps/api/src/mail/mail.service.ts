@@ -9,6 +9,8 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  /** INV-02: a purchase order goes with its PDF. */
+  attachments?: { filename: string; content: Buffer; contentType: string }[];
 }
 
 /** Staff without email get an address on this reserved domain; nothing is ever sent to it. */

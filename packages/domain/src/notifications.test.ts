@@ -64,6 +64,7 @@ describe('notifications', () => {
       dip: 'opening' as const,
       tanks: 'Tank 1, Tank 2',
       device: 'Forecourt tablet',
+      items: 'Milo 400g 2 short',
     };
     for (const type of NOTIFICATION_TYPES)
       for (const decision of ['approve', 'reject'] as const) {
@@ -85,6 +86,32 @@ describe('notifications', () => {
       notificationText('meter_anomaly', { ...params, meter: '1012.50', previousMeter: '1000' })
         .detail,
     ).toBe('Pump 1 A opened at 1,012.5; its last reading was 1,000.0.');
+  });
+
+  it('INV-04 goods received above the order say so, without amounts', () => {
+    const asked = notificationText('approval_requested', {
+      station: 'Ikeja',
+      person: 'Musa Ibrahim',
+      record: 'goods_receipt',
+    });
+    expect(asked).toEqual({
+      title: 'Goods received to approve',
+      body: 'Goods received at Ikeja are more than was ordered and wait for your decision.',
+      detail: 'Musa Ibrahim received them.',
+    });
+    expect(
+      notificationText('approval_decided', {
+        station: 'Ikeja',
+        record: 'goods_receipt',
+        decision: 'reject',
+        decidedBy: 'Ada Obi',
+        comment: 'Not ordered',
+      }),
+    ).toEqual({
+      title: 'Goods received were rejected',
+      body: 'Goods received at Ikeja were rejected and go back to the supplier.',
+      detail: 'Ada Obi wrote: Not ordered',
+    });
   });
 
   it('NOT-02 DEV-09 a held record says it is one', () => {

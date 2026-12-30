@@ -16,7 +16,9 @@ import type { SyncResult } from './sync-now';
 import { checkWritable } from './writable';
 import type { TillStore } from '../till/till-store';
 import type { PhotoStore } from '../photos/photo-store';
+import type { ExpenseStore } from '../expenses/expense-store';
 import type { WetStockStore } from '../wet-stock/wet-stock-store';
+import type { StockStore } from '../stock/stock-store';
 
 // DEV-03: the station app's local database and its sync, as the screens see it. The real one is
 // PowerSync on SQLite (powersync.ts); tests and previews use memoryLocalSync.
@@ -140,8 +142,12 @@ export interface LocalSync {
   till?: TillStore;
   /** WET-01 to WET-13: tanks, dips and deliveries; missing where there is none (older tests and previews). */
   wetStock?: WetStockStore;
+  /** INV-02 to INV-04: shop stock, orders and goods received; missing where there is none. */
+  stock?: StockStore;
   /** NFR-22: photos of records, waiting to be sent; missing where there is none (older tests and previews). */
   photos?: PhotoStore;
+  /** EXP1-01 to EXP1-06: expenses; missing where there is none (older tests and previews). */
+  expenses?: ExpenseStore;
 }
 
 /** For tests and previews: keeps everything in memory. */

@@ -67,7 +67,11 @@ import { rememberTillDevice, sqliteTillStore } from '../till/till-store';
 import { TILL_LOCAL_TABLES } from '../till/till-tables';
 import { WET_STOCK_TABLES } from '../wet-stock/wet-stock-tables';
 import { sqliteWetStockStore } from '../wet-stock/wet-stock-store';
+import { STOCK_TABLES } from '../stock/stock-tables';
+import { sqliteStockStore } from '../stock/stock-store';
 import { PHOTO_TABLES } from '../photos/photo-tables';
+import { EXPENSE_TABLES } from '../expenses/expense-tables';
+import { sqliteExpenseStore } from '../expenses/expense-store';
 import { sqlitePhotoStore } from '../photos/photo-store';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
@@ -477,7 +481,9 @@ export const schema = new Schema({
   ...MART_TABLES,
   ...TILL_LOCAL_TABLES,
   ...WET_STOCK_TABLES,
+  ...STOCK_TABLES,
   ...PHOTO_TABLES,
+  ...EXPENSE_TABLES,
 });
 
 const CLOCK_ROW = 'clock';
@@ -514,22 +520,25 @@ async function keepForAttention(db: AbstractPowerSyncDatabase, items: AttentionI
 }
 
 /**
- * DEV-09: asks what managers decided about the changes held here, and updates the device's list.
+ * DEV-09: asks what managers decided about the changes listed here, and updates the device's list:
+ * held ones approved or refused, and any a manager marked dealt with (CTO, 28 Dec 2026).
  * Asked at every sync token, so at each connect and every few minutes while online.
  */
 async function refreshHeld(db: AbstractPowerSyncDatabase, api: StationApi, token: string) {
-  const held = await db.getAll<{ op_id: string }>(
-    'SELECT op_id FROM needs_attention WHERE code IN (?, ?) ORDER BY created_at LIMIT 500',
+  // Held ones first, so a long list of refused ones never keeps a decision from arriving.
+  const listed = await db.getAll<{ op_id: string }>(
+    `SELECT op_id FROM needs_attention
+     ORDER BY CASE WHEN code IN (?, ?) THEN 0 ELSE 1 END, created_at LIMIT 500`,
     [CREATOR_CHANGED, FROM_REVOKED_DEVICE],
   );
-  if (held.length === 0) return;
+  if (listed.length === 0) return;
   const answer = await api.syncDecisions(
     token,
-    held.map((row) => row.op_id),
+    listed.map((row) => row.op_id),
   );
-  const { approved, refused } = settleHeld(answer.decisions);
+  const { approved, refused, dealt } = settleHeld(answer.decisions);
   await db.writeTransaction(async (tx) => {
-    for (const opId of approved) {
+    for (const opId of [...approved, ...dealt]) {
       await tx.execute('DELETE FROM needs_attention WHERE op_id = ?', [opId]);
     }
     for (const item of refused) {
@@ -719,7 +728,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       'SELECT nozzle_id, old_final, new_start, created_at FROM meter_resets',
     );
     const countColumns = `id, shift_id, card_kobo, transfer_kobo, expected_sales_kobo, expected_cash_kobo,
-      declared_cash_kobo, variance_kobo, band, created_by, declared_at`;
+      declared_cash_kobo, variance_kobo, band, created_by, declared_at, petty_cash_kobo`;
     const closings = await db.getAll<ClosingRow>(
       `SELECT ${countColumns}, 1 AS attempt, NULL AS version, nozzles FROM shift_closings
         WHERE nozzles IS NOT NULL ORDER BY declared_at`,
@@ -826,7 +835,9 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   return {
     till: sqliteTillStore(db),
     wetStock: sqliteWetStockStore(db),
+    stock: sqliteStockStore(db),
     photos: sqlitePhotoStore(db),
+    expenses: sqliteExpenseStore(db),
     async connect(_device: RegisteredDevice, next: StaffSession) {
       session = next;
       // DEV-06: signed-out uploads end; one under way finishes before this person's upload starts.

@@ -237,6 +237,23 @@ export function isUncharged(report: ReportState): boolean {
 
 export interface CardReport extends CardCheck {
   terminals: TerminalState[];
+  /**
+   * SHF-13 (P1.4 walk): the station's day card, when no terminal served the whole station and each shift
+   * with card sales entered its own totals: it says so, not "Card sales recorded ₦0.00".
+   */
+  inShifts?: boolean;
+}
+
+/** SHF-13: no day totals, and every shift with card sales has its own terminal totals. */
+export function enteredInShifts(
+  dayTerminals: readonly unknown[],
+  shifts: readonly { cardKobo: bigint; terminals: readonly unknown[] }[],
+): boolean {
+  return (
+    dayTerminals.length === 0 &&
+    shifts.some((shift) => shift.terminals.length > 0) &&
+    shifts.every((shift) => shift.terminals.length > 0 || shift.cardKobo === 0n)
+  );
 }
 
 /**
@@ -268,7 +285,11 @@ export function dayCard(
       cardKobo: cardSalesOf(report),
       terminals: shiftCard(report, entries).terminals,
     }));
-  return { terminals, ...dayCardCheck(terminals, shifts) };
+  return {
+    terminals,
+    ...dayCardCheck(terminals, shifts),
+    inShifts: enteredInShifts(terminals, shifts),
+  };
 }
 
 /** BR-SHF-09, POS-12: the shift's card sales, its shop's included, as the terminals took them. */
@@ -340,7 +361,16 @@ export function pastDay(tradingDay: string, day: ShiftDay): PastDay {
     cards: Object.fromEntries(
       day.shifts.map((shift) => [shift.shiftId, cardOf(shift.card, shift.shiftId, tradingDay)]),
     ),
-    card: cardOf(day.card, null, tradingDay),
+    card: {
+      ...cardOf(day.card, null, tradingDay),
+      inShifts: enteredInShifts(
+        day.card.terminals,
+        day.shifts.map((shift) => ({
+          cardKobo: BigInt(shift.card.cardSalesKobo),
+          terminals: shift.card.terminals,
+        })),
+      ),
+    },
     openShifts: day.openShifts,
   };
 }
@@ -359,6 +389,13 @@ function countOf(item: ShiftDeclarationItem, closedWithout: boolean): CountState
     declaredCashKobo: BigInt(item.declaredCashKobo),
     varianceKobo: BigInt(item.varianceKobo),
     band: closedWithout && item.decision === null ? 'automatic' : 'manager',
+    pettyCashKobo: BigInt(item.pettyCashKobo ?? '0'),
+    afterExpenses: item.afterExpenses
+      ? {
+          expectedCashKobo: BigInt(item.afterExpenses.expectedCashKobo),
+          varianceKobo: BigInt(item.afterExpenses.varianceKobo),
+        }
+      : null,
     createdBy: '',
     declaredAt: new Date(item.declaredAt),
     decision: item.decision && {

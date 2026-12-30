@@ -46,9 +46,9 @@ import { PumpsScreen } from './screens/PumpsScreen';
 import { LockScreen } from './screens/LockScreen';
 import { RegisterScreen, type QrScanner } from './screens/RegisterScreen';
 import { RemovedScreen } from './screens/RemovedScreen';
-import { SignInScreen } from './screens/SignInScreen';
+import { SignInScreen, type SignInNoticeTone } from './screens/SignInScreen';
 import type { PushMessages } from './push';
-import { reportHtml } from './report-pdf';
+import { reportFileName, reportHtml } from './report-pdf';
 import { memoryStaffVault, type StaffVault } from './staff-vault';
 import {
   EMPTY_SNAPSHOT,
@@ -77,10 +77,24 @@ import { TillApp } from './till/TillApp';
 import { countOn, ForecourtCloseShift } from './till/forecourt';
 import { DipsScreen, openingDipsDue } from './wet-stock/DipsScreen';
 import { useWetStock } from './wet-stock/wet-stock-store';
+import { ExpenseScreen } from './expenses/ExpenseScreen';
+import { shiftCashOut, tillCashOut, useExpenses } from './expenses/expense-store';
 import { DeliveryScreen } from './wet-stock/DeliveryScreen';
 import { confirmDelivery, startDelivery } from './wet-stock/delivery-saves';
 import { TransferScreen, transfersToReceive } from './wet-stock/TransferScreen';
 import { recordArrival, sendTransfer } from './wet-stock/transfer-saves';
+import { ReceiveScreen } from './stock/ReceiveScreen';
+import { receiptWaits, saveReceipt } from './stock/receive-saves';
+import { CountScreen } from './stock/CountScreen';
+import { WriteOffScreen, writeOffRow } from './stock/WriteOffScreen';
+import {
+  StockTransferScreen,
+  stockArrivalRow,
+  stockTransferRow,
+  transfersArriving,
+} from './stock/StockTransferScreen';
+import { saveCountEntry } from './stock/count-saves';
+import { useStock } from './stock/stock-store';
 import { usePhotos, type TakenPhoto } from './photos/photo-store';
 import { PhotoNotice } from './photos/PhotoNotice';
 
@@ -109,7 +123,7 @@ export interface StationServices {
   /** PLT-10, DEV-02: 401 answers to the sync calls `local` makes. */
   syncRefusals?: SyncRefusals;
   /** SHF-15: makes a PDF of a page and offers it to other apps. Without one, reports only show. */
-  sharePdf?: (html: string, title: string) => Promise<void>;
+  sharePdf?: (html: string, title: string, fileName?: string) => Promise<void>;
   /** NOT-01: push messages. Without it the inbox still works. */
   push?: PushMessages;
   now?: () => number;
@@ -121,7 +135,7 @@ type Phase =
   | { kind: 'loading' }
   | { kind: 'register' }
   | { kind: 'removed'; tenantName: string }
-  | { kind: 'sign-in'; device: RegisteredDevice; notice?: string }
+  | { kind: 'sign-in'; device: RegisteredDevice; notice?: string; noticeTone?: SignInNoticeTone }
   | { kind: 'join'; device: RegisteredDevice }
   | { kind: 'change-pin'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'home'; device: RegisteredDevice; session: StaffSession }
@@ -172,6 +186,16 @@ type Phase =
   | { kind: 'deliveries'; device: RegisteredDevice; session: StaffSession }
   /** WET-13: transfers between tanks, here or to another station. */
   | { kind: 'transfers'; device: RegisteredDevice; session: StaffSession }
+  /** INV-03, INV-04: the shop's goods received, against an order or without one. */
+  | { kind: 'receive'; device: RegisteredDevice; session: StaffSession }
+  /** INV-05, INV-06: counting the shop's stock, blind. */
+  | { kind: 'count'; device: RegisteredDevice; session: StaffSession }
+  /** INV-07: writing off shop stock, with a reason and an optional photo. */
+  | { kind: 'write-off'; device: RegisteredDevice; session: StaffSession }
+  /** INV-10: shop stock sent to another station, or arrived from one. */
+  | { kind: 'shop-transfer'; device: RegisteredDevice; session: StaffSession }
+  /** EXP1-01 to EXP1-06: the station's expenses. */
+  | { kind: 'expenses'; device: RegisteredDevice; session: StaffSession }
   /** SHF-13, SHF-15. Without a day, today's. */
   | {
       kind: 'reports';
@@ -234,6 +258,11 @@ const OPEN_KINDS = [
   'dips',
   'deliveries',
   'transfers',
+  'receive',
+  'count',
+  'write-off',
+  'shop-transfer',
+  'expenses',
 ] as const;
 /** Screens with something half entered: a tapped push message waits until the person leaves them. */
 const FORMS: readonly string[] = [
@@ -247,6 +276,11 @@ const FORMS: readonly string[] = [
   'dips',
   'deliveries',
   'transfers',
+  'receive',
+  'count',
+  'write-off',
+  'shop-transfer',
+  'expenses',
 ];
 type OpenKind = (typeof OPEN_KINDS)[number];
 
@@ -559,10 +593,15 @@ export function StationApp({
   const signedIn = (device: RegisteredDevice, session: StaffSession) =>
     setPhase({ kind: session.mustChangePin ? 'change-pin' : 'home', device, session });
 
-  const signOut = (device: RegisteredDevice, session: StaffSession, notice?: string) => {
+  const signOut = (
+    device: RegisteredDevice,
+    session: StaffSession,
+    notice?: string,
+    noticeTone?: SignInNoticeTone,
+  ) => {
     staff.signedOut();
     if (!isOfflineSession(session)) void api.signOut(session.token);
-    setPhase({ kind: 'sign-in', device, notice });
+    setPhase({ kind: 'sign-in', device, notice, noticeTone });
   };
 
   /** DEV-03: saves on the device, or says why not; the screen that was saving shows it. */
@@ -572,8 +611,10 @@ export function StationApp({
   };
   const data = sync ?? EMPTY_SNAPSHOT;
   const wetStock = useWetStock(local?.wetStock);
+  const stock = useStock(local?.stock);
+  const expenses = useExpenses(local?.expenses);
   // NFR-22: photos go up once their record has, while someone is signed in with the server.
-  const photos = usePhotos(local?.photos, api, syncToken);
+  const photos = usePhotos(local?.photos, api, syncToken, sync?.attention);
 
   // BR-SHF-05: renders again when a price changes, to ask for the meters at that moment.
   const stationId = 'device' in phase ? phase.device.stationId : '';
@@ -680,6 +721,7 @@ export function StationApp({
         card_kobo: money.cardKobo?.toString() ?? null,
         transfer_kobo: money.transferKobo?.toString() ?? null,
         expected_cash_kobo: money.expectedCashKobo.toString(),
+        petty_cash_kobo: money.pettyCashKobo.toString(),
         // For this device until the server's copy comes; the server works these out itself.
         expected_sales_kobo: money.expectedSalesKobo.toString(),
         variance_kobo: money.varianceKobo.toString(),
@@ -715,6 +757,8 @@ export function StationApp({
       t(said.band === 'automatic' ? 'close.signedOut' : 'close.signedOutWaiting', {
         variance: varianceText(said.varianceKobo),
       }),
+      // Walk P1.4: red for a shortage only.
+      money.varianceKobo < 0n ? 'alarm' : money.varianceKobo > 0n ? 'over' : 'ok',
     );
   };
 
@@ -866,6 +910,7 @@ export function StationApp({
             api={api}
             device={phase.device}
             notice={phase.notice}
+            noticeTone={phase.noticeTone}
             onSignedIn={(session) => signedIn(phase.device, session)}
             onJoin={() => setPhase({ kind: 'join', device: phase.device })}
           />
@@ -923,10 +968,40 @@ export function StationApp({
                 : undefined
             }
             transfersWaiting={transfersToReceive(wetStock).length}
+            onReceive={
+              local?.stock && may(phase.session, 'goods.receive')
+                ? () => setPhase({ ...phase, kind: 'receive' })
+                : undefined
+            }
+            ordersToReceive={stock.orders.length}
+            onCount={
+              local?.stock && may(phase.session, 'stock.count')
+                ? () => setPhase({ ...phase, kind: 'count' })
+                : undefined
+            }
+            countsOpen={stock.counts.length}
+            onWriteOff={
+              local?.stock && may(phase.session, 'stock.writeoff.request')
+                ? () => setPhase({ ...phase, kind: 'write-off' })
+                : undefined
+            }
+            writeOffsWaiting={stock.writeOffs.length}
+            onShopTransfer={
+              local?.stock && may(phase.session, 'stock.transfer')
+                ? () => setPhase({ ...phase, kind: 'shop-transfer' })
+                : undefined
+            }
+            shopTransfersArriving={transfersArriving(stock).length}
+            onExpenses={
+              local?.expenses && may(phase.session, 'expense.request')
+                ? () => setPhase({ ...phase, kind: 'expenses' })
+                : undefined
+            }
             notice={readingsNotice(phase, 'home')}
             photos={
               <PhotoNotice summary={photos} onDismiss={(id) => void local?.photos?.drop(id)} />
             }
+            photosWaiting={photos.waiting}
             noticeCount={readingsDue(phase.session).length}
             needs={
               local
@@ -1095,6 +1170,7 @@ export function StationApp({
         return (
           <TillApp
             store={local?.till}
+            tillCashOutOf={(tillId) => tillCashOut(expenses.expenses, tillId).approvedKobo}
             save={(table, values) => save(table, values, phase.session)}
             device={phase.device}
             session={phase.session}
@@ -1206,6 +1282,7 @@ export function StationApp({
             stationId={phase.device.stationId}
             limits={data.varianceLimits}
             clockOffsetMs={data.clockOffsetMs}
+            expenses={shiftCashOut(expenses.expenses, shift.id)}
             onSubmit={(count) => saveCount(phase, shift, count)}
             onReadings={() => setPhase({ ...phase, kind: 'price-readings', from: 'close-shift' })}
             onBack={back}
@@ -1247,6 +1324,7 @@ export function StationApp({
                     sharePdf(
                       reportHtml(report, card, { businessName, stationName }),
                       t('report.title'),
+                      reportFileName(report, stationName),
                     )
                 : undefined
             }
@@ -1329,8 +1407,8 @@ export function StationApp({
             tradingDayStart={data.tradingDayStart}
             clockOffsetMs={data.clockOffsetMs}
             now={now}
-            onSave={(dip) =>
-              save(
+            onSave={async (dip) => {
+              const dipId = await save(
                 'dips',
                 (at) => ({
                   tank_id: dip.tankId,
@@ -1343,8 +1421,57 @@ export function StationApp({
                   trading_day: tradingDayOf(at, data.tradingDayStart),
                 }),
                 phase.session,
-              )
-            }
+              );
+              // WET-01, NFR-22: the dip photo waits on the device for the dip to go up.
+              if (dip.photo)
+                await local?.photos?.add({
+                  docType: 'dip_photo',
+                  entityId: dipId,
+                  taken: dip.photo,
+                  createdBy: phase.session.userId,
+                });
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'expenses':
+        return (
+          <ExpenseScreen
+            snapshot={expenses}
+            shifts={data.shifts.filter((shift) => shift.status === 'open')}
+            userId={phase.session.userId}
+            manages={may(phase.session, MANAGES_SHIFTS)}
+            tradingDayStart={data.tradingDayStart}
+            clockOffsetMs={data.clockOffsetMs}
+            now={now}
+            onSave={async (expense) => {
+              const expenseId = await save(
+                'expenses',
+                (at) => ({
+                  category_id: expense.categoryId,
+                  amount_kobo: expense.amountKobo.toString(),
+                  payee: expense.payee,
+                  source: expense.source,
+                  shift_id: expense.shiftId,
+                  till_session_id: expense.tillSessionId,
+                  spent_on: expense.spentOn,
+                  note: expense.note,
+                  // EXP1-02: shown until the server's row comes down; the server takes its own.
+                  made_at: at.toISOString(),
+                  trading_day: tradingDayOf(at, data.tradingDayStart),
+                  limit_kobo: expense.limitKobo.toString(),
+                }),
+                phase.session,
+              );
+              // EXP1-06: the receipt waits on the device for the expense to go up.
+              if (expense.photo)
+                await local?.photos?.add({
+                  docType: 'expense_receipt',
+                  entityId: expenseId,
+                  taken: expense.photo,
+                  createdBy: phase.session.userId,
+                });
+            }}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );
@@ -1415,6 +1542,81 @@ export function StationApp({
           />
         );
       }
+      case 'receive':
+        return (
+          <ReceiveScreen
+            snapshot={stock}
+            onSave={async (receipt, orderLines) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              await saveReceipt({
+                save: (table, values) => save(table, values, phase.session),
+                receipt,
+                orderLines,
+              });
+              return receiptWaits(receipt, orderLines);
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'count':
+        return (
+          <CountScreen
+            snapshot={stock}
+            userId={phase.session.userId}
+            Camera={BarcodeScanner}
+            onSave={async (entry) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              await saveCountEntry({
+                save: (table, values) => save(table, values, phase.session),
+                entry,
+                userId: phase.session.userId,
+              });
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'write-off':
+        return (
+          <WriteOffScreen
+            snapshot={stock}
+            onSave={async (writeOff) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              const writeOffId = await save(
+                'stock_write_offs',
+                writeOffRow(writeOff, phase.session.userId),
+                phase.session,
+              );
+              // INV-07: the goods' photo waits on the device for the write-off to go up.
+              if (writeOff.photo)
+                await local?.photos?.add({
+                  docType: 'write_off_photo',
+                  entityId: writeOffId,
+                  taken: writeOff.photo,
+                  createdBy: phase.session.userId,
+                });
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'shop-transfer':
+        return (
+          <StockTransferScreen
+            snapshot={stock}
+            onSend={async (transfer) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              await save(
+                'stock_transfers',
+                stockTransferRow(transfer, phase.session.userId),
+                phase.session,
+              );
+            }}
+            onArrive={async (arrival) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              await save('stock_transfer_arrivals', stockArrivalRow(arrival), phase.session);
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
       case 'pump-tests':
         return (
           <PumpTestsScreen
@@ -1559,6 +1761,7 @@ export function StationApp({
                 sharePdf(
                   reportHtml(report, card, { businessName, stationName }),
                   t('report.title'),
+                  reportFileName(report, stationName),
                 ))
             }
             onSales={

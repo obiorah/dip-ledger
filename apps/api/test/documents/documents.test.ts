@@ -34,6 +34,7 @@ let owner: ApiClient;
 let managerWeb: ApiClient;
 let attendant: ApiClient;
 let nozzleA: string;
+let tankId: string;
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -53,7 +54,7 @@ beforeEach(async () => {
     await owner.get('/products'),
   );
   const pms = products.find((product) => product.presetKey === 'PMS')!.id;
-  const tankId = await made(`/stations/${world.stationId}/tanks`, {
+  tankId = await made(`/stations/${world.stationId}/tanks`, {
     name: 'Tank 1',
     productId: pms,
     capacityMilli: '33000000',
@@ -217,6 +218,46 @@ describe('NFR-22 photos of shift records', () => {
     expect((await attendant.post('/documents/uploads', meter(shiftId, randomUUID()))).status).toBe(
       404,
     );
+  });
+
+  it('WET-01 NFR-22 keeps the photo of a dip for whoever records dips there, and not for an attendant', async () => {
+    const dipId = randomUUID();
+    const input = {
+      id: randomUUID(),
+      docType: 'dip_photo',
+      entityId: dipId,
+      nozzleId: null,
+      contentType: 'image/jpeg',
+      sizeBytes: JPEG.length,
+    };
+    // The dip has not arrived yet.
+    expect((await managerWeb.post('/documents/uploads', input)).status).toBe(404);
+    await rows(
+      `INSERT INTO dips (id, tenant_id, station_id, tank_id, purpose, dip_mm, volume_milli, dipped_at,
+         trading_day, created_by)
+       VALUES ($2, $1, $3, $4, 'opening', 1000, 9000000, now(), current_date, $5)`,
+      [world.tenantId, dipId, world.stationId, tankId, world.manager.userId],
+    );
+    // An attendant does not record dips (tank.dip.record), so the dip is not theirs to add to.
+    expect((await attendant.post('/documents/uploads', input)).status).toBe(404);
+    expect((await send(managerWeb, input)).status).toBe(204);
+    const [row] = await rows<{ entity_type: string; object_path: string }>(
+      `SELECT entity_type, object_path FROM documents WHERE tenant_id = $1 AND doc_type = 'dip_photo'`,
+    );
+    expect(row).toEqual({
+      entity_type: 'dip',
+      object_path: `documents/dip_photo/${dipId}/${input.id}.jpg`,
+    });
+    // A dip photo names no nozzle.
+    expect(
+      (
+        await managerWeb.post('/documents/uploads', {
+          ...input,
+          id: randomUUID(),
+          nozzleId: nozzleA,
+        })
+      ).status,
+    ).toBe(400);
   });
 
   it('SHF-13 an attendant cannot add a terminal slip photo', async () => {

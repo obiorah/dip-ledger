@@ -55,7 +55,8 @@ export type IconName =
   | 'card'
   | 'basket'
   | 'tank'
-  | 'truck';
+  | 'truck'
+  | 'box';
 
 export interface Page {
   href: string;
@@ -145,6 +146,22 @@ export const PAGES: readonly Page[] = [
     permission: 'reports.station.view',
     group: 'operations',
     icon: 'basket',
+  },
+  // INV-02, INV-11: purchase orders and suppliers; later receipts, counts and valuation (P1.6).
+  {
+    href: '/stock',
+    label: 'Shop stock',
+    permission: 'purchase.order.create',
+    group: 'operations',
+    icon: 'box',
+  },
+  // EXP1-01, EXP1-02, EXP1-05: the stations' expenses, their totals, categories and limits.
+  {
+    href: '/expenses',
+    label: 'Expenses',
+    permission: 'expense.request',
+    group: 'operations',
+    icon: 'cash',
   },
 ];
 

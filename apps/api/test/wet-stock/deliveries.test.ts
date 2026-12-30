@@ -40,12 +40,12 @@ beforeAll(async () => {
 });
 afterAll(() => app?.close());
 
-/** A tank of 33,000 L whose chart is 10 L a millimetre, so 1,000 mm is 10,000 L. */
-async function newTank(name: string, productId = pms) {
+/** A tank of 33,000 L (or `capacityMilli`) whose chart is 10 L a millimetre, so 1,000 mm is 10,000 L. */
+async function newTank(name: string, productId = pms, capacityMilli = '33000000') {
   const response = await owner.post(`/stations/${world.stationId}/tanks`, {
     name,
     productId,
-    capacityMilli: '33000000',
+    capacityMilli,
   });
   const id = (await read<{ id: string }>(response)).id;
   const chart = await owner.request('PUT', `/tanks/${id}/calibration`, {
@@ -334,11 +334,29 @@ describe('receiving a delivery (WET-03, WET-04, WET-05, BR-WET-04)', () => {
     expect(row).toEqual({ short_milli: '60000', claim_note: null });
   });
 
-  it('WET-05 more received than the tank had room for is refused with the room it had', async () => {
-    // 10,000 L in a 33,000 L tank: 23,000 L of room; 23,000 L in and 100 L sold is 23,100 L.
-    const over = await deliver({ afterMm: 3300, waybillMilli: '23100000', meters: soldMeters() });
+  it('WET-05 fuel sold during the discharge makes room: 32,950 L after in a 33,000 L tank is accepted', async () => {
+    // The CTO's case: 10,000 L before, 32,950 L after and 100 L sold meanwhile: 23,050 L received, where
+    // the room before the discharge was 23,000 L. It was refused with "had room for 23,000.0 L".
+    const saved = await deliver({ afterMm: 3295, waybillMilli: '23050000', meters: soldMeters() });
+    expect(saved).toMatchObject({ status: 'applied' });
+    const [row] = await rows<{ received_milli: string }>(
+      'SELECT received_milli FROM deliveries WHERE id = $1',
+      [saved.id],
+    );
+    expect(row).toEqual({ received_milli: '23050000' });
+  });
+
+  it('WET-05 a dip after above the capacity is refused with the room the discharge had', async () => {
+    // A 32,000 L tank whose chart goes on to 33,000 L: 10,000 L before, 32,100 L after, nothing sold.
+    const small = await newTank('Tank 9', pms, '32000000');
+    const over = await deliver({
+      tank: small,
+      afterMm: 3210,
+      waybillMilli: '22100000',
+      meters: [],
+    });
     expect(over).toMatchObject({ status: 'rejected', code: 'INVALID_RECORD' });
-    expect(over.reason).toBe('Tank 1 had room for 23,000.0 L; 23,100.0 L is more than that.');
+    expect(over.reason).toBe('Tank 9 had room for 22,000.0 L; 22,100.0 L is more than that.');
     expect(await rows('SELECT id FROM deliveries WHERE id = $1', [over.id])).toEqual([]);
     expect(await rows('SELECT id FROM tank_ledger WHERE source_id = $1', [over.id])).toEqual([]);
   });

@@ -92,17 +92,106 @@ export function DecisionForm({
   );
 }
 
+/**
+ * DEV-09 (CTO, 28 Dec 2026): a refused entry, or an applied one that was flagged, can be marked dealt
+ * with; a held one still needs approve or refuse.
+ */
+export function mayMarkDealt(item: AttentionItem): boolean {
+  return item.status !== 'held' && !item.dealtWith;
+}
+
+/**
+ * DEV-09 (CTO, 28 Dec 2026): the open list stops at 200 entries (ATTENTION_LIMIT in the contracts),
+ * held ones first, and says how many more there are.
+ */
+export function moreText(shown: number, open: number): string {
+  return `Showing ${shown} of ${open} open entries. Mark these as dealt with to see the rest.`;
+}
+
+/** DEV-09: mark the chosen entries dealt with, with an optional note. */
+export function DealtForm({
+  count,
+  busy = false,
+  onSubmit,
+  onCancel,
+}: {
+  count: number;
+  busy?: boolean;
+  onSubmit: (note: string) => void;
+  onCancel: () => void;
+}) {
+  const [note, setNote] = useState('');
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onSubmit(note.trim());
+  };
+  return (
+    <Card
+      className="change-card"
+      focus
+      title={count === 1 ? 'Mark 1 entry as dealt with' : `Mark ${count} entries as dealt with`}
+      sub="It leaves the open list here and on the station phone. The upload itself is kept as it was; the filter Dealt with shows it again."
+    >
+      <form onSubmit={submit} className="form-row">
+        <input
+          className="field grow"
+          aria-label="Note"
+          placeholder="Note (optional)"
+          maxLength={500}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
+        <button type="submit" className="btn" disabled={busy}>
+          Mark as dealt with
+        </button>
+        <button type="button" className="btn alt" onClick={onCancel}>
+          Cancel
+        </button>
+      </form>
+    </Card>
+  );
+}
+
 export function AttentionTable({
   items,
   mayDecide,
   onDecide,
+  chosen,
+  onChoose,
+  onDealt,
+  empty = 'Nothing needs attention. Every upload went through.',
 }: {
   items: AttentionItem[];
   /** sync.attention.decide at the item's station; without it the list is only to look at. */
   mayDecide: (item: AttentionItem) => boolean;
   onDecide: (item: AttentionItem, decision: 'approve' | 'refuse') => void;
+  /** DEV-09: the entries chosen to mark dealt with together. */
+  chosen?: ReadonlySet<string>;
+  onChoose?: (item: AttentionItem, on: boolean) => void;
+  /** DEV-09: mark one entry dealt with. Without it the list offers no marking. */
+  onDealt?: (item: AttentionItem) => void;
+  empty?: string;
 }) {
+  const dealtView = items.some((item) => item.dealtWith);
+  const marks = (item: AttentionItem) => Boolean(onDealt) && mayMarkDealt(item) && mayDecide(item);
   const columns: Column<AttentionItem>[] = [
+    ...(onChoose && items.some(marks)
+      ? [
+          {
+            label: 'Choose',
+            action: true,
+            cell: (item: AttentionItem) =>
+              marks(item) ? (
+                <input
+                  type="checkbox"
+                  aria-label={`Choose ${inWords(item.table)} by ${item.createdByName ?? 'Unknown'}, ${formatLagos(item.receivedAt)}`}
+                  checked={chosen?.has(item.id) ?? false}
+                  onChange={(event) => onChoose(item, event.target.checked)}
+                />
+              ) : null,
+          },
+        ]
+      : []),
     { label: 'Received', title: true, cell: (item) => formatLagos(item.receivedAt) },
     { label: 'Station', cell: (item) => item.stationName },
     { label: 'Device', cell: (item) => item.deviceName },
@@ -127,6 +216,20 @@ export function AttentionTable({
         ),
     },
     { label: 'Reason', cell: (item) => item.reason ?? item.code ?? '' },
+    ...(dealtView
+      ? [
+          {
+            label: 'Dealt with',
+            cell: (item: AttentionItem) =>
+              item.dealtWith ? (
+                <>
+                  {item.dealtWith.byName ?? 'Unknown'}, {formatLagos(item.dealtWith.at)}
+                  {item.dealtWith.note ? <div className="muted">{item.dealtWith.note}</div> : null}
+                </>
+              ) : null,
+          },
+        ]
+      : []),
     {
       label: 'Decide',
       action: true,
@@ -144,6 +247,10 @@ export function AttentionTable({
               Refuse
             </button>
           </div>
+        ) : marks(item) ? (
+          <button type="button" className="btn alt" onClick={() => onDealt?.(item)}>
+            Mark as dealt with
+          </button>
         ) : null,
     },
   ];
@@ -153,7 +260,7 @@ export function AttentionTable({
       rows={items}
       rowKey={(item) => item.id}
       caption="Needs attention"
-      empty="Nothing needs attention. Every upload went through."
+      empty={empty}
     />
   );
 }

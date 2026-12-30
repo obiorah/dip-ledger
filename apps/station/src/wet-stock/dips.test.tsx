@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Text } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession, StationApi } from '../api';
 import { memoryDeviceStore } from '../device-store';
+import type { PhotoCameraComponent } from '../photos/PhotoCamera';
 import type { QrScanner } from '../screens/RegisterScreen';
 import { StationApp } from '../StationApp';
 import { memoryLocalSync } from '../sync/local-sync';
@@ -56,7 +58,11 @@ const dip = (overrides: Partial<DipState> = {}): DipState => ({
   ...overrides,
 });
 
-async function dipsScreen(tanks: TankState[], dips: DipState[] = []) {
+async function dipsScreen(
+  tanks: TankState[],
+  dips: DipState[] = [],
+  Camera?: PhotoCameraComponent,
+) {
   const saved: NewDip[] = [];
   await render(
     <>
@@ -67,6 +73,7 @@ async function dipsScreen(tanks: TankState[], dips: DipState[] = []) {
         now={() => NOW}
         onSave={async (each) => void saved.push(each)}
         onBack={() => undefined}
+        Camera={Camera}
       />
       <MessageHost />
     </>,
@@ -75,6 +82,24 @@ async function dipsScreen(tanks: TankState[], dips: DipState[] = []) {
 }
 
 describe('WET-01 taking a dip', () => {
+  it('WET-01 NFR-22 takes an optional photo of the dipstick with the dip', async () => {
+    const taken = { content: '/9j/4AAQSkZJRg==', sizeBytes: 10 };
+    const Camera: PhotoCameraComponent = ({ title, onTaken }) => (
+      <>
+        <Text>{title}</Text>
+        <Text onPress={() => onTaken(taken)}>Snap</Text>
+      </>
+    );
+    const saved = await dipsScreen([tank()], [], Camera);
+    await fireEvent.press(screen.getByRole('button', { name: 'Take a dip' }));
+    await fireEvent.changeText(screen.getByLabelText('Dip (mm)'), '1050');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a photo of the dipstick' }));
+    await fireEvent.press(screen.getByText('Snap'));
+    expect(screen.getByLabelText('Photo of the dipstick')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Save dip' }));
+    expect(saved).toEqual([expect.objectContaining({ dipMm: 1050, photo: taken })]);
+  });
+
   it('WET-01 BR-WET-01 shows the litres from the chart before saving, and saves the dip', async () => {
     const saved = await dipsScreen([tank()]);
     await fireEvent.press(screen.getByRole('button', { name: 'Take a dip' }));
@@ -87,7 +112,14 @@ describe('WET-01 taking a dip', () => {
     await fireEvent.changeText(screen.getByLabelText('Water (mm, optional)'), '12');
     await fireEvent.press(screen.getByRole('button', { name: 'Save dip' }));
     expect(saved).toEqual([
-      { tankId: TANK, purpose: 'opening', dipMm: 1050, waterMm: 12, volumeMilli: 9_500_000n },
+      {
+        tankId: TANK,
+        purpose: 'opening',
+        dipMm: 1050,
+        waterMm: 12,
+        volumeMilli: 9_500_000n,
+        photo: null,
+      },
     ]);
     expect(await screen.findByText('Dip saved: 9,500.0 L.')).toBeTruthy();
     expect(screen.getByText('Tanks and dips')).toBeTruthy();

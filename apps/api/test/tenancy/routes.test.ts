@@ -94,6 +94,7 @@ it('ROLE-01 only holders of price.station.end, pump.service.set and sync.attenti
     [`/pumps/${id}/service`, { outOfService: true, reason: 'x' }],
     [`/sync/attention/${id}/approve`, {}],
     [`/sync/attention/${id}/refuse`, { reason: 'Not mine' }],
+    ['/sync/attention/dealt', { ids: [id] }],
   ] as const) {
     expect([path, (await env.deviceA.post(path, body)).status]).toEqual([path, 403]);
   }

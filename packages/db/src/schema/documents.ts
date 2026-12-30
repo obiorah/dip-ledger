@@ -16,9 +16,9 @@ export const documents = pgTable(
       .notNull()
       .references(() => tenants.id),
     stationId: uuid('station_id').notNull(),
-    /** meter_photo or terminal_summary. */
+    /** meter_photo, terminal_summary, dip_photo, expense_receipt (EXP1-06) or write_off_photo (INV-07). */
     docType: text('doc_type').notNull(),
-    /** shift (a meter photo) or terminal_total (its summary). */
+    /** shift (a meter photo), terminal_total (its summary), dip, expense (a receipt) or write_off. */
     entityType: text('entity_type').notNull(),
     entityId: uuid('entity_id').notNull(),
     /** SHF-01: the nozzle whose opening meter a meter photo shows. */

@@ -14,7 +14,11 @@ import {
   type TenantTx,
 } from '@dip-ledger/db';
 import { effectiveGrant, tradingDayOf } from '@dip-ledger/domain';
-import type { ShiftDeclarationItem, SyncUploadEntry } from '@dip-ledger/contracts';
+import type {
+  AfterExpensesItem,
+  ShiftDeclarationItem,
+  SyncUploadEntry,
+} from '@dip-ledger/contracts';
 import type { Schema } from '../../common/http.js';
 import { SyncRejection, type SyncContext } from '../../sync/sync-handlers.js';
 
@@ -101,6 +105,7 @@ export function declarationItem(
     decision: typeof shiftDecisions.$inferSelect | null;
   },
   name: (userId: string) => string | null,
+  after?: ReadonlyMap<string, AfterExpensesItem>,
 ): ShiftDeclarationItem {
   const { declaration, decision } = row;
   return {
@@ -108,6 +113,7 @@ export function declarationItem(
     expectedSalesKobo: declaration.expectedSalesKobo.toString(),
     cardKobo: declaration.cardKobo.toString(),
     transferKobo: declaration.transferKobo.toString(),
+    pettyCashKobo: declaration.pettyCashKobo.toString(),
     expectedCashKobo: declaration.expectedCashKobo.toString(),
     declaredCashKobo: declaration.declaredCashKobo.toString(),
     varianceKobo: declaration.varianceKobo.toString(),
@@ -119,5 +125,7 @@ export function declarationItem(
       decidedAt: decision.decidedAt.toISOString(),
       decidedByName: name(decision.decidedBy),
     },
+    // EXP1-03: the count stays as it was; expenses decided since give the figures beside it.
+    afterExpenses: after?.get(declaration.id) ?? null,
   };
 }

@@ -115,7 +115,10 @@ describe('transfers between tanks', () => {
     await fireEvent.press(toTank2!);
     // Within the station there is no truck.
     expect(screen.queryByLabelText('Truck number')).toBeNull();
+    const tanksStep = screen.getByTestId('screen-scroll');
     await press('Next');
+    // Walk finding 2: the next step is a new scroll view, so it opens at the top.
+    expect(screen.getByTestId('screen-scroll')).not.toBe(tanksStep);
 
     await fireEvent.changeText(screen.getByLabelText('Dip before (mm)'), '1000');
     await fireEvent.changeText(screen.getByLabelText('Dip after (mm)'), '1200');
@@ -169,7 +172,7 @@ describe('transfers between tanks', () => {
   it('WET-13 records the arrival of a transfer with the receiving tank’s dips, and shows what was lost', async () => {
     const { arrived } = await transferScreen(snapshotWith([incoming]));
     expect(screen.getByText('On their way here')).toBeTruthy();
-    expect(screen.getByText('Lekki · Far tank → Ikeja · Tank 2')).toBeTruthy();
+    expect(screen.getByText('Lekki · Far tank to Ikeja · Tank 2')).toBeTruthy();
     await press('Record its arrival');
 
     await fireEvent.changeText(screen.getByLabelText('Dip before (mm)'), '500');
@@ -191,7 +194,7 @@ describe('transfers between tanks', () => {
   it("WET-13 DEV-08 without the internet a transfer goes only to this station's tanks", async () => {
     await transferScreen(snapshotWith([incoming]), null);
     // Another station's names were never on the device.
-    expect(screen.getByText('Another station → Ikeja · Tank 2')).toBeTruthy();
+    expect(screen.getByText('Another station to Ikeja · Tank 2')).toBeTruthy();
     await press('Send fuel to another tank');
     await choose('Tank 1');
     expect(

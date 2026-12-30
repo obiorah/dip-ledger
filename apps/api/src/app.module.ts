@@ -12,6 +12,7 @@ import { StorageModule } from './storage/storage.module.js';
 import { SyncModule } from './sync/sync.module.js';
 import { WetStockModule } from './forecourt/wet-stock/wet-stock.module.js';
 import { DocumentsModule } from './documents/documents.module.js';
+import { ExpensesModule } from './expenses/expenses.module.js';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { DocumentsModule } from './documents/documents.module.js';
     MartModule,
     WetStockModule,
     DocumentsModule,
+    ExpensesModule,
   ],
   controllers: [AppController],
 })

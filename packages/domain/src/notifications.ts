@@ -1,5 +1,6 @@
 import type { Permission } from './permissions.js';
 import { formatMeter, formatNaira, formatVolume } from './money.js';
+import { expenseNotificationText } from './expense-notifications.js';
 import { tillNotificationText } from './mart-notifications.js';
 
 // NOT-01, NOT-02, NOT-05, SHF-14: what people are told about, on which channels, and in which words.
@@ -22,6 +23,7 @@ export const NOTIFICATION_TYPES = [
   'delivery_short',
   'dip_missing',
   'device_not_synced',
+  'stock_transfer_difference',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -120,6 +122,12 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
     emailLocked: false,
     forApprovers: true,
   },
+  stock_transfer_difference: {
+    name: 'Shop stock sent between stations arrived short or over',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: true,
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -155,14 +163,15 @@ export interface NotificationParams {
   /** Whose shift it is. */
   person?: string;
   varianceKobo?: string;
-  decision?: 'approve' | 'reject';
+  /** 'reverse' only of an approved expense (EXP1-03). */
+  decision?: 'approve' | 'reject' | 'reverse';
   decidedBy?: string;
   comment?: string;
   nozzle?: string;
   meter?: string;
   previousMeter?: string;
   /** DEV-09: the approval is for a record a device sent, which the server holds. `person` made it. */
-  record?: 'held' | 'till';
+  record?: 'held' | 'till' | 'goods_receipt' | 'stock_count' | 'stock_write_off' | 'expense';
   /** P1.4: the tank, its product and the trading day an alert is about. */
   tank?: string;
   product?: string;
@@ -180,6 +189,12 @@ export interface NotificationParams {
   dip?: 'opening' | 'closing';
   tanks?: string;
   device?: string;
+  /** EXP1-02: an expense's amount (kobo as text), category and payee, for the detail only. */
+  amountKobo?: string;
+  category?: string;
+  payee?: string;
+  /** INV-10: the items of a transfer that arrived short or over, with their differences, as text. */
+  items?: string;
 }
 
 /** "2.5%" from basis points, as text; at most 2 decimals. */
@@ -204,7 +219,63 @@ export function notificationText(
   params: NotificationParams,
 ): NotificationText {
   if (params.record === 'till') return tillNotificationText(type, params);
+  if (params.record === 'expense') return expenseNotificationText(type, params);
   const at = params.station ? ` at ${params.station}` : '';
+  // INV-04: goods received above their order wait on the premises for a decision.
+  if (params.record === 'goods_receipt' && type === 'approval_requested')
+    return {
+      title: 'Goods received to approve',
+      body: `Goods received${at} are more than was ordered and wait for your decision.`,
+      detail: params.person ? `${params.person} received them.` : '',
+    };
+  if (params.record === 'goods_receipt' && type === 'approval_decided')
+    return {
+      title:
+        params.decision === 'reject' ? 'Goods received were rejected' : 'Goods received approved',
+      body:
+        params.decision === 'reject'
+          ? `Goods received${at} were rejected and go back to the supplier.`
+          : `Goods received${at} were approved and are now in stock.`,
+      detail: params.comment
+        ? `${params.decidedBy ? `${params.decidedBy} wrote` : 'Comment'}: ${params.comment}`
+        : '',
+    };
+  // INV-06: a count whose differences are worth more than the limit waits for a decision.
+  if (params.record === 'stock_count' && type === 'approval_requested')
+    return {
+      title: 'Stock count to approve',
+      body: `A stock count${at} has differences above the limit and waits for your decision.`,
+      detail: params.person ? `${params.person} submitted it.` : '',
+    };
+  if (params.record === 'stock_count' && type === 'approval_decided')
+    return {
+      title: params.decision === 'reject' ? 'Stock count rejected' : 'Stock count approved',
+      body:
+        params.decision === 'reject'
+          ? `A stock count${at} was rejected: stock stays as it was.`
+          : `A stock count${at} was approved and its differences are in stock.`,
+      detail: params.comment
+        ? `${params.decidedBy ? `${params.decidedBy} wrote` : 'Comment'}: ${params.comment}`
+        : '',
+    };
+  // INV-07: a write-off above the limit, or for theft or a missing cost, waits for a decision.
+  if (params.record === 'stock_write_off' && type === 'approval_requested')
+    return {
+      title: 'Write-off to approve',
+      body: `A stock write-off${at} waits for your decision.`,
+      detail: params.person ? `${params.person} asked for it.` : '',
+    };
+  if (params.record === 'stock_write_off' && type === 'approval_decided')
+    return {
+      title: params.decision === 'reject' ? 'Write-off rejected' : 'Write-off approved',
+      body:
+        params.decision === 'reject'
+          ? `A stock write-off${at} was rejected: stock stays as it was.`
+          : `A stock write-off${at} was approved and taken off stock.`,
+      detail: params.comment
+        ? `${params.decidedBy ? `${params.decidedBy} wrote` : 'Comment'}: ${params.comment}`
+        : '',
+    };
   const whose = params.person ? `${params.person}’s shift` : 'The shift';
   const variance = params.varianceKobo === undefined ? null : BigInt(params.varianceKobo);
   const varianceDetail =
@@ -325,6 +396,13 @@ export function notificationText(
         title: 'Device not synced',
         body: `A device${at} has not synced for more than 6 hours.`,
         detail: params.device ? `It is ${params.device}.` : '',
+      };
+    // INV-10: both stations' managers hear when what arrived differs from what was sent.
+    case 'stock_transfer_difference':
+      return {
+        title: 'Transfer arrived with differences',
+        body: `Shop stock sent${at} did not arrive as it was sent.`,
+        detail: params.items ? `Different: ${params.items}.` : '',
       };
   }
 }

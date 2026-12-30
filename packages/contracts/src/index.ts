@@ -13,3 +13,5 @@ export * from './shift-sales.js';
 export * from './wet-stock.js';
 export * from './mart-office.js';
 export * from './documents.js';
+export * from './mart-stock.js';
+export * from './expenses.js';

@@ -25,7 +25,9 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: dip_ledger
         ports: ['5432:5432']
+        # --init: Postgres must not be PID 1 (ADR 0013). Keep it.
         options: >-
+          --init
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d dip_ledger"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
@@ -106,3 +108,6 @@ jobs:
           echo 'SYNC_URL=http://127.0.0.1:8080' >> "$GITHUB_ENV"
       - name: Check what each device downloads (DEV-08)
         run: pnpm --filter api test:sync
+      - name: Show the PowerSync log when the sync check fails
+        if: failure()
+        run: docker logs powersync 2>&1 | tail -200

@@ -307,21 +307,34 @@ export class SyncUploadService {
     { handler, creator }: { handler: SyncHandler; creator: Creator },
   ): Promise<Outcome> {
     let flag: Outcome | null = null;
-    if (handler.entitlement && !features[handler.entitlement]) {
+    const needed: readonly FeatureKey[] =
+      handler.entitlement === undefined
+        ? []
+        : typeof handler.entitlement === 'string'
+          ? [handler.entitlement]
+          : handler.entitlement;
+    if (needed.length > 0 && !needed.some((feature) => features[feature])) {
       // BR-SUB-09 / BIL-08 (CTO decision, 18 Dec 2026): made before the device was shown the
-      // feature's removal, it is applied and flagged; made after, it is refused.
-      const shownAt = await this.removalShownAt(tx, uploader.deviceId, handler.entitlement);
+      // feature's removal, it is applied and flagged; made after, it is refused. With a list, the device
+      // was shown the removal once it was shown the last of them gone.
+      const named = needed.join(' or ');
+      const shown = await Promise.all(
+        needed.map((feature) => this.removalShownAt(tx, uploader.deviceId, feature)),
+      );
+      const shownAt = shown.some((at) => at === null)
+        ? null
+        : new Date(Math.max(...shown.map((at) => at!.getTime())));
       if (shownAt && new Date(entry.createdAt) >= shownAt) {
         return {
           status: 'rejected',
           code: FEATURE_NOT_IN_PLAN,
-          reason: `Your plan no longer includes ${handler.entitlement}; this device knew when this was made`,
+          reason: `Your plan no longer includes ${named}; this device knew when this was made`,
         };
       }
       flag = {
         status: 'applied',
         code: FEATURE_NOT_IN_PLAN,
-        reason: `Your plan no longer includes ${handler.entitlement}; made before this device knew`,
+        reason: `Your plan no longer includes ${named}; made before this device knew`,
       };
     }
     const context: SyncContext = {

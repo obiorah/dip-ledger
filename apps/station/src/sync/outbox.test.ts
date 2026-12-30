@@ -132,9 +132,24 @@ describe('DEV-09 refused changes are kept', () => {
     ).toEqual({
       approved: ['op-a'],
       refused: [{ opId: 'op-b', code: 'REFUSED_BY_MANAGER', reason: 'Counted twice' }],
+      dealt: [],
     });
     expect(isHeld({ code: 'CREATOR_CHANGED' })).toBe(true);
     expect(isHeld({ code: 'REFUSED_BY_MANAGER' })).toBe(false);
+  });
+
+  it('DEV-09 a change a manager marked dealt with leaves the device list too (CTO, 28 Dec)', () => {
+    expect(
+      settleHeld([
+        { opId: 'op-r', status: 'rejected', code: 'PERMISSION_DENIED', dealtWith: true },
+        { opId: 'op-p', status: 'applied', code: 'PRICE_CORRECTED', dealtWith: true },
+        { opId: 'op-s', status: 'rejected', code: 'PERMISSION_DENIED', reason: 'No' },
+      ]),
+    ).toEqual({
+      approved: [],
+      refused: [{ opId: 'op-s', code: 'PERMISSION_DENIED', reason: 'No' }],
+      dealt: ['op-r', 'op-p'],
+    });
   });
 
   it('DEV-09 still lists a refused change when the first answer was lost and the retry is a duplicate', () => {

@@ -12,28 +12,62 @@ const L = (litres: number) => BigInt(litres) * 1000n;
 const lagos = (text: string) => new Date(`${text}+01:00`);
 
 describe('tank alerts', () => {
-  it('WET-10 BR-WET-07 book stock is the latest dip less what was sold after it', () => {
-    const dip = { volumeMilli: L(5000), dippedAt: lagos('2026-12-16T06:10:00') };
-    const at = (time: string) => lagos(`2026-12-16T${time}:00`);
+  const dipOf = (purpose: string, tradingDay: string, time: string, litres: number) => ({
+    tankId: 't1',
+    purpose,
+    tradingDay,
+    dippedAt: lagos(`${tradingDay}T${time}:00`).toISOString(),
+    volumeMilli: L(litres),
+  });
+  const move = (tradingDay: string, litres: number) => ({ tradingDay, quantityMilli: L(litres) });
+
+  it('BR-WET-07 WET-10 a closing dip taken before its shift closes is the book stock, not less its sales', () => {
+    // The CTO's case: opening 21,000 L, 12,000 L sold, closing dip 9,000 L at 18:00, closed at 18:10.
+    const dips = [
+      dipOf('opening', '2026-12-28', '06:10', 21000),
+      dipOf('closing', '2026-12-28', '18:00', 9000),
+    ];
+    const book = bookStockMilli(dips, 't1', [move('2026-12-28', -12000)]);
+    expect(book).toEqual({ milli: L(9000), dip: dips[1] });
+    // The next day's sales count from it.
+    expect(
+      bookStockMilli(dips, 't1', [move('2026-12-28', -12000), move('2026-12-29', -500)]),
+    ).toMatchObject({ milli: L(8500) });
+  });
+
+  it('BR-WET-07 WET-10 with only an opening dip, every movement of that day and later counts', () => {
+    const dips = [dipOf('opening', '2026-12-28', '06:10', 5000)];
     const moves = [
-      // Sold before the dip: the dip already shows it.
-      { entryType: 'sale' as const, quantityMilli: -L(900), occurredAt: at('06:00') },
-      { entryType: 'sale' as const, quantityMilli: -L(1200), occurredAt: at('14:00') },
-      // A reopened shift: its first closing undone, then posted again.
-      { entryType: 'reversal' as const, quantityMilli: L(1200), occurredAt: at('14:00') },
-      { entryType: 'sale' as const, quantityMilli: -L(1300), occurredAt: at('15:00') },
-      { entryType: 'sale' as const, quantityMilli: -L(3900), occurredAt: at('22:00') },
+      move('2026-12-27', -4000), // the day before: the opening dip already shows it
+      move('2026-12-28', 20000), // a delivery
+      move('2026-12-28', -3000), // a closed shift
+      move('2026-12-28', -1000), // a transfer out
+      // A reopened shift: its first closing undone in the day it counted in, then posted again.
+      move('2026-12-28', 3000),
+      move('2026-12-28', -3200),
+      move('2026-12-29', -500),
     ];
-    expect(bookStockMilli(dip, moves)).toBe(-L(200));
-    expect(bookStockMilli(dip, moves.slice(0, 4))).toBe(L(3700));
-    expect(bookStockMilli(dip, [])).toBe(L(5000));
-    // A delivery or transfer is measured by its own after dip, which is this dip or one before it.
-    const measured = [
-      { entryType: 'delivery' as const, quantityMilli: L(20000), occurredAt: at('15:00') },
-      { entryType: 'transfer_in' as const, quantityMilli: L(3000), occurredAt: at('16:00') },
-      { entryType: 'transfer_out' as const, quantityMilli: -L(1000), occurredAt: at('17:00') },
+    expect(bookStockMilli(dips, 't1', moves)).toMatchObject({ milli: L(20300) });
+    // A real negative stays negative.
+    expect(bookStockMilli(dips, 't1', [move('2026-12-28', -5100)])).toMatchObject({
+      milli: -L(100),
+    });
+  });
+
+  it('BR-WET-02 WET-10 the day before’s closing dip is the opening stock, as in the reconciliation', () => {
+    const dips = [
+      dipOf('closing', '2026-12-27', '21:00', 7000),
+      dipOf('opening', '2026-12-28', '06:10', 6900),
     ];
-    expect(bookStockMilli(dip, measured)).toBe(L(5000));
+    expect(bookStockMilli(dips, 't1', [move('2026-12-28', -1000)])).toEqual({
+      milli: L(6000),
+      dip: dips[0],
+    });
+  });
+
+  it('WET-10 a tank with no opening or closing dip has no book stock', () => {
+    expect(bookStockMilli([dipOf('check', '2026-12-28', '10:00', 4000)], 't1', [])).toBeNull();
+    expect(bookStockMilli([dipOf('opening', '2026-12-28', '06:10', 4000)], 't2', [])).toBeNull();
   });
 
   it('WET-02 the reminders fire 30 minutes after the day starts and 30 minutes before it ends', () => {

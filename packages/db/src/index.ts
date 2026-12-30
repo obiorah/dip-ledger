@@ -43,3 +43,4 @@ export {
   sql,
 } from 'drizzle-orm';
 export type { SQL } from 'drizzle-orm';
+export { alias } from 'drizzle-orm/pg-core';

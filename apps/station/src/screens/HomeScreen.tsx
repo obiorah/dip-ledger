@@ -57,11 +57,21 @@ export function HomeScreen({
   deliveryBusy = false,
   onTransfers,
   transfersWaiting = 0,
+  onReceive,
+  ordersToReceive = 0,
+  onCount,
+  countsOpen = 0,
+  onWriteOff,
+  writeOffsWaiting = 0,
+  onShopTransfer,
+  shopTransfersArriving = 0,
+  onExpenses,
   notice,
   noticeCount = notice ? 1 : 0,
   needs = [],
   onNeed,
   photos,
+  photosWaiting,
   manages = false,
   today = null,
   onOpenShift,
@@ -94,6 +104,24 @@ export function HomeScreen({
   onTransfers?: () => void;
   /** WET-13: transfers on their way to this station whose arrival is not recorded yet. */
   transfersWaiting?: number;
+  /** INV-03: receiving the shop's goods, for whoever may receive them; missing otherwise. */
+  onReceive?: () => void;
+  /** INV-03: this station's orders sent to suppliers and not yet all received. */
+  ordersToReceive?: number;
+  /** INV-05, INV-06: counting the shop's stock, for whoever may count; missing otherwise. */
+  onCount?: () => void;
+  /** INV-05: the counts open at this station. */
+  countsOpen?: number;
+  /** INV-07: writing off shop stock, for whoever may ask for write-offs; missing otherwise. */
+  onWriteOff?: () => void;
+  /** INV-07: the station's write-offs waiting for approval or to be sent. */
+  writeOffsWaiting?: number;
+  /** INV-10: shop stock between stations, for whoever may transfer stock; missing otherwise. */
+  onShopTransfer?: () => void;
+  /** INV-10: shop stock on the way to this station, to record as arrived. */
+  shopTransfersArriving?: number;
+  /** EXP1-01: the station's expenses, for whoever may record one; missing otherwise. */
+  onExpenses?: () => void;
   /** Meters due at a price change: first under Needs you, as they block a closing (BR-SHF-05). */
   notice?: ReactNode;
   /** How many things the notice holds: one card a shift whose meters are due. */
@@ -102,6 +130,8 @@ export function HomeScreen({
   onNeed?: (item: NeedItem) => void;
   /** NFR-22: photos waiting to be sent, or not kept, under the sync line. */
   photos?: ReactNode;
+  /** NFR-22: how many photos wait to be sent, so the sync line never says everything is uploaded. */
+  photosWaiting?: number;
   /** Sees every shift here: the day so far and the open shifts instead of their own shift. */
   manages?: boolean;
   /** NFR-03: what this phone holds for the trading day, for whoever manages the station. */
@@ -152,6 +182,51 @@ export function HomeScreen({
       icon: 'tanker-truck',
       onPress: onTransfers,
     });
+  if (onReceive)
+    more.push({
+      key: 'receive',
+      title:
+        ordersToReceive > 0
+          ? t('stock.receive.homeOrders', { count: ordersToReceive })
+          : t('stock.receive.home'),
+      icon: 'package-variant-closed',
+      onPress: onReceive,
+    });
+  if (onCount)
+    more.push({
+      key: 'count',
+      title:
+        countsOpen > 0 ? t('stock.count.homeOpen', { count: countsOpen }) : t('stock.count.home'),
+      icon: 'clipboard-list-outline',
+      onPress: onCount,
+    });
+  if (onWriteOff)
+    more.push({
+      key: 'write-off',
+      title:
+        writeOffsWaiting > 0
+          ? t('stock.writeOff.homeWaiting', { count: writeOffsWaiting })
+          : t('stock.writeOff.home'),
+      icon: 'package-variant-remove',
+      onPress: onWriteOff,
+    });
+  if (onShopTransfer)
+    more.push({
+      key: 'shop-transfer',
+      title:
+        shopTransfersArriving > 0
+          ? t('stock.transfer.homeWaiting', { count: shopTransfersArriving })
+          : t('stock.transfer.home'),
+      icon: 'swap-horizontal',
+      onPress: onShopTransfer,
+    });
+  if (onExpenses)
+    more.push({
+      key: 'expenses',
+      title: t('expense.home'),
+      icon: 'receipt',
+      onPress: onExpenses,
+    });
   if (onSettings)
     more.push({
       key: 'settings',
@@ -194,7 +269,9 @@ export function HomeScreen({
         </IconButton>
       </View>
       <View style={styles.body}>
-        {sync ? <SyncIndicator sync={sync} onSyncNow={onSyncNow} /> : null}
+        {sync ? (
+          <SyncIndicator sync={sync} onSyncNow={onSyncNow} photosWaiting={photosWaiting} />
+        ) : null}
         {photos}
 
         {count > 0 ? (

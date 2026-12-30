@@ -101,7 +101,8 @@ export const wetEn = {
   'wet.transfer.waiting': 'On their way here',
   'wet.transfer.recent': 'Recent transfers',
   'wet.transfer.none': 'No transfers on this device yet.',
-  'wet.transfer.route': '{from} → {to}',
+  // Walk finding 4: words, not an arrow, which the app's fonts lack and Android draws in its own font.
+  'wet.transfer.route': '{from} to {to}',
   'wet.transfer.place': '{station} · {tank}',
   'wet.transfer.sentAt': 'Sent {time}',
   'wet.transfer.truck': 'Truck {truck}, driver {driver}',

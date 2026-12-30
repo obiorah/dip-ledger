@@ -8,6 +8,7 @@ import type { AdminClient } from '@dip-ledger/db/testing';
 import { createMartRefs, MART_FIXTURES, type MartRefs } from './mart-fixtures.js';
 import { createWetStockRefs, WET_STOCK_FIXTURES, type WetStockRefs } from './wet-stock-fixtures.js';
 import { DOCUMENT_FIXTURES } from './documents-fixtures.js';
+import { createExpenseRefs, EXPENSE_FIXTURES, type ExpenseRefs } from './expense-fixtures.js';
 
 /** Rows each test tenant has before the battery runs, for fixtures to point at. */
 export interface TenantRefs {
@@ -39,10 +40,14 @@ export interface TenantRefs {
   emptyShiftId: string;
   /** Told to `userId`, with no delivery yet and not read (NOT-01). */
   notificationId: string;
+  /** A refused upload from `deviceId`, for the sync_attention_dealt fixture row (DEV-09). */
+  uploadId: string;
   /** The mart till's rows (mart-fixtures.ts). */
   mart?: MartRefs;
   /** Wet stock and deliveries (wet-stock-fixtures.ts). */
   wetStock?: WetStockRefs;
+  /** Expenses (expense-fixtures.ts). */
+  expenses?: ExpenseRefs;
 }
 
 export interface TableFixture {
@@ -53,6 +58,8 @@ export interface TableFixture {
    * then expects those statements to be refused rather than to touch nothing.
    */
   appendOnly?: boolean;
+  /** Rows may change but are never deleted (archived instead): the battery expects DELETE to be refused. */
+  noDelete?: boolean;
   values(tenantId: string, refs: TenantRefs | undefined): Record<string, unknown>;
 }
 
@@ -168,6 +175,17 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       payload: '{}',
       client_created_at: new Date().toISOString(),
       status: 'applied',
+    }),
+  },
+  // DEV-09 (CTO, 28 Dec 2026): a refused upload marked dealt with.
+  sync_attention_dealt: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      upload_id: need(refs).uploadId,
+      dealt_by: need(refs).userId,
+      note: 'Battery',
     }),
   },
   // BR-SUB-09: the entitlements each device was handed.
@@ -502,6 +520,7 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
   ...MART_FIXTURES,
   ...WET_STOCK_FIXTURES,
   ...DOCUMENT_FIXTURES,
+  ...EXPENSE_FIXTURES,
 };
 
 const shiftRow = (tenantId: string, refs: TenantRefs, id: string) => ({
@@ -604,6 +623,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     emptyShiftId: randomUUID(),
     closingId: randomUUID(),
     notificationId: randomUUID(),
+    uploadId: randomUUID(),
     ...(await createForecourt(admin, tenantId, stationId)),
   };
   for (const userId of [refs.userId, refs.spareUserId, refs.attendantId]) {
@@ -621,6 +641,12 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
   await admin.query(
     'INSERT INTO devices (id, tenant_id, station_id, name, secret_hash) VALUES ($1, $2, $3, $4, $5)',
     [refs.deviceId, tenantId, refs.stationId, 'Ref device', 'x'],
+  );
+  await admin.query(
+    `INSERT INTO sync_uploads (id, tenant_id, device_id, op_id, op, table_name, record_id, payload,
+       client_created_at, status)
+     VALUES ($1, $2, $3, $4, 'PUT', 'probe', $5, '{}', now(), 'rejected')`,
+    [refs.uploadId, tenantId, refs.deviceId, randomUUID(), randomUUID()],
   );
   await admin.query('INSERT INTO memberships (tenant_id, user_id) VALUES ($1, $2)', [
     tenantId,
@@ -653,6 +679,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
   );
   refs.mart = await createMartRefs(admin, tenantId, refs);
   refs.wetStock = await createWetStockRefs(admin, tenantId, refs);
+  refs.expenses = await createExpenseRefs(admin, tenantId, refs);
   return refs;
 }
 

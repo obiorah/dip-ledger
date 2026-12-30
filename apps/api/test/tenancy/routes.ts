@@ -12,7 +12,9 @@ import { client, deviceSignIn, leaks, type ApiClient, type World } from '../supp
 import { createForecourt } from './fixtures.js';
 import { WET_STOCK_ROUTES } from './wet-stock-routes.js';
 import { DOCUMENT_ROUTES } from './documents-routes.js';
+import { EXPENSE_ROUTES } from './expenses-routes.js';
 import { martRoutes } from './mart-routes.js';
+import { martStockRoutes } from './mart-stock-routes.js';
 
 export interface TwoTenants {
   app: INestApplication;
@@ -105,6 +107,21 @@ async function holdForB(env: TwoTenants): Promise<{ id: string; opId: string }> 
   });
 }
 
+/** A change of B's the server refused (DEV-09), for "Needs attention". */
+async function refuseForB(env: TwoTenants): Promise<string> {
+  const opId = `cross-tenant-refused-${randomUUID()}`;
+  return withClient(env.adminUrl, async (admin) => {
+    const { rows } = await admin.query<{ id: string }>(
+      `INSERT INTO sync_uploads (tenant_id, device_id, op_id, op, table_name, record_id, payload,
+         client_created_at, created_by, status, code, reason)
+       VALUES ($1, $2, $3, 'PUT', 'probe', $3, '{}', now(), $4, 'rejected', 'PERMISSION_DENIED', 'x')
+       RETURNING id`,
+      [env.b.tenantId, env.b.device.id, opId, env.b.attendant.userId],
+    );
+    return rows[0]!.id;
+  });
+}
+
 /** DEV-09: neither holder of sync.attention.decide in A finds B's held change, and it stays held. */
 async function decideHeldOfB(env: TwoTenants, decision: 'approve' | 'refuse'): Promise<string[]> {
   const { id } = await holdForB(env);
@@ -169,6 +186,22 @@ async function pendingShiftOfB({ adminUrl, b }: TwoTenants): Promise<string> {
     );
   });
   return declarationId;
+}
+
+/** EXP1-02: an expense of B's above the limit, waiting for a decision. */
+async function pendingExpenseOfB({ adminUrl, b }: TwoTenants): Promise<string> {
+  const id = randomUUID();
+  await withClient(adminUrl, (admin) =>
+    admin.query(
+      `INSERT INTO expenses (id, tenant_id, station_id, category_id, amount_kobo, payee, source, spent_on,
+         made_at, trading_day, limit_kobo, created_by)
+       SELECT $1, $2, $3, c.id, 9000000, 'Payee B', 'bank_transfer', current_date, now(), current_date,
+         2000000, $4
+       FROM expense_categories c WHERE c.tenant_id = $2 ORDER BY c.id LIMIT 1`,
+      [id, b.tenantId, b.stationId, b.manager.userId],
+    ),
+  );
+  return id;
 }
 
 /**
@@ -832,6 +865,31 @@ export const ROUTES: Record<string, RouteEntry> = {
     },
   },
 
+  'POST /expenses/:expenseId/decision': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const id = await pendingExpenseOfB(env);
+      const what = 'POST /expenses/:expenseId/decision';
+      return unchanged(
+        env,
+        'SELECT count(*) AS value FROM expense_decisions WHERE expense_id = $1',
+        [id],
+        async () => {
+          const failures: string[] = [];
+          for (const caller of [env.ownerA, env.managerA]) {
+            const response = await caller.post(`/expenses/${id}/decision`, {
+              decision: 'approved',
+            });
+            if (response.status !== 404)
+              failures.push(`${what}: expected 404, got ${response.status}`);
+            failures.push(...(await refused(response, env.b, what)));
+          }
+          return failures;
+        },
+      );
+    },
+  },
+
   'POST /shifts/approvals/:declarationId/decision': {
     access: 'tenant',
     crossTenant: async (env) => {
@@ -839,9 +897,10 @@ export const ROUTES: Record<string, RouteEntry> = {
       const what = 'POST /shifts/approvals/:declarationId/decision';
       return unchanged(
         env,
-        `SELECT s.status || (SELECT count(*) FROM shift_decisions) AS value
+        // Business B's decisions only: another test file may add its own meanwhile.
+        `SELECT s.status || (SELECT count(*) FROM shift_decisions WHERE tenant_id = $2) AS value
          FROM shift_declarations d JOIN shifts s ON s.id = d.shift_id WHERE d.id = $1`,
-        [id],
+        [id, env.b.tenantId],
         async () => {
           const failures: string[] = [];
           for (const caller of [env.ownerA, env.managerA]) {
@@ -969,9 +1028,10 @@ export const ROUTES: Record<string, RouteEntry> = {
       const what = 'POST /shifts/terminal-totals';
       return unchanged(
         env,
+        // Business B's terminal totals only: another test file may add its own meanwhile.
         `SELECT (SELECT shift_id FROM shift_declarations WHERE id = $1)::text
-           || (SELECT count(*) FROM terminal_totals) AS value`,
-        [declarationId],
+           || (SELECT count(*) FROM terminal_totals WHERE tenant_id = $2) AS value`,
+        [declarationId, env.b.tenantId],
         async () => {
           const failures: string[] = [];
           const [shift] = await withClient(
@@ -1034,6 +1094,50 @@ export const ROUTES: Record<string, RouteEntry> = {
           'GET /sync/attention (mgr)',
         )),
       ];
+    },
+  },
+
+  'GET /sync/attention/summary': {
+    access: 'tenant',
+    // B gets one more refused upload; the open count A's owner and station manager see stays the same.
+    crossTenant: async (env) => {
+      const failures: string[] = [];
+      for (const [caller, what] of [
+        [env.ownerA, 'GET /sync/attention/summary'],
+        [env.managerA, 'GET /sync/attention/summary (mgr)'],
+      ] as const) {
+        const before = await (await caller.get('/sync/attention/summary')).text();
+        await refuseForB(env);
+        const response = await caller.get('/sync/attention/summary');
+        const after = await response.clone().text();
+        failures.push(...(await clean(response, env.b, what)));
+        if (before !== after) failures.push(`${what}: B's upload counted: ${before} -> ${after}`);
+      }
+      return failures;
+    },
+  },
+
+  'POST /sync/attention/dealt': {
+    access: 'tenant',
+    // Neither holder of sync.attention.decide in A finds B's refused upload, and nothing is marked.
+    crossTenant: async (env) => {
+      const id = await refuseForB(env);
+      return unchanged(
+        env,
+        'SELECT count(*)::text AS value FROM sync_attention_dealt WHERE upload_id = $1',
+        [id],
+        async () => {
+          const failures: string[] = [];
+          for (const caller of [env.ownerA, env.managerA]) {
+            const response = await caller.post('/sync/attention/dealt', { ids: [id] });
+            const what = 'POST /sync/attention/dealt';
+            if (response.status !== 404)
+              failures.push(`${what}: expected 404, got ${response.status}`);
+            failures.push(...(await refused(response, env.b, what)));
+          }
+          return failures;
+        },
+      );
     },
   },
 
@@ -1501,7 +1605,9 @@ export const ROUTES: Record<string, RouteEntry> = {
   },
   ...WET_STOCK_ROUTES,
   ...DOCUMENT_ROUTES,
+  ...EXPENSE_ROUTES,
   ...martRoutes({ clean, refused, unchanged }),
+  ...martStockRoutes({ clean, refused, unchanged }),
 };
 
 /** Runs it with the address of a browser B's owner gets push messages in, which must stay as it was. */

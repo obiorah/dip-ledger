@@ -41,6 +41,8 @@ import {
   type TankInput,
 } from './setup';
 import { martApi } from './mart-api';
+import { stockApi } from './stock-api';
+import { expensesApi } from './expenses-api';
 import { wetStockApi } from './wet-stock-api';
 
 export type Fetch = typeof fetch;
@@ -168,6 +170,8 @@ export interface AttentionItem {
   fromRevokedDevice: boolean;
   /** What the record says. */
   data: Record<string, unknown>;
+  /** DEV-09 (CTO, 28 Dec 2026): who marked it dealt with, when, and their note; null while open. */
+  dealtWith?: { byName: string | null; at: string; note: string | null } | null;
 }
 
 export interface RegistrationCode {
@@ -335,7 +339,11 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     revokeDevice: (id: string) => json<void>('POST', `/devices/${id}/revoke`),
 
     // DEV-09.
-    syncAttention: () => json<AttentionItem[]>('GET', '/sync/attention'),
+    syncAttention: (view: 'open' | 'dealt' = 'open') =>
+      json<AttentionItem[]>('GET', `/sync/attention${view === 'dealt' ? '?view=dealt' : ''}`),
+    syncAttentionSummary: () => json<{ open: number }>('GET', '/sync/attention/summary'),
+    markDealt: (ids: string[], note: string) =>
+      json<{ dealt: number }>('POST', '/sync/attention/dealt', note ? { ids, note } : { ids }),
     approveHeld: (id: string, reason: string) =>
       json<void>('POST', `/sync/attention/${id}/approve`, reason ? { reason } : {}),
     refuseHeld: (id: string, reason: string) =>
@@ -510,8 +518,12 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
 
     // POS-02, POS-06, POS-11.
     mart: martApi(json),
+    // INV-02, INV-11.
+    stock: stockApi(json, call),
     // WET-03 to WET-12.
     wetStock: wetStockApi(json),
+    // EXP1-01, EXP1-02, EXP1-05.
+    expenses: expensesApi(json),
   };
 }
 

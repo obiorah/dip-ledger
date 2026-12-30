@@ -26,6 +26,27 @@ export function pageFor(
 ): string | null {
   if (entityType === 'sync_upload')
     return can(me, 'sync.attention.decide', stationId) ? '/attention' : null;
+  // INV-04: goods received above their order open Shop stock, where they are approved.
+  if (entityType === 'goods_receipt')
+    return can(me, 'goods.receive', stationId)
+      ? `/stock?tab=receipts${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}`
+      : null;
+  // INV-06: a count above the limit opens Shop stock's counts, where it is approved.
+  if (entityType === 'stock_count')
+    return can(me, 'stock.count', stationId) || can(me, 'stock.adjustment.approve', stationId)
+      ? `/stock?tab=counts${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}${entityId ? `&count=${encodeURIComponent(entityId)}` : ''}`
+      : null;
+  // INV-07: a write-off to decide, or decided, opens Shop stock's write-offs.
+  if (entityType === 'stock_write_off')
+    return can(me, 'stock.writeoff.request', stationId) ||
+      can(me, 'stock.adjustment.approve', stationId)
+      ? `/stock?tab=write-offs${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}${entityId ? `&writeOff=${encodeURIComponent(entityId)}` : ''}`
+      : null;
+  // INV-10: a transfer that arrived with differences opens Shop stock's transfers, at the station told.
+  if (entityType === 'stock_transfer')
+    return can(me, 'stock.transfer', stationId)
+      ? `/stock?tab=transfers${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}${entityId ? `&transfer=${encodeURIComponent(entityId)}` : ''}`
+      : null;
   if (entityType === 'till_session')
     return tillPage(can(me, 'reports.station.view', stationId), stationId, entityId);
   const toDecide = type === 'approval_requested' || type === 'variance_above_tier2';

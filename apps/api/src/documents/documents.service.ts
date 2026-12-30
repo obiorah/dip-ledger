@@ -9,11 +9,14 @@ import {
 import {
   and,
   asc,
+  dips,
   documents,
   eq,
+  expenses,
   shiftNozzles,
   shifts,
   sql,
+  stockWriteOffs,
   terminalTotals,
   type TenantDatabase,
   type TenantTx,
@@ -24,6 +27,7 @@ import {
   effectiveGrant,
   hasRoomFor,
   looksLikeJpeg,
+  receiptFits,
   type DocumentType,
 } from '@dip-ledger/domain';
 import type {
@@ -154,8 +158,13 @@ export class DocumentsService {
           ),
         )
         .orderBy(asc(documents.storedAt), asc(documents.id));
-      const seen = rows.filter((row) =>
-        effectiveGrant(auth.assignments, 'reports.station.view', row.stationId),
+      const seen = rows.filter(
+        (row) =>
+          effectiveGrant(auth.assignments, 'reports.station.view', row.stationId) ||
+          // INV-07 (P1.6 PR 5b): a write-off's photo, for whoever asks for or approves write-offs there.
+          (row.docType === 'write_off_photo' &&
+            (effectiveGrant(auth.assignments, 'stock.writeoff.request', row.stationId) ||
+              effectiveGrant(auth.assignments, 'stock.adjustment.approve', row.stationId))),
       );
       return {
         documents: await Promise.all(
@@ -175,7 +184,10 @@ export class DocumentsService {
 
   /**
    * The record a photo belongs to, and whether the caller may add its photo: SHF-01, whoever may open that
-   * shift (an attendant their own); SHF-13, whoever enters the station's terminal totals (a manager).
+   * shift (an attendant their own); SHF-13, whoever enters the station's terminal totals (a manager);
+   * WET-01, whoever records dips at the dip's station; INV-07, whoever asks for write-offs there; EXP1-01, whoever may request expenses there (with
+   * own scope, only the one who made it), and EXP1-06, a receipt under RECEIPT_MAX_BYTES. TODO(PRD-GAP): "whoever may make the record may add
+   * its photo" is the CTO's default (28 Dec).
    * Another business's record, or one not yet arrived, is not found.
    */
   private async recordOf(
@@ -209,6 +221,43 @@ export class DocumentsService {
       if (grant.scope === 'own' && row.attendantId !== auth.userId && row.openedBy !== auth.userId)
         throw denied;
       return { stationId: row.stationId };
+    }
+    if (input.docType === 'dip_photo') {
+      const [dip] = await tx
+        .select({ stationId: dips.stationId })
+        .from(dips)
+        .where(eq(dips.id, input.entityId));
+      if (!dip || !effectiveGrant(auth.assignments, 'tank.dip.record', dip.stationId))
+        throw notFound;
+      return { stationId: dip.stationId };
+    }
+    if (input.docType === 'expense_receipt') {
+      if (!receiptFits(input.sizeBytes))
+        throw new BadRequestException({
+          code: 'INVALID_RECORD',
+          message: 'A receipt photo must be under 300 KB. Take it again.',
+        });
+      const [expense] = await tx
+        .select({ stationId: expenses.stationId, createdBy: expenses.createdBy })
+        .from(expenses)
+        .where(eq(expenses.id, input.entityId));
+      const grant =
+        expense && effectiveGrant(auth.assignments, 'expense.request', expense.stationId);
+      if (!expense || !grant) throw notFound;
+      if (grant.scope === 'own' && expense.createdBy !== auth.userId) throw denied;
+      return { stationId: expense.stationId };
+    }
+    if (input.docType === 'write_off_photo') {
+      // INV-07 (P1.6 PR 5b): whoever may ask for write-offs at its station; with own scope, who asked.
+      const [writeOff] = await tx
+        .select({ stationId: stockWriteOffs.stationId, requestedBy: stockWriteOffs.requestedBy })
+        .from(stockWriteOffs)
+        .where(eq(stockWriteOffs.id, input.entityId));
+      const grant =
+        writeOff && effectiveGrant(auth.assignments, 'stock.writeoff.request', writeOff.stationId);
+      if (!writeOff || !grant) throw notFound;
+      if (grant.scope === 'own' && writeOff.requestedBy !== auth.userId) throw denied;
+      return { stationId: writeOff.stationId };
     }
     const [row] = await tx
       .select({ stationId: terminalTotals.stationId })

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { afterExpensesItem, sessionExpenses } from './expenses.js';
 
 // SHF-01 to SHF-12: what a device uploads for a shift, a fuel sale, a void, a meter reading at a price
 // change, a pump test, a closing, a recount and a decision on a variance. Field names are the synced
@@ -302,6 +303,10 @@ export const shiftDeclarationItem = z.object({
   expectedCashKobo: digits,
   declaredCashKobo: digits,
   varianceKobo: digits,
+  /** EXP1-03: the approved expenses paid from the shift's cash that this count took off. Missing from an older server. */
+  pettyCashKobo: digits.optional(),
+  /** EXP1-03: the figures after an expense approved or reversed since; null when none was. */
+  afterExpenses: afterExpensesItem.nullable().optional(),
   declaredAt: z.string(),
   declaredByName: z.string().nullable(),
   decision: z
@@ -411,6 +416,8 @@ export const shiftReport = shiftVersion.extend({
    * `card.cardSalesKobo`. Missing from an older server.
    */
   shop: z.object({ cashKobo: digits, cardKobo: digits, transferKobo: digits }).optional(),
+  /** EXP1-03, EXP1-04: the expenses paid from the shift's cash. Missing from an older server. */
+  expenses: sessionExpenses.optional(),
   /** SHF-17: the versions this one replaced, oldest first. */
   earlier: z.array(shiftVersion),
 });

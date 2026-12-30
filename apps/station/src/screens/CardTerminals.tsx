@@ -86,7 +86,11 @@ export function CardTerminals({
   return (
     <Card style={{ gap: 4 }}>
       <SectionHeading>{t('card.title')}</SectionHeading>
-      <Line label={t('card.sales')} value={`₦${formatNaira(card.cardSalesKobo)}`} />
+      {card.inShifts ? (
+        <Text style={styles.note}>{t('card.inShifts')}</Text>
+      ) : (
+        <Line label={t('card.sales')} value={`₦${formatNaira(card.cardSalesKobo)}`} />
+      )}
       {card.terminals.map((terminal) => (
         <Line
           key={terminal.label}
@@ -94,7 +98,7 @@ export function CardTerminals({
           value={`₦${formatNaira(terminal.totalKobo)}`}
         />
       ))}
-      {card.differenceKobo === null ? (
+      {card.inShifts ? null : card.differenceKobo === null ? (
         <Text style={[styles.note, { marginTop: 8 }]}>{cardText(card)}</Text>
       ) : (
         <FigureLine
@@ -104,7 +108,9 @@ export function CardTerminals({
           value={<Difference varianceKobo={card.differenceKobo} />}
         />
       )}
-      {basisText(card) ? <Text style={styles.note}>{basisText(card)}</Text> : null}
+      {!card.inShifts && basisText(card) ? (
+        <Text style={styles.note}>{basisText(card)}</Text>
+      ) : null}
       {card.alert ? (
         <Text style={[styles.note, { color: colors.over }]}>{t('card.alert')}</Text>
       ) : null}

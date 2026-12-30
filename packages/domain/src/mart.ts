@@ -420,13 +420,22 @@ export function fuelSaleEarnsFreeItem(promotion: Promotion, fuelAmountKobo: bigi
 
 /**
  * POS-12, BR-SHF-06: the cash of a shift's forecourt mart sales, which its expected cash includes on its
- * own line, worked back from a count of the shift: expected cash less (sales − card − transfer).
+ * own line, worked back from a count of the shift: expected cash less (sales − card − transfer − approved
+ * cash expenses, EXP1-03).
  */
 export function shiftMartCashKobo(count: {
   expectedSalesKobo: bigint;
   cardKobo: bigint;
   transferKobo: bigint;
   expectedCashKobo: bigint;
+  /** EXP1-03: the approved expenses paid from the shift's cash that the count took off. */
+  pettyCashKobo?: bigint;
 }): bigint {
-  return count.expectedCashKobo - count.expectedSalesKobo + count.cardKobo + count.transferKobo;
+  return (
+    count.expectedCashKobo -
+    count.expectedSalesKobo +
+    count.cardKobo +
+    count.transferKobo +
+    (count.pettyCashKobo ?? 0n)
+  );
 }

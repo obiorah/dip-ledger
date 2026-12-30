@@ -47,6 +47,8 @@ const tank = (more: Partial<WetStockDayTank> = {}): WetStockDayTank => ({
   transfersOutMilli: '0',
   expectedClosingMilli: '19879500',
   closingMilli: '19870000',
+  openingPhotoDipId: null,
+  closingPhotoDipId: null,
   varianceMilli: '-9500',
   varianceBp: '-788',
   toleranceBp: 50,
@@ -174,6 +176,17 @@ describe('the words of a tank (WET-08)', () => {
     expect(html).toContain('−7.88%');
     expect(html).toContain('Loss beyond limit');
     expect(html).toContain('Limit ±0.50%');
+  });
+
+  it('WET-01 offers the photo of a dip beside its figure, only where one is kept', () => {
+    const day: WetStockDay = {
+      stationId: 's',
+      tradingDay: '2026-12-26',
+      tanks: [tank({ closingPhotoDipId: '0193f5d2-0000-4000-8000-000000000099' })],
+    };
+    const html = renderToStaticMarkup(<ReconciliationTable day={day} />);
+    expect(html).toContain('aria-label="See the photo of the closing dip"');
+    expect(html).not.toContain('See the photo of the opening dip');
   });
 
   it('WET-07 shows Dip missing with no closing figure', () => {
