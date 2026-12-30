@@ -24,6 +24,8 @@ export const NOTIFICATION_TYPES = [
   'dip_missing',
   'device_not_synced',
   'stock_transfer_difference',
+  'stock_low',
+  'stock_near_expiry',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -128,6 +130,19 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
     emailLocked: false,
     forApprovers: true,
   },
+  // INV-08, INV-09. TODO(PRD-GAP): NOT-02 names no channels for these. Default: the inbox and push.
+  stock_low: {
+    name: 'Shop items at or below their reorder level (daily)',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: false,
+  },
+  stock_near_expiry: {
+    name: 'Shop batches near their expiry (Mondays)',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: false,
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -195,6 +210,8 @@ export interface NotificationParams {
   payee?: string;
   /** INV-10: the items of a transfer that arrived short or over, with their differences, as text. */
   items?: string;
+  /** INV-08, INV-09: how many items or batches a digest lists. */
+  count?: string;
 }
 
 /** "2.5%" from basis points, as text; at most 2 decimals. */
@@ -403,6 +420,18 @@ export function notificationText(
         title: 'Transfer arrived with differences',
         body: `Shop stock sent${at} did not arrive as it was sent.`,
         detail: params.items ? `Different: ${params.items}.` : '',
+      };
+    case 'stock_low':
+      return {
+        title: 'Shop items to reorder',
+        body: `${params.count ?? 'Some'} shop item(s)${at} are at or below their reorder level.`,
+        detail: params.items ? `Low: ${params.items}.` : '',
+      };
+    case 'stock_near_expiry':
+      return {
+        title: 'Shop stock near expiry',
+        body: `${params.count ?? 'Some'} batch(es) of shop stock${at} expire soon or have expired.`,
+        detail: params.items ? `Near expiry: ${params.items}.` : '',
       };
   }
 }

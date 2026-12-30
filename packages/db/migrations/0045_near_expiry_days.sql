@@ -1,0 +1,1 @@
+ALTER TABLE "tenants" ADD COLUMN "near_expiry_days" integer DEFAULT 30 NOT NULL;

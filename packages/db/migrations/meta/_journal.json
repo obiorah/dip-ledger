@@ -316,6 +316,13 @@
       "when": 1798598820738,
       "tag": "0044_stock_transfers",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798606856219,
+      "tag": "0045_near_expiry_days",
+      "breakpoints": true
     }
   ]
 }

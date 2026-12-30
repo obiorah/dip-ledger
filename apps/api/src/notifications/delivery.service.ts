@@ -27,6 +27,7 @@ import { LiveBus } from './live-bus.js';
 import { PushService } from './push.service.js';
 import { ShiftAlertsService } from './shift-alerts.service.js';
 import { TankAlertsService } from './tank-alerts.service.js';
+import { StockDigestsService } from '../mart/stock-alerts.service.js';
 
 /** After this many tries a delivery is given up; the inbox still has the notification. */
 const MAX_ATTEMPTS = 5;
@@ -49,6 +50,7 @@ export class DeliveryService {
     private readonly jobs: JobQueue,
     private readonly alerts: ShiftAlertsService,
     private readonly tankAlerts: TankAlertsService,
+    private readonly stockDigests: StockDigestsService,
   ) {}
 
   /** NOT-01: tries every pending delivery once. Throws if one is left pending, so the job is retried. */
@@ -256,9 +258,12 @@ export class DeliveryService {
    * for.
    */
   async tanks(tenantId: string, now = new Date()): Promise<void> {
-    const next = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
-      this.tankAlerts.check(tx, tenantId, now),
-    );
+    const next = await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
+      const tanks = await this.tankAlerts.check(tx, tenantId, now);
+      // INV-08, INV-09 (P1.6): the shop stock digests ride on this job, and its next run.
+      const stock = await this.stockDigests.check(tx, tenantId, now);
+      return stock < tanks ? stock : tanks;
+    });
     this.jobs.add({
       name: 'tanks',
       tenantId,

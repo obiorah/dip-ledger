@@ -35,6 +35,7 @@ import {
   WriteOffSetup,
   WriteOffTable,
 } from '../../../components/stock-write-offs';
+import { NearExpiryTable, NearExpiryWindow, ReorderTable } from '../../../components/stock-alerts';
 import {
   OnTheWayHere,
   TransferPanel,
@@ -46,11 +47,13 @@ import { Outcome, saveFile, useData } from '../../../components/useData';
 import { useTabParam } from '../../../components/useTabParam';
 import { can } from '../../../lib/session';
 
-type Tab = 'orders' | 'receipts' | 'stock' | 'counts' | 'write-offs' | 'transfers' | 'suppliers';
+type Tab =
+  'orders' | 'receipts' | 'stock' | 'reorder' | 'counts' | 'write-offs' | 'transfers' | 'suppliers';
 const TABS: readonly Tab[] = [
   'orders',
   'receipts',
   'stock',
+  'reorder',
   'counts',
   'write-offs',
   'transfers',
@@ -60,6 +63,7 @@ const TAB_LABEL: Record<Tab, string> = {
   orders: 'Orders',
   receipts: 'Goods received',
   stock: 'Stock',
+  reorder: 'Reorder',
   counts: 'Counts',
   'write-offs': 'Write-offs',
   transfers: 'Transfers',
@@ -70,12 +74,13 @@ const AT_STATION: readonly Tab[] = [
   'orders',
   'receipts',
   'stock',
+  'reorder',
   'counts',
   'write-offs',
   'transfers',
 ];
 
-/** INV-01 to INV-07, INV-10, INV-11: the shop's stock, orders, goods received, counts, write-offs, transfers and suppliers. */
+/** INV-01 to INV-11: the shop's stock, orders, goods received, reorder list, near expiry, counts, write-offs, transfers and suppliers. */
 export default function StockPage() {
   // W150: without purchase.order.create, the back office shows its no-access state instead of this page.
   return (
@@ -147,6 +152,12 @@ function Stock() {
           key={stationId}
           stationId={stationId}
           showsCost={can(me, 'supplier.manage', stationId)}
+        />
+      ) : tab === 'reorder' ? (
+        <Reorder
+          key={stationId}
+          stationId={stationId}
+          maySetWindow={can(me, 'company.settings.manage', stationId)}
         />
       ) : tab === 'counts' ? (
         can(me, 'stock.count', stationId) || can(me, 'stock.adjustment.approve', stationId) ? (
@@ -516,6 +527,55 @@ function Counts({
 }
 
 /** INV-06, INV-07: the station's write-offs, those waiting for this person's decision, the form and the limit. */
+/** INV-08: what to reorder; INV-09: batches near expiry and the tenant's window. */
+function Reorder({ stationId, maySetWindow }: { stationId: string; maySetWindow: boolean }) {
+  const load = useCallback(async () => {
+    const [reorder, nearExpiry] = await Promise.all([
+      api.stock.reorder(stationId),
+      api.stock.nearExpiry(stationId),
+    ]);
+    return { reorder, nearExpiry };
+  }, [stationId]);
+  const { data, act, message, loadFailed, reload } = useData(load);
+  if (!data)
+    return (
+      <Card>
+        {loadFailed ? (
+          <LoadError onRetry={reload}>The reorder list could not be loaded.</LoadError>
+        ) : (
+          <Loading lines={6} label="Loading the reorder list" />
+        )}
+      </Card>
+    );
+  return (
+    <>
+      <Outcome message={message} />
+      <Card
+        title="To reorder"
+        sub="Items at or below their reorder level, with whole packs to bring them to twice that level."
+      >
+        <ReorderTable list={data.reorder} />
+      </Card>
+      <Card
+        title="Near expiry"
+        sub={`Batches in stock that expire within ${data.nearExpiry.days} days, first to expire first.`}
+      >
+        <NearExpiryTable list={data.nearExpiry} />
+      </Card>
+      <NearExpiryWindow
+        days={data.nearExpiry.days}
+        mayChange={maySetWindow}
+        onChange={(days) =>
+          act(
+            async () => api.stock.setAlertSettings(days),
+            'The near-expiry window is changed for every station.',
+          )
+        }
+      />
+    </>
+  );
+}
+
 function WriteOffs({
   stationId,
   mayRequest,
