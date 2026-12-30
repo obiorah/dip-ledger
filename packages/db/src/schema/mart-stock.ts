@@ -700,3 +700,165 @@ export const stockTransferArrivalLines = pgTable(
     }),
   ],
 );
+
+/**
+ * INV-12: a supplier's invoice, recorded from posted receipts of that supplier (supplier_invoice_receipts);
+ * its amount is their value as received. Due on its date plus the supplier's payment terms, as they were
+ * when it was recorded. Never changed: a wrong invoice is voided (supplier_invoice_voids) and recorded again.
+ */
+export const supplierInvoices = pgTable(
+  'supplier_invoices',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    supplierId: uuid('supplier_id').notNull(),
+    invoiceNo: text('invoice_no').notNull(),
+    invoiceDate: date('invoice_date').notNull(),
+    dueOn: date('due_on').notNull(),
+    amountKobo: kobo('amount_kobo').notNull(),
+    note: text('note'),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('supplier_invoices_tenant_id_id_key').on(table.tenantId, table.id),
+    unique('supplier_invoices_supplier_id_key').on(table.tenantId, table.supplierId, table.id),
+    foreignKey({
+      name: 'supplier_invoices_supplier_fk',
+      columns: [table.tenantId, table.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    index('supplier_invoices_supplier_idx').on(table.tenantId, table.supplierId),
+  ],
+);
+
+/** INV-12: a receipt an invoice covers, with the receipt's value as received. Never changed. */
+export const supplierInvoiceReceipts = pgTable(
+  'supplier_invoice_receipts',
+  {
+    tenantId: tenantId(),
+    invoiceId: uuid('invoice_id').notNull(),
+    stationId: uuid('station_id').notNull(),
+    receiptId: uuid('receipt_id').notNull(),
+    amountKobo: kobo('amount_kobo').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'supplier_invoice_receipts_pkey',
+      columns: [table.tenantId, table.invoiceId, table.receiptId],
+    }),
+    foreignKey({
+      name: 'supplier_invoice_receipts_invoice_fk',
+      columns: [table.tenantId, table.invoiceId],
+      foreignColumns: [supplierInvoices.tenantId, supplierInvoices.id],
+    }),
+    foreignKey({
+      name: 'supplier_invoice_receipts_receipt_fk',
+      columns: [table.tenantId, table.stationId, table.receiptId],
+      foreignColumns: [goodsReceipts.tenantId, goodsReceipts.stationId, goodsReceipts.id],
+    }),
+    index('supplier_invoice_receipts_receipt_idx').on(table.tenantId, table.receiptId),
+  ],
+);
+
+/** INV-12: an invoice taken back with a reason. Its receipts may then be invoiced again. Never changed. */
+export const supplierInvoiceVoids = pgTable(
+  'supplier_invoice_voids',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    invoiceId: uuid('invoice_id').notNull(),
+    reason: text('reason').notNull(),
+    voidedBy: uuid('voided_by').notNull(),
+    voidedAt: at('voided_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('supplier_invoice_voids_invoice_key').on(table.tenantId, table.invoiceId),
+    foreignKey({
+      name: 'supplier_invoice_voids_invoice_fk',
+      columns: [table.tenantId, table.invoiceId],
+      foreignColumns: [supplierInvoices.tenantId, supplierInvoices.id],
+    }),
+  ],
+);
+
+/**
+ * INV-12: money paid to a supplier by bank, cash or transfer, split over its invoices
+ * (supplier_payment_allocations). Cash paid here does not touch a shift or a till (CTO default, 28 Dec 2026).
+ * Never changed: a wrong payment is reversed (supplier_payment_reversals) and recorded again.
+ */
+export const supplierPayments = pgTable(
+  'supplier_payments',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    supplierId: uuid('supplier_id').notNull(),
+    paidOn: date('paid_on').notNull(),
+    method: text('method').notNull(),
+    amountKobo: kobo('amount_kobo').notNull(),
+    reference: text('reference'),
+    note: text('note'),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('supplier_payments_supplier_id_key').on(table.tenantId, table.supplierId, table.id),
+    unique('supplier_payments_tenant_id_id_key').on(table.tenantId, table.id),
+    foreignKey({
+      name: 'supplier_payments_supplier_fk',
+      columns: [table.tenantId, table.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    index('supplier_payments_supplier_idx').on(table.tenantId, table.supplierId),
+  ],
+);
+
+/** INV-12: the part of a payment set against one invoice of the same supplier. Never changed. */
+export const supplierPaymentAllocations = pgTable(
+  'supplier_payment_allocations',
+  {
+    tenantId: tenantId(),
+    supplierId: uuid('supplier_id').notNull(),
+    paymentId: uuid('payment_id').notNull(),
+    invoiceId: uuid('invoice_id').notNull(),
+    amountKobo: kobo('amount_kobo').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'supplier_payment_allocations_pkey',
+      columns: [table.tenantId, table.paymentId, table.invoiceId],
+    }),
+    foreignKey({
+      name: 'supplier_payment_allocations_payment_fk',
+      columns: [table.tenantId, table.supplierId, table.paymentId],
+      foreignColumns: [supplierPayments.tenantId, supplierPayments.supplierId, supplierPayments.id],
+    }),
+    foreignKey({
+      name: 'supplier_payment_allocations_invoice_fk',
+      columns: [table.tenantId, table.supplierId, table.invoiceId],
+      foreignColumns: [supplierInvoices.tenantId, supplierInvoices.supplierId, supplierInvoices.id],
+    }),
+    index('supplier_payment_allocations_invoice_idx').on(table.tenantId, table.invoiceId),
+  ],
+);
+
+/** INV-12: a payment taken back with a reason; the invoices it paid are owed again. Never changed. */
+export const supplierPaymentReversals = pgTable(
+  'supplier_payment_reversals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    paymentId: uuid('payment_id').notNull(),
+    reason: text('reason').notNull(),
+    reversedBy: uuid('reversed_by').notNull(),
+    reversedAt: at('reversed_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('supplier_payment_reversals_payment_key').on(table.tenantId, table.paymentId),
+    foreignKey({
+      name: 'supplier_payment_reversals_payment_fk',
+      columns: [table.tenantId, table.paymentId],
+      foreignColumns: [supplierPayments.tenantId, supplierPayments.id],
+    }),
+  ],
+);
