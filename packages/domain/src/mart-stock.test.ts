@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addDays,
+  ageingBucket,
+  daysOverdue,
+  invoiceDueOn,
+  receiptValueKobo,
+  supplierAgeing,
   orderLineTotalKobo,
   orderStatusAfterReceipts,
   receiptLineTotalKobo,
@@ -891,5 +897,56 @@ describe('stock digests (INV-08, INV-09)', () => {
     expect(nextStockDigest(new Date('2026-12-30T22:00:00Z'), '06:00').toISOString()).toBe(
       '2026-12-31T05:30:00.000Z',
     );
+  });
+});
+
+describe('supplier invoices and ageing (INV-12)', () => {
+  it('INV-12 an invoice is due on its date plus the supplier terms, across months and years', () => {
+    expect(invoiceDueOn('2026-12-30', 0)).toBe('2026-12-30');
+    expect(invoiceDueOn('2026-12-30', 30)).toBe('2027-01-29');
+    expect(invoiceDueOn('2027-02-15', 14)).toBe('2027-03-01');
+    expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
+  });
+
+  it('INV-12 an invoice is worth its receipt lines, each rounded once', () => {
+    // 2.5 packs at ₦1,234.55 = ₦3,086.375 → ₦3,086.38; 3 loaves at ₦500 = ₦1,500.
+    expect(
+      receiptValueKobo([
+        { quantityMilli: 2500n, unitCostKobo: 123455n },
+        { quantityMilli: 3000n, unitCostKobo: 50000n },
+      ]),
+    ).toBe(308638n + 150000n);
+  });
+
+  it('INV-12 ages what is owed: not due, 1–30, 31–60, 61–90 and over 90 days past due', () => {
+    const today = '2026-12-30';
+    expect(daysOverdue('2026-12-30', today)).toBe(0);
+    expect(ageingBucket('2026-12-30', today)).toBe('not_due');
+    expect(ageingBucket('2027-01-05', today)).toBe('not_due');
+    expect(ageingBucket('2026-12-29', today)).toBe('days_1_30');
+    expect(ageingBucket('2026-11-30', today)).toBe('days_1_30');
+    expect(ageingBucket('2026-11-29', today)).toBe('days_31_60');
+    expect(ageingBucket('2026-10-31', today)).toBe('days_31_60');
+    expect(ageingBucket('2026-10-30', today)).toBe('days_61_90');
+    expect(ageingBucket('2026-10-01', today)).toBe('days_61_90');
+    expect(ageingBucket('2026-09-30', today)).toBe('over_90');
+    expect(
+      supplierAgeing(
+        [
+          { dueOn: '2027-01-10', outstandingKobo: 100_00n },
+          { dueOn: '2026-12-01', outstandingKobo: 50_00n },
+          { dueOn: '2026-12-20', outstandingKobo: 25_00n },
+          { dueOn: '2026-06-01', outstandingKobo: 0n },
+          { dueOn: '2026-06-01', outstandingKobo: 7n },
+        ],
+        today,
+      ),
+    ).toEqual({
+      not_due: 100_00n,
+      days_1_30: 75_00n,
+      days_31_60: 0n,
+      days_61_90: 0n,
+      over_90: 7n,
+    });
   });
 });

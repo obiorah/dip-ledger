@@ -596,7 +596,7 @@ export function replayBatches(events: readonly BatchEvent[]): BatchReplay {
 export const DEFAULT_NEAR_EXPIRY_DAYS = 30;
 
 /** The trading day `days` after `day` (YYYY-MM-DD). */
-function addDays(day: string, days: number): string {
+export function addDays(day: string, days: number): string {
   const [y, m, d] = day.split('-').map(Number);
   return new Date(Date.UTC(y!, m! - 1, d! + days)).toISOString().slice(0, 10);
 }
@@ -724,4 +724,69 @@ export function orderStatusAfterReceipts(
 /** INV-03: one receipt line's cost, quantity (thousandths of its unit) × the cost of one unit, rounded once. */
 export function receiptLineTotalKobo(quantityMilli: bigint, unitCostKobo: bigint): bigint {
   return lineAmountKobo(quantityMilli, unitCostKobo);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// INV-12: supplier invoices, payments and ageing.
+
+const DAY_MS = 86_400_000;
+const isoDay = /^\d{4}-\d{2}-\d{2}$/;
+
+function dayNumber(day: string): number {
+  if (!isoDay.test(day)) throw new Error(`Not a date: ${day}`);
+  return Date.parse(`${day}T00:00:00Z`) / DAY_MS;
+}
+
+/** INV-12: an invoice is due on its date plus the supplier's payment terms; 0 days is due on its date. */
+export function invoiceDueOn(invoiceDate: string, paymentTermsDays: number): string {
+  return addDays(invoiceDate, paymentTermsDays);
+}
+
+/** INV-12: what an invoice covers, a receipt's value as received: the sum of its rounded lines (INV-02). */
+export function receiptValueKobo(
+  lines: readonly { quantityMilli: bigint; unitCostKobo: bigint }[],
+): bigint {
+  return orderTotalKobo(lines);
+}
+
+export const AGEING_BUCKETS = [
+  'not_due',
+  'days_1_30',
+  'days_31_60',
+  'days_61_90',
+  'over_90',
+] as const;
+export type AgeingBucket = (typeof AGEING_BUCKETS)[number];
+
+/** INV-12: days past the due date on `today` (Lagos trading day); 0 or less is not yet due. */
+export function daysOverdue(dueOn: string, today: string): number {
+  return dayNumber(today) - dayNumber(dueOn);
+}
+
+/**
+ * INV-12: where an amount still owed falls, by days past its due date. TODO(PRD-GAP): the ageing bands.
+ * CTO default (28 Dec 2026): not due, 1–30, 31–60, 61–90 and over 90 days.
+ */
+export function ageingBucket(dueOn: string, today: string): AgeingBucket {
+  const days = daysOverdue(dueOn, today);
+  if (days <= 0) return 'not_due';
+  if (days <= 30) return 'days_1_30';
+  if (days <= 60) return 'days_31_60';
+  if (days <= 90) return 'days_61_90';
+  return 'over_90';
+}
+
+/** INV-12: what is still owed, split by ageing band. Settled invoices (nothing owed) add nothing. */
+export function supplierAgeing(
+  invoices: readonly { dueOn: string; outstandingKobo: bigint }[],
+  today: string,
+): Record<AgeingBucket, bigint> {
+  const totals = Object.fromEntries(AGEING_BUCKETS.map((bucket) => [bucket, 0n])) as Record<
+    AgeingBucket,
+    bigint
+  >;
+  for (const invoice of invoices)
+    if (invoice.outstandingKobo > 0n)
+      totals[ageingBucket(invoice.dueOn, today)] += invoice.outstandingKobo;
+  return totals;
 }
