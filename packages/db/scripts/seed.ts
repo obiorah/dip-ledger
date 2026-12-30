@@ -1,6 +1,7 @@
 // pnpm db:seed: two demo businesses for local development (P1.1). pnpm db:seed --demo "<name>": one
 // clean business for a rehearsal or a demo, with no shifts (see seed-demo.ts). pnpm db:seed --today: on its
-// own, a demo day of shifts at Sunrise Ikeja through the running API (see seed-today.ts).
+// own, a demo day of shifts at Sunrise Ikeja through the running API (see seed-today.ts). pnpm db:seed
+// --mart-stock: Sunrise Ikeja's shop stock, suppliers and their money through the running API.
 // Idempotent: fixed ids, and rows that exist are left alone. Runs as app_user through withTenant,
 // so the seed obeys row-level security like the API does. Local only: never run it against staging
 // or production. All names are made up; addresses use example.com.
@@ -11,6 +12,7 @@ import { sha256 } from '../src/secrets.js';
 import { createTenantDatabase, type TenantTx } from '../src/tenant.js';
 import { demoBusiness, type Business, type Person } from './seed-demo.js';
 import { DEMO_SINCE, seedPerson } from './seed-people.js';
+import { seedMartStock } from './seed-mart-stock.js';
 import { seedMart, seedStationSetup } from './seed-setup.js';
 import { seedToday } from './seed-today.js';
 import { seedWalk } from './seed-walk.js';
@@ -167,12 +169,14 @@ function chosenBusinesses(args: string[]): Business[] {
 
 const args = process.argv.slice(2);
 
-if (args.includes('--today') || args.includes('--walk')) {
+if (args.includes('--today') || args.includes('--walk') || args.includes('--mart-stock')) {
   // Never together with the normal seed or a --demo one. --walk runs after --today (seed-walk.ts).
+  // --mart-stock on its own needs only the normal seed and the running API (seed-mart-stock.ts).
   try {
     if (args.includes('--walk')) await seedWalk(db);
     if (args.includes('--walk')) await seedWetStock(db);
-    else await seedToday(db);
+    else if (!args.includes('--mart-stock')) await seedToday(db);
+    if (args.includes('--walk') || args.includes('--mart-stock')) await seedMartStock(db);
   } finally {
     await db.close();
   }
