@@ -1,4 +1,5 @@
-// PLT-01 cross-tenant suite: suppliers, purchase orders, goods received and stock (INV-01 to INV-07, INV-11). Tenant A's owner and manager aim
+// PLT-01 cross-tenant suite: suppliers, purchase orders, goods received and stock (INV-01 to INV-07, INV-11),
+// supplier invoices and payments (INV-12). Tenant A's owner and manager aim
 // at B's supplier, station and order: they get none of B's data and B's rows stay as they were.
 import { randomUUID } from 'node:crypto';
 import { withClient } from '@dip-ledger/db/testing';
@@ -64,6 +65,42 @@ async function insertOrderOfB({ adminUrl, b }: TwoTenants) {
     );
   });
   return { supplierId, itemId, orderId, receiptId };
+}
+
+/** An invoice of B's supplier and a payment against it, over B's waiting receipt (INV-12). */
+const moneysOfB = new WeakMap<TwoTenants, Promise<{ invoiceId: string; paymentId: string }>>();
+
+function moneyOfB(env: TwoTenants) {
+  let money = moneysOfB.get(env);
+  if (!money) {
+    money = insertMoneyOfB(env);
+    moneysOfB.set(env, money);
+  }
+  return money;
+}
+
+async function insertMoneyOfB(env: TwoTenants) {
+  const { supplierId } = await orderOfB(env);
+  const [invoiceId, paymentId] = [randomUUID(), randomUUID()];
+  await withClient(env.adminUrl, async (admin) => {
+    await admin.query(
+      `INSERT INTO supplier_invoices (id, tenant_id, supplier_id, invoice_no, invoice_date, due_on,
+         amount_kobo, created_by)
+       VALUES ($1, $2, $3, 'B-INV-1', current_date, current_date, 300000, $4)`,
+      [invoiceId, env.b.tenantId, supplierId, env.b.owner.userId],
+    );
+    await admin.query(
+      `INSERT INTO supplier_payments (id, tenant_id, supplier_id, paid_on, method, amount_kobo, created_by)
+       VALUES ($1, $2, $3, current_date, 'bank', 100000, $4)`,
+      [paymentId, env.b.tenantId, supplierId, env.b.owner.userId],
+    );
+    await admin.query(
+      `INSERT INTO supplier_payment_allocations (tenant_id, supplier_id, payment_id, invoice_id, amount_kobo)
+       VALUES ($1, $2, $3, $4, 100000)`,
+      [env.b.tenantId, supplierId, paymentId, invoiceId],
+    );
+  });
+  return { invoiceId, paymentId };
 }
 
 /** Two counts at B's station of B's item: one open, one waiting for approval with a figure. */
@@ -202,6 +239,11 @@ const supplierBody = (name: string) => ({
   bankAccountNumber: null,
   bankAccountName: null,
 });
+
+const supplierMoneyState = `SELECT (SELECT count(*) FROM supplier_invoices WHERE tenant_id = $1) || '/' ||
+    (SELECT count(*) FROM supplier_invoice_voids WHERE tenant_id = $1) || '/' ||
+    (SELECT count(*) FROM supplier_payments WHERE tenant_id = $1) || '/' ||
+    (SELECT count(*) FROM supplier_payment_reversals WHERE tenant_id = $1) AS value`;
 
 const alertSettingsState = `SELECT near_expiry_days::text AS value FROM tenants WHERE id = $1`;
 
@@ -909,6 +951,114 @@ export function martStockRoutes({
             'PATCH /mart/stock-alert-settings',
           ),
         ),
+    },
+    'GET /mart/supplier-balances': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await moneyOfB(env);
+        return clean(
+          await env.ownerA.get('/mart/supplier-balances'),
+          env.b,
+          'GET /mart/supplier-balances',
+        );
+      },
+    },
+
+    'GET /mart/suppliers/:id/statement': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { supplierId } = await orderOfB(env);
+        await moneyOfB(env);
+        return refused(
+          await env.ownerA.get(`/mart/suppliers/${supplierId}/statement`),
+          env.b,
+          'GET /mart/suppliers/:id/statement',
+        );
+      },
+    },
+
+    'GET /mart/suppliers/:id/receipts-to-invoice': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { supplierId } = await orderOfB(env);
+        return refused(
+          await env.ownerA.get(`/mart/suppliers/${supplierId}/receipts-to-invoice`),
+          env.b,
+          'GET /mart/suppliers/:id/receipts-to-invoice',
+        );
+      },
+    },
+
+    'POST /mart/suppliers/:id/invoices': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { supplierId, receiptId } = await orderOfB(env);
+        return unchanged(env, supplierMoneyState, [env.b.tenantId], async () =>
+          refused(
+            await env.ownerA.post(`/mart/suppliers/${supplierId}/invoices`, {
+              id: randomUUID(),
+              invoiceNo: 'A-TAKE',
+              invoiceDate: '2026-12-19',
+              receiptIds: [receiptId],
+              note: null,
+            }),
+            env.b,
+            'POST /mart/suppliers/:id/invoices',
+          ),
+        );
+      },
+    },
+
+    'POST /mart/suppliers/:id/payments': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { supplierId } = await orderOfB(env);
+        const { invoiceId } = await moneyOfB(env);
+        return unchanged(env, supplierMoneyState, [env.b.tenantId], async () =>
+          refused(
+            await env.ownerA.post(`/mart/suppliers/${supplierId}/payments`, {
+              id: randomUUID(),
+              paidOn: '2026-12-19',
+              method: 'bank',
+              reference: null,
+              note: null,
+              allocations: [{ invoiceId, amountKobo: '1000' }],
+            }),
+            env.b,
+            'POST /mart/suppliers/:id/payments',
+          ),
+        );
+      },
+    },
+
+    'POST /mart/supplier-invoices/:id/void': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { invoiceId } = await moneyOfB(env);
+        return unchanged(env, supplierMoneyState, [env.b.tenantId], async () =>
+          refused(
+            await env.ownerA.post(`/mart/supplier-invoices/${invoiceId}/void`, { reason: 'Taken' }),
+            env.b,
+            'POST /mart/supplier-invoices/:id/void',
+          ),
+        );
+      },
+    },
+
+    'POST /mart/supplier-payments/:id/reverse': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { paymentId } = await moneyOfB(env);
+        return unchanged(env, supplierMoneyState, [env.b.tenantId], async () =>
+          refused(
+            await env.ownerA.post(`/mart/supplier-payments/${paymentId}/reverse`, {
+              reason: 'Taken',
+            }),
+            env.b,
+            'POST /mart/supplier-payments/:id/reverse',
+          ),
+        );
+      },
     },
   };
 }

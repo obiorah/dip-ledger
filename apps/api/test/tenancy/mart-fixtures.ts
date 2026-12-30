@@ -1,5 +1,6 @@
 // PLT-01 cross-tenant suite for the mart till (POS-01 to POS-14), the stock ledger (INV-01), suppliers and
-// purchase orders (INV-02, INV-11), receipts (INV-03, INV-04) and counts (INV-05, INV-06). The
+// purchase orders (INV-02, INV-11), receipts (INV-03, INV-04), counts (INV-05, INV-06) and supplier
+// invoices and payments (INV-12). The
 // tables whose rows never change, or change only in a few columns, are append-only for the battery:
 // app_user's UPDATE of tenant_id and its DELETE are both refused.
 import { randomUUID } from 'node:crypto';
@@ -27,6 +28,9 @@ export interface MartRefs {
   stockTransferArrivalId: string;
   /** A transfer still on the way, for the battery's own arrival row. */
   arrivableTransferId: string;
+  /** INV-12: an invoice of the supplier (no receipts yet) and a payment to it (no allocations yet). */
+  supplierInvoiceId: string;
+  supplierPaymentId: string;
 }
 
 function mart(refs: TenantRefs | undefined): TenantRefs & { mart: MartRefs } {
@@ -61,6 +65,35 @@ const goodsReceiptRow = (tenantId: string, refs: TenantRefs & { mart: MartRefs }
   received_at: '2026-12-19T09:00:00Z',
   trading_day: DAY,
   received_by: refs.userId,
+});
+
+const supplierInvoiceRow = (
+  tenantId: string,
+  refs: TenantRefs & { mart: MartRefs },
+  id: string,
+) => ({
+  id,
+  tenant_id: tenantId,
+  supplier_id: refs.mart.supplierId,
+  invoice_no: `INV-${id}`,
+  invoice_date: DAY,
+  due_on: '2027-01-18',
+  amount_kobo: '300000',
+  created_by: refs.userId,
+});
+
+const supplierPaymentRow = (
+  tenantId: string,
+  refs: TenantRefs & { mart: MartRefs },
+  id: string,
+) => ({
+  id,
+  tenant_id: tenantId,
+  supplier_id: refs.mart.supplierId,
+  paid_on: DAY,
+  method: 'transfer',
+  amount_kobo: '100000',
+  created_by: refs.userId,
 });
 
 const stockCountRow = (tenantId: string, refs: TenantRefs, id: string) => ({
@@ -525,6 +558,58 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
       received_milli: '6000',
     }),
   },
+  supplier_invoices: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => supplierInvoiceRow(tenantId, mart(refs), randomUUID()),
+  },
+  supplier_invoice_receipts: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      invoice_id: mart(refs).mart.supplierInvoiceId,
+      station_id: mart(refs).stationId,
+      receipt_id: mart(refs).mart.goodsReceiptId,
+      amount_kobo: '300000',
+    }),
+  },
+  supplier_invoice_voids: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      invoice_id: mart(refs).mart.supplierInvoiceId,
+      reason: 'Battery void',
+      voided_by: mart(refs).userId,
+    }),
+  },
+  supplier_payments: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => supplierPaymentRow(tenantId, mart(refs), randomUUID()),
+  },
+  supplier_payment_allocations: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      supplier_id: mart(refs).mart.supplierId,
+      payment_id: mart(refs).mart.supplierPaymentId,
+      invoice_id: mart(refs).mart.supplierInvoiceId,
+      amount_kobo: '100000',
+    }),
+  },
+  supplier_payment_reversals: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      payment_id: mart(refs).mart.supplierPaymentId,
+      reason: 'Battery reversal',
+      reversed_by: mart(refs).userId,
+    }),
+  },
   receipt_emails: {
     column: 'tenant_id',
     appendOnly: true,
@@ -558,6 +643,8 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
     stockTransferLineId: randomUUID(),
     stockTransferArrivalId: randomUUID(),
     arrivableTransferId: randomUUID(),
+    supplierInvoiceId: randomUUID(),
+    supplierPaymentId: randomUUID(),
   };
   const full = { ...refs, mart: ids };
   const insert = (table: string, row: Record<string, unknown>) =>
@@ -588,5 +675,7 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
     stockTransferArrivalRow(tenantId, full, ids.stockTransferId, ids.stockTransferArrivalId),
   );
   await insert('stock_transfers', stockTransferRow(tenantId, full, ids.arrivableTransferId));
+  await insert('supplier_invoices', supplierInvoiceRow(tenantId, full, ids.supplierInvoiceId));
+  await insert('supplier_payments', supplierPaymentRow(tenantId, full, ids.supplierPaymentId));
   return ids;
 }
