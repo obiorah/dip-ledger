@@ -302,6 +302,13 @@
       "when": 1798592326997,
       "tag": "0042_stock_write_offs",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798596821673,
+      "tag": "0043_write_off_photo",
+      "breakpoints": true
     }
   ]
 }
