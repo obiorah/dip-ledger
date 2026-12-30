@@ -15,6 +15,7 @@ import { StockCountsService } from './stock-counts.service.js';
 import { StockLevelsService } from './stock-levels.service.js';
 import { StockTransfersService } from './stock-transfers.service.js';
 import { StockWriteOffsService } from './stock-write-offs.service.js';
+import { SupplierInvoicesService } from './supplier-invoices.service.js';
 import { SuppliersService } from './suppliers.service.js';
 import { TillCloseService } from './till-close.service.js';
 import { TillReceiptsService } from './till-receipts.service.js';
@@ -46,6 +47,7 @@ import { TillSalesService } from './till-sales.service.js';
     StockWriteOffsService,
     StockTransfersService,
     StockAlertsService,
+    SupplierInvoicesService,
   ],
 })
 export class MartModule {}
