@@ -42,6 +42,11 @@ export function pageFor(
       can(me, 'stock.adjustment.approve', stationId)
       ? `/stock?tab=write-offs${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}${entityId ? `&writeOff=${encodeURIComponent(entityId)}` : ''}`
       : null;
+  // INV-10: a transfer that arrived with differences opens Shop stock's transfers, at the station told.
+  if (entityType === 'stock_transfer')
+    return can(me, 'stock.transfer', stationId)
+      ? `/stock?tab=transfers${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}${entityId ? `&transfer=${encodeURIComponent(entityId)}` : ''}`
+      : null;
   if (entityType === 'till_session')
     return tillPage(can(me, 'reports.station.view', stationId), stationId, entityId);
   const toDecide = type === 'approval_requested' || type === 'variance_above_tier2';

@@ -3,7 +3,7 @@ import { baseQuantityMilli, purchaseOrderNumber } from '@dip-ledger/domain';
 import { inOrder } from '../sync/in-order';
 import type { WetStockDb } from '../wet-stock/wet-stock-store';
 
-// INV-02 to INV-06: the shop stock screens' view of the device's database. It reads the synced tables itself;
+// INV-02 to INV-07, INV-10: the shop stock screens' view of the device's database. It reads the synced tables itself;
 // what it writes goes through the device outbox like every other record (StationApp's save).
 
 export type StockDb = Pick<WetStockDb, 'getAll' | 'onChangeWithCallback'>;
@@ -88,6 +88,11 @@ export interface CountItemState {
    * base thousandths. They are not in stock, so the counter is told not to count them.
    */
   waitingMilli: bigint;
+  /**
+   * INV-10 (CTO, 29 Dec): goods of this item sent to the station by another and not recorded as arrived, in
+   * base thousandths. They are not in stock until their arrival is recorded, so they are not counted.
+   */
+  onTheWayMilli: bigint;
 }
 
 /** INV-05: a count open at this station. What the books say is not on the phone (blind, INV-06). */
@@ -122,6 +127,35 @@ export interface WriteOffState {
   pending: boolean;
 }
 
+export interface TransferLineState {
+  /** The server's line id; null on this phone's own sending until it syncs. */
+  id: string | null;
+  productId: string;
+  productName: string;
+  unit: string;
+  /** In thousandths of the item's base unit. */
+  quantityMilli: bigint;
+}
+
+/**
+ * INV-10: shop stock on the way, sent from this station or to it. It leaves the phone once its arrival
+ * syncs. Its cost is not on the phone.
+ */
+export interface TransferState {
+  id: string;
+  /** `out`: sent from this station; `in`: on its way here. */
+  direction: 'in' | 'out';
+  /** The other station's name. */
+  otherStation: string;
+  note: string;
+  sentAt: string;
+  lines: TransferLineState[];
+  /** This phone recorded its arrival, not yet sent. */
+  arrived: boolean;
+  /** Not yet uploaded. */
+  pending: boolean;
+}
+
 export interface StockSnapshot {
   stationId: string | null;
   suppliers: { id: string; name: string }[];
@@ -130,6 +164,9 @@ export interface StockSnapshot {
   receipts: ReceiptState[];
   counts: CountState[];
   writeOffs: WriteOffState[];
+  /** INV-10: the business's other open stations, to send to. */
+  destinations: { id: string; name: string }[];
+  transfers: TransferState[];
 }
 
 export const EMPTY_STOCK: StockSnapshot = {
@@ -140,6 +177,8 @@ export const EMPTY_STOCK: StockSnapshot = {
   receipts: [],
   counts: [],
   writeOffs: [],
+  destinations: [],
+  transfers: [],
 };
 
 /** The tables whose change reads the stock again. */
@@ -157,6 +196,10 @@ export const STOCK_WATCHED = [
   'stock_count_items',
   'stock_count_entries',
   'stock_write_offs',
+  'mart_transfer_stations',
+  'stock_transfers',
+  'stock_transfer_lines',
+  'stock_transfer_arrivals',
   'barcodes',
   'product_categories',
 ];
@@ -264,7 +307,13 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
     ]);
 
   const factorOf = new Map(units.map((unit) => [unit.id, big(unit.factor_milli)]));
-  const counts = await readCounts(db, await readWaiting(db, factorOf));
+  const transfers = await readTransfers(db, here?.id ?? null);
+  const onTheWay = new Map<string, bigint>();
+  for (const transfer of transfers)
+    if (transfer.direction === 'in' && !transfer.arrived)
+      for (const line of transfer.lines)
+        onTheWay.set(line.productId, (onTheWay.get(line.productId) ?? 0n) + line.quantityMilli);
+  const counts = await readCounts(db, await readWaiting(db, factorOf), onTheWay);
   const received = new Map<string, bigint>();
   const add = (orderLineId: string | null, baseMilli: bigint) => {
     if (orderLineId) received.set(orderLineId, (received.get(orderLineId) ?? 0n) + baseMilli);
@@ -342,7 +391,100 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
     })),
     counts,
     writeOffs: await readWriteOffs(db),
+    destinations: (
+      await db.getAll<{ id: string; name: string }>(
+        'SELECT id, name FROM mart_transfer_stations ORDER BY lower(name)',
+      )
+    ).filter((station) => station.id !== here?.id),
+    transfers,
   };
+}
+
+/** A line as it goes up in a transfer's JSON (contracts stockTransferUpload). */
+interface UploadedTransferLine {
+  productId: string;
+  quantityMilli: string;
+}
+
+/**
+ * INV-10: transfers on the way from or to this station: the server's with their lines, and this phone's own
+ * sending with the lines it sent until it syncs. An arrival recorded here marks its transfer until it syncs.
+ */
+async function readTransfers(db: StockDb, here: string | null): Promise<TransferState[]> {
+  const [transfers, lines, arrivals] = await Promise.all([
+    db.getAll<{
+      id: string;
+      station_id: string | null;
+      to_station_id: string | null;
+      from_name: string | null;
+      to_name: string | null;
+      note: string | null;
+      sent_at: string | null;
+      lines: string | null;
+      pending: number;
+    }>(
+      `SELECT x.id, x.station_id, x.to_station_id, f.name AS from_name, d.name AS to_name, x.note,
+              x.sent_at, x.lines,
+              EXISTS (SELECT 1 FROM ps_crud c WHERE c.data LIKE '%' || x.id || '%') AS pending
+         FROM stock_transfers x
+         LEFT JOIN mart_transfer_stations f ON f.id = x.station_id
+         LEFT JOIN mart_transfer_stations d ON d.id = x.to_station_id
+        WHERE x.status IS NULL OR x.status = 'sent'
+        ORDER BY x.sent_at DESC LIMIT 50`,
+    ),
+    db.getAll<{
+      id: string;
+      transfer_id: string;
+      product_id: string;
+      quantity_milli: string;
+    }>(
+      `SELECT id, transfer_id, product_id, CAST(quantity_milli AS TEXT) AS quantity_milli
+         FROM stock_transfer_lines ORDER BY transfer_id, line_no`,
+    ),
+    db.getAll<{ transfer_id: string }>('SELECT transfer_id FROM stock_transfer_arrivals'),
+  ]);
+  const items = new Map(
+    (
+      await db.getAll<{ id: string; name: string; unit: string }>(
+        "SELECT id, name, unit FROM products WHERE kind = 'mart'",
+      )
+    ).map((item) => [item.id, item]),
+  );
+  const arrived = new Set(arrivals.map((arrival) => arrival.transfer_id));
+  const line = (productId: string, id: string | null, quantityMilli: bigint) => ({
+    id,
+    productId,
+    productName: items.get(productId)?.name ?? '',
+    unit: items.get(productId)?.unit ?? '',
+    quantityMilli,
+  });
+  return transfers.map((transfer) => {
+    // This phone's own sending has no station_id until it syncs: the server takes the phone's station.
+    const direction: 'in' | 'out' =
+      transfer.to_station_id !== null && transfer.to_station_id === here ? 'in' : 'out';
+    const fromServer = lines.filter((each) => each.transfer_id === transfer.id);
+    let own: UploadedTransferLine[] = [];
+    if (fromServer.length === 0 && transfer.lines)
+      try {
+        const parsed: unknown = JSON.parse(transfer.lines);
+        own = Array.isArray(parsed) ? (parsed as UploadedTransferLine[]) : [];
+      } catch {
+        own = [];
+      }
+    return {
+      id: transfer.id,
+      direction,
+      otherStation: (direction === 'in' ? transfer.from_name : transfer.to_name) ?? '',
+      note: transfer.note ?? '',
+      sentAt: transfer.sent_at ?? '',
+      lines:
+        fromServer.length > 0
+          ? fromServer.map((each) => line(each.product_id, each.id, big(each.quantity_milli)))
+          : own.map((each) => line(each.productId, null, big(each.quantityMilli))),
+      arrived: arrived.has(transfer.id),
+      pending: Boolean(transfer.pending),
+    };
+  });
 }
 
 /** INV-07: the write-offs on the phone, the newest first. */
@@ -421,7 +563,11 @@ async function readWaiting(
 }
 
 /** INV-05, INV-06: the open counts, their items and this device's counter's figures. */
-async function readCounts(db: StockDb, waiting: Map<string, bigint>): Promise<CountState[]> {
+async function readCounts(
+  db: StockDb,
+  waiting: Map<string, bigint>,
+  onTheWay: Map<string, bigint>,
+): Promise<CountState[]> {
   const counts = await db.getAll<{
     id: string;
     kind: string;
@@ -496,6 +642,7 @@ async function readCounts(db: StockDb, waiting: Map<string, bigint>): Promise<Co
         barcodes: codesOf.get(item.product_id) ?? [],
         entries: entriesOf.get(`${count.id}:${item.product_id}`) ?? [],
         waitingMilli: waiting.get(item.product_id) ?? 0n,
+        onTheWayMilli: onTheWay.get(item.product_id) ?? 0n,
       })),
   }));
 }

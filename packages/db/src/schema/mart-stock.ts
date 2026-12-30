@@ -543,3 +543,160 @@ export const stockWriteOffs = pgTable(
     index('stock_write_offs_station_status_idx').on(table.tenantId, table.stationId, table.status),
   ],
 );
+
+/**
+ * INV-10: shop stock sent from one station of the business to another. `station_id` is the sender, so the
+ * sending station's rules and sync follow it; `to_station_id` receives. Stock leaves the sender when it is
+ * sent (a `transfer_out` per line) and enters the receiver when it arrives (a `transfer_in` per arrival
+ * line), at the sender's average cost when it left (ADR 0021, point 5). Its status changes only by its
+ * arrival: sent, then received or received with differences.
+ */
+export const stockTransfers = pgTable(
+  'stock_transfers',
+  {
+    /** From the device or the back office (UUIDv7). */
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    toStationId: uuid('to_station_id').notNull(),
+    /** STOCK_TRANSFER_STATUSES in @dip-ledger/domain. */
+    status: text('status').notNull(),
+    note: text('note'),
+    /** When it left: the device's time (DEV-03). */
+    sentAt: at('sent_at').notNull(),
+    sentBy: uuid('sent_by').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    deviceId: uuid('device_id'),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('stock_transfers_tenant_id_id_key').on(table.tenantId, table.id),
+    unique('stock_transfers_tenant_id_station_id_id_key').on(
+      table.tenantId,
+      table.stationId,
+      table.id,
+    ),
+    foreignKey({
+      name: 'stock_transfers_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'stock_transfers_to_station_fk',
+      columns: [table.tenantId, table.toStationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    index('stock_transfers_station_status_idx').on(table.tenantId, table.stationId, table.status),
+    index('stock_transfers_to_station_status_idx').on(
+      table.tenantId,
+      table.toStationId,
+      table.status,
+    ),
+  ],
+);
+
+/** INV-10: one item of a transfer and how much left, in the item's base unit, thousandths. */
+export const stockTransferLines = pgTable(
+  'stock_transfer_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    /** The sender. */
+    stationId: uuid('station_id').notNull(),
+    transferId: uuid('transfer_id').notNull(),
+    lineNo: integer('line_no').notNull(),
+    productId: uuid('product_id').notNull(),
+    quantityMilli: kobo('quantity_milli').notNull(),
+  },
+  (table) => [
+    unique('stock_transfer_lines_tenant_id_id_key').on(table.tenantId, table.id),
+    unique('stock_transfer_lines_transfer_line_no_key').on(
+      table.tenantId,
+      table.transferId,
+      table.lineNo,
+    ),
+    unique('stock_transfer_lines_transfer_product_key').on(
+      table.tenantId,
+      table.transferId,
+      table.productId,
+    ),
+    foreignKey({
+      name: 'stock_transfer_lines_transfer_fk',
+      columns: [table.tenantId, table.stationId, table.transferId],
+      foreignColumns: [stockTransfers.tenantId, stockTransfers.stationId, stockTransfers.id],
+    }),
+    foreignKey({
+      name: 'stock_transfer_lines_product_fk',
+      columns: [table.tenantId, table.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+  ],
+);
+
+/**
+ * INV-10: a transfer's arrival at the receiving station (`station_id`), once, with what came of each line.
+ * From the receiver's phone or back office; dated when the goods arrived (DEV-03).
+ */
+export const stockTransferArrivals = pgTable(
+  'stock_transfer_arrivals',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    /** The receiver. */
+    stationId: uuid('station_id').notNull(),
+    transferId: uuid('transfer_id').notNull(),
+    note: text('note'),
+    arrivedAt: at('arrived_at').notNull(),
+    receivedBy: uuid('received_by').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    deviceId: uuid('device_id'),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('stock_transfer_arrivals_tenant_id_id_key').on(table.tenantId, table.id),
+    unique('stock_transfer_arrivals_transfer_key').on(table.tenantId, table.transferId),
+    foreignKey({
+      name: 'stock_transfer_arrivals_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'stock_transfer_arrivals_transfer_fk',
+      columns: [table.tenantId, table.transferId],
+      foreignColumns: [stockTransfers.tenantId, stockTransfers.id],
+    }),
+  ],
+);
+
+/** INV-10: how much of a transfer line arrived (zero to more than was sent), in its base unit. */
+export const stockTransferArrivalLines = pgTable(
+  'stock_transfer_arrival_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    /** The receiver. */
+    stationId: uuid('station_id').notNull(),
+    arrivalId: uuid('arrival_id').notNull(),
+    transferLineId: uuid('transfer_line_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    receivedMilli: kobo('received_milli').notNull(),
+  },
+  (table) => [
+    unique('stock_transfer_arrival_lines_line_key').on(table.tenantId, table.transferLineId),
+    foreignKey({
+      name: 'stock_transfer_arrival_lines_arrival_fk',
+      columns: [table.tenantId, table.arrivalId],
+      foreignColumns: [stockTransferArrivals.tenantId, stockTransferArrivals.id],
+    }),
+    foreignKey({
+      name: 'stock_transfer_arrival_lines_line_fk',
+      columns: [table.tenantId, table.transferLineId],
+      foreignColumns: [stockTransferLines.tenantId, stockTransferLines.id],
+    }),
+    foreignKey({
+      name: 'stock_transfer_arrival_lines_product_fk',
+      columns: [table.tenantId, table.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+  ],
+);

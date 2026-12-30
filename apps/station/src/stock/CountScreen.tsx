@@ -248,6 +248,7 @@ function CountItems({
                 : t('stock.count.left')}
             </Text>
             {each.waitingMilli > 0n ? <Waiting item={each} /> : null}
+            {each.onTheWayMilli > 0n ? <OnTheWay item={each} /> : null}
             <Button
               title={t('stock.count.go')}
               hint={each.name}
@@ -273,6 +274,18 @@ function Waiting({ item }: { item: CountItemState }) {
   return (
     <Text style={styles.body}>
       {t('stock.count.waiting', { quantity: formatQuantity(item.waitingMilli), unit: item.unit })}
+    </Text>
+  );
+}
+
+/** INV-10 (CTO, 29 Dec): goods on the way here are not in stock until their arrival is recorded. */
+function OnTheWay({ item }: { item: CountItemState }) {
+  return (
+    <Text style={styles.body}>
+      {t('stock.count.onTheWay', {
+        quantity: formatQuantity(item.onTheWayMilli),
+        unit: item.unit,
+      })}
     </Text>
   );
 }
@@ -339,6 +352,11 @@ function CountItem({
       {item.waitingMilli > 0n ? (
         <Notice tone="warn">
           <Waiting item={item} />
+        </Notice>
+      ) : null}
+      {item.onTheWayMilli > 0n ? (
+        <Notice tone="warn">
+          <OnTheWay item={item} />
         </Notice>
       ) : null}
       {own ? (

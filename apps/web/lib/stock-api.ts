@@ -1,4 +1,4 @@
-// INV-02 to INV-06, INV-11: the back office's calls for suppliers, purchase orders, goods received and counts. createApi (api.ts) gives them
+// INV-02 to INV-07, INV-10, INV-11: the back office's calls for suppliers, purchase orders, goods received and counts. createApi (api.ts) gives them
 // its `json` and `call`.
 import type {
   GoodsReceiptInput,
@@ -12,6 +12,10 @@ import type {
   StockCountRow,
   StockCountStartInput,
   StockAdjustmentLimitRow,
+  StockTransferArrivalInput,
+  StockTransferInput,
+  StockTransferRow,
+  StockTransferStatus,
   StockWriteOffInput,
   StockWriteOffRow,
   StockWriteOffStatus,
@@ -123,5 +127,21 @@ export function stockApi(json: Json, call: Call) {
       ),
     setAdjustmentLimit: (stationId: string, limitKobo: string) =>
       json<StockAdjustmentLimitRow>('PUT', '/mart/adjustment-limit', { stationId, limitKobo }),
+    // INV-10: transfers between stations.
+    transfers: (stationId: string, status?: StockTransferStatus) =>
+      json<StockTransferRow[]>(
+        'GET',
+        `/mart/transfers?${new URLSearchParams(status ? { stationId, status } : { stationId }).toString()}`,
+      ),
+    transferDestinations: (stationId: string) =>
+      json<{ id: string; name: string }[]>(
+        'GET',
+        `/mart/transfers/destinations?${new URLSearchParams({ stationId }).toString()}`,
+      ),
+    transfer: (id: string) => json<StockTransferRow>('GET', `/mart/transfers/${id}`),
+    sendTransfer: (input: StockTransferInput) =>
+      json<StockTransferRow>('POST', '/mart/transfers', input),
+    recordArrival: (id: string, input: StockTransferArrivalInput) =>
+      json<StockTransferRow>('POST', `/mart/transfers/${id}/arrival`, input),
   };
 }

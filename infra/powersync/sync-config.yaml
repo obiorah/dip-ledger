@@ -131,6 +131,13 @@ streams:
       # INV-07 (P1.6 PR 5b): the station's write-offs waiting for approval, so the phone shows what is asked for.
       # Their value, the station's limit and average costs stay on the server.
       - SELECT id, tenant_id, station_id, product_id, quantity_milli, reason, note, status, requested_at, requested_by FROM stock_write_offs WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'pending_approval'
+      # INV-10 (P1.6 PR 5c): shop stock on the way, sent from the station or to it, with its lines, and the
+      # business's other open stations by name, to send to. No cost: goods move at the sender's average on the server.
+      - SELECT id, tenant_id, name FROM stations AS mart_transfer_stations WHERE tenant_id = auth.parameter('tenant_id') AND archived_at IS NULL
+      - SELECT id, tenant_id, station_id, to_station_id, status, note, sent_at, sent_by FROM stock_transfers WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'sent'
+      - SELECT id, tenant_id, station_id, to_station_id, status, note, sent_at, sent_by FROM stock_transfers WHERE tenant_id = auth.parameter('tenant_id') AND to_station_id IN auth.parameter('station_ids') AND status = 'sent'
+      - SELECT id, tenant_id, station_id, transfer_id, line_no, product_id, quantity_milli FROM stock_transfer_lines WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND transfer_id IN (SELECT id FROM stock_transfers WHERE tenant_id = auth.parameter('tenant_id') AND station_id IN auth.parameter('station_ids') AND status = 'sent')
+      - SELECT id, tenant_id, station_id, transfer_id, line_no, product_id, quantity_milli FROM stock_transfer_lines WHERE tenant_id = auth.parameter('tenant_id') AND transfer_id IN (SELECT id FROM stock_transfers WHERE tenant_id = auth.parameter('tenant_id') AND to_station_id IN auth.parameter('station_ids') AND status = 'sent')
   # WET-01, WET-03, WET-13 (P1.4): the station's dips, deliveries with their tanks and meter readings, and the
   # transfers it sent or receives, until `off_device_at` is set. Costs, claims, the tank ledger and tolerances
   # stay on the server: the device's stock figures are previews that the server works out again.

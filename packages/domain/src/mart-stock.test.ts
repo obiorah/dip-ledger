@@ -24,6 +24,8 @@ import {
   replayBatches,
   replayStock,
   stockAt,
+  transferArrivalStatus,
+  transferDifferences,
   writeOffNeedsApproval,
   type BatchEvent,
   type CountEntry,
@@ -474,6 +476,20 @@ describe('INV-10 transfers between stations', () => {
       averageMillikobo: perUnit(100),
     });
     expect(stockAt(ledger, LEKKI, at('08:45'))).toBe(0n);
+  });
+
+  it('INV-10 an arrival is received, or received with differences when a line came short or over', () => {
+    const sent = [
+      { productId: 'milo', sentMilli: units(12), receivedMilli: units(12) },
+      { productId: 'oil', sentMilli: units(6), receivedMilli: units(6) },
+    ];
+    expect(transferArrivalStatus(sent)).toBe('received');
+    expect(transferDifferences(sent)).toEqual([]);
+    const short = [sent[0]!, { productId: 'oil', sentMilli: units(6), receivedMilli: units(4) }];
+    expect(transferArrivalStatus(short)).toBe('received_with_differences');
+    expect(transferDifferences(short)).toEqual([{ productId: 'oil', differenceMilli: -units(2) }]);
+    const over = [{ productId: 'milo', sentMilli: units(12), receivedMilli: units(13) }];
+    expect(transferDifferences(over)).toEqual([{ productId: 'milo', differenceMilli: units(1) }]);
   });
 });
 

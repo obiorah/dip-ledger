@@ -599,6 +599,21 @@ export function StockLevelTable({
           </>
         ),
     },
+    // INV-10: goods between stations show at both ends, outside both stations' stock until they arrive.
+    ...(rows.some((row) => row.incomingMilli !== '0' || row.outgoingMilli !== '0')
+      ? [
+          {
+            label: 'On the way',
+            cell: (row: StockLevelRow) =>
+              [
+                row.incomingMilli !== '0' ? `${quantity(row.incomingMilli, row.unit)} in` : null,
+                row.outgoingMilli !== '0' ? `${quantity(row.outgoingMilli, row.unit)} out` : null,
+              ]
+                .filter(Boolean)
+                .join(', ') || '—',
+          },
+        ]
+      : []),
     // Without supplier.manage the API sends no average: only whether the cost is missing.
     { label: showsCost ? 'Average cost' : 'Cost', figure: showsCost, cell: cost },
   ];
