@@ -31,7 +31,6 @@ import {
   countNeedsApproval,
   divideHalfUp,
   withinApprovalLimit,
-  DEFAULT_ADJUSTMENT_LIMIT_KOBO,
   effectiveGrant,
   isSelfApproval,
   positionAt,
@@ -64,6 +63,7 @@ import { actorOf, tenantContext } from '../staff/staff-access.js';
 import { lockStationStock, postStock } from './stock-ledger.js';
 import { stationEvents } from './stock-levels.service.js';
 import { stockOverlaps, waitingGoods } from './stock-overlaps.js';
+import { adjustmentLimitAt } from './stock-write-offs.service.js';
 import {
   auditActorFor,
   SyncHandlerRegistry,
@@ -83,12 +83,6 @@ const OPEN: StockCountStatus[] = ['open', 'pending_approval'];
 const CHUNK = 1000;
 /** A device's clock may run this far ahead of, or behind, the server's (DEV-03). */
 const CLOCK_SLACK_MS = 5 * 60 * 1000;
-
-/**
- * TODO(PRD-GAP): INV-06 speaks of "the station's adjustment limit", which has no setting yet. Every station
- * uses the PRD's default, ₦20,000 a count, until one is added.
- */
-const ADJUSTMENT_LIMIT_KOBO = DEFAULT_ADJUSTMENT_LIMIT_KOBO;
 
 /** Who adds figures: a counter in the back office, or on a phone (DEV-03). */
 interface Counter {
@@ -434,9 +428,11 @@ export class StockCountsService implements OnModuleInit {
       if (!worked.some((item) => item.outcome.state === 'ready'))
         refuse('COUNT_EMPTY', 'Nothing has been counted yet');
       const value = valueOf(worked);
-      // An opening count always waits for approval, whatever its value (CTO, 29 Dec).
-      const waits = countNeedsApproval(value, ADJUSTMENT_LIMIT_KOBO, count.opening);
       const now = new Date();
+      // INV-06 (CTO, 29 Dec): the station's limit in force when it is submitted decides. An opening count
+      // always waits for approval, whatever its value.
+      const limitKobo = await adjustmentLimitAt(tx, count.stationId, now);
+      const waits = countNeedsApproval(value, limitKobo, count.opening);
       await tx
         .update(stockCounts)
         .set({
@@ -493,7 +489,10 @@ export class StockCountsService implements OnModuleInit {
         const grant = effectiveGrant(auth.assignments, APPROVE, count.stationId);
         if (
           grant?.qualifier === 'below_limit' &&
-          !withinApprovalLimit(value, ADJUSTMENT_LIMIT_KOBO)
+          !withinApprovalLimit(
+            value,
+            await adjustmentLimitAt(tx, count.stationId, count.submittedAt ?? new Date()),
+          )
         )
           refuse(
             'ABOVE_YOUR_LIMIT',
@@ -932,7 +931,11 @@ export class StockCountsService implements OnModuleInit {
         : [];
     if (count.status === 'pending_approval' && grant && value) {
       const withinLimit =
-        grant.qualifier !== 'below_limit' || withinApprovalLimit(value, ADJUSTMENT_LIMIT_KOBO);
+        grant.qualifier !== 'below_limit' ||
+        withinApprovalLimit(
+          value,
+          await adjustmentLimitAt(tx, count.stationId, count.submittedAt ?? new Date()),
+        );
       mayDecideNow =
         withinLimit &&
         (await this.mayDecide(tx, auth, count).then(

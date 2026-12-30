@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   eq,
@@ -29,6 +30,7 @@ import {
 import { FORECOURT_SALE, need, tillPermission } from './forecourt-till.js';
 import { cashierLimitsAt } from './till-limits.js';
 import { postStock } from './stock-ledger.js';
+import { StockWriteOffsService } from './stock-write-offs.service.js';
 import { approverOf, madeBeforeCount, openTill, paidText } from './till-records.js';
 
 type Void = (typeof martSaleVoidUpload)['_output'];
@@ -43,6 +45,7 @@ export class TillReturnsService implements OnModuleInit {
   constructor(
     private readonly audit: AuditService,
     private readonly handlers: SyncHandlerRegistry,
+    private readonly writeOffs: StockWriteOffsService,
   ) {}
 
   onModuleInit(): void {
@@ -161,9 +164,8 @@ export class TillReturnsService implements OnModuleInit {
   /**
    * POS-09: goods brought back against a receipt, all or part of it, refunded from the till that takes
    * them back, in cash or as the sale was paid. A saleable item goes back into stock here; a damaged one
-   * does not.
-   * TODO(PRD-GAP): a damaged return waits for P1.6's write-offs; until then it is only recorded, and the
-   * returns list shows it.
+   * does not: it becomes a write-off request for the loss (INV-07), which never takes it off stock, as it
+   * never came back in (the 28 Dec prompt).
    */
   private async return(tx: TenantTx, id: string, input: Return, context: SyncContext) {
     const till = await openTill(tx, input.till_session_id, context);
@@ -297,6 +299,26 @@ export class TillReturnsService implements OnModuleInit {
           occurredAt: context.deviceAt,
           tradingDay,
         })),
+      );
+    // INV-07: a damaged item is a loss to write off, approved like any other; no stock leaves.
+    // TODO(PRD-GAP): it is asked for in the cashier's name, when the goods came back.
+    for (const row of rows.filter((one) => one.condition === 'damaged'))
+      await this.writeOffs.create(
+        tx,
+        {
+          id: randomUUID(),
+          tenantId: context.tenantId,
+          stationId: context.stationId,
+          productId: row.productId,
+          quantityMilli: row.baseQuantityMilli,
+          reason: 'damaged',
+          note: input.note ? `Returned damaged: ${input.note}` : 'Returned damaged at the till',
+          returnLineId: row.id,
+          requestedAt: context.deviceAt,
+          requestedBy: context.userId,
+          deviceId: context.deviceId,
+        },
+        auditActorFor(context),
       );
     await this.audit.record(tx, auditActorFor(context), {
       action: 'mart.return',
