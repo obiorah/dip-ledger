@@ -295,6 +295,13 @@
       "when": 1798564117034,
       "tag": "0041_shift_cash_expenses",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798592326997,
+      "tag": "0042_stock_write_offs",
+      "breakpoints": true
     }
   ]
 }

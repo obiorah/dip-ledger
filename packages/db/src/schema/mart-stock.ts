@@ -450,3 +450,96 @@ export const stockCountLines = pgTable(
     ),
   ],
 );
+
+/**
+ * INV-06, INV-07: a station's adjustment limit from a moment on, for counts and write-offs. Append-only, so
+ * a count or write-off is judged by the limit in force when it was submitted (CTO, 29 Dec 2026). Only an
+ * owner sets it, audited. With no row, the PRD's default (₦20,000).
+ */
+export const stockAdjustmentSettings = pgTable(
+  'stock_adjustment_settings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    limitKobo: kobo('limit_kobo').notNull(),
+    effectiveFrom: at('effective_from').notNull().defaultNow(),
+    setBy: uuid('set_by').notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'stock_adjustment_settings_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    index('stock_adjustment_settings_station_idx').on(
+      table.tenantId,
+      table.stationId,
+      table.effectiveFrom,
+    ),
+  ],
+);
+
+/**
+ * INV-07: goods taken off stock with a reason (damaged, expired, internal use, theft, other), a note and an
+ * optional photo (documents, entity `write_off`). It is `posted` at once when within the station's limit,
+ * else `pending_approval` until a holder of stock.adjustment.approve who did not ask decides it (`posted` or
+ * `rejected`). A posted write-off is a `write_off` entry dated when it was asked for, so a count in between
+ * is corrected (BR-MRT-05). A damaged return (POS-09) becomes a write-off naming its return line: those goods
+ * never came back into stock, so it records the loss and posts no entry. Only the status and who moved it
+ * change.
+ */
+export const stockWriteOffs = pgTable(
+  'stock_write_offs',
+  {
+    /** From the device or the back office (UUIDv7). */
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    /** In the item's base unit, thousandths, above zero. */
+    quantityMilli: kobo('quantity_milli').notNull(),
+    /** WRITE_OFF_REASONS in @dip-ledger/domain. */
+    reason: text('reason').notNull(),
+    note: text('note'),
+    /** POS-09: the damaged return line it records; then it moves no stock. */
+    returnLineId: uuid('return_line_id'),
+    status: text('status').notNull(),
+    requestedAt: at('requested_at').notNull(),
+    requestedBy: uuid('requested_by').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    deviceId: uuid('device_id'),
+    /** The station's limit in force when it was asked for. */
+    limitKobo: kobo('limit_kobo').notNull(),
+    /** The average cost of one base unit when it was asked for; null is "Cost missing". */
+    averageMillikobo: kobo('average_millikobo'),
+    /** Its value at that average, half-up; null when the cost is missing. */
+    valueKobo: kobo('value_kobo'),
+    createdAt: at('created_at').notNull().defaultNow(),
+    decidedAt: at('decided_at'),
+    decidedBy: uuid('decided_by'),
+    decisionNote: text('decision_note'),
+    postedAt: at('posted_at'),
+  },
+  (table) => [
+    unique('stock_write_offs_tenant_id_station_id_id_key').on(
+      table.tenantId,
+      table.stationId,
+      table.id,
+    ),
+    foreignKey({
+      name: 'stock_write_offs_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'stock_write_offs_product_fk',
+      columns: [table.tenantId, table.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+    uniqueIndex('stock_write_offs_return_line_key')
+      .on(table.tenantId, table.returnLineId)
+      .where(sql`${table.returnLineId} IS NOT NULL`),
+    index('stock_write_offs_station_status_idx').on(table.tenantId, table.stationId, table.status),
+  ],
+);
