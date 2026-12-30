@@ -97,6 +97,20 @@ number 0015, PIN 5555) with a closed shift on most trading days since 1 Dec, for
 shift over by ₦3,000 for the manager; Kemi Bello (0016, PIN 6666) open now with 600 sales; and the staff PIN 1010
 for the owner, Adaeze Nwosu (0001), so the owner can sign in on the phone.
 
+For the shop stock, run `pnpm db:seed --mart-stock` the same way, after the normal seed (`--walk` runs it too).
+Through the API, signed in as the owner, the manager and the storekeeper (`store.sunrise@example.com`), it gives
+Sunrise Ikeja:
+
+- three suppliers;
+- an order to Chivita received in two parts, with a juice batch near its expiry date;
+- goods received without an order;
+- a posted count, one biscuit short;
+- a damaged write-off and a theft waiting for the manager;
+- two transfers to Lekki, one on the way and one that arrived short;
+- Chivita's first delivery invoiced and part paid.
+
+Running it again adds nothing.
+
 ## Commands
 
 | Command                          | What it does                                                                                                                |
