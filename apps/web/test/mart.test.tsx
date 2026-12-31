@@ -301,7 +301,11 @@ describe('POS-06 promotions on the Mart page', () => {
   });
 
   it('POS-06 offers Stop only to someone who sets prices, and only on a promotion still to run', () => {
-    const rows = [promotion(), promotion({ id: 'q', cancelledAt: '2026-12-26T08:00:00Z' })];
+    // The table reads the real clock, so the running promotion must end well after any day CI runs.
+    const rows = [
+      promotion({ endsAt: '2099-12-31T22:00:00Z' }),
+      promotion({ id: 'q', endsAt: '2099-12-31T22:00:00Z', cancelledAt: '2026-12-26T08:00:00Z' }),
+    ];
     const withStop = renderToStaticMarkup(
       <PromotionTable rows={rows} mayChange onStop={nothing} />,
     );
