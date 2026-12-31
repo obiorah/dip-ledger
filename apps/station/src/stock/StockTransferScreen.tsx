@@ -180,7 +180,7 @@ function TransferRow({ transfer, onReceive }: { transfer: TransferState; onRecei
         {transfer.arrived ? <Chip tone="wait">{t('stock.transfer.arrivedHere')}</Chip> : null}
       </View>
       <Text style={styles.note}>
-        {t('stock.transfer.items', {
+        {t(transfer.lines.length === 1 ? 'stock.transfer.oneItem' : 'stock.transfer.items', {
           count: transfer.lines.length,
           time: transfer.sentAt ? formatLagosTime(new Date(transfer.sentAt)) : '',
         })}

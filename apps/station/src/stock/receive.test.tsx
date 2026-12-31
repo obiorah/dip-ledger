@@ -178,6 +178,18 @@ describe('receiving the shop’s goods', () => {
     expect(screen.getByText('Goods received saved.')).toBeTruthy();
   });
 
+  it('INV-03 an order card counts its items: 1 item, 2 items', async () => {
+    await receiveScreen(
+      snapshotWith([
+        orderWith([breadLine, waterLine]),
+        { ...orderWith([breadLine]), id: uuid(40) },
+      ]),
+    );
+    expect(screen.getByText('2 items')).toBeTruthy();
+    expect(screen.getByText('1 item')).toBeTruthy();
+    expect(screen.queryByText('1 items')).toBeNull();
+  });
+
   it('INV-03 a part delivery leaves the rest to receive; an emptied line is not received', async () => {
     const rows = await receiveScreen(
       snapshotWith([orderWith([{ ...breadLine, receivedBaseMilli: 55_000n }, waterLine])]),
