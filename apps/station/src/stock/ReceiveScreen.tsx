@@ -162,7 +162,11 @@ export function ReceiveScreen({
               {t('stock.receive.expected', { date: order.expectedOn })}
             </Text>
           ) : null}
-          <Text style={styles.note}>{t('stock.receive.lines', { count: order.lines.length })}</Text>
+          <Text style={styles.note}>
+            {t(order.lines.length === 1 ? 'stock.receive.oneLine' : 'stock.receive.lines', {
+              count: order.lines.length,
+            })}
+          </Text>
           <Button
             title={t('stock.receive.againstOrder')}
             hint={order.number}
@@ -194,7 +198,7 @@ export function ReceiveScreen({
             )}
           </View>
           <Text style={styles.note}>
-            {t('stock.receive.at', {
+            {t(receipt.lineCount === 1 ? 'stock.receive.atOne' : 'stock.receive.at', {
               time: receipt.receivedAt ? formatLagosTime(new Date(receipt.receivedAt)) : '',
               count: receipt.lineCount,
             })}
