@@ -13,7 +13,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 
 // The one place the API talks to object storage. It uses only the S3 API, configured from env,
-// so the production provider (pending a decision) is a settings change, not a code change.
+// so another provider than SeaweedFS (ADR 0035) is a settings change, not a code change.
 // Never call provider-specific APIs here or anywhere else.
 
 export interface StorageConfig {
@@ -58,6 +58,9 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
       endpoint: config.endpoint,
       region: config.region,
       forcePathStyle: config.forcePathStyle,
+      // ADR 0035: otherwise every upload link carries the checksum of an empty file, and a store that checks it refuses
+      // the real one.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
       credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
     });
   }
