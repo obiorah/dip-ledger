@@ -26,6 +26,7 @@ export const NOTIFICATION_TYPES = [
   'stock_transfer_difference',
   'stock_low',
   'stock_near_expiry',
+  'expense_after_count',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -142,6 +143,13 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
     defaults: ['in_app', 'push'],
     emailLocked: false,
     forApprovers: false,
+  },
+  // EXP1-03 (CTO, 1 Jan 2027): to the station's managers and the owners. Default: the inbox and push.
+  expense_after_count: {
+    name: 'An expense arrived after a closed count',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: true,
   },
 };
 
@@ -433,6 +441,9 @@ export function notificationText(
         body: `${params.count ?? 'Some'} batch(es) of shop stock${at} expire soon or have expired.`,
         detail: params.items ? `Near expiry: ${params.items}.` : '',
       };
+    // EXP1-03 (CTO, 1 Jan 2027): it is always about an expense.
+    case 'expense_after_count':
+      return expenseNotificationText(type, params);
   }
 }
 

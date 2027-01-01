@@ -28,7 +28,10 @@ import {
   expenseStatus,
   firstDecision,
   mayNotApprove,
+  mayNotReverse,
   settingInForce,
+  someoneElseMayDecide,
+  spentDayAfterToday,
   type RoleAssignment,
 } from '@dip-ledger/domain';
 import { expenseDecisionUpload, expenseUpload } from '@dip-ledger/contracts';
@@ -121,6 +124,9 @@ export class ExpensesService implements OnModuleInit {
       .from(expenseCategories)
       .where(eq(expenseCategories.id, expense.category_id));
     if (!category) throw new SyncRejection('NOT_FOUND', 'There is no such expense category.');
+    // EXP1-01 (CTO, 1 Jan 2027): judged by the server's clock, so a phone's clock cannot move it on.
+    if (spentDayAfterToday(expense.spent_on, new Date()))
+      throw new SyncRejection('INVALID_RECORD', 'The day it was spent cannot be after today.');
     if (category.archivedAt && category.archivedAt <= context.deviceAt)
       throw new SyncRejection(
         'INVALID_RECORD',
@@ -210,14 +216,35 @@ export class ExpensesService implements OnModuleInit {
     });
     if (decision) {
       // EXP1-03 (CTO, 28 Dec): made before the count but arriving after it, it still changes the cash.
-      await expenseCashChanged(tx, this.audit, auditActorFor(context), {
+      // CTO, 1 Jan 2027: approved as it arrived, it never closes the count; a closed one is reported.
+      const afterClose = await expenseCashChanged(tx, this.audit, auditActorFor(context), {
         expenseId: id,
         decisionId,
         stationId: context.stationId,
         ...record,
         source: expense.source,
         at: context.deviceAt,
+        asArrived: true,
       });
+      if (afterClose) {
+        const managers = await this.notifications.managers(tx, context.stationId);
+        await this.notifications.raise(tx, {
+          tenantId: context.tenantId,
+          stationId: context.stationId,
+          type: 'expense_after_count',
+          entityType: afterClose.entityType,
+          entityId: afterClose.entityId,
+          dedupeKey: `expense_after_count:${id}`,
+          params: {
+            record: 'expense',
+            amountKobo: expense.amount_kobo.toString(),
+            category: category.name,
+            payee: expense.payee,
+            ...(name ? { person: name } : {}),
+          },
+          to: [...new Set([...managers, ...owners])],
+        });
+      }
       return;
     }
 
@@ -362,7 +389,8 @@ export class ExpensesService implements OnModuleInit {
    *   Above the station's limit now, only an owner or the station's named approver (mayNotApprove).
    * - Withdraw: only its maker, before a decision.
    * - Reverse an approved one, with a reason: as for approving. TODO(PRD-GAP): the PRD does not say who
-   *   reverses; the same people who could approve it.
+   *   reverses; the same people who could approve it. CTO, 1 Jan 2027: a sole owner may reverse their own
+   *   when nobody else could decide it ("Owner self-reversed").
    * An approval or a reversal after the shift's or till's count changes its cash (expense-cash.ts).
    */
   async decide(
@@ -415,14 +443,21 @@ export class ExpensesService implements OnModuleInit {
         .from(expenseSettings)
         .where(eq(expenseSettings.stationId, expense.stationId));
       const setting = settingInForce(settings, from.at);
-      const refusal = mayNotApprove({
+      const about = {
         approverId: by.userId,
         createdBy: expense.createdBy,
         amountKobo: expense.amountKobo,
         isOwner: by.assignments.some((each) => each.role === 'owner'),
         namedApproverId: await this.namedApprover(tx, setting.approverId, expense.stationId),
         limitNowKobo: setting.autoApproveLimitKobo,
-      });
+      };
+      const refusal =
+        input.decision === 'reversed'
+          ? mayNotReverse({
+              ...about,
+              someoneElse: await this.someoneElseDecides(tx, about, expense.stationId),
+            })
+          : mayNotApprove(about);
       if (refusal === 'own')
         throw new SyncRejection(
           'OWN_EXPENSE',
@@ -454,7 +489,13 @@ export class ExpensesService implements OnModuleInit {
       entityId: expenseId,
       stationId: expense.stationId,
       before: { status },
-      after: { status: expenseStatus([...decisions, input]), decisionId: id },
+      after: {
+        status: expenseStatus([...decisions, input]),
+        decisionId: id,
+        ...(input.decision === 'reversed' && expense.createdBy === by.userId
+          ? { label: 'Owner self-reversed' }
+          : {}),
+      },
       reason: input.reason,
       ...(from.deviceId ? { deviceAt: from.at } : {}),
     });
@@ -468,7 +509,8 @@ export class ExpensesService implements OnModuleInit {
         source: expense.source,
         at: from.at,
       });
-    if (input.decision === 'withdrawn') return;
+    // EXP1-03: an owner's own reversal tells nobody else; there is nobody else who decides.
+    if (input.decision === 'withdrawn' || expense.createdBy === by.userId) return;
     const [category] = await tx
       .select({ name: expenseCategories.name })
       .from(expenseCategories)
@@ -496,6 +538,19 @@ export class ExpensesService implements OnModuleInit {
         ...(input.reason ? { comment: input.reason } : {}),
       },
       to: [expense.createdBy],
+    });
+  }
+
+  /** EXP1-03 (CTO, 1 Jan 2027): whether anyone but the maker could decide this expense. */
+  private async someoneElseDecides(
+    tx: TenantTx,
+    about: Omit<Parameters<typeof mayNotApprove>[0], 'approverId' | 'isOwner'>,
+    stationId: string,
+  ): Promise<boolean> {
+    return someoneElseMayDecide({
+      ...about,
+      holders: await this.notifications.holders(tx, 'expense.approve', stationId),
+      owners: new Set(await this.notifications.owners(tx)),
     });
   }
 
