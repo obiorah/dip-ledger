@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { stockCountEntryUpload } from '@dip-ledger/contracts';
 import { checkWritable, SHOWN_UNTIL_SYNCED } from '../sync/writable';
 import type { BarcodeCamera } from '../till/TillApp';
+import { expectTouchTargets } from '../testing/touch';
 import { MessageHost } from '../ui';
 import { CountScreen, type NewCountEntry } from './CountScreen';
 import { saveCountEntry } from './count-saves';
@@ -109,8 +110,11 @@ async function countScreen(snapshot: StockSnapshot, Camera?: BarcodeCamera) {
   return saved;
 }
 
-const press = (name: string, index = 0) =>
-  fireEvent.press(screen.getAllByRole('button', { name })[index]!);
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const press = (name: string, index = 0) => {
+  expectTouchTargets();
+  return fireEvent.press(screen.getAllByRole('button', { name })[index]!);
+};
 
 describe('counting the shop’s stock on the phone', () => {
   it('INV-05 INV-06 lists the open counts with the counter’s own progress, never another counter’s', async () => {

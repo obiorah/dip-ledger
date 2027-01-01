@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { stockWriteOffUpload } from '@dip-ledger/contracts';
 import type { PhotoCameraComponent } from '../photos/PhotoCamera';
 import { checkWritable, SHOWN_UNTIL_SYNCED } from '../sync/writable';
+import { expectTouchTargets } from '../testing/touch';
 import { MessageHost } from '../ui';
 import {
   EMPTY_STOCK,
@@ -62,7 +63,11 @@ async function writeOffScreen(given: StockSnapshot, Camera?: PhotoCameraComponen
   );
   return saved;
 }
-const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const press = (name: string) => {
+  expectTouchTargets();
+  return fireEvent.press(screen.getByRole('button', { name }));
+};
 
 describe('writing off shop stock on the phone', () => {
   it('INV-07 lists what waits for approval or to be sent, without its value', async () => {

@@ -441,3 +441,47 @@ describe('ADM-12 the platform-wide AI cap', () => {
     });
   });
 });
+
+describe('ADM-05 ADM-12 the admin log of add-ons and the AI cap', () => {
+  const logged = (entity: string, action: string) =>
+    sql<{ before: object; after: object; reason: string | null; by: string }>(
+      `SELECT before, after, reason, admin_email AS by FROM platform_admin_log
+        WHERE (entity_id = $1 OR entity_type = $1) AND action = $2 ORDER BY seq`,
+      [entity, action],
+    );
+
+  it('ADM-05 an add-on gets another name, and its changes are logged with what they were and are', async () => {
+    const addon = await newAddon(terms(1_000, on(STARTER)));
+    const business = await subscriber('starter');
+    const name = `Renamed ${randomUUID().slice(0, 8)}`;
+    expect((await send('PATCH', `/addons/${addon.id}`, { name })).status).toBe(204);
+    expect((await overview(business)).addonOffers.map((each) => each.name)).toContain(name);
+    await publish(addon, terms(900, on(STARTER)));
+    expect((await logged(addon.id, 'addon.updated')).at(-1)).toMatchObject({
+      before: { name: addon.name, status: 'active' },
+      after: { name, status: 'active' },
+      by: admin.email,
+    });
+    expect(await logged(addon.id, 'addon.version')).toMatchObject([
+      {
+        before: { version: 1, pricePerStationKobo: '100000' },
+        after: { version: 2, pricePerStationKobo: '90000' },
+        reason: 'A test of it',
+        by: admin.email,
+      },
+    ]);
+  });
+
+  it('ADM-12 a change of the platform-wide cap is logged with its reason, what it was and what it is', async () => {
+    const was = (await read()).aiCaps[0]!.valueKobo;
+    const valueKobo = String(BigInt(was) + 100_000n);
+    const change = { valueKobo, mode: 'renewal', reason: 'Costs went up' };
+    expect((await send('POST', '/ai-cap', change)).status).toBe(204);
+    expect((await logged('platform_ai_cap', 'ai_cap.changed')).at(-1)).toMatchObject({
+      before: { valueKobo: was },
+      after: { valueKobo },
+      reason: 'Costs went up',
+      by: admin.email,
+    });
+  });
+});

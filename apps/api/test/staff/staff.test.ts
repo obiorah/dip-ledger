@@ -416,6 +416,30 @@ describe('PLT-10 reactivation', () => {
     ]);
   });
 
+  it('PLT-11 giving and taking a role are audited, with who did it and the role', async () => {
+    const { world, owner } = await setup('role-audit');
+    const given = await owner.post(`/staff/${world.attendant.membershipId}/roles`, {
+      role: 'mart_cashier',
+      stationId: world.stationId,
+    });
+    const { id } = await given.json();
+    await owner.post(`/staff/${world.attendant.membershipId}/roles/${id}/revoke`);
+    const entries = await withClient(adminUrl, async (admin) => {
+      const result = await admin.query(
+        `SELECT action, user_id, station_id, before, after FROM audit_log
+          WHERE tenant_id = $1 AND action LIKE 'role.%' ORDER BY seq`,
+        [world.tenantId],
+      );
+      return result.rows;
+    });
+    const role = expect.objectContaining({ role: 'mart_cashier', stationId: world.stationId });
+    const common = { user_id: world.owner.userId, station_id: world.stationId };
+    expect(entries).toEqual([
+      { ...common, action: 'role.assign', before: null, after: role },
+      { ...common, action: 'role.revoke', before: role, after: null },
+    ]);
+  });
+
   it('PLT-10 reactivating someone who is active is refused', async () => {
     const { world, owner } = await setup('reactivate-active');
     const response = await owner.post(`/staff/${world.attendant.membershipId}/reactivate`);

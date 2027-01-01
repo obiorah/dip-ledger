@@ -120,6 +120,25 @@ describe('mart_sales', () => {
     );
   });
 
+  it('POS-14 a sale that uploads later keeps the time it was made, and the server keeps its own time', async () => {
+    const tillId = await openTill();
+    const clock = () => rows<{ now: Date }>('SELECT clock_timestamp() AS now', []);
+    const [before] = await clock();
+    const done = await put(
+      'mart_sales',
+      5,
+      sale(tillId, 1, [line(bread, '1000', '120000')], [cash('120000')], '120000'),
+    );
+    const [after] = await clock();
+    const [stored] = await rows<{ sold_at: Date; received_at: Date }>(
+      'SELECT sold_at, received_at FROM mart_sales WHERE id = $1',
+      [done.id],
+    );
+    expect(stored!.sold_at).toEqual(at(5));
+    expect(stored!.received_at.getTime()).toBeGreaterThanOrEqual(before!.now.getTime());
+    expect(stored!.received_at.getTime()).toBeLessThanOrEqual(after!.now.getTime());
+  });
+
   it('BR-MRT-02 INV-01 a pack takes its factor off the stock in the base unit', async () => {
     const tillId = await openTill();
     const pack = line(water, '1000', '1290000', { unit_id: crate });
