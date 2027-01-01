@@ -1,5 +1,5 @@
 import { All, Controller, Inject, NotFoundException, Req, Res } from '@nestjs/common';
-import { sql, type TenantDatabase } from '@dip-ledger/db';
+import { and, eq, isNull, ne, sessions, sql, users, type TenantDatabase } from '@dip-ledger/db';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { clientAddress } from '../common/client-address.js';
 import { RateLimiter, type AddressLimit } from '../common/rate-limiter.js';
@@ -12,11 +12,14 @@ import { dropSessionPush } from '../notifications/push-tokens.js';
 
 /** Each email address gets this many codes an hour, whether or not it has an account, as at sign-up. */
 const CODES_PER_EMAIL = 5;
-/** The public routes that send an email or check a secret. Wrong passwords also lock the account (PLT-03). */
+/** And each person this many tries an hour at their present password, when they change it. */
+const PASSWORD_TRIES = 10;
+/** The routes that send an email or check a secret. Wrong passwords also lock the account (PLT-03). */
 const LIMITED: Record<string, AddressLimit> = {
   '/sign-in/email': 'secret',
   '/sign-in/email-otp': 'secret',
   '/email-otp/reset-password': 'secret',
+  '/change-password': 'secret',
   '/email-otp/send-verification-otp': 'emailCode',
   '/forget-password/email-otp': 'emailCode',
 };
@@ -79,12 +82,23 @@ export class AuthController {
           limit,
           async () => {
             if (limit === 'emailCode') await this.countCode(req.body);
+            if (session && path === '/change-password')
+              await this.limits.perHour(
+                `password:${session.user.id}`,
+                PASSWORD_TRIES,
+                `You tried to change your password ${PASSWORD_TRIES} times`,
+              );
             return answer();
           },
           // A wrong password is a 401; a locked account or a wrong code another refusal.
           (result) => limit === 'secret' && result.ok,
         )
       : await answer();
+
+    // NFR-04: a new password signs the person out of every other browser.
+    if (response.ok && path === '/change-password' && session)
+      await this.endOtherSessions(session.user.id, session.session.id);
+    if (response.ok && path === '/email-otp/reset-password') await this.endSessionsOf(req.body);
 
     res.statusCode = response.status;
     response.headers.forEach((value, name) => {
@@ -93,6 +107,34 @@ export class AuthController {
     const cookies = response.headers.getSetCookie();
     if (cookies.length > 0) res.setHeader('set-cookie', cookies);
     res.end(Buffer.from(await response.arrayBuffer()));
+  }
+
+  private async endSessionsOf(body: unknown): Promise<void> {
+    const { email } = body as { email: string };
+    const [user] = await this.db.withUser(null, (tx) =>
+      tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(sql`lower(${users.email})`, email.toLowerCase())),
+    );
+    if (user) await this.endOtherSessions(user.id, null);
+  }
+
+  /** A session on a station's device was opened with a PIN, not with the password, and goes on. */
+  private async endOtherSessions(userId: string, keep: string | null): Promise<void> {
+    const ended = await this.db.withUser(userId, (tx) =>
+      tx
+        .delete(sessions)
+        .where(
+          and(
+            eq(sessions.userId, userId),
+            isNull(sessions.deviceId),
+            keep ? ne(sessions.id, keep) : undefined,
+          ),
+        )
+        .returning({ id: sessions.id }),
+    );
+    for (const { id } of ended) await dropSessionPush(this.db, { id, userId, deviceId: null });
   }
 
   /** Counted for an address without an account too, so the answer does not tell which it is. */

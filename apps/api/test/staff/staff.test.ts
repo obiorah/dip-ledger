@@ -110,6 +110,24 @@ describe('PLT-04 invitations', () => {
     ]);
   });
 
+  it('PLT-04 NFR-04 invites one address five times an hour, whoever asks, and by a name without a link', async () => {
+    const both = [await setup('invite-much'), await setup('invite-more')];
+    const invite = async ({ world, owner }: (typeof both)[number], email: string, name = 'Ada') =>
+      (
+        await owner.post('/staff/invitations', {
+          email,
+          name,
+          roles: [{ role: 'mart_cashier', stationId: world.stationId }],
+        })
+      ).status;
+    const email = `much-${both[0]!.world.tenantId.slice(0, 8)}@example.com`;
+    const answers: number[] = [];
+    for (let n = 0; n < 7; n++) answers.push(await invite(both[n % 2]!, email));
+    expect(answers).toEqual([201, 201, 201, 201, 201, 429, 429]);
+    expect(mail.filter(({ to }) => to === email)).toHaveLength(5);
+    expect(await invite(both[0]!, `x-${email}`, 'Win at https://win.test')).toBe(400);
+  });
+
   it('PLT-04 an expired invitation cannot be used', async () => {
     const { world } = await setup('invite-expired');
     await withClient(adminUrl, (admin) =>
@@ -137,6 +155,27 @@ describe('PLT-04 invitations', () => {
       status: string;
     }[];
     expect(list.find((i) => i.id === world.invitation.id)?.status).toBe('expired');
+  });
+
+  it('PLT-04 NFR-04 a code used twice at the same moment lets one person in', async () => {
+    const { world } = await setup('invite-twice');
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        client(baseUrl).request(
+          'POST',
+          '/invitations/redeem-code',
+          { code: world.invitation.code, pin: '4826' },
+          { 'x-device-credential': world.device.credential },
+        ),
+      ),
+    );
+    expect(answers.map(({ status }) => status).sort()).toEqual([
+      expect.toBeOneOf([200, 201]),
+      404,
+      404,
+      404,
+      404,
+    ]);
   });
 
   it('PLT-04 a revoked invitation cannot be used', async () => {

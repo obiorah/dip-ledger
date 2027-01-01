@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { api } from '../../components/api-client';
+import { ownPath } from '../../lib/own-path';
 import { Switch } from '../../components/ui';
 
 type Mode = 'password' | 'code';
@@ -33,9 +34,7 @@ export default function SignInPage() {
   };
 
   const done = () => {
-    const next = new URLSearchParams(window.location.search).get('next');
-    // Only a path on this site, never another origin.
-    router.replace(next?.startsWith('/') && !next.startsWith('//') ? next : '/');
+    router.replace(ownPath(window.location));
   };
 
   const submit = (event: FormEvent) => {

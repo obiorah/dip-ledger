@@ -1,6 +1,7 @@
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { Injectable, type HttpException, type OnModuleInit } from '@nestjs/common';
 import { eq, martSales, receiptEmails, type TenantTx } from '@dip-ledger/db';
 import { receiptEmailUpload } from '@dip-ledger/contracts';
+import { RateLimiter } from '../common/rate-limiter.js';
 import { newRecord } from '../forecourt/shifts/shift-records.js';
 import { SyncHandlerRegistry, SyncRejection, type SyncContext } from '../sync/sync-handlers.js';
 import { ReceiptEmailQueue } from './receipt-email-queue.js';
@@ -16,6 +17,7 @@ export class ReceiptEmailsService implements OnModuleInit {
   constructor(
     private readonly handlers: SyncHandlerRegistry,
     private readonly queue: ReceiptEmailQueue,
+    private readonly limits: RateLimiter,
   ) {}
 
   onModuleInit(): void {
@@ -34,6 +36,11 @@ export class ReceiptEmailsService implements OnModuleInit {
       .where(eq(martSales.id, input.sale_id));
     if (!sale || sale.stationId !== context.stationId)
       throw new SyncRejection('NOT_FOUND', 'The sale is not on the server.');
+    await this.limits
+      .perInbox('receipt', context.tenantId, input.email)
+      .catch((error: HttpException) => {
+        throw new SyncRejection('TOO_MANY_EMAILS', error.message);
+      });
     await tx.insert(receiptEmails).values({
       id,
       tenantId: context.tenantId,

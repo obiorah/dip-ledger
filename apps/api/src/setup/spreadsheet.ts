@@ -8,7 +8,9 @@ import { parseCsv } from '@dip-ledger/domain';
 export class UnreadableFile extends Error {}
 
 /** Unpacked size allowed, so a small zip can't fill the memory. */
-const MAX_UNPACKED = 60_000_000;
+const MAX_UNPACKED = 30_000_000;
+/** Many times the largest catalogue the import takes (MAX_IMPORT_ROWS). */
+const MAX_CELLS = 1_000_000;
 const MAX_COLUMNS = 1000;
 const MAX_ROWS = 100_000;
 
@@ -41,11 +43,14 @@ function readXlsx(file: Uint8Array): string[][] {
   const xml = (name: string) =>
     files[name] ? strFromU8(files[name]).replace(/<(\/?)[A-Za-z]\w*:/g, '<$1') : '';
 
-  const sheetId = /<sheet\b[^>]*?\sr:id="([^"]+)"/.exec(
-    strFromU8(files['xl/workbook.xml'] ?? new Uint8Array()),
-  )?.[1];
-  const target = [...xml('xl/_rels/workbook.xml.rels').matchAll(/<Relationship\b[^>]*>/g)]
-    .map(([tag]) => ({ id: attribute(tag, 'Id'), target: attribute(tag, 'Target') }))
+  const sheetId = [...elements(strFromU8(files['xl/workbook.xml'] ?? new Uint8Array()), 'sheet')]
+    .map(({ attributes }) => attribute(attributes, 'r:id'))
+    .find((id) => id !== undefined);
+  const target = [...elements(xml('xl/_rels/workbook.xml.rels'), 'Relationship')]
+    .map(({ attributes }) => ({
+      id: attribute(attributes, 'Id'),
+      target: attribute(attributes, 'Target'),
+    }))
     .find((relation) => relation.id === sheetId)?.target;
   const path = target?.startsWith('/')
     ? target.slice(1)
@@ -53,34 +58,78 @@ function readXlsx(file: Uint8Array): string[][] {
   const sheet = xml(path);
   if (sheet === '') throw new UnreadableFile('This Excel file has no sheet to read.');
 
-  const shared = [...xml('xl/sharedStrings.xml').matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map(
-    (match) => textOf(match[1]!),
-  );
+  const shared = [...elements(xml('xl/sharedStrings.xml'), 'si')].map(({ body }) => textOf(body));
   const rows: string[][] = [];
-  for (const [, rowAttributes, body] of sheet.matchAll(
-    /<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g,
-  )) {
+  let cells = 0;
+  let characters = 0;
+  for (const { attributes: rowAttributes, body } of elements(sheet, 'row')) {
     // Empty rows are left out of the file, so the row's own number keeps its place.
-    const number = Number(attribute(rowAttributes!, 'r') ?? rows.length + 1);
+    const number = Number(attribute(rowAttributes, 'r') ?? rows.length + 1);
     if (!(number >= 1 && number <= MAX_ROWS))
       throw new UnreadableFile('The file has too many rows.');
     while (rows.length < number) rows.push([]);
     const row = rows[number - 1]!;
-    for (const [, attributes, cell] of (body ?? '').matchAll(
-      /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g,
-    )) {
-      const column = columnIndex(attribute(attributes!, 'r')) ?? row.length;
+    for (const { attributes, body: cell } of elements(body, 'c')) {
+      const column = columnIndex(attribute(attributes, 'r')) ?? row.length;
       if (column >= MAX_COLUMNS) throw new UnreadableFile('The file has too many columns.');
+      cells += Math.max(0, column + 1 - row.length);
       while (row.length < column) row.push('');
-      row[column] = cellText(attribute(attributes!, 't'), cell ?? '', shared);
+      const text = cellText(attribute(attributes, 't'), cell, shared);
+      characters += text.length;
+      if (cells > MAX_CELLS || characters > MAX_UNPACKED)
+        throw new UnreadableFile('The file is too large.');
+      row[column] = text;
     }
   }
   return rows;
 }
 
+interface Element {
+  attributes: string;
+  body: string;
+  /** Where it starts in the text, and where what follows it does. */
+  start: number;
+  end: number;
+}
+
+/**
+ * The elements of one name, in order, each with the text between its tags. Goes through the text once, however it is
+ * written (NFR-03): an element that is never closed ends the reading.
+ */
+function* elements(xml: string, name: string): Generator<Element, undefined> {
+  const open = `<${name}`;
+  const close = `</${name}>`;
+  for (let at = xml.indexOf(open); at !== -1; at = xml.indexOf(open, at)) {
+    const from = at + open.length;
+    // <c> is not <col>.
+    if (!/[\s/>]/.test(xml.charAt(from))) {
+      at = from;
+      continue;
+    }
+    const tagEnd = xml.indexOf('>', from);
+    if (tagEnd === -1) return;
+    if (xml[tagEnd - 1] === '/') {
+      const start = at;
+      at = tagEnd + 1;
+      yield { attributes: xml.slice(from, tagEnd - 1), body: '', start, end: at };
+      continue;
+    }
+    const closing = xml.indexOf(close, tagEnd);
+    if (closing === -1) return;
+    const start = at;
+    at = closing + close.length;
+    yield {
+      attributes: xml.slice(from, tagEnd),
+      body: xml.slice(tagEnd + 1, closing),
+      start,
+      end: at,
+    };
+  }
+}
+
 function cellText(type: string | undefined, cell: string, shared: string[]): string {
   if (type === 'inlineStr') return textOf(cell);
-  const value = decode(/<v\b[^>]*>([\s\S]*?)<\/v>/.exec(cell)?.[1] ?? '');
+  const value = decode(elements(cell, 'v').next().value?.body ?? '');
   if (type === 's') return shared[Number(value)] ?? '';
   if (type === 'b') return value === '1' ? 'Yes' : 'No';
   if (type === 'str' || type === 'e' || type === 'd') return value;
@@ -102,10 +151,16 @@ export function plainNumber(value: string): string {
   return `${match[1]}${whole}${fraction ? `.${fraction}` : ''}`;
 }
 
-const textOf = (xml: string) =>
-  [...xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)]
-    .map((match) => decode(match[1] ?? ''))
-    .join('');
+/** The text of a cell or shared string. What stands in <rPh> says how it is pronounced, and is left out. */
+function textOf(xml: string): string {
+  let written = '';
+  let from = 0;
+  for (const spoken of elements(xml, 'rPh')) {
+    written += xml.slice(from, spoken.start);
+    from = spoken.end;
+  }
+  return [...elements(written + xml.slice(from), 't')].map(({ body }) => decode(body)).join('');
+}
 
 function attribute(tag: string, name: string): string | undefined {
   const value = new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(tag)?.[1];

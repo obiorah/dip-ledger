@@ -22,7 +22,12 @@ import {
   updateItemInput,
   updateNamedInput,
 } from '@dip-ledger/contracts';
-import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/decorators.js';
+import {
+  RequireEntitlement,
+  RequireCompanyPermission,
+  RequirePermission,
+  TenantCaller,
+} from '../auth/decorators.js';
 import { parse, type ApiRequest, type TenantAuth } from '../common/http.js';
 import { CatalogueService } from './catalogue.service.js';
 
@@ -41,7 +46,7 @@ export class FuelProductsController {
   }
 
   @Post()
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('forecourt.shifts')
   create(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     return this.catalogue.createFuelProduct(auth, parse(createFuelProductInput, body));
@@ -49,7 +54,7 @@ export class FuelProductsController {
 
   @Patch(':id')
   @HttpCode(204)
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('forecourt.shifts')
   update(
     @TenantCaller() auth: TenantAuth,
@@ -79,7 +84,7 @@ export class CatalogueController {
   }
 
   @Post('categories')
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('mart.pos')
   createCategory(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     return this.catalogue.createCategory(auth, parse(createNamedInput, body).name);
@@ -87,7 +92,7 @@ export class CatalogueController {
 
   @Post('categories/starter')
   @HttpCode(200)
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('mart.pos')
   loadStarter(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     return this.catalogue.loadStarterCategories(auth, parse(starterCategoriesInput, body).keys);
@@ -95,7 +100,7 @@ export class CatalogueController {
 
   @Patch('categories/:id')
   @HttpCode(204)
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('mart.pos')
   updateCategory(
     @TenantCaller() auth: TenantAuth,
@@ -106,7 +111,7 @@ export class CatalogueController {
   }
 
   @Post('custom-fields')
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('mart.pos')
   createField(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     return this.catalogue.createCustomField(auth, parse(createNamedInput, body).name);
@@ -114,7 +119,7 @@ export class CatalogueController {
 
   @Patch('custom-fields/:id')
   @HttpCode(204)
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('mart.pos')
   updateField(
     @TenantCaller() auth: TenantAuth,
@@ -125,7 +130,7 @@ export class CatalogueController {
   }
 
   @Get('import/template')
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   async template(@TenantCaller() auth: TenantAuth) {
     return new StreamableFile(await this.catalogue.importTemplate(auth), {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -136,7 +141,7 @@ export class CatalogueController {
   /** SET-08 step 1: the file as the request body (application/octet-stream). Creates nothing. */
   @Post('import/check')
   @HttpCode(200)
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('mart.pos')
   async check(@TenantCaller() auth: TenantAuth, @Req() request: ApiRequest) {
     return this.catalogue.checkImport(auth, await readFile(request));
@@ -144,7 +149,7 @@ export class CatalogueController {
 
   /** SET-08 step 2, once the person has confirmed a clean check: the same file again. */
   @Post('import')
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('mart.pos')
   async import(@TenantCaller() auth: TenantAuth, @Req() request: ApiRequest) {
     return this.catalogue.import(auth, await readFile(request));
@@ -157,7 +162,7 @@ export class CatalogueController {
   }
 
   @Post()
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('mart.pos')
   create(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     return this.catalogue.createItem(auth, parse(createItemInput, body));
@@ -165,7 +170,7 @@ export class CatalogueController {
 
   @Patch(':id')
   @HttpCode(204)
-  @RequirePermission('product.catalogue.manage')
+  @RequireCompanyPermission('product.catalogue.manage')
   @RequireEntitlement('mart.pos')
   update(
     @TenantCaller() auth: TenantAuth,

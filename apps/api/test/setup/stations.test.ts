@@ -310,6 +310,14 @@ it('SET-05 a meter photo is only taken from this business’s uploads', async ()
   const reset = { oldFinal: '1250', newStart: '0', reason: 'New meter' };
   const path = `/nozzles/${pump.nozzles[0]!.id}/meter-resets`;
   expect((await owner.post(path, { ...reset, photoKey: '../other/x.png' })).status).toBe(400);
+  // NFR-04: the photo has to be there, and be a picture.
+  expect((await owner.post(path, { ...reset, photoKey: upload.key })).status).toBe(400);
+  const stored = await fetch(upload.uploadUrl, {
+    method: 'PUT',
+    headers: { 'content-type': 'image/jpeg' },
+    body: Buffer.from('ffd8ffe000104a4649460001', 'hex'),
+  });
+  expect(stored.status).toBe(200);
   await made(await owner.post(path, { ...reset, photoKey: upload.key }));
   const [row] = await read<{ photoUrl: string }[]>(await owner.get(path));
   expect(row!.photoUrl).toContain(upload.key);

@@ -41,6 +41,7 @@ import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import { StorageService } from '../storage/storage.service.js';
+import { assertImageArrived, IMAGE_ENDINGS } from '../storage/image-type.js';
 import { PumpServiceService } from './pump-service.service.js';
 import {
   archiving,
@@ -389,7 +390,8 @@ export class StationSetupService {
   }
 
   /** SET-05: the only way to change a meter once it has its starting reading. */
-  resetMeter(auth: TenantAuth, nozzleId: string, input: Out<typeof meterResetInput>) {
+  async resetMeter(auth: TenantAuth, nozzleId: string, input: Out<typeof meterResetInput>) {
+    if (input.photoKey) await assertImageArrived(this.storage, auth.tenantId, input.photoKey);
     return this.change(auth, async (tx) => {
       const nozzle = await this.editableNozzle(tx, auth, nozzleId);
       const [reset] = await tx
@@ -462,8 +464,8 @@ export class StationSetupService {
   }
 
   /** Step 1 of a meter photo: a short-lived URL the browser uploads to; its key goes with the reset. */
-  async meterPhotoUpload(auth: TenantAuth, contentType: keyof typeof EXTENSIONS) {
-    const key = `meter-resets/${randomUUID()}.${EXTENSIONS[contentType]}`;
+  async meterPhotoUpload(auth: TenantAuth, contentType: keyof typeof IMAGE_ENDINGS) {
+    const key = `meter-resets/${randomUUID()}.${IMAGE_ENDINGS[contentType]}`;
     return { key, uploadUrl: await this.storage.presignPut(auth.tenantId, key, contentType) };
   }
 
@@ -549,8 +551,6 @@ export class StationSetupService {
     });
   }
 }
-
-const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' } as const;
 
 async function findStation(tx: TenantTx, stationId: string) {
   const [station] = await tx.select().from(stations).where(eq(stations.id, stationId));
