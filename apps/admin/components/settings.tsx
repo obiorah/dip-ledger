@@ -80,6 +80,30 @@ export function PlatformSettingsView({
       </Card>
 
       <div className="columns">
+        <Card title="Free trial">
+          <p className="muted">
+            For businesses that sign up from now on. A trial that has started keeps its end.
+          </p>
+          <ActionForm
+            button="Save the length"
+            done="Saved."
+            send={({ days }) => api.setTrialDays(Number(days))}
+            onDone={onChange}
+          >
+            <Field label="Days">
+              <input
+                key={settings.trialDays}
+                className="field num"
+                name="days"
+                type="number"
+                min={1}
+                max={365}
+                defaultValue={settings.trialDays}
+                required
+              />
+            </Field>
+          </ActionForm>
+        </Card>
         <Card title="VAT rate">
           <Table
             caption="VAT rates"

@@ -17,7 +17,10 @@ const DAY = 86_400_000;
 
 /** What the line above the pages says, or null. Only the owner is told about money; everyone about read-only. */
 export function bannerFor(
-  plan: Pick<Entitlements, 'status' | 'readOnly' | 'readOnlyAt' | 'suspended'>,
+  plan: Pick<
+    Entitlements,
+    'status' | 'readOnly' | 'readOnlyAt' | 'suspended' | 'over' | 'viewOnly'
+  >,
   owner: boolean,
   now: Date,
 ): { text: string; tone: 'bad' | 'warn' } | null {
@@ -35,17 +38,23 @@ export function bannerFor(
         owner ? '' : ' Ask the owner to pay for a plan.'
       }`,
     };
-  if (!owner || !plan.readOnlyAt) return null;
-  const until = new Date(plan.readOnlyAt);
-  if (plan.status === 'past_due')
+  if (!owner) return null;
+  const until = plan.readOnlyAt ? new Date(plan.readOnlyAt) : null;
+  if (until && plan.status === 'past_due')
     return {
       tone: 'bad',
       text: `Your plan is not paid. Pay before ${formatLagosDay(until)}, or the business becomes read-only.`,
     };
-  if (plan.status === 'trialing' && until.getTime() - now.getTime() <= LAST_DAYS * DAY)
+  if (until && plan.status === 'trialing' && until.getTime() - now.getTime() <= LAST_DAYS * DAY)
     return {
       tone: 'warn',
       text: `Your free trial ends on ${formatLagosDay(until)}. Choose a plan to go on working.`,
+    };
+  // BR-SUB-09: nothing stops, so it is said quietly and only to the one who can solve it.
+  if (plan.over?.length || plan.viewOnly?.length)
+    return {
+      tone: 'warn',
+      text: 'Your plan includes less than your business has now. See what it means and what you can do.',
     };
   return null;
 }

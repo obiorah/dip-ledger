@@ -8,7 +8,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { addonVersions } from './addons.js';
+import { addonVersions, platformAiCapVersions } from './addons.js';
 import { planVersions } from './plans.js';
 import { tenants } from './tenants.js';
 
@@ -81,5 +81,29 @@ export const subscriptionAddons = pgTable(
       columns: [table.tenantId, table.subscriptionId],
       foreignColumns: [subscriptions.tenantId, subscriptions.id],
     }),
+  ],
+);
+
+/**
+ * BR-SUB-07, BR-SUB-08, ADM-12: what a business was told of a new version of an add-on it has, or of the
+ * platform-wide AI cap, and when. Written once and never changed: the 30 days are counted from it.
+ */
+export const addonChangeNotices = pgTable(
+  'addon_change_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    /** One of these two. */
+    addonVersionId: uuid('addon_version_id').references(() => addonVersions.id),
+    aiCapVersionId: uuid('ai_cap_version_id').references(() => platformAiCapVersions.id),
+    /** now: it only adds, and counts at once. renewal: 30 days on. stays: the business keeps what it has. */
+    outcome: text('outcome').$type<'now' | 'renewal' | 'stays'>().notNull(),
+    noticedAt: timestamp('noticed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('addon_change_notices_version_once').on(table.tenantId, table.addonVersionId),
+    unique('addon_change_notices_cap_once').on(table.tenantId, table.aiCapVersionId),
   ],
 );

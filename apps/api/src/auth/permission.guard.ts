@@ -37,6 +37,8 @@ export class PermissionGuard implements CanActivate {
   }
 }
 
+const READS = new Set(['GET', 'HEAD']);
+
 /** BIL-08: refuses a route marked @RequireEntitlement when the tenant's plan lacks the feature. */
 @Injectable()
 export class EntitlementGuard implements CanActivate {
@@ -52,13 +54,19 @@ export class EntitlementGuard implements CanActivate {
     >(REQUIRED_ENTITLEMENT, [context.getHandler(), context.getClass()]);
     if (!feature) return true;
     const features: readonly FeatureKey[] = typeof feature === 'string' ? [feature] : feature;
-    const auth = context.switchToHttp().getRequest<ApiRequest>().auth;
+    const request = context.switchToHttp().getRequest<ApiRequest>();
+    const auth = request.auth;
     if (!auth?.tenantId) throw new ForbiddenException({ code: 'NO_ACTIVE_TENANT' });
-    const current = await this.db.withTenant(
-      { tenantId: auth.tenantId, userId: auth.userId },
-      (tx) => this.entitlements.load(tx),
-    );
+    const caller = { tenantId: auth.tenantId, userId: auth.userId };
+    const current = await this.db.withTenant(caller, (tx) => this.entitlements.load(tx));
+    const recorded = (keys: readonly FeatureKey[]) =>
+      this.db.withTenant(caller, async (tx) => {
+        for (const key of keys) if (await this.entitlements.hasRecords(tx, key)) return true;
+        return false;
+      });
     if (features.some((each) => current.entitlements.features[each])) return true;
+    // BR-SUB-09: a feature the business had and lost is read-only: what it recorded can be seen and exported.
+    if (READS.has(request.method ?? '') && (await recorded(features))) return true;
     throw new ForbiddenException({
       code: 'FEATURE_NOT_IN_PLAN',
       message: `Your plan does not include ${features.join(' or ')}`,

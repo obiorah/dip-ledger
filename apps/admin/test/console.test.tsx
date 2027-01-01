@@ -1,18 +1,25 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type {
+  PlatformAddons,
+  PlatformPlans,
   PlatformTenant,
   PlatformTenantDetail,
   PlatformSettings,
   ProviderSettings,
 } from '@dip-ledger/contracts';
 import { Scan, SignIn } from '../components/sign-in';
+import { AddonsView } from '../components/addons';
+import { AnnouncementsView } from '../components/announcements';
+import { MetricsView } from '../components/metrics';
 import { ContactList } from '../components/contacts';
+import { PlansView, Preview, termsOfCoupon } from '../components/plans';
 import { ProvidersView } from '../components/providers';
 import { PlatformSettingsView } from '../components/settings';
 import { TenantView } from '../components/tenant';
 import { TenantList } from '../components/tenants';
 import { ApiError, createApi, given } from '../lib/api';
+import { addonTermsFrom, termsFrom } from '../lib/plans';
 import { basisPoints, changeText, lastDayText, percent } from '../lib/text';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }) }));
@@ -190,6 +197,7 @@ it('BIL-03 a transfer that is waited for shows its amount and reference', () => 
 
 it('ADM-09 says that nobody can pay while Dip Ledger’s own details are missing', () => {
   const settings: PlatformSettings = {
+    trialDays: 45,
     company: {
       legal_name: '',
       legal_address: '',
@@ -208,6 +216,7 @@ it('ADM-09 says that nobody can pay while Dip Ledger’s own details are missing
   const page = text(<PlatformSettingsView settings={settings} onChange={() => undefined} />);
   expect(page).toContain('Nobody can pay until');
   expect(page).toContain('7.5%');
+  expect(page).toContain('Free trial');
 });
 
 describe('ADM-09 the payment and email settings', () => {
@@ -301,4 +310,260 @@ it('ADM-01 sends the console’s cookie, leaves empty filters out and passes on 
     new ApiError(401, 'Wait for the next one.', 'CODE_USED'),
   );
   expect(given({ page: undefined, q: 'x' })).toEqual({ q: 'x' });
+});
+
+describe('ADM-05 ADM-10 the plans page', () => {
+  const limits = {
+    stations: null,
+    users: '15',
+    devices: '5',
+    ai_monthly_cap_kobo: '500000',
+    storage_gb: '5',
+    api_calls_per_day: '0',
+  };
+  const plan = (over: object) => ({
+    id: 'p1',
+    key: 'starter',
+    name: 'Starter',
+    status: 'active' as const,
+    versions: [
+      {
+        id: 'v1',
+        version: 1,
+        pricePerStationKobo: '4000000',
+        features: { 'forecourt.shifts': true, 'mart.pos': false },
+        limits,
+        createdAt: '2027-01-01T09:00:00Z',
+        paying: 3,
+        others: 1,
+      },
+    ],
+    ...over,
+  });
+  const data: PlatformPlans = {
+    plans: [plan({}), plan({ id: 'p2', name: 'Pro', status: 'draft' })],
+    changes: [],
+    coupons: [
+      {
+        id: 'c1',
+        code: 'PILOT50',
+        kind: 'percent',
+        percentBp: 5000,
+        amountKobo: null,
+        months: 6,
+        maxRedemptions: null,
+        redemptions: 2,
+        endsAt: null,
+        active: true,
+      },
+    ],
+  };
+  const fields = {
+    price: '40,000',
+    'feature:mart.pos': 'on',
+    ...Object.fromEntries(Object.keys(limits).map((key) => [`limit:${key}`, 'unlimited'])),
+  };
+
+  it('BIL-13 ADM-12 shows what each add-on gives on each plan, and the cap it follows', () => {
+    const addons: PlatformAddons = {
+      plans: [
+        { id: 'p1', name: 'Starter' },
+        { id: 'p2', name: 'Growth' },
+      ],
+      addons: [
+        {
+          id: 'a1',
+          name: 'AI',
+          status: 'draft',
+          versions: [
+            {
+              id: 'v1',
+              version: 1,
+              createdAt: '2027-01-01T09:00:00Z',
+              subscribers: 0,
+              terms: {
+                pricePerStationKobo: '2500000',
+                plans: [
+                  { planId: 'p1', features: [], limits: { ai_monthly_cap_kobo: 'platform' } },
+                  { planId: 'p2', features: ['mart.pos'], limits: { users: '5' } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      aiCaps: [
+        {
+          id: 'c1',
+          valueKobo: '1000000',
+          grandfather: false,
+          reason: 'First',
+          createdAt: '2027-01-01T09:00:00Z',
+        },
+      ],
+    };
+    const page = text(<AddonsView data={addons} onChange={() => undefined} />);
+    for (const part of [
+      'Starter AI use a month: the platform’s cap',
+      'Growth Mart till · Users: 5 a station',
+      '₦10,000.00 a station a month.',
+      'Offer this add-on',
+    ])
+      expect(page).toContain(part);
+    expect(page).not.toMatch(/Publish version/);
+  });
+
+  it('ADM-07 shows each month with what its rates are counted from, and nothing where there is nothing', () => {
+    const month = {
+      month: '2027-02',
+      running: true,
+      mrrKobo: '14000000',
+      payingBusinesses: 2,
+      activeBusinesses: 5,
+      activeStations: 7,
+      trialsEnded: 4,
+      trialsConverted: 1,
+      conversionBp: 2500,
+      lostBusinesses: 1,
+      logoChurnBp: 3333,
+      lostKobo: '7000000',
+      revenueChurnBp: 3333,
+    };
+    const january = { ...month, month: '2027-01', running: false, conversionBp: null };
+    const page = text(<MetricsView data={{ months: [month, january] }} />);
+    for (const part of [
+      '₦140,000.00',
+      'February 2027, so far',
+      '25% (1 of 4)',
+      '33.33% (1)',
+      '33.33% (₦70,000.00)',
+      'January 2027 ',
+    ])
+      expect(page).toContain(part);
+  });
+
+  it('ADM-08 lists the announcements with their days; only one that is not over can be stopped', () => {
+    const row = {
+      id: '1',
+      kind: 'banner' as const,
+      title: 'Offices closed',
+      body: 'On Monday.',
+      plan: null,
+      startsAt: '2027-01-31T23:00:00.000Z',
+      endsAt: '2027-02-03T23:00:00.000Z',
+      state: 'shown' as const,
+    };
+    const shown = (state: 'shown' | 'ended') =>
+      text(
+        <AnnouncementsView
+          data={{ plans: [{ id: 'p1', name: 'Growth' }], announcements: [{ ...row, state }] }}
+          onChange={() => undefined}
+        />,
+      );
+    for (const part of ['Every business', '1 Feb 2027 to 3 Feb 2027', 'Stop it', 'on Growth'])
+      expect(shown('shown')).toContain(part);
+    expect(shown('ended')).not.toContain('Stop it');
+  });
+
+  it('BIL-13 reads the form of an add-on: what is empty gives nothing, and a plan must be ticked', () => {
+    const plans = [{ id: 'p1' }, { id: 'p2' }];
+    const typed = {
+      price: '25,000',
+      'on:p2': 'on',
+      'p1:limit:users': '9',
+      'p2:feature:mart.pos': 'on',
+      'p2:limit:users': '5',
+      'p2:limit:ai_monthly_cap_kobo': 'Platform',
+      'p2:limit:devices': '',
+    };
+    expect(addonTermsFrom(typed, plans)).toEqual({
+      pricePerStationKobo: '2500000',
+      plans: [
+        {
+          planId: 'p2',
+          features: ['mart.pos'],
+          limits: { users: '5', ai_monthly_cap_kobo: 'platform' },
+        },
+      ],
+    });
+    expect(() => addonTermsFrom({ price: '1' }, plans)).toThrow('at least one plan');
+  });
+
+  it('ADM-05 BIL-09 shows each plan with its versions, who is on it, and the coupons', () => {
+    const page = text(<PlansView data={data} onChange={() => undefined} />);
+    for (const part of [
+      'Starter',
+      'Offered',
+      'Retire this plan',
+      'Draft',
+      'Offer this plan',
+      '₦40,000.00',
+      'Stations: unlimited',
+      'Users: 15 a station',
+      'PILOT50',
+      '50%',
+      '2 of any number',
+    ])
+      expect(page).toContain(part);
+  });
+
+  it('ADM-05 nothing can be published before the page has shown who it reaches', () => {
+    const page = text(<PlansView data={data} onChange={() => undefined} />);
+    expect(page).toContain('See who it reaches');
+    expect(page).not.toMatch(/Publish version|Move them/);
+  });
+
+  it('ADM-05 BR-SUB-08 the preview names each business, when, and what it loses', () => {
+    const page = text(
+      <Preview
+        result={{
+          gains: [],
+          losses: ['Users: 15 a station to 10 a station'],
+          now: 0,
+          renewal: 1,
+          stays: 0,
+          businesses: [
+            {
+              tenantId: 't1',
+              name: 'Sunrise Energy',
+              plan: 'Starter',
+              version: 1,
+              outcome: 'renewal',
+              at: '2027-03-01T00:00:00Z',
+              gains: [],
+              losses: ['Users: 15 a station to 10 a station'],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(page).toContain('0 within a minute, 1 at a renewal after 30 days’ notice, 0 not at all');
+    expect(page).toContain('At the renewal on 1 Mar 2027');
+  });
+
+  it('BIL-12 BR-NUM the form becomes kobo and whole numbers, and an unread limit is refused', () => {
+    expect(
+      termsFrom({ ...fields, 'limit:users': '20', 'limit:ai_monthly_cap_kobo': '5,000' }),
+    ).toEqual({
+      pricePerStationKobo: '4000000',
+      features: ['mart.pos'],
+      limits: {
+        stations: null,
+        users: '20',
+        devices: null,
+        ai_monthly_cap_kobo: '500000',
+        storage_gb: null,
+        api_calls_per_day: null,
+      },
+    });
+    for (const wrong of ['', '-1', '1.5', 'many'])
+      expect(() => termsFrom({ ...fields, 'limit:users': wrong })).toThrow('Users');
+    expect(() => termsFrom({ ...fields, price: 'x' })).toThrow('price');
+  });
+
+  it('BIL-09 a coupon is a percentage or an amount', () => {
+    expect(termsOfCoupon({ kind: 'percent', value: '12.5' })).toEqual({ percentBp: 1250 });
+    expect(termsOfCoupon({ kind: 'fixed', value: '5,000' })).toEqual({ amountKobo: '500000' });
+    expect(() => termsOfCoupon({ kind: 'percent', value: '0' })).toThrow('percentage');
+  });
 });

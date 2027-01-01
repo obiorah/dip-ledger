@@ -14,6 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { planVersions } from './plans.js';
 import { subscriptions } from './subscriptions.js';
 import { tenants } from './tenants.js';
 
@@ -41,6 +42,8 @@ export interface BillTerms {
   periodEndsAt: string;
   /** BIL-09: the business's coupon and how many of its months this period uses up once paid. */
   coupon?: { id: string; months: number };
+  /** BIL-13: the add-ons it pays for. */
+  addons?: { addonId: string; versionId: string; name: string }[];
 }
 
 /** One line of a bill or an invoice. Kobo as digits, as JSON numbers are floating point (BR-NUM-01). */
@@ -360,3 +363,50 @@ export const billingInvoiceCounter = pgTable('billing_invoice_counter', {
   id: integer('id').primaryKey(),
   lastNumber: bigint('last_number', { mode: 'bigint' }).notNull(),
 });
+
+// ---- ADM-05, ADM-10 (ADR 0033): new terms reaching the businesses that are on older ones
+
+/** One new version, or one move. Platform data; the worker carries it out business by business. Append-only. */
+export const planRollouts = pgTable('plan_rollouts', {
+  /** Carried out in this order. */
+  seq: bigint('seq', { mode: 'bigint' }).primaryKey().generatedAlwaysAsIdentity(),
+  mode: text('mode').$type<'renewal' | 'grandfather' | 'move'>().notNull(),
+  /** ADM-10: only businesses on this version; null = every older version of the new one's plan. */
+  fromVersionId: uuid('from_version_id').references(() => planVersions.id),
+  toVersionId: uuid('to_version_id')
+    .notNull()
+    .references(() => planVersions.id),
+  reason: text('reason').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** What a rollout means for one business: applied, waiting for its renewal, or nothing. One row for each. */
+export const scheduledPlanChanges = pgTable(
+  'scheduled_plan_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    rolloutSeq: bigint('rollout_seq', { mode: 'bigint' })
+      .notNull()
+      .references(() => planRollouts.seq),
+    fromVersionId: uuid('from_version_id')
+      .notNull()
+      .references(() => planVersions.id),
+    toVersionId: uuid('to_version_id')
+      .notNull()
+      .references(() => planVersions.id),
+    /** replaced: a later change came before it, or the owner chose another plan. */
+    status: text('status').$type<'pending' | 'applied' | 'kept' | 'replaced'>().notNull(),
+    /** BR-SUB-08: when the owner was told; 30 days later the next renewal may apply it. */
+    noticeAt: at('notice_at').notNull().defaultNow(),
+    appliesFrom: at('applies_from'),
+    settledAt: at('settled_at'),
+  },
+  (table) => [
+    unique('scheduled_plan_changes_once').on(table.tenantId, table.rolloutSeq),
+    uniqueIndex('scheduled_plan_changes_one_pending')
+      .on(table.tenantId)
+      .where(sql`status = 'pending'`),
+  ],
+);

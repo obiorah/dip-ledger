@@ -31,6 +31,8 @@ async function invoiceOfB({ adminUrl, b }: TwoTenants): Promise<string> {
   return id;
 }
 
+const NO_ADDON = '00000000-0000-4000-8000-00000000dead';
+
 export function billingRoutes({
   clean,
   refused,
@@ -64,6 +66,39 @@ export function billingRoutes({
             await env.ownerA.post('/billing/quote', { planKey: 'none', interval: 'monthly' }),
             env.b,
             'POST /billing/quote',
+          ),
+        ),
+    },
+    'POST /billing/addons': {
+      access: 'tenant',
+      crossTenant: (env) =>
+        unchanged(env, STATE, [env.b.tenantId], async () =>
+          refused(
+            await env.ownerA.post('/billing/addons', { addonId: NO_ADDON }),
+            env.b,
+            'POST /billing/addons',
+          ),
+        ),
+    },
+    'POST /billing/addons/quote': {
+      access: 'tenant',
+      crossTenant: (env) =>
+        unchanged(env, STATE, [env.b.tenantId], async () =>
+          refused(
+            await env.ownerA.post('/billing/addons/quote', { addonId: NO_ADDON }),
+            env.b,
+            'POST /billing/addons/quote',
+          ),
+        ),
+    },
+    'POST /billing/addons/cancel': {
+      access: 'tenant',
+      crossTenant: (env) =>
+        unchanged(env, STATE, [env.b.tenantId], async () =>
+          refused(
+            await env.ownerA.post('/billing/addons/cancel', { addonId: NO_ADDON, cancelled: true }),
+            env.b,
+            'POST /billing/addons/cancel',
           ),
         ),
     },

@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../../components/api-client';
 import { numbersToSend, offersAnswer } from '../../components/numbers';
 import { AccountExists, SignUpCode, SignUpForm, type SignUpValues } from '../../components/sign-up';
@@ -13,6 +13,14 @@ export default function SignUpPage() {
   const [values, setValues] = useState<SignUpValues | null>(null);
   const [signUpId, setSignUpId] = useState<string | null>(null);
   const [exists, setExists] = useState(false);
+  const [trialDays, setTrialDays] = useState<number | null>(null);
+  // Without an answer the page names no number, rather than one that may be wrong.
+  useEffect(() => {
+    api.signUpTerms().then(
+      (terms) => setTrialDays(terms.trialDays),
+      () => undefined,
+    );
+  }, []);
 
   const start = async (next: SignUpValues) => {
     const { stationCount, numbers, offers, ...rest } = next;
@@ -63,7 +71,7 @@ export default function SignUpPage() {
             onBack={() => setSignUpId(null)}
           />
         ) : (
-          <SignUpForm initial={values} onSubmit={start} />
+          <SignUpForm initial={values} trialDays={trialDays} onSubmit={start} />
         )}
       </div>
     </main>

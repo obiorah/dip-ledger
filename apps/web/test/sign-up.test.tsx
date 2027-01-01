@@ -4,7 +4,9 @@ import { AccountExists, SignUpCode, SignUpForm } from '../components/sign-up';
 import { createApi } from '../lib/api';
 
 it('ONB-01 asks for the owner, the business and its stations, and says what the trial gives', () => {
-  const html = renderToStaticMarkup(<SignUpForm initial={null} onSubmit={async () => undefined} />);
+  const html = renderToStaticMarkup(
+    <SignUpForm initial={null} trialDays={30} onSubmit={async () => undefined} />,
+  );
   for (const label of [
     'Your name',
     'Email',
@@ -19,7 +21,9 @@ it('ONB-01 asks for the owner, the business and its stations, and says what the 
 });
 
 it('ONB-01 NFR-08 says what the numbers are for, offers the same one for WhatsApp, and ticks nothing about offers', () => {
-  const html = renderToStaticMarkup(<SignUpForm initial={null} onSubmit={async () => undefined} />);
+  const html = renderToStaticMarkup(
+    <SignUpForm initial={null} trialDays={30} onSubmit={async () => undefined} />,
+  );
   expect(html).toContain('We use these numbers to help you with Dip Ledger.');
   expect(html).toMatch(/checked=""[^>]*\/><span>My WhatsApp number is the same/);
   expect(html).not.toContain('WhatsApp number (optional)');
