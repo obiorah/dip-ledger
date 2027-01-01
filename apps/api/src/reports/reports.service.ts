@@ -1,0 +1,224 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { asc, eq, isNull, stations, tenants, type TenantDatabase } from '@dip-ledger/db';
+import {
+  EXPORT_ROW_LIMIT,
+  REPORT_MAX_DAYS,
+  mayExportReport,
+  mayOpenReport,
+  reportDays,
+} from '@dip-ledger/domain';
+import type {
+  ReportDocument,
+  ReportFormat,
+  ReportListItem,
+  ReportQuery,
+} from '@dip-ledger/contracts';
+import { EntitlementService } from '../auth/entitlement.service.js';
+import type { TenantAuth } from '../common/http.js';
+import { TENANT_DATABASE } from '../database/database.module.js';
+import { tradingDayAt } from '../forecourt/shifts/shift-records.js';
+import { tenantContext } from '../staff/staff-access.js';
+import { reportPdf } from './report-pdf.js';
+import { REPORT_GROUPS, ReportRegistry, type ReportDefinition } from './report-registry.js';
+import { reportXlsx } from './report-xlsx.js';
+
+export const ALL_STATIONS = 'All stations';
+
+export interface ReportFile {
+  filename: string;
+  contentType: string;
+  bytes: Buffer;
+}
+
+const CONTENT_TYPE: Record<ReportFormat, string> = {
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pdf: 'application/pdf',
+};
+
+/**
+ * RPT-12, RPT-14, NFR-15, NFR-25 (P1.7): the frame every report shares. It checks who may open the report for
+ * which station and days, reads the business and the stations, lets the report make its rows, and draws the one
+ * description on the screen, in Excel and in PDF.
+ */
+@Injectable()
+export class ReportsService {
+  constructor(
+    @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
+    private readonly registry: ReportRegistry,
+    private readonly entitlements: EntitlementService,
+  ) {}
+
+  /** The reports the person may open with the business's plan, by group. */
+  async list(auth: TenantAuth): Promise<ReportListItem[]> {
+    const features = await this.features(auth);
+    const order = (group: string) => {
+      const at = (REPORT_GROUPS as readonly string[]).indexOf(group);
+      return at === -1 ? REPORT_GROUPS.length : at;
+    };
+    return this.registry
+      .all()
+      .filter(
+        (each) =>
+          each.features.some((feature) => features[feature]) &&
+          mayOpenReport(auth.assignments, each.kind, null),
+      )
+      .sort((a, b) => order(a.group) - order(b.group) || a.title.localeCompare(b.title))
+      .map(({ key, title, description, group, kind }) => ({
+        key,
+        title,
+        description,
+        group,
+        kind,
+      }));
+  }
+
+  async document(
+    auth: TenantAuth,
+    key: string,
+    query: ReportQuery,
+    now = new Date(),
+  ): Promise<ReportDocument> {
+    const definition = await this.definition(auth, key);
+    const stationId = query.stationId ?? null;
+    if (!mayOpenReport(auth.assignments, definition.kind, stationId)) {
+      throw new ForbiddenException({
+        code: 'PERMISSION_DENIED',
+        message: 'Your role does not include this report for this station.',
+      });
+    }
+    const days = reportDays(query.from, query.to).length;
+    if (days > REPORT_MAX_DAYS) {
+      throw new BadRequestException({
+        code: 'PERIOD_TOO_LONG',
+        message: `Choose ${REPORT_MAX_DAYS} days or fewer.`,
+      });
+    }
+    const { businessName, listed, today } = await this.db.withTenant(
+      tenantContext(auth),
+      async (tx) => {
+        const [tenant] = await tx.select({ name: tenants.name }).from(tenants);
+        const listed = await tx
+          .select({ id: stations.id, name: stations.name })
+          .from(stations)
+          .where(stationId === null ? isNull(stations.archivedAt) : eq(stations.id, stationId))
+          .orderBy(asc(stations.name), asc(stations.id));
+        return { businessName: tenant!.name, listed, today: await tradingDayAt(tx, now) };
+      },
+    );
+    if (stationId !== null && listed.length === 0) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'This station was not found.' });
+    }
+    if (query.to > today) {
+      throw new BadRequestException({
+        code: 'PERIOD_AFTER_TODAY',
+        message: 'The last day cannot be after today.',
+      });
+    }
+    const mine = listed.filter((station) =>
+      mayOpenReport(auth.assignments, definition.kind, station.id),
+    );
+    if (mine.length === 0) {
+      throw new ForbiddenException({
+        code: 'PERMISSION_DENIED',
+        message: 'Your role does not include this report for any station.',
+      });
+    }
+    const body = await definition.build({
+      auth,
+      stations: mine,
+      oneStation: stationId !== null,
+      from: query.from,
+      to: query.to,
+      today,
+      now,
+    });
+    return {
+      key: definition.key,
+      title: definition.title,
+      businessName,
+      stationName: stationId === null ? ALL_STATIONS : mine[0]!.name,
+      stationId,
+      from: query.from,
+      to: query.to,
+      asAt: now.toISOString(),
+      ...body,
+    };
+  }
+
+  /**
+   * RPT-12: the report as a file. The company's figures need `reports.company.export`; a manager exports the
+   * reports they may open for their own station (TODO(PRD-GAP), CTO 1 Jan 2027).
+   */
+  async export(
+    auth: TenantAuth,
+    key: string,
+    query: ReportQuery & { format: ReportFormat },
+    now = new Date(),
+  ): Promise<ReportFile> {
+    const definition = await this.definition(auth, key);
+    if (!mayExportReport(auth.assignments, definition.kind, query.stationId ?? null)) {
+      throw new ForbiddenException({
+        code: 'PERMISSION_DENIED',
+        message: query.stationId
+          ? 'Your role does not include exporting this report.'
+          : 'Your role does not include exporting the figures of every station. Choose a station.',
+      });
+    }
+    const report = await this.document(auth, key, query, now);
+    if (report.rows.length > EXPORT_ROW_LIMIT) {
+      // TODO(P1.7 PR 1b): make it in the background and email a link (RPT-12).
+      throw new BadRequestException({
+        code: 'TOO_MANY_ROWS',
+        message: `This report has ${report.rows.length.toLocaleString('en-NG')} rows, more than ${EXPORT_ROW_LIMIT.toLocaleString('en-NG')}. Choose a shorter period or one station.`,
+      });
+    }
+    const bytes = query.format === 'pdf' ? await reportPdf(report) : await reportXlsx(report);
+    return {
+      filename: reportFilename(report, query.format),
+      contentType: CONTENT_TYPE[query.format],
+      bytes,
+    };
+  }
+
+  private async features(auth: TenantAuth) {
+    const current = await this.db.withTenant(tenantContext(auth), (tx) =>
+      this.entitlements.load(tx),
+    );
+    return current.entitlements.features;
+  }
+
+  /** The report, when the plan includes it; otherwise as if there were none. */
+  private async definition(auth: TenantAuth, key: string): Promise<ReportDefinition> {
+    const definition = this.registry.get(key);
+    if (!definition) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'There is no such report.' });
+    }
+    const features = await this.features(auth);
+    if (!definition.features.some((feature) => features[feature])) {
+      throw new ForbiddenException({
+        code: 'FEATURE_NOT_IN_PLAN',
+        message: `Your plan does not include ${definition.features.join(' or ')}`,
+      });
+    }
+    return definition;
+  }
+}
+
+/** "payment-mix-lekki-road-2027-01-01-to-2027-01-31.xlsx": only letters, digits and hyphens. */
+export function reportFilename(report: ReportDocument, format: ReportFormat): string {
+  const slug = (text: string) =>
+    text
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'station';
+  const period = report.from === report.to ? report.from : `${report.from}-to-${report.to}`;
+  return `${report.key}-${slug(report.stationName)}-${period}.${format}`;
+}

@@ -82,6 +82,7 @@ describe('ROLE-06 showing only what the user may do', () => {
     expect(PAGES.filter((page) => can(accountant, page.permission)).map((p) => p.href)).toEqual([
       '/tanks',
       '/deliveries',
+      '/reports',
       '/shift-reports',
       '/mart',
     ]);
