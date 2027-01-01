@@ -6,6 +6,7 @@ import {
   bootApp,
   client,
   createWorld,
+  deviceClient,
   deviceSignIn,
   signIn,
   type World,
@@ -91,6 +92,27 @@ describe('PLT-05 staff number and PIN on a registered device', () => {
     });
     expect(unlock.status).toBe(204);
     expect((await deviceSignIn(baseUrl, world, world.attendant)).status).toBe(200);
+  });
+
+  it('PLT-05 NFR-04 counts wrong PINs sent at the same moment one by one', async () => {
+    const world = await createWorld(adminUrl, { label: 'pin-together' });
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, () => deviceSignIn(baseUrl, world, world.attendant, '0000')),
+    );
+    const count = (status: number) => answers.filter((each) => each.status === status).length;
+    expect([count(401), count(423)]).toEqual([4, 8]);
+    expect((await deviceSignIn(baseUrl, world, world.attendant)).status).toBe(423);
+  });
+
+  it('PLT-06 NFR-04 a wrong present PIN counts when somebody changes it too', async () => {
+    const world = await createWorld(adminUrl, { label: 'pin-change-count' });
+    const phone = await deviceClient(baseUrl, world, world.attendant);
+    const change = async () =>
+      (await phone.post('/device/change-pin', { currentPin: '0000', newPin: '8642' })).status;
+    const answers: number[] = [];
+    for (let attempt = 1; attempt <= 6; attempt++) answers.push(await change());
+    expect(answers).toEqual([401, 401, 401, 401, 423, 423]);
+    expect((await deviceSignIn(baseUrl, world, world.attendant)).status).toBe(423);
   });
 
   it('PLT-05 DEV-07 wrong PINs typed while the device was offline count towards the five', async () => {

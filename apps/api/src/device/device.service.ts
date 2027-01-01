@@ -152,58 +152,15 @@ export class DeviceService {
         // Same answer for an unknown staff number as for a wrong PIN.
         if (!person) return 'wrong';
 
-        const [lockout] = await tx
-          .select()
-          .from(pinLockouts)
-          .where(
-            and(
-              eq(pinLockouts.membershipId, person.membershipId),
-              eq(pinLockouts.deviceId, device.id),
-            ),
-          );
-        if (lockout?.lockedAt) return 'locked';
-
-        // DEV-07: wrong PINs typed while the device was offline count first. Five in all lock the
-        // person, even if the PIN is right this time.
-        const before = (lockout?.failedCount ?? 0) + (input.failedOffline ?? 0);
-        const lockedOffline = before >= MAX_FAILED_PINS;
-        if (lockedOffline || !(await verifyPin(input.pin, person.pinHash))) {
-          const failed = lockedOffline ? before : before + 1;
-          const locked = failed >= MAX_FAILED_PINS;
-          await tx
-            .insert(pinLockouts)
-            .values({
-              tenantId: credential.tenantId,
-              membershipId: person.membershipId,
-              deviceId: device.id,
-              failedCount: failed,
-              lockedAt: locked ? new Date() : null,
-            })
-            .onConflictDoUpdate({
-              target: [pinLockouts.membershipId, pinLockouts.deviceId],
-              set: {
-                failedCount: failed,
-                lockedAt: locked ? new Date() : null,
-                updatedAt: new Date(),
-              },
-            });
-          if (locked) {
-            await this.audit.record(
-              tx,
-              { tenantId: credential.tenantId, userId: null, deviceId: device.id },
-              {
-                action: 'pin.locked',
-                entityType: 'membership',
-                entityId: person.membershipId,
-                stationId: device.stationId,
-                reason: lockedOffline
-                  ? `${MAX_FAILED_PINS} wrong PINs, the last while the device was offline`
-                  : `${MAX_FAILED_PINS} wrong PINs`,
-              },
-            );
-          }
-          return locked ? 'locked' : 'wrong';
-        }
+        const wrong = await this.wrongPin(tx, {
+          actor: { tenantId: credential.tenantId, userId: null, deviceId: device.id },
+          membershipId: person.membershipId,
+          stationId: device.stationId,
+          pin: input.pin,
+          pinHash: person.pinHash,
+          failedOffline: input.failedOffline ?? 0,
+        });
+        if (wrong) return wrong;
 
         // ROLE-01: the person needs a role at this device's station (or company-wide).
         const assignments = await activeAssignments(tx, person.membershipId);
@@ -212,12 +169,6 @@ export class DeviceService {
           return 'no-access';
         }
 
-        if (lockout && lockout.failedCount > 0) {
-          await tx
-            .update(pinLockouts)
-            .set({ failedCount: 0, updatedAt: new Date() })
-            .where(eq(pinLockouts.id, lockout.id));
-        }
         // NOT-07: a colleague who left without signing out, or while offline, is not told things here.
         await dropDevicePush(tx, device.id, person.userId);
         const [tenant] = await tx.select({ idle: tenants.deviceIdleMinutes }).from(tenants);
@@ -261,6 +212,65 @@ export class DeviceService {
     return outcome;
   }
 
+  /**
+   * PLT-05: checks a PIN and counts a wrong one; the fifth locks the person on this device. The count is locked while
+   * the PIN is checked, so PINs sent at the same moment are counted one after the other.
+   */
+  private async wrongPin(
+    tx: TenantTx,
+    of: {
+      actor: { tenantId: string; userId: string | null; deviceId: string };
+      membershipId: string;
+      stationId: string;
+      pin: string;
+      pinHash: string;
+      failedOffline: number;
+    },
+  ): Promise<'wrong' | 'locked' | null> {
+    const here = and(
+      eq(pinLockouts.membershipId, of.membershipId),
+      eq(pinLockouts.deviceId, of.actor.deviceId),
+    );
+    await tx
+      .insert(pinLockouts)
+      .values({
+        tenantId: of.actor.tenantId,
+        membershipId: of.membershipId,
+        deviceId: of.actor.deviceId,
+        failedCount: 0,
+      })
+      .onConflictDoNothing();
+    const [lockout] = await tx.select().from(pinLockouts).where(here).for('update');
+    if (!lockout || lockout.lockedAt) return 'locked';
+
+    // DEV-07: wrong PINs typed while the device was offline count first. Five in all lock the
+    // person, even if the PIN is right this time.
+    const before = lockout.failedCount + of.failedOffline;
+    const lockedOffline = before >= MAX_FAILED_PINS;
+    if (!lockedOffline && (await verifyPin(of.pin, of.pinHash))) {
+      if (lockout.failedCount > 0)
+        await tx.update(pinLockouts).set({ failedCount: 0, updatedAt: new Date() }).where(here);
+      return null;
+    }
+    const failed = lockedOffline ? before : before + 1;
+    const locked = failed >= MAX_FAILED_PINS;
+    await tx
+      .update(pinLockouts)
+      .set({ failedCount: failed, lockedAt: locked ? new Date() : null, updatedAt: new Date() })
+      .where(here);
+    if (!locked) return 'wrong';
+    await this.audit.record(tx, of.actor, {
+      action: 'pin.locked',
+      entityType: 'membership',
+      entityId: of.membershipId,
+      stationId: of.stationId,
+      reason: lockedOffline
+        ? `${MAX_FAILED_PINS} wrong PINs, the last while the device was offline`
+        : `${MAX_FAILED_PINS} wrong PINs`,
+    });
+    return 'locked';
+  }
+
   /** A Better Auth session row for the device. The bearer plugin accepts the plain token. */
   async createSession(
     tx: TenantTx,
@@ -283,14 +293,29 @@ export class DeviceService {
 
   /** PLT-06: the staff member chooses a new PIN, required after a manager's reset. */
   async changePin(auth: TenantAuth, input: ChangePinInput): Promise<void> {
-    const ok = await this.db.withTenant(
+    const { deviceId } = auth;
+    if (!deviceId) throw new ForbiddenException('Change your PIN on a registered device');
+    const wrong = await this.db.withTenant(
       { tenantId: auth.tenantId, userId: auth.userId },
       async (tx) => {
         const [pin] = await tx
           .select()
           .from(staffPins)
           .where(eq(staffPins.membershipId, auth.membershipId));
-        if (!pin || !(await verifyPin(input.currentPin, pin.pinHash))) return false;
+        if (!pin) return 'wrong';
+        const [device] = await tx
+          .select({ stationId: devices.stationId })
+          .from(devices)
+          .where(eq(devices.id, deviceId));
+        const refusal = await this.wrongPin(tx, {
+          actor: { tenantId: auth.tenantId, userId: auth.userId, deviceId },
+          membershipId: auth.membershipId,
+          stationId: device!.stationId,
+          pin: input.currentPin,
+          pinHash: pin.pinHash,
+          failedOffline: 0,
+        });
+        if (refusal) return refusal;
         await tx
           .update(staffPins)
           .set({
@@ -305,10 +330,11 @@ export class DeviceService {
           { tenantId: auth.tenantId, userId: auth.userId, deviceId: auth.deviceId },
           { action: 'pin.change', entityType: 'membership', entityId: auth.membershipId },
         );
-        return true;
+        return null;
       },
     );
-    if (!ok)
+    if (wrong === 'locked') throw new PinLockedException();
+    if (wrong)
       throw new UnauthorizedException({ code: 'WRONG_PIN', message: 'The current PIN is wrong' });
   }
 }

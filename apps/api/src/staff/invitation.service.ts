@@ -291,7 +291,9 @@ export class InvitationService {
     const [invitation] = await tx
       .select()
       .from(invitations)
-      .where(and(match, eq(invitations.status, 'pending'), gt(invitations.expiresAt, new Date())));
+      .where(and(match, eq(invitations.status, 'pending'), gt(invitations.expiresAt, new Date())))
+      // Used twice at the same moment, it counts once: the second waits here and then finds it used.
+      .for('update');
     // Expired, revoked, used and unknown look the same to the caller.
     if (!invitation) throw new NotFoundException('This invitation is no longer valid');
     return invitation;

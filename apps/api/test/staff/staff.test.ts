@@ -139,6 +139,27 @@ describe('PLT-04 invitations', () => {
     expect(list.find((i) => i.id === world.invitation.id)?.status).toBe('expired');
   });
 
+  it('PLT-04 NFR-04 a code used twice at the same moment lets one person in', async () => {
+    const { world } = await setup('invite-twice');
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        client(baseUrl).request(
+          'POST',
+          '/invitations/redeem-code',
+          { code: world.invitation.code, pin: '4826' },
+          { 'x-device-credential': world.device.credential },
+        ),
+      ),
+    );
+    expect(answers.map(({ status }) => status).sort()).toEqual([
+      expect.toBeOneOf([200, 201]),
+      404,
+      404,
+      404,
+      404,
+    ]);
+  });
+
   it('PLT-04 a revoked invitation cannot be used', async () => {
     const { world, owner } = await setup('invite-revoke');
     expect((await owner.post(`/staff/invitations/${world.invitation.id}/revoke`)).status).toBe(204);
