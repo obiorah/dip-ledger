@@ -9,6 +9,7 @@ import { createMartRefs, MART_FIXTURES, type MartRefs } from './mart-fixtures.js
 import { createWetStockRefs, WET_STOCK_FIXTURES, type WetStockRefs } from './wet-stock-fixtures.js';
 import { DOCUMENT_FIXTURES } from './documents-fixtures.js';
 import { BILLING_FIXTURES } from './billing-fixtures.js';
+import { BANK_FIXTURES, createBankRefs, type BankRefs } from './banking-fixtures.js';
 import { createExpenseRefs, EXPENSE_FIXTURES, type ExpenseRefs } from './expense-fixtures.js';
 
 /** Rows each test tenant has before the battery runs, for fixtures to point at. */
@@ -53,6 +54,8 @@ export interface TenantRefs {
   wetStock?: WetStockRefs;
   /** Expenses (expense-fixtures.ts). */
   expenses?: ExpenseRefs;
+  /** Bank accounts and lodgements (banking-fixtures.ts). */
+  bank?: BankRefs;
 }
 
 export interface TableFixture {
@@ -548,6 +551,7 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
   ...WET_STOCK_FIXTURES,
   ...DOCUMENT_FIXTURES,
   ...EXPENSE_FIXTURES,
+  ...BANK_FIXTURES,
 };
 
 const shiftRow = (tenantId: string, refs: TenantRefs, id: string) => ({
@@ -713,6 +717,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
   refs.mart = await createMartRefs(admin, tenantId, refs);
   refs.wetStock = await createWetStockRefs(admin, tenantId, refs);
   refs.expenses = await createExpenseRefs(admin, tenantId, refs);
+  refs.bank = await createBankRefs(admin, tenantId, refs);
   return refs;
 }
 

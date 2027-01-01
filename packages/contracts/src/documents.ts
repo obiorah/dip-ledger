@@ -7,6 +7,7 @@ export const DOCUMENT_TYPE_VALUES = [
   'dip_photo',
   'expense_receipt',
   'write_off_photo',
+  'lodgement_slip',
 ] as const;
 export const PHOTO_MAX_BYTES = 2_000_000;
 export const PHOTO_TYPE = 'image/jpeg';
@@ -20,8 +21,8 @@ export const documentInput = z
     id: z.uuid(),
     docType: z.enum(DOCUMENT_TYPE_VALUES),
     /**
-     * The shift (meter_photo), terminal total (terminal_summary), dip (dip_photo), expense (expense_receipt)
-     * or write-off (write_off_photo).
+     * The shift (meter_photo), terminal total (terminal_summary), dip (dip_photo), expense (expense_receipt),
+     * write-off (write_off_photo) or lodgement (lodgement_slip).
      */
     entityId: z.uuid(),
     /** SHF-01: the nozzle whose opening meter a meter photo shows. */
