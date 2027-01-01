@@ -512,10 +512,13 @@ describe('invoices', () => {
     }
     for (const reference of references) fake.finish(reference, 'success');
     await Promise.all(references.map((reference) => webhook(event(reference))));
+    // The cross-tenant tests, on the same database, put in invoices of their own with numbers far above.
     const all = await rows<{ number: string }>(
-      'SELECT number FROM billing_invoices ORDER BY number',
+      `SELECT i.number FROM billing_invoices i, billing_invoice_counter c
+        WHERE i.number <= c.last_number ORDER BY i.number`,
       [],
     );
+    expect(all.length).toBeGreaterThanOrEqual(6);
     expect(all.map((row) => Number(row.number))).toEqual(all.map((_, index) => index + 1));
   });
 
