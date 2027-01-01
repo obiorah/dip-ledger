@@ -1,4 +1,9 @@
-import { createParamDecorator, SetMetadata, type ExecutionContext } from '@nestjs/common';
+import {
+  applyDecorators,
+  createParamDecorator,
+  SetMetadata,
+  type ExecutionContext,
+} from '@nestjs/common';
 import type { FeatureKey, Permission } from '@dip-ledger/domain';
 import type { ApiRequest, RequestAuth, TenantAuth } from '../common/http.js';
 
@@ -10,6 +15,7 @@ export const USER_SCOPED = 'dl:user-scoped';
 export const DEVICE_PIN_CHANGE = 'dl:device-pin-change';
 export const DEVICE_CREDENTIAL_ALLOWED = 'dl:device-credential-allowed';
 export const REQUIRED_PERMISSION = 'dl:permission';
+export const COMPANY_WIDE = 'dl:company-wide';
 export const REQUIRED_ENTITLEMENT = 'dl:entitlement';
 
 /** No session needed. Say in the route registry why the route serves no tenant data. */
@@ -35,6 +41,13 @@ export const AllowsDeviceCredential = () => SetMetadata(DEVICE_CREDENTIAL_ALLOWE
  */
 export const RequirePermission = (permission: Permission) =>
   SetMetadata(REQUIRED_PERMISSION, permission);
+
+/**
+ * ROLE-02: for what every station of the business shares, such as its suppliers: the caller must hold the permission for
+ * the whole business. Holding it at one station is not enough.
+ */
+export const RequireCompanyPermission = (permission: Permission) =>
+  applyDecorators(RequirePermission(permission), SetMetadata(COMPANY_WIDE, true));
 
 /** BIL-08: the tenant's plan must include the feature. */
 /** One feature, or a list of which any one is enough (EXP1-01: forecourt.shifts or mart.pos). */

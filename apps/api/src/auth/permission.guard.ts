@@ -7,10 +7,15 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { TenantDatabase } from '@dip-ledger/db';
-import { stationsWithPermission, type FeatureKey, type Permission } from '@dip-ledger/domain';
+import {
+  effectiveGrant,
+  stationsWithPermission,
+  type FeatureKey,
+  type Permission,
+} from '@dip-ledger/domain';
 import type { ApiRequest } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
-import { REQUIRED_ENTITLEMENT, REQUIRED_PERMISSION } from './decorators.js';
+import { COMPANY_WIDE, REQUIRED_ENTITLEMENT, REQUIRED_PERMISSION } from './decorators.js';
 import { EntitlementService } from './entitlement.service.js';
 
 /**
@@ -28,6 +33,17 @@ export class PermissionGuard implements CanActivate {
     );
     if (!permission) return true;
     const auth = context.switchToHttp().getRequest<ApiRequest>().auth;
+    const company = this.reflector.getAllAndOverride<boolean | undefined>(COMPANY_WIDE, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (company && auth?.tenantId) {
+      if (effectiveGrant(auth.assignments, permission, null)) return true;
+      throw new ForbiddenException({
+        code: 'PERMISSION_DENIED',
+        message: `Missing permission ${permission} for the whole business`,
+      });
+    }
     const where = auth?.tenantId ? stationsWithPermission(auth.assignments, permission) : [];
     if (where === 'all' || where.length > 0) return true;
     throw new ForbiddenException({
