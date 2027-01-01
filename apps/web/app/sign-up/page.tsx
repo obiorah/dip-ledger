@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { api } from '../../components/api-client';
 import { AccountExists, SignUpCode, SignUpForm, type SignUpValues } from '../../components/sign-up';
 
-/** ONB-01, ONB-02: a new business signs up, proves its email address and lands in the back office. */
+/** ONB-01, ONB-02: a new business signs up, proves its email address and lands in the setup wizard. */
 export default function SignUpPage() {
   const router = useRouter();
   const [values, setValues] = useState<SignUpValues | null>(null);
@@ -29,7 +29,8 @@ export default function SignUpPage() {
     }
     await api.signInWithPassword(values.email, values.password);
     await api.setActiveBusiness(done.tenantId);
-    router.replace('/');
+    // ONB-03: a new business starts in the setup wizard; Home keeps the checklist if they leave it.
+    router.replace('/setup');
   };
 
   return (

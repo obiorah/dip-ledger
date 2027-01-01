@@ -2206,3 +2206,54 @@ main.auth {
   text-align: right;
   font-family: var(--dl-font-figures);
 }
+
+/* ONB-03, ONB-04: the setup wizard and its checklist. */
+.setup-wizard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+/* On a phone the step itself comes first, and the list of steps after it. */
+.setup-body {
+  order: -1;
+}
+@media (min-width: 1131px) {
+  .setup-wizard {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+  .setup-body {
+    order: 0;
+  }
+}
+.setup-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.setup-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 0;
+}
+.setup-steps li + li {
+  border-top: 1px solid var(--line);
+}
+.setup-steps .muted {
+  flex-basis: 100%;
+}
+.setup-steps a[aria-current] {
+  font-weight: 700;
+}
+.setup-station {
+  max-width: 360px;
+}
+.logo-now {
+  max-width: 160px;
+  max-height: 80px;
+}

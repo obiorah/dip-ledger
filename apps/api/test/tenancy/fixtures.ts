@@ -137,6 +137,14 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       device_id: need(refs).deviceId,
     }),
   },
+  setup_dismissals: {
+    column: 'tenant_id',
+    values: (tenantId) => ({
+      tenant_id: tenantId,
+      step: 'catalogue',
+      dismissed_by: '00000000-0000-4000-8000-00000000d15a',
+    }),
+  },
   audit_log: {
     column: 'tenant_id',
     appendOnly: true,
