@@ -40,8 +40,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    request path. The API refuses to start if its role could bypass RLS.
    **Role bootstrap in production:** Postgres is self-hosted on the VPS, so a superuser exists. Creating and
    updating `app_owner`, `app_user`, `app_console` (the platform console's, ADR 0031) and `app_keys` (ADR 0032) is a one-off migration job: a container that
-   runs `pnpm db:migrate` with `DATABASE_ADMIN_URL` (superuser), `DATABASE_OWNER_URL` and `DATABASE_URL` set,
-   before each release. The bootstrap is idempotent and takes an advisory lock. `DATABASE_ADMIN_URL` is given
+   runs `pnpm db:migrate` (the `migrate` service in `infra/dokploy/docker-compose.yml`) with `DATABASE_ADMIN_URL` (superuser), `DATABASE_OWNER_URL` and `DATABASE_URL` set,
+   before each release. The bootstrap is idempotent, and an advisory lock lets one run wait for another.
+   Staging and production refuse to start with a value of `.env.example` (`apps/api/src/common/start-check.ts`, NFR-05). `DATABASE_ADMIN_URL` is given
    only to that job, never to the api or worker at runtime; they get `DATABASE_URL` (app_user) only.
 3. Every request runs in a transaction that starts with
    `select set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)`.
@@ -61,9 +62,10 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    payments record test or live mode, and the two never mix.
 9. Object storage: the API speaks plain S3 (`S3_*` settings) and keeps every object under the tenant's id as a key
    prefix (`<tenant_id>/<path>`), reachable only through short-lived presigned URLs. MinIO is the S3 server for
-   local development and CI only. Staging and production point the same settings at a self-provisioned
-   S3-compatible service on the VPS (product still to be chosen; not Backblaze B2). Code uses the S3 API only, with
-   no vendor SDK. Database backups are separate (pgBackRest, CLAUDE.md).
+   local development and CI, and in the kit for staging and production (`infra/dokploy`, CTO 1 Jan 2027). It gets no
+   security fixes any more, so a replacement is to be chosen before customers' files are on it. Code uses the S3 API
+   only, with no vendor SDK, so that is a change of settings. Backups: `infra/postgres` (pgBackRest) and the
+   `backup-files` service, both to Backblaze B2.
 
 ## Authentication, sessions and roles (PLT-03 to PLT-10, ROLE-01 to ROLE-07; ADR 0002)
 

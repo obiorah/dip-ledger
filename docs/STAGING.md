@@ -23,7 +23,36 @@ Never send the settings file by email or chat, and never add it to the repositor
 
 ## How large a server
 
-@@SIZE@@
+|             | Memory                                 | Processors | Disk       |
+| ----------- | -------------------------------------- | ---------- | ---------- |
+| Smallest    | 8 GB                                   | 2          | 80 GB SSD  |
+| Recommended | 8 GB for staging, 16 GB for production | 4          | 160 GB SSD |
+
+These come from a measurement on 1 Jan 2027: the whole stack on one machine with 4 processors, with the demo data.
+
+| Part                              | Quiet      | Busy         |
+| --------------------------------- | ---------- | ------------ |
+| `api`                             | 101 MB     | 468 MB       |
+| `minio`                           | 327 MB     | 327 MB       |
+| `powersync`                       | 292 MB     | 293 MB       |
+| `web`                             | 58 MB      | 258 MB       |
+| `postgres`                        | 150 MB     | 175 MB       |
+| `uptime-kuma`                     | 123 MB     | 130 MB       |
+| `worker`                          | 72 MB      | 74 MB        |
+| `admin`                           | 45 MB      | 46 MB        |
+| `redis`, `backup`, `backup-files` | 9 MB       | 38 MB        |
+| The proxy (Traefik)               | 23 MB      | 65 MB        |
+| **Together**                      | **1.2 GB** | **1.9 GB**   |
+| GlitchTip with its database       | 224 MB     | not measured |
+
+"Busy" is 25 callers at once without a pause, about 1,400 requests a second, half of which took under 9 milliseconds.
+
+- **Building decides the size, not running.** All four images built at once took 3 GB more, for 71 seconds; the whole
+  machine then used 5 GB. So 4 GB would run the stack and fail at the first deployment.
+- Postgres takes more as the data grows: up to 512 MB for its cache, plus its connections.
+- Ubuntu and Dokploy itself come on top and were not measured. 8 GB leaves room for them, and for GlitchTip on staging.
+- On the disk, the images take about 5 GB and the leftovers of builds grow with each deployment. Switch on Dokploy's daily
+  Docker clean-up.
 
 ## 1. Addresses
 
@@ -205,9 +234,11 @@ Kuma is on the same server, so it cannot tell you that the whole server is down.
 
 ## New versions, and going back
 
-- **New version:** merging to `main` deploys staging, if **Auto deploy** is on in Dokploy. The migrations run first, once. Only when they
-  have ended well do the API and the worker restart; if not, the old ones go on. The API is away for about 5 seconds, and
-  the phones simply try again.
+- **New version:** merging to `main` deploys staging, if **Auto deploy** is on in Dokploy. The migrations run first, once, and only
+  when they have ended well does the API start. It is away for about 5 seconds, or as long as the migrations take; the
+  phones go on working and try again by themselves.
+- **A migration fails:** the deployment ends as failed and the API stays away, so that it never works on a database that is not
+  ready. Nothing of the migration is kept. Go back, as in the next line.
 - **Going back:** make a branch from the older commit on GitHub, set it as the branch in Dokploy, and deploy. The older version
   leaves the newer database as it is. That works as long as the newer version only **added** to the database; a pull request
   that does more says "one-way" in its text.
