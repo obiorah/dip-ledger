@@ -5,4 +5,5 @@ environment=$(sed -n 's/^APP_ENVIRONMENT=//p' .env | tail -1)
 project=$(docker ps -a --filter "label=com.docker.compose.service=postgres" --filter "label=com.docker.compose.project.working_dir=$PWD" \
   --format '{{.Label "com.docker.compose.project"}}' | sort -u)
 [ "$(printf '%s\n' "$project" | grep -c .)" = 1 ] || { echo "Cannot tell which stack is $environment: found '${project:-none}'." >&2; exit 1; }
-stack() { docker compose --project-name "$project" --env-file .env --file docker-compose.yml "$@"; }
+# Without the keyboard: `docker compose run` would swallow an answer that is meant for the script.
+stack() { docker compose --project-name "$project" --env-file .env --file docker-compose.yml "$@" </dev/null; }

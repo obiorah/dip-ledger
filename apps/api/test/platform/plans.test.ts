@@ -11,12 +11,15 @@ import type {
 } from '@dip-ledger/contracts';
 import { createTestDatabase, withClient, type TestDatabase } from '@dip-ledger/db/testing';
 import { DAY_MS, lagosDate, lagosMidnight } from '@dip-ledger/domain';
-import { BillingWorker } from '../../src/billing/billing-worker.js';
+import type { BillingWorker } from '../../src/billing/billing-worker.js';
 import { BillingService } from '../../src/billing/billing.service.js';
-import { TENANT_DATABASE } from '../../src/database/database.module.js';
-import { MailService, type MailMessage } from '../../src/mail/mail.service.js';
-import { NotificationsService } from '../../src/notifications/notifications.service.js';
-import { setPeriod, setPlatformDetails, useFakePaystack } from '../support/billing.js';
+import type { MailMessage } from '../../src/mail/mail.service.js';
+import {
+  billingWorkerOf,
+  setPeriod,
+  setPlatformDetails,
+  useFakePaystack,
+} from '../support/billing.js';
 import { newAdmin, type TestAdmin } from '../support/console.js';
 import { FakePaystack } from '../support/fake-paystack.js';
 import { bootApp, createWorld, signIn, type ApiClient, type World } from '../support/world.js';
@@ -40,12 +43,7 @@ beforeAll(async () => {
   await setPlatformDetails(database.adminUrl);
   ({ app, baseUrl, mail } = await bootApp());
   billing = app.get(BillingService);
-  worker = new BillingWorker(
-    app.get(TENANT_DATABASE),
-    billing,
-    app.get(MailService),
-    app.get(NotificationsService),
-  );
+  worker = billingWorkerOf(app);
   admin = await newAdmin(app, baseUrl);
 });
 afterAll(async () => {

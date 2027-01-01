@@ -11,7 +11,7 @@ it('NFR-16 a missing page carries the logo, says so plainly and links back to th
 });
 
 it('NFR-16 a failed page offers a retry and a way back, and never shows the error itself', () => {
-  const html = renderToStaticMarkup(<ErrorPage reset={() => undefined} />);
+  const html = renderToStaticMarkup(<ErrorPage error={new Error('x')} reset={() => undefined} />);
   expect(html).toContain('/brand/dipledger-logo.svg');
   expect(html).toContain('<h1>Something went wrong</h1>');
   expect(html).toContain('Try again');
