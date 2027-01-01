@@ -131,7 +131,12 @@ export function createTenantDatabase(url: string, options: { max?: number } = {}
 }
 
 /** Why the current connection's role could see past row-level security, if it could. */
-export async function appRoleProblems(client: pg.Pool | pg.Client): Promise<string[]> {
+export const appRoleProblems = (client: pg.Pool | pg.Client) => roleProblems(client, APP_ROLE);
+
+export async function roleProblems(
+  client: pg.Pool | pg.Client,
+  expected: string,
+): Promise<string[]> {
   const { rows } = await client.query<{
     rolname: string;
     rolsuper: boolean;
@@ -148,8 +153,8 @@ export async function appRoleProblems(client: pg.Pool | pg.Client): Promise<stri
   const role = rows[0];
   if (!role) return ['current_user not found in pg_roles'];
   const problems: string[] = [];
-  if (role.rolname !== APP_ROLE)
-    problems.push(`connected as ${role.rolname}, expected ${APP_ROLE}`);
+  if (role.rolname !== expected)
+    problems.push(`connected as ${role.rolname}, expected ${expected}`);
   if (role.rolsuper) problems.push(`${role.rolname} is a superuser`);
   if (role.rolbypassrls) problems.push(`${role.rolname} has BYPASSRLS`);
   if (role.member_of.length > 0) {

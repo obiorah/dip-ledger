@@ -43,6 +43,9 @@ export const subscriptions = pgTable(
     nextInterval: text('next_interval').$type<'monthly' | 'quarterly' | 'annual'>(),
     /** The owner cancelled: it ends with the period instead of renewing. */
     cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
+    /** ADM-04: a platform admin suspended the business: read-only, whatever it has paid. */
+    suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+    suspendedReason: text('suspended_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

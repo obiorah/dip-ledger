@@ -1,0 +1,236 @@
+import { z } from 'zod';
+import { couponCode } from './billing.js';
+
+// ADM-01 to ADM-04, ADM-09, ADM-11, ONB-06: the platform console and a station's licence. Kobo and limits travel as
+// digits (BR-NUM-01); days are Lagos days.
+
+const reason = z.string().trim().min(3, 'Say why, in a few words').max(500);
+const day = z.iso.date('Choose a day');
+const digits = z.string().regex(/^\d{1,15}$/, 'Enter a whole number');
+
+// ---- ONB-06
+
+export const licenceUploadInput = z.object({
+  contentType: z.enum(['application/pdf', 'image/jpeg', 'image/png'], {
+    error: 'Choose a PDF, a JPEG or a PNG file',
+  }),
+  sizeBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(10 * 1024 * 1024, 'The file is larger than 10 MB'),
+});
+export type LicenceUploadInput = z.infer<typeof licenceUploadInput>;
+export const licenceStoredInput = licenceUploadInput.extend({ id: z.uuid() });
+export type LicenceStoredInput = z.infer<typeof licenceStoredInput>;
+
+export interface LicenceUpload {
+  id: string;
+  uploadUrl: string;
+  headers: Record<string, string>;
+}
+export interface StationLicence {
+  status: 'unverified' | 'pending' | 'verified' | 'rejected';
+  /** Why it was rejected. */
+  reason: string | null;
+  uploadedAt: string | null;
+  decidedAt: string | null;
+  mayUpload: boolean;
+}
+
+// ---- The console
+
+/** ADM-02: each column can be filtered. Numbers and days are inclusive. */
+export const tenantListQuery = z.object({
+  q: z.string().trim().max(100).optional(),
+  plan: z.string().max(50).optional(),
+  status: z
+    .enum(['trialing', 'active', 'past_due', 'read_only', 'cancelled', 'suspended'])
+    .optional(),
+  verification: z.enum(['unverified', 'pending', 'verified', 'rejected']).optional(),
+  stationsMin: z.coerce.number().int().min(0).optional(),
+  stationsMax: z.coerce.number().int().min(0).optional(),
+  usersMin: z.coerce.number().int().min(0).optional(),
+  usersMax: z.coerce.number().int().min(0).optional(),
+  createdFrom: day.optional(),
+  createdTo: day.optional(),
+  activeFrom: day.optional(),
+  activeTo: day.optional(),
+  trialEndsFrom: day.optional(),
+  trialEndsTo: day.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+});
+export type TenantListQuery = z.infer<typeof tenantListQuery>;
+export type TenantListFilters = Partial<Record<keyof z.input<typeof tenantListQuery>, string>>;
+
+export interface PlatformTenant {
+  id: string;
+  name: string;
+  plan: string;
+  planVersion: number;
+  /** As it is now; suspended comes before all others. */
+  status: string;
+  stations: number;
+  users: number;
+  createdAt: string;
+  lastActivityAt: string | null;
+  trialEndsAt: string | null;
+  verification: 'unverified' | 'pending' | 'verified' | 'rejected';
+}
+export interface PlatformTenantList {
+  tenants: PlatformTenant[];
+  total: number;
+  page: number;
+  pageSize: number;
+  plans: { key: string; name: string }[];
+}
+
+export interface PlatformLicence {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  stationName: string;
+  stationAddress: string;
+  licenceNo: string | null;
+  contentType: string;
+  status: string;
+  reason: string | null;
+  uploadedAt: string;
+}
+
+export interface PlatformLogEntry {
+  seq: string;
+  at: string;
+  admin: string | null;
+  action: string;
+  tenantId: string | null;
+  entityType: string;
+  before: unknown;
+  after: unknown;
+  reason: string | null;
+}
+
+export interface PlatformTenantDetail extends PlatformTenant {
+  rcNumber: string | null;
+  plannedStations: number | null;
+  suspended: { at: string; reason: string } | null;
+  interval: string | null;
+  paidStations: number | null;
+  periodEndsAt: string | null;
+  cancelAtPeriodEnd: boolean;
+  owners: { name: string; email: string | null; phone: string | null }[];
+  usage: { shifts: number; sales: number; devices: number };
+  stationList: {
+    id: string;
+    name: string;
+    place: string;
+    archived: boolean;
+    verification: PlatformTenant['verification'];
+  }[];
+  licences: PlatformLicence[];
+  bills: {
+    id: string;
+    kind: string;
+    label: string;
+    totalKobo: string;
+    dueAt: string;
+    /** BIL-03: what the owner was told to write on the transfer; null when it is not paid by transfer. */
+    transferReference: string | null;
+  }[];
+  invoices: { id: string; number: string; label: string; totalKobo: string; paidAt: string }[];
+  payments: {
+    id: string;
+    amountKobo: string;
+    method: string;
+    status: string;
+    failure: string | null;
+    surplus: boolean;
+    startedAt: string;
+  }[];
+  coupon: { code: string; monthsLeft: number } | null;
+  overrides: {
+    id: string;
+    text: string;
+    reason: string;
+    expiresAt: string | null;
+    createdAt: string;
+  }[];
+  log: PlatformLogEntry[];
+}
+
+export const licenceDecisionInput = z.discriminatedUnion('decision', [
+  z.object({ decision: z.literal('verified') }),
+  z.object({ decision: z.literal('rejected'), reason }),
+]);
+export type LicenceDecisionInput = z.input<typeof licenceDecisionInput>;
+
+export const extendTrialInput = z.object({ lastDay: day, reason });
+export const applyCouponInput = z.object({ code: couponCode, reason });
+export const transferReceivedInput = z.object({
+  amountKobo: digits,
+  bankReference: z.string().trim().min(3, 'Enter the bank’s reference').max(100),
+});
+export const suspensionInput = z.object({ suspended: z.boolean(), reason });
+
+export const addOverrideInput = z
+  .object({
+    key: z.string().min(1).max(60),
+    /** For a limit: digits, or null for unlimited. Left out for a feature. */
+    value: digits.nullable().optional(),
+    /** The last day it works; left out for no end. */
+    lastDay: day.optional(),
+    reason,
+  })
+  .strict();
+export type AddOverrideInput = z.input<typeof addOverrideInput>;
+export const endOverrideInput = z.object({ reason });
+
+// ---- ADM-09
+
+const line = (max: number) => z.string().trim().max(max);
+/** Dip Ledger's own details. Empty means not set, and invoices wait for the first three. */
+export const companySettingsInput = z.object({
+  legal_name: line(200),
+  legal_address: line(400),
+  tin: line(50),
+  billing_email: z.union([z.literal(''), z.email('Enter an email address')]),
+  bank_name: line(100),
+  bank_account_name: line(200),
+  bank_account_number: z.union([
+    z.literal(''),
+    z.string().regex(/^\d{10}$/, 'An account number has 10 digits'),
+  ]),
+});
+export type CompanySettings = z.infer<typeof companySettingsInput>;
+
+export const addVatRateInput = z.object({
+  /** In basis points: 750 is 7.5%. */
+  rateBp: z.number().int().min(0).max(10_000),
+  /** The first day it counts; tomorrow or later, as no sale already made may change. */
+  from: day,
+  reason,
+});
+export const addMinAppVersionInput = z.object({
+  /** null = every version may upload. */
+  version: z
+    .string()
+    .regex(/^\d+\.\d+\.\d+$/, 'Enter a version such as 1.4.0')
+    .nullable(),
+  /** Left out: from now on. */
+  from: day.optional(),
+  reason,
+});
+
+export interface PlatformSettings {
+  company: CompanySettings;
+  vatRates: { rateBp: number; from: string; reason: string; current: boolean }[];
+  minAppVersions: { version: string | null; from: string; reason: string; current: boolean }[];
+}
+
+export interface PlatformMe {
+  id: string;
+  name: string;
+  email: string;
+  /** False until the code app is set up; until then every other page answers 403. */
+  ready: boolean;
+}

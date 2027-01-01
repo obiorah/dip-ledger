@@ -18,6 +18,7 @@
     "test": "vitest run",
     "test:sync": "vitest run --config vitest.sync.config.ts",
     "sync:keygen": "node scripts/sync-keygen.mjs",
+    "platform:admin": "node ../../scripts/with-env.mjs node dist/platform/cli.js",
     "paystack:fake": "pnpm --filter @dip-ledger/db exec tsx ../../apps/api/scripts/fake-paystack.ts"
   },
   "dependencies": {

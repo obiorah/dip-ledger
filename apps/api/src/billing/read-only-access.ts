@@ -21,6 +21,21 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /invitations/redeem-code': 'allowed',
   'POST /device/sign-in': 'allowed',
   'POST /device/change-pin': 'allowed',
+  // The platform console: its admins are no business's people (ADR 0031).
+  'ALL /platform/auth/*path': 'allowed',
+  'POST /platform/licences/:id/decision': 'allowed',
+  'POST /platform/tenants/:id/trial': 'allowed',
+  'POST /platform/tenants/:id/coupon': 'allowed',
+  'POST /platform/tenants/:id/transfers/:billId': 'allowed',
+  'POST /platform/tenants/:id/suspension': 'allowed',
+  'POST /platform/tenants/:id/overrides': 'allowed',
+  'POST /platform/tenants/:id/overrides/:overrideId/end': 'allowed',
+  'PUT /platform/settings/company': 'allowed',
+  'POST /platform/settings/vat-rates': 'allowed',
+  'POST /platform/settings/min-app-versions': 'allowed',
+  // ONB-06: verification never stands in anybody's way.
+  'POST /stations/:id/licence/upload': 'allowed',
+  'POST /stations/:id/licence': 'allowed',
   // Paying.
   'POST /billing/plan': 'allowed',
   'POST /billing/quote': 'allowed',

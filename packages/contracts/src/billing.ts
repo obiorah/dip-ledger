@@ -73,6 +73,8 @@ export interface BillingOverview {
   status: string;
   readOnly: boolean;
   readOnlyAt: string | null;
+  /** ADM-04. */
+  suspended: { reason: string } | null;
   graceDaysLeft: number | null;
   trialEndsAt: string | null;
   plan: BillingPlan;
@@ -120,6 +122,8 @@ export interface BillingOverview {
   /** BIL-14: what the business may use now, from its plan, add-ons and overrides together. */
   features: Record<string, boolean>;
   limits: { key: string; allowed: string | null; used: string | null }[];
+  /** ADM-11: what Dip Ledger gave on top of the plan. */
+  overrides: { text: string; reason: string; expiresAt: string | null }[];
   addons: { name: string; version: number; endsAt: string | null }[];
   /** The plans that can be chosen. */
   plans: PlanOffer[];
