@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   and,
   asc,
@@ -17,7 +17,7 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { REPORT_MAX_DAYS, reportDays, splitLodgement, tradingDayOf } from '@dip-ledger/domain';
+import { splitLodgement, tradingDayOf } from '@dip-ledger/domain';
 import type {
   Lodgement,
   lodgementInput,
@@ -30,7 +30,7 @@ import { TENANT_DATABASE } from '../database/database.module.js';
 import { namesOf } from '../forecourt/shifts/shift-records.js';
 import { refuse } from '../setup/setup-access.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
-import { accountText, bankStations, mayRecordAt, todayOf } from './bank-access.js';
+import { accountText, assertPeriod, bankStations, mayRecordAt, todayOf } from './bank-access.js';
 import { lodgementDaysOf } from './lodgement-days.js';
 
 type Query = (typeof lodgementsQuery)['_output'];
@@ -285,17 +285,4 @@ export class LodgementsService {
       hasSlip: slips.some((slip) => slip.id === lodgement.id),
     }));
   }
-}
-
-function assertPeriod(from: string, to: string): void {
-  if (from > to)
-    throw new BadRequestException({
-      code: 'BAD_PERIOD',
-      message: 'The first day is after the last.',
-    });
-  if (reportDays(from, to).length > REPORT_MAX_DAYS)
-    throw new BadRequestException({
-      code: 'PERIOD_TOO_LONG',
-      message: `Choose ${REPORT_MAX_DAYS} days or fewer.`,
-    });
 }

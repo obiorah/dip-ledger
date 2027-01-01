@@ -26,6 +26,8 @@ export function pageFor(
 ): string | null {
   // BIL-05: about the plan; opens the billing page.
   if (entityType === 'subscription') return can(me, 'subscription.manage') ? '/billing' : null;
+  // NOT-04: the daily summary opens Home on its day.
+  if (type === 'daily_summary') return tradingDay ? `/?day=${tradingDay}` : '/';
   if (entityType === 'sync_upload')
     return can(me, 'sync.attention.decide', stationId) ? '/attention' : null;
   // INV-04: goods received above their order open Shop stock, where they are approved.

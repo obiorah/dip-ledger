@@ -51,6 +51,9 @@ export const tenants = pgTable('tenants', {
     .default(sql`0`),
   /** INV-09: batches expiring within this many days are near expiry (a tenant setting, 30 by default). */
   nearExpiryDays: integer('near_expiry_days').notNull().default(30),
+  /** NOT-04: the Africa/Lagos time the daily owner summary goes out, and since when it is that time. */
+  summaryTime: time('summary_time').notNull().default('22:00'),
+  summaryTimeSetAt: timestamp('summary_time_set_at', { withTimezone: true }).notNull().defaultNow(),
   /** ONB-01: how many stations the owner said they have at sign-up; null for a business made otherwise. */
   plannedStations: integer('planned_stations'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

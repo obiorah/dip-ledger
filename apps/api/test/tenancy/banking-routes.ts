@@ -8,14 +8,23 @@ interface BankOf {
   accountId: string;
   lodgementId: string;
   reference: string;
+  statementId: string;
+  lineId: string;
+  matchId: string;
 }
 
-/** A bank account with a lodgement, straight into the tenant's rows. */
+/** A bank account with a lodgement and a statement of one matched line, straight into the tenant's rows. */
 async function bankOf(
   env: TwoTenants,
   { tenantId, stationId, owner }: TwoTenants['b'],
 ): Promise<BankOf> {
-  const ids = { accountId: randomUUID(), lodgementId: randomUUID() };
+  const ids = {
+    accountId: randomUUID(),
+    lodgementId: randomUUID(),
+    statementId: randomUUID(),
+    lineId: randomUUID(),
+    matchId: randomUUID(),
+  };
   const reference = `Slip ${ids.lodgementId.slice(0, 8)}`;
   await withClient(env.adminUrl, async (admin) => {
     await admin.query(
@@ -33,6 +42,24 @@ async function bankOf(
        VALUES ($1, $2, $3, current_date, 100000)`,
       [tenantId, stationId, ids.lodgementId],
     );
+    await admin.query(
+      `INSERT INTO bank_statements (id, tenant_id, bank_account_id, file_name, from_day, to_day, lines_in_file,
+         lines_added, trading_day, created_by)
+       VALUES ($1, $2, $3, 'statement.csv', current_date, current_date, 1, 1, current_date, $4)`,
+      [ids.statementId, tenantId, ids.accountId, owner.userId],
+    );
+    await admin.query(
+      `INSERT INTO bank_statement_lines (id, tenant_id, bank_account_id, statement_id, file_row, line_day,
+         amount_kobo, narration)
+       VALUES ($1, $2, $3, $4, 2, current_date, 100000, $5)`,
+      [ids.lineId, tenantId, ids.accountId, ids.statementId, reference],
+    );
+    await admin.query(
+      `INSERT INTO bank_matches (id, tenant_id, line_id, record_kind, record_id, station_id, amount_kobo,
+         trading_day, matched_by)
+       VALUES ($1, $2, $3, 'fuel_sale', gen_random_uuid(), $4, 100000, current_date, $5)`,
+      [ids.matchId, tenantId, ids.lineId, stationId, owner.userId],
+    );
   });
   return { ...ids, reference };
 }
@@ -44,7 +71,12 @@ const stateOfB = ({ adminUrl, b }: TwoTenants) =>
       `SELECT (SELECT string_agg(name || coalesce(archived_at::text, ''), ',' ORDER BY id)
                  FROM bank_accounts WHERE tenant_id = $1)
               || '|' || (SELECT count(*) FROM lodgements WHERE tenant_id = $1)
-              || '|' || (SELECT count(*) FROM lodgement_reversals WHERE tenant_id = $1) AS value`,
+              || '|' || (SELECT count(*) FROM lodgement_reversals WHERE tenant_id = $1)
+              || '|' || (SELECT count(*) FROM bank_statements WHERE tenant_id = $1)
+              || '|' || (SELECT count(*) FROM bank_statement_lines WHERE tenant_id = $1)
+              || '|' || (SELECT count(*) FROM bank_statement_reversals WHERE tenant_id = $1)
+              || '|' || (SELECT count(*) FROM bank_matches WHERE tenant_id = $1)
+              || '|' || (SELECT count(*) FROM bank_match_undos WHERE tenant_id = $1) AS value`,
       [b.tenantId],
     );
     return rows[0]!.value;
@@ -67,7 +99,7 @@ function checked(act: (env: TwoTenants, a: BankOf, b: BankOf) => Promise<Check[]
       for (const { what, response, expect } of await act(env, ofA, ofB)) {
         const text = await response.text();
         failures.push(...leaks(text, env.b).map((each) => `${what}: ${each}`));
-        for (const id of [ofB.accountId, ofB.lodgementId, ofB.reference])
+        for (const id of Object.values(ofB))
           if (text.includes(id)) failures.push(`${what}: names B's ${id}`);
         if (expect === 'success' ? !response.ok : response.status !== 404)
           failures.push(
@@ -90,6 +122,27 @@ const lodgement = (stationId: string, bankAccountId: string) => ({
   reference: `New ${randomUUID().slice(0, 8)}`,
   lodgedOn: today(),
   tradingDays: [today()],
+});
+
+const statement = (bankAccountId: string) => ({
+  bankAccountId,
+  text: `Date,Narration,Amount\n${today()},Mine,500\n`,
+});
+const columns = {
+  headingRow: 1,
+  date: 0,
+  amount: 2,
+  credit: null,
+  debit: null,
+  narration: 1,
+  reference: null,
+};
+const imported = (bankAccountId: string) => ({
+  ...statement(bankAccountId),
+  id: randomUUID(),
+  fileName: 'mine.csv',
+  columns,
+  decisions: [],
 });
 
 export const BANK_ROUTES: Record<string, RouteEntry> = {
@@ -171,6 +224,83 @@ export const BANK_ROUTES: Record<string, RouteEntry> = {
       response: await env.ownerA.post(`/bank/lodgements/${ofB.lodgementId}/reversal`, {
         reason: 'Not mine',
       }),
+      expect: 'not found',
+    },
+  ]),
+
+  'GET /bank/statements': checked(async (env) => [
+    {
+      what: 'GET /bank/statements',
+      response: await env.ownerA.get('/bank/statements'),
+      expect: 'success',
+    },
+  ]),
+
+  'POST /bank/statements/preview': checked(async (env, ofA, ofB) => [
+    {
+      what: 'previewing into A',
+      response: await env.ownerA.post('/bank/statements/preview', statement(ofA.accountId)),
+      expect: 'success',
+    },
+    {
+      what: "previewing into B's account",
+      response: await env.ownerA.post('/bank/statements/preview', statement(ofB.accountId)),
+      expect: 'not found',
+    },
+  ]),
+
+  'POST /bank/statements': checked(async (env, ofA, ofB) => [
+    {
+      what: 'importing into A',
+      response: await env.ownerA.post('/bank/statements', imported(ofA.accountId)),
+      expect: 'success',
+    },
+    {
+      what: "importing into B's account",
+      response: await env.ownerA.post('/bank/statements', imported(ofB.accountId)),
+      expect: 'not found',
+    },
+  ]),
+
+  'POST /bank/statements/:id/reversal': checked(async (env, _, ofB) => [
+    {
+      what: "taking B's statement back",
+      response: await env.ownerA.post(`/bank/statements/${ofB.statementId}/reversal`, {
+        reason: 'Not mine',
+      }),
+      expect: 'not found',
+    },
+  ]),
+
+  'GET /bank/matches': checked(async (env) => [
+    {
+      what: 'GET /bank/matches',
+      response: await env.ownerA.get(`/bank/matches?${period()}`),
+      expect: 'success',
+    },
+  ]),
+
+  'POST /bank/matches': checked(async (env, ofA, ofB) => [
+    {
+      what: "matching B's line",
+      response: await env.ownerA.post('/bank/matches', {
+        pairs: [{ lineId: ofB.lineId, kind: 'fuel_sale', recordId: randomUUID() }],
+      }),
+      expect: 'not found',
+    },
+    {
+      what: "matching A's line to a record that is not A's",
+      response: await env.ownerA.post('/bank/matches', {
+        pairs: [{ lineId: ofA.lineId, kind: 'shift_total', recordId: randomUUID() }],
+      }),
+      expect: 'not found',
+    },
+  ]),
+
+  'POST /bank/matches/:id/undo': checked(async (env, _, ofB) => [
+    {
+      what: "undoing B's match",
+      response: await env.ownerA.post(`/bank/matches/${ofB.matchId}/undo`),
       expect: 'not found',
     },
   ]),

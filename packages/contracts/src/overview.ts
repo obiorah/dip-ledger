@@ -7,6 +7,11 @@ import type { MeterMismatchReason, RECORDING_MODES, ShiftReport } from './shifts
 /** Without a day, the trading day now (BR-NUM-04). */
 export const overviewQuery = z.object({ tradingDay: z.iso.date('Choose a day').optional() });
 
+/** The last 14 trading days ending on `tradingDay`, of one station or of all the caller may read. */
+export const overviewTrendQuery = overviewQuery.extend({
+  stationId: z.guid('Choose a station').optional(),
+});
+
 /** One product's sales. */
 export interface OverviewFuel {
   productId: string;
@@ -34,12 +39,35 @@ export interface OverviewTotals {
   paid: { cashKobo: string; cardKobo: string; transferKobo: string };
 }
 
+/** RPT-01: the rest of a day's figures, of a station or the company; from the daily figures (RPT-13). */
+export interface OverviewFigures {
+  /** Shop sales less what was given back. */
+  shopKobo: string;
+  /** Counted shifts and mart tills together; null while nothing is counted, never 0. */
+  cashDifferenceKobo: string | null;
+  countedTills: number;
+  waitingTills: number;
+  /** SHF-13: terminals less card sales; null until a terminal's total is entered. */
+  cardDifferenceKobo: string | null;
+  /** WET-07: loss (below zero) or gain of the tanks kept in litres; null while no tank has both its dips. */
+  wetStock: {
+    varianceMilli: string | null;
+    /** Tanks kept in litres with a dip missing: in no figure. */
+    missing: number;
+    /** LPG by the kilogram, never added to litres. */
+    otherUnits: { unit: string; varianceMilli: string }[];
+  };
+  expenses: { approvedKobo: string; pendingKobo: string };
+  toLodgeKobo: string;
+  alerts: { kind: 'waiting' | 'card' | 'tank' | 'expense' | 'sync'; count: number }[];
+}
+
 export interface OverviewStation {
   stationId: string;
   name: string;
   /** The latest sync of any of the station's devices, or null when none has synced. */
   lastSyncedAt: string | null;
-  /** RPT-01: no sync for six hours, so the station's figures are incomplete. */
+  /** RPT-01: no sync for six hours up to now, or up to the end of a day that is over, so the station's figures are incomplete. */
   lateSync: boolean;
   /**
    * BR-SHF-09: the day's terminal totals less the card sales they cover, when that is more than ₦500 either
@@ -49,6 +77,7 @@ export interface OverviewStation {
   /** With an alert: the terminal totals and the recorded card sales they were checked against. */
   cardAmounts: CardAmounts | null;
   totals: OverviewTotals;
+  figures: OverviewFigures;
 }
 
 /**
@@ -90,8 +119,37 @@ export interface Overview {
   stations: OverviewStation[];
   /** All of them added up. */
   totals: OverviewTotals;
+  figures: OverviewFigures;
+  /** False for a day that is over. */
+  today: boolean;
   /** Oldest first. */
   shifts: OverviewShift[];
+}
+
+export interface OverviewFuelAmount {
+  /** Products sold by the litre only. */
+  litresMilli: string;
+  valueKobo: string;
+}
+
+/** RPT-01 (web redesign part B): Sales by day, Which station is short this week, and last week's same weekday. */
+export interface OverviewTrend {
+  /** Oldest first, 14 trading days; the last is the one asked for. */
+  days: {
+    tradingDay: string;
+    pms: OverviewFuelAmount;
+    ago: OverviewFuelAmount;
+    other: OverviewFuelAmount;
+    total: OverviewFuelAmount;
+    shopKobo: string;
+  }[];
+  /** The last 7 of the days, every station the caller may read, largest shortage first. */
+  week: { stationId: string; name: string; differenceKobo: string | null }[];
+  /**
+   * Fuel sales against the same weekday last week, in tenths of a per cent. For today, sales entered one by one up to this
+   * time on both days; null when either day has a shift recorded as totals, or no sale.
+   */
+  lastWeek: { tradingDay: string; changeTenths: string; upTo: string | null } | null;
 }
 
 /**

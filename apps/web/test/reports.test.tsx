@@ -7,6 +7,7 @@ import {
   cellText,
   exportHint,
   exportStateText,
+  oneStationDay,
   periodProblem,
   periodText,
   reportGroups,
@@ -101,6 +102,40 @@ describe('Reports (P1.7)', () => {
     expect(html).toContain('Not recorded');
     expect(html).toContain('<tfoot>');
     expect(html).toContain('Forecourt sales only.');
+  });
+
+  it('RPT-03 draws each table of a report under its heading, with "Not final" above them all', () => {
+    const [day, cash] = report().columns;
+    const table = { columns: [day!, cash!], rows: [], totals: null, empty: 'No shift.' };
+    const html = renderToStaticMarkup(
+      <ReportTable
+        report={report({
+          columns: [],
+          rows: [],
+          totals: null,
+          sections: [
+            { ...table, title: 'Shifts' },
+            { ...table, title: 'Cash to lodge', rows: [{ day: '2027-01-05', cash: '100' }] },
+          ],
+        })}
+      />,
+    );
+    const at = ['Not final: 1 shift open.', 'Shifts', 'No shift.', 'Cash to lodge'].map((text) =>
+      html.indexOf(text),
+    );
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(html).toContain('Forecourt sales only.');
+  });
+
+  it('RPT-03 a report of one station and one day takes the first station and the last day', () => {
+    const asked = { stationId: '', from: '2027-01-01', to: '2027-01-05' };
+    expect(oneStationDay(asked, [IKEJA, LEKKI])).toEqual({
+      stationId: IKEJA,
+      from: '2027-01-05',
+      to: '2027-01-05',
+    });
+    expect(oneStationDay({ ...asked, stationId: LEKKI }, [IKEJA, LEKKI]).stationId).toBe(LEKKI);
   });
 
   it('RPT-07 says nothing was recorded instead of an empty table', () => {

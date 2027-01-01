@@ -1,4 +1,6 @@
 import type { Provider } from '@nestjs/common';
+import { AttendantsReport } from './attendants.report.js';
+import { DailySalesReport } from './daily-sales.report.js';
 import { CardCheckReport } from './bank/card-check.report.js';
 import { LodgementsReport } from './bank/lodgements.report.js';
 import { GrossMarginReport } from './margin/gross-margin.report.js';
@@ -7,6 +9,7 @@ import { OverviewService } from './overview.service.js';
 import { PaymentMixReport } from './payment-mix.report.js';
 import { ReportRegistry } from './report-registry.js';
 import { ReportsService } from './reports.service.js';
+import { WetStockReport } from './wet-stock.report.js';
 import { ShopLossReports } from './shop/shop-losses.report.js';
 import { ShopSalesReports } from './shop/shop-sales.report.js';
 import { ShopStockReports } from './shop/shop-stock.report.js';
@@ -22,6 +25,9 @@ export const REPORT_PROVIDERS: Provider[] = [
   ReportsService,
   OverviewService,
   PaymentMixReport,
+  DailySalesReport,
+  WetStockReport,
+  AttendantsReport,
   GrossMarginReport,
   StationProfitReport,
   ShopSalesReports,

@@ -7,7 +7,7 @@ import type {
 } from '@dip-ledger/contracts';
 import { reportCellText, REPORT_MAX_DAYS, reportDays } from '@dip-ledger/domain';
 import type { ReportAsked } from './reports-api';
-import { formatDay, formatLagos } from './time';
+import { formatDay, formatLagos, formatShortDay } from './time';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -31,6 +31,11 @@ export function askedReport(
   const to = DAY.test(params.get('to') ?? '') ? params.get('to')! : today;
   const from = DAY.test(params.get('from') ?? '') ? params.get('from')! : to;
   return { stationId, from, to, span: from === to ? 'day' : 'period' };
+}
+
+/** RPT-03: the same for a report of one station and one day: the first station by default, and the last day. */
+export function oneStationDay<T extends ReportAsked>(asked: T, stationIds: readonly string[]): T {
+  return { ...asked, stationId: asked.stationId || (stationIds[0] ?? ''), from: asked.to };
 }
 
 /** A sentence when the days cannot be asked for, else null. The API checks again. */
@@ -59,7 +64,7 @@ export function reportGroups(
 /** A cell as the screen shows it: the same text as the PDF. */
 export function cellText(column: ReportColumn, value: ReportValue | undefined): string {
   if (value === undefined) return '';
-  if (column.type === 'day' && value !== null) return formatDay(value);
+  if (column.type === 'day' && value !== null) return formatShortDay(value);
   return reportCellText(column.type, value);
 }
 

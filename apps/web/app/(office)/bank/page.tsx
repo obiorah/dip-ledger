@@ -12,6 +12,8 @@ import {
   LodgementTable,
   RecordLodgementForm,
 } from '../../../components/bank-lodgements';
+import { Statements } from '../../../components/bank-statements';
+import { Transfers } from '../../../components/bank-transfers';
 import { archiveQuestion, useConfirm } from '../../../components/Confirm';
 import { PageHead } from '../../../components/PageHead';
 import { PeriodFilters } from '../../../components/PeriodFilters';
@@ -22,12 +24,17 @@ import { dayPlus, naira } from '../../../lib/expenses';
 import { storeLodgementSlip } from '../../../lib/photo';
 import { can } from '../../../lib/session';
 
-type Tab = 'lodgements' | 'accounts';
-const TABS: readonly Tab[] = ['lodgements', 'accounts'];
-const TAB_LABEL: Record<Tab, string> = { lodgements: 'Lodgements', accounts: 'Accounts' };
+type Tab = 'lodgements' | 'transfers' | 'statements' | 'accounts';
+const TABS: readonly Tab[] = ['lodgements', 'transfers', 'statements', 'accounts'];
+const TAB_LABEL: Record<Tab, string> = {
+  lodgements: 'Lodgements',
+  transfers: 'Transfers',
+  statements: 'Statements',
+  accounts: 'Accounts',
+};
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** RPT-09 (P1.7): the cash there was to lodge, the lodgements and the business's bank accounts. */
+/** RPT-09 (P1.7): cash to lodge and lodgements, transfers against the bank's statements, and the bank accounts. */
 export default function BankPage() {
   return (
     <Suspense
@@ -81,9 +88,10 @@ function Bank() {
             options={tabs.map((each) => ({ value: each, label: TAB_LABEL[each] }))}
           />
         ) : null}
-        {tab === 'lodgements' ? (
+        {tab === 'lodgements' || tab === 'transfers' ? (
           <PeriodFilters
-            stations={stations}
+            // The bank's lines belong to no station, so transfers are matched for all of them together.
+            stations={tab === 'lodgements' ? stations : []}
             stationId={stationId}
             from={from}
             to={to}
@@ -93,6 +101,10 @@ function Bank() {
       </div>
       {tab === 'accounts' ? (
         <Accounts />
+      ) : tab === 'statements' ? (
+        <Statements />
+      ) : tab === 'transfers' && from && to ? (
+        <Transfers key={`${from} ${to}`} from={from} to={to} />
       ) : from && to ? (
         <Lodgements
           key={`${stationId} ${from} ${to}`}

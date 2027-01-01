@@ -1,0 +1,1202 @@
+{
+  "walked": "2027-01-01",
+  "widths": [1440, 390],
+  "note": "no-station is an owner whose business has no station. A refused request is the server saying no to a role; the page says so in words or leaves the part out.",
+  "sameDayCompared": {
+    "tradingDay": "2027-01-01",
+    "station": "Ikeja",
+    "agree": ["Home", "daily sales report", "daily summary email"],
+    "fuelSalesKobo": "159575000",
+    "cashDifferenceKobo": "-2150000",
+    "cardDifferenceKobo": "-1200000",
+    "expensesKobo": "1500050"
+  },
+  "roles": {
+    "owner": [
+      {
+        "page": "home",
+        "width": 1440,
+        "title": "All stations today",
+        "sections": [
+          "Set up your business",
+          "Needs you",
+          "Stations today",
+          "Sales by day",
+          "Which station is short this week?",
+          "How customers paid today",
+          "Today’s shifts",
+          "Tanks"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-day",
+        "width": 1440,
+        "title": "All stations, Wed 30 Dec 2026",
+        "sections": [
+          "Set up your business",
+          "Needs you",
+          "Stations",
+          "Sales by day",
+          "Which station is short this week?",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-station-day",
+        "width": 1440,
+        "title": "Ikeja, Wed 30 Dec 2026",
+        "sections": [
+          "Set up your business",
+          "Needs you",
+          "The rest of the day",
+          "Sales by day",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "reports",
+        "width": 1440,
+        "title": "Reports",
+        "sections": ["Sales and cash", "Stock", "Staff"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "payment-mix",
+        "width": 1440,
+        "title": "Payment mix",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "daily-sales",
+        "width": 1440,
+        "title": "Daily sales report",
+        "sections": [
+          "Fuel by nozzle",
+          "Fuel by product and payment",
+          "How customers paid",
+          "Shop sales by category",
+          "Shifts",
+          "Shop tills",
+          "Card terminals",
+          "Expenses",
+          "Cash to lodge"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "wet-stock",
+        "width": 1440,
+        "title": "Wet stock",
+        "sections": ["Loss and gain by day", "Each tank over the period", "Each tank by day"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "attendants",
+        "width": 1440,
+        "title": "Attendants",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shifts",
+        "width": 1440,
+        "title": "Shifts",
+        "sections": ["Shifts on Friday 1 January", "Limits"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shift-reports",
+        "width": 1440,
+        "title": "Shift reports",
+        "sections": [
+          "Card terminals of the whole station",
+          "Adaeze Nwosu Closed",
+          "Adaeze Nwosu Closed"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "settings",
+        "width": 1440,
+        "title": "Settings",
+        "sections": [
+          "How to tell me",
+          "My phone numbers",
+          "Daily summary",
+          "Business details",
+          "Support access"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home",
+        "width": 390,
+        "title": "All stations today",
+        "sections": [
+          "Set up your business",
+          "Needs you",
+          "Stations today",
+          "Sales by day",
+          "Which station is short this week?",
+          "How customers paid today",
+          "Today’s shifts",
+          "Tanks"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-day",
+        "width": 390,
+        "title": "All stations, Wed 30 Dec 2026",
+        "sections": [
+          "Set up your business",
+          "Needs you",
+          "Stations",
+          "Sales by day",
+          "Which station is short this week?",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-station-day",
+        "width": 390,
+        "title": "Ikeja, Wed 30 Dec 2026",
+        "sections": [
+          "Set up your business",
+          "Needs you",
+          "The rest of the day",
+          "Sales by day",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "reports",
+        "width": 390,
+        "title": "Reports",
+        "sections": ["Sales and cash", "Stock", "Staff"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "payment-mix",
+        "width": 390,
+        "title": "Payment mix",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "daily-sales",
+        "width": 390,
+        "title": "Daily sales report",
+        "sections": [
+          "Fuel by nozzle",
+          "Fuel by product and payment",
+          "How customers paid",
+          "Shop sales by category",
+          "Shifts",
+          "Shop tills",
+          "Card terminals",
+          "Expenses",
+          "Cash to lodge"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "wet-stock",
+        "width": 390,
+        "title": "Wet stock",
+        "sections": ["Loss and gain by day", "Each tank over the period", "Each tank by day"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "attendants",
+        "width": 390,
+        "title": "Attendants",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shifts",
+        "width": 390,
+        "title": "Shifts",
+        "sections": ["Shifts on Friday 1 January", "Limits"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shift-reports",
+        "width": 390,
+        "title": "Shift reports",
+        "sections": [
+          "Card terminals of the whole station",
+          "Adaeze Nwosu Closed",
+          "Adaeze Nwosu Closed"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "settings",
+        "width": 390,
+        "title": "Settings",
+        "sections": [
+          "How to tell me",
+          "My phone numbers",
+          "Daily summary",
+          "Business details",
+          "Support access"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      }
+    ],
+    "accountant": [
+      {
+        "page": "home",
+        "width": 1440,
+        "title": "All stations today",
+        "sections": [
+          "Needs you",
+          "Stations today",
+          "Sales by day",
+          "Which station is short this week?",
+          "How customers paid today",
+          "Today’s shifts",
+          "Tanks"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-day",
+        "width": 1440,
+        "title": "All stations, Wed 30 Dec 2026",
+        "sections": [
+          "Needs you",
+          "Stations",
+          "Sales by day",
+          "Which station is short this week?",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-station-day",
+        "width": 1440,
+        "title": "Ikeja, Wed 30 Dec 2026",
+        "sections": [
+          "Needs you",
+          "The rest of the day",
+          "Sales by day",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "reports",
+        "width": 1440,
+        "title": "Reports",
+        "sections": ["Sales and cash", "Stock", "Staff"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "payment-mix",
+        "width": 1440,
+        "title": "Payment mix",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "daily-sales",
+        "width": 1440,
+        "title": "Daily sales report",
+        "sections": [
+          "Fuel by nozzle",
+          "Fuel by product and payment",
+          "How customers paid",
+          "Shop sales by category",
+          "Shifts",
+          "Shop tills",
+          "Card terminals",
+          "Expenses",
+          "Cash to lodge"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "wet-stock",
+        "width": 1440,
+        "title": "Wet stock",
+        "sections": ["Loss and gain by day", "Each tank over the period", "Each tank by day"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "attendants",
+        "width": 1440,
+        "title": "Attendants",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shifts",
+        "width": 1440,
+        "title": "Shifts",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shift-reports",
+        "width": 1440,
+        "title": "Shift reports",
+        "sections": [
+          "Card terminals of the whole station",
+          "Adaeze Nwosu Closed",
+          "Adaeze Nwosu Closed"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "settings",
+        "width": 1440,
+        "title": "Settings",
+        "sections": ["How to tell me", "My phone numbers"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home",
+        "width": 390,
+        "title": "All stations today",
+        "sections": [
+          "Needs you",
+          "Stations today",
+          "Sales by day",
+          "Which station is short this week?",
+          "How customers paid today",
+          "Today’s shifts",
+          "Tanks"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-day",
+        "width": 390,
+        "title": "All stations, Wed 30 Dec 2026",
+        "sections": [
+          "Needs you",
+          "Stations",
+          "Sales by day",
+          "Which station is short this week?",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-station-day",
+        "width": 390,
+        "title": "Ikeja, Wed 30 Dec 2026",
+        "sections": [
+          "Needs you",
+          "The rest of the day",
+          "Sales by day",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "reports",
+        "width": 390,
+        "title": "Reports",
+        "sections": ["Sales and cash", "Stock", "Staff"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "payment-mix",
+        "width": 390,
+        "title": "Payment mix",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "daily-sales",
+        "width": 390,
+        "title": "Daily sales report",
+        "sections": [
+          "Fuel by nozzle",
+          "Fuel by product and payment",
+          "How customers paid",
+          "Shop sales by category",
+          "Shifts",
+          "Shop tills",
+          "Card terminals",
+          "Expenses",
+          "Cash to lodge"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "wet-stock",
+        "width": 390,
+        "title": "Wet stock",
+        "sections": ["Loss and gain by day", "Each tank over the period", "Each tank by day"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "attendants",
+        "width": 390,
+        "title": "Attendants",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shifts",
+        "width": 390,
+        "title": "Shifts",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shift-reports",
+        "width": 390,
+        "title": "Shift reports",
+        "sections": [
+          "Card terminals of the whole station",
+          "Adaeze Nwosu Closed",
+          "Adaeze Nwosu Closed"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "settings",
+        "width": 390,
+        "title": "Settings",
+        "sections": ["How to tell me", "My phone numbers"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      }
+    ],
+    "manager": [
+      {
+        "page": "home",
+        "width": 1440,
+        "title": "Ikeja today",
+        "sections": [
+          "Needs you",
+          "The rest of the day",
+          "Sales by day",
+          "How customers paid today",
+          "Today’s shifts",
+          "Tanks"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-day",
+        "width": 1440,
+        "title": "Ikeja, Wed 30 Dec 2026",
+        "sections": [
+          "Needs you",
+          "The rest of the day",
+          "Sales by day",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-station-day",
+        "width": 1440,
+        "title": "Ikeja, Wed 30 Dec 2026",
+        "sections": [
+          "Needs you",
+          "The rest of the day",
+          "Sales by day",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "reports",
+        "width": 1440,
+        "title": "Reports",
+        "sections": ["Sales and cash", "Stock", "Staff"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "payment-mix",
+        "width": 1440,
+        "title": "Payment mix",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "daily-sales",
+        "width": 1440,
+        "title": "Daily sales report",
+        "sections": [
+          "Fuel by nozzle",
+          "Fuel by product and payment",
+          "How customers paid",
+          "Shop sales by category",
+          "Shifts",
+          "Shop tills",
+          "Card terminals",
+          "Expenses",
+          "Cash to lodge"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "wet-stock",
+        "width": 1440,
+        "title": "Wet stock",
+        "sections": ["Loss and gain by day", "Each tank over the period", "Each tank by day"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "attendants",
+        "width": 1440,
+        "title": "Attendants",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shifts",
+        "width": 1440,
+        "title": "Shifts",
+        "sections": ["Shifts on Friday 1 January"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shift-reports",
+        "width": 1440,
+        "title": "Shift reports",
+        "sections": [
+          "Card terminals of the whole station",
+          "Adaeze Nwosu Closed",
+          "Adaeze Nwosu Closed"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "settings",
+        "width": 1440,
+        "title": "Settings",
+        "sections": ["How to tell me", "My phone numbers"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home",
+        "width": 390,
+        "title": "Ikeja today",
+        "sections": [
+          "Needs you",
+          "The rest of the day",
+          "Sales by day",
+          "How customers paid today",
+          "Today’s shifts",
+          "Tanks"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-day",
+        "width": 390,
+        "title": "Ikeja, Wed 30 Dec 2026",
+        "sections": [
+          "Needs you",
+          "The rest of the day",
+          "Sales by day",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home-station-day",
+        "width": 390,
+        "title": "Ikeja, Wed 30 Dec 2026",
+        "sections": [
+          "Needs you",
+          "The rest of the day",
+          "Sales by day",
+          "How customers paid",
+          "Shifts of the day"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "reports",
+        "width": 390,
+        "title": "Reports",
+        "sections": ["Sales and cash", "Stock", "Staff"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "payment-mix",
+        "width": 390,
+        "title": "Payment mix",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "daily-sales",
+        "width": 390,
+        "title": "Daily sales report",
+        "sections": [
+          "Fuel by nozzle",
+          "Fuel by product and payment",
+          "How customers paid",
+          "Shop sales by category",
+          "Shifts",
+          "Shop tills",
+          "Card terminals",
+          "Expenses",
+          "Cash to lodge"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "wet-stock",
+        "width": 390,
+        "title": "Wet stock",
+        "sections": ["Loss and gain by day", "Each tank over the period", "Each tank by day"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "attendants",
+        "width": 390,
+        "title": "Attendants",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shifts",
+        "width": 390,
+        "title": "Shifts",
+        "sections": ["Shifts on Friday 1 January"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shift-reports",
+        "width": 390,
+        "title": "Shift reports",
+        "sections": [
+          "Card terminals of the whole station",
+          "Adaeze Nwosu Closed",
+          "Adaeze Nwosu Closed"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "settings",
+        "width": 390,
+        "title": "Settings",
+        "sections": ["How to tell me", "My phone numbers"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      }
+    ],
+    "storekeeper": [
+      {
+        "page": "home",
+        "width": 1440,
+        "title": "Ikeja today",
+        "sections": ["Needs you", "Tanks"],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /overview"],
+        "failed": []
+      },
+      {
+        "page": "home-day",
+        "width": 1440,
+        "title": "Ikeja today",
+        "sections": ["Needs you", "Tanks"],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /overview"],
+        "failed": []
+      },
+      {
+        "page": "home-station-day",
+        "width": 1440,
+        "title": "Ikeja today",
+        "sections": ["Needs you", "Tanks"],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /overview"],
+        "failed": []
+      },
+      {
+        "page": "reports",
+        "width": 1440,
+        "title": "Reports",
+        "sections": ["Stock"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "payment-mix",
+        "width": 1440,
+        "title": "Report",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /reports/payment-mix"],
+        "failed": []
+      },
+      {
+        "page": "daily-sales",
+        "width": 1440,
+        "title": "Report",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /reports/daily-sales"],
+        "failed": []
+      },
+      {
+        "page": "wet-stock",
+        "width": 1440,
+        "title": "Wet stock",
+        "sections": ["Loss and gain by day", "Each tank over the period", "Each tank by day"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "attendants",
+        "width": 1440,
+        "title": "Report",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /reports/attendants"],
+        "failed": []
+      },
+      {
+        "page": "shifts",
+        "width": 1440,
+        "title": "Shifts",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shift-reports",
+        "width": 1440,
+        "title": "Shift reports",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["404 GET /shifts/reports"],
+        "failed": []
+      },
+      {
+        "page": "settings",
+        "width": 1440,
+        "title": "Settings",
+        "sections": ["How to tell me", "My phone numbers"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home",
+        "width": 390,
+        "title": "Ikeja today",
+        "sections": ["Needs you", "Tanks"],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /overview"],
+        "failed": []
+      },
+      {
+        "page": "home-day",
+        "width": 390,
+        "title": "Ikeja today",
+        "sections": ["Needs you", "Tanks"],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /overview"],
+        "failed": []
+      },
+      {
+        "page": "home-station-day",
+        "width": 390,
+        "title": "Ikeja today",
+        "sections": ["Needs you", "Tanks"],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /overview"],
+        "failed": []
+      },
+      {
+        "page": "reports",
+        "width": 390,
+        "title": "Reports",
+        "sections": ["Stock"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "payment-mix",
+        "width": 390,
+        "title": "Report",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /reports/payment-mix"],
+        "failed": []
+      },
+      {
+        "page": "daily-sales",
+        "width": 390,
+        "title": "Report",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /reports/daily-sales"],
+        "failed": []
+      },
+      {
+        "page": "wet-stock",
+        "width": 390,
+        "title": "Wet stock",
+        "sections": ["Loss and gain by day", "Each tank over the period", "Each tank by day"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "attendants",
+        "width": 390,
+        "title": "Report",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /reports/attendants"],
+        "failed": []
+      },
+      {
+        "page": "shifts",
+        "width": 390,
+        "title": "Shifts",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "shift-reports",
+        "width": 390,
+        "title": "Shift reports",
+        "sections": [],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["404 GET /shifts/reports"],
+        "failed": []
+      },
+      {
+        "page": "settings",
+        "width": 390,
+        "title": "Settings",
+        "sections": ["How to tell me", "My phone numbers"],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      }
+    ],
+    "no-station": [
+      {
+        "page": "home",
+        "width": 1440,
+        "title": "All stations today",
+        "sections": ["Set up your business", "Needs you"],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /overview"],
+        "failed": []
+      },
+      {
+        "page": "home-day",
+        "width": 1440,
+        "title": "All stations today",
+        "sections": ["Set up your business", "Needs you"],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /overview"],
+        "failed": []
+      },
+      {
+        "page": "settings",
+        "width": 1440,
+        "title": "Settings",
+        "sections": [
+          "How to tell me",
+          "My phone numbers",
+          "Daily summary",
+          "Business details",
+          "Support access"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      },
+      {
+        "page": "home",
+        "width": 390,
+        "title": "All stations today",
+        "sections": ["Set up your business", "Needs you"],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /overview"],
+        "failed": []
+      },
+      {
+        "page": "home-day",
+        "width": 390,
+        "title": "All stations today",
+        "sections": ["Set up your business", "Needs you"],
+        "overflow": 0,
+        "errors": [],
+        "refused": ["403 GET /overview"],
+        "failed": []
+      },
+      {
+        "page": "settings",
+        "width": 390,
+        "title": "Settings",
+        "sections": [
+          "How to tell me",
+          "My phone numbers",
+          "Daily summary",
+          "Business details",
+          "Support access"
+        ],
+        "overflow": 0,
+        "errors": [],
+        "refused": [],
+        "failed": []
+      }
+    ]
+  }
+}
