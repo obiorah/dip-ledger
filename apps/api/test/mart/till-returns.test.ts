@@ -379,6 +379,36 @@ describe('mart_returns', () => {
     ).toMatchObject({ status: 'applied' });
   });
 
+  it('PLT-11 POS-09 a return is audited: who, why, the receipt and the money back', async () => {
+    await managerOnDevice();
+    const { tillId, saleId, waters } = await soldTill();
+    const result = await put(
+      'mart_returns',
+      3,
+      returnOf(tillId, saleId, [back(waters.id, '1000')], '107500', {
+        approved_by: world.manager.userId,
+      }),
+    );
+    expect(result).toMatchObject({ status: 'applied' });
+    const entries = await rows(
+      `SELECT user_id, entity_id, reason, after FROM audit_log
+        WHERE tenant_id = $1 AND action = 'mart.return'`,
+    );
+    expect(entries).toEqual([
+      {
+        user_id: world.attendant.userId,
+        entity_id: saleId,
+        reason: 'faulty',
+        after: expect.objectContaining({
+          returnId: result.id,
+          refundKobo: '107500',
+          refundMethod: 'cash',
+          approvedBy: world.manager.userId,
+        }),
+      },
+    ]);
+  });
+
   it('POS-09 a refund that does not add up, or in a way the sale was not paid, is refused', async () => {
     await managerOnDevice();
     const { tillId, saleId, waters } = await soldTill();
@@ -407,6 +437,39 @@ describe('mart_returns', () => {
         returnOf(tillId, saleId, [back(randomUUID(), '1000')], '107500', signed),
       ),
     ).toMatchObject({ status: 'rejected', code: 'NOT_FOUND' });
+  });
+
+  it('POS-09 a card sale is refunded to the card, and takes nothing from the cash expected', async () => {
+    await managerOnDevice();
+    const { tillId, saleId, waters } = await soldTill({
+      payments: [{ ...cash('335000'), method: 'card', tendered_kobo: null, reference: 'A1' }],
+    });
+    const returned = await put(
+      'mart_returns',
+      3,
+      returnOf(tillId, saleId, [back(waters.id, '1000')], '107500', {
+        approved_by: world.manager.userId,
+        refund_method: 'card',
+      }),
+    );
+    expect(returned).toMatchObject({ status: 'applied' });
+    expect(
+      await rows('SELECT refund_method, refund_kobo FROM mart_returns WHERE id = $1', [
+        returned.id,
+      ]),
+    ).toEqual([{ refund_method: 'card', refund_kobo: '107500' }]);
+    // Only the float of ₦5,000 is in the drawer.
+    const counted = await put('till_closings', 30, {
+      till_session_id: tillId,
+      attempt: 1,
+      declared_cash_kobo: '500000',
+      cash_count: null,
+    });
+    expect(
+      await rows('SELECT expected_cash_kobo, variance_kobo FROM till_closings WHERE id = $1', [
+        counted.id,
+      ]),
+    ).toEqual([{ expected_cash_kobo: '500000', variance_kobo: '0' }]);
   });
 
   it("POS-09 a refund above the cashier's return limit needs a manager's PIN", async () => {

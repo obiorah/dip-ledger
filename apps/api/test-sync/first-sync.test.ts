@@ -296,6 +296,47 @@ describe('DEV-08 what a device downloads', () => {
     expect(await sent(randomUUID())).toEqual([]);
   });
 
+  it('BR-PRC-02 gives a device the prices still to come, and no cancelled one', async () => {
+    // A business of its own: prices can't be deleted afterwards.
+    const [tenantId, userId, coming, cancelled] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    const effectiveAt = new Date(Date.now() + 86_400_000);
+    await withClient(process.env.DATABASE_ADMIN_URL!, async (admin) => {
+      await admin.query('INSERT INTO tenants (id, name) VALUES ($1, $2)', [tenantId, 'Sync test']);
+      await admin.query('INSERT INTO users (id, name, email) VALUES ($1, $2, $3)', [
+        userId,
+        'Sync test',
+        `${userId}@example.com`,
+      ]);
+      // The cancelled one goes in first, so it would be there when the other one is.
+      for (const [id, priceKobo, cancelledAt] of [
+        [cancelled, '97000', new Date()],
+        [coming, '98000', null],
+      ] as const)
+        await admin.query(
+          `INSERT INTO prices (id, tenant_id, product_id, price_kobo, effective_at, set_by, cancelled_at, cancelled_by)
+           SELECT $1, $2, p.id, $3, $4, $5, $6::timestamptz, CASE WHEN $6::timestamptz IS NULL THEN NULL ELSE $5::uuid END
+             FROM products p WHERE p.tenant_id = $2 AND p.preset_key = 'PMS'`,
+          [id, tenantId, priceKobo, effectiveAt, userId, cancelledAt],
+        );
+    });
+    const sent = async () =>
+      (await firstSync(tokenFor(tenantId, [randomUUID()])))
+        .filter((row) => row.table === 'prices')
+        .map((row) => [
+          row.id,
+          String(row.data.price_kobo),
+          Date.parse(String(row.data.effective_at)),
+        ]);
+    await expect
+      .poll(sent, { timeout: 60_000, interval: 1000 })
+      .toEqual([[coming, '98000', effectiveAt.getTime()]]);
+  });
+
   it('DEV-08 refuses a device without a valid, current token', async () => {
     const { id, tenant_id } = stations[0]!;
     const past = Math.floor(Date.now() / 1000) - 3600;

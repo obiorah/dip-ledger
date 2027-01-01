@@ -217,6 +217,43 @@ describe('write-offs', () => {
     expect((await decide(t.owner, own.id, 'approve')).status).toBe(200);
   });
 
+  it('PLT-11 INV-07 an approved and a refused write-off are audited, with who decided and why', async () => {
+    await received(t.water, '24000', '20000');
+    const phone = await storekeeper();
+    const ask = () => asked(phone, { productId: t.water, quantityMilli: '1000', reason: 'theft' });
+    const [lost, found] = [await ask(), await ask()];
+    expect((await decide(t.owner, lost.id, 'approve', 'Seen on camera')).status).toBe(200);
+    expect((await decide(t.owner, found.id, 'reject', 'It was behind the fridge')).status).toBe(
+      200,
+    );
+    const entries = await rows(
+      `SELECT action, entity_id, user_id, before, after, reason FROM audit_log
+        WHERE tenant_id = $1 AND action IN ('stock_write_off.approve', 'stock_write_off.reject')
+        ORDER BY seq`,
+      [t.world.tenantId],
+    );
+    const before = { status: 'pending_approval' };
+    const user_id = t.world.owner.userId;
+    expect(entries).toEqual([
+      {
+        action: 'stock_write_off.approve',
+        entity_id: lost.id,
+        user_id,
+        before,
+        after: expect.objectContaining({ status: 'posted' }),
+        reason: 'Seen on camera',
+      },
+      {
+        action: 'stock_write_off.reject',
+        entity_id: found.id,
+        user_id,
+        before,
+        after: expect.objectContaining({ status: 'rejected' }),
+        reason: 'It was behind the fridge',
+      },
+    ]);
+  });
+
   it('INV-07 BR-MRT-05 a write-off counts at the time it was asked for, once approved: a count in between stands', async () => {
     await received(t.water, '24000', '20000');
     const phone = await storekeeper();

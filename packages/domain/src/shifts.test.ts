@@ -215,6 +215,11 @@ describe('shift maths (BR-SHF)', () => {
     expect(countedCashKobo({}, 0n)).toBe(0n);
   });
 
+  it('SHF-10 counts every note: ₦1,000, ₦500, ₦200, ₦100, ₦50, ₦20, ₦10 and ₦5', () => {
+    const each = { 1000: 1, 500: 1, 200: 1, 100: 1, 50: 1, 20: 1, 10: 1, 5: 1 };
+    expect(countedCashKobo(each, 0n)).toBe(1_885_00n);
+  });
+
   it('SHF-14 finds 3 shortages in the last 7 shifts', () => {
     expect(hasRepeatedShortages([-101n, 0n, -500n, 900n, 0n, 0n, -200n], 100n)).toBe(true);
     expect(hasRepeatedShortages([-101n, 0n, -500n, 900n, 0n, 0n, 200n, -200n], 100n)).toBe(false);

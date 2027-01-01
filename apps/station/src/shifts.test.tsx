@@ -293,6 +293,16 @@ describe('SHF-01 opening a shift on the device', () => {
     });
   });
 
+  it('SHF-01 does not open while a chosen nozzle has no opening meter', async () => {
+    await signedIn(ATTENDANT);
+    await press('Shifts');
+    await press('Open a shift');
+    await tick('Pump 1 A');
+    expect(isDisabled('button', 'Open shift')).toBe(false);
+    await fireEvent.changeText(screen.getByLabelText('Opening meter of Pump 1 A'), '');
+    expect(isDisabled('button', 'Open shift')).toBe(true);
+  });
+
   it('SHF-S1 a manager picks the attendant, and the station decides the recording mode', async () => {
     const { local } = await signedIn(MANAGER, { recordingMode: 'totals' });
     await press('Shifts');
@@ -376,6 +386,46 @@ describe('SHF-03 recording a sale on the device', () => {
     // Ready for the next customer, with nothing left over from this one.
     expect(screen.getByLabelText('Amount in ₦').props.value).toBe('');
     expect(isDisabled('button', 'Save sale')).toBe(true);
+  });
+
+  it('DEV-03 a sale is called saved only once the device has it, and not at all when that fails', async () => {
+    const { local } = await signedIn(ATTENDANT, { shifts: [shift()] });
+    let keep!: () => void;
+    let fail!: (error: Error) => void;
+    const disk = jest
+      .spyOn(local, 'save')
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+      .mockImplementationOnce(() => new Promise((resolve) => (keep = () => resolve(uuid(90)))));
+    await press('Sell');
+    await choose('Pump 1 A');
+    await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '5000');
+    await choose('Cash');
+
+    await press('Save sale · ₦5,000.00');
+    await act(async () => fail(new Error('The phone is full.')));
+    expect(screen.getByText('The phone is full.')).toBeTruthy();
+    expect(screen.queryByText(/^Saved: /)).toBeNull();
+    expect(screen.getByLabelText('Amount in ₦').props.value).toBe('5000');
+
+    await press('Save sale · ₦5,000.00');
+    expect(disk).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/^Saved: /)).toBeNull();
+    await act(async () => keep());
+    expect(screen.getByText(/^Saved: Pump 1 A, 5\.263 litres, ₦5,000\.00, Cash\.$/)).toBeTruthy();
+  });
+
+  it('NFR-01 a sale with the network lost is saved like any other, and no error is shown', async () => {
+    const { local, network } = await signedIn(ATTENDANT, { shifts: [shift()] });
+    network.up = false;
+    await press('Sell');
+    await choose('Pump 1 A');
+    await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '5000');
+    await choose('Cash');
+    await press('Save sale · ₦5,000.00');
+    expect(screen.getByText(/^Saved: Pump 1 A, /)).toBeTruthy();
+    expect(local.saved.map(({ table }) => table)).toEqual(['fuel_sales']);
+    // The "Saved" line is the only notice.
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 
   it('NFR-16 the worked-out litres and naira on Sell are in IBM Plex Mono', async () => {
@@ -914,6 +964,19 @@ describe('SHF-09 closing a shift on the device', () => {
     expect(signOut).toHaveBeenCalledWith('token-0003');
   });
 
+  it('NFR-01 a shift closes with the network lost, and no error is shown', async () => {
+    const { local, network } = await closing(ATTENDANT, { shifts: [one()] });
+    network.up = false;
+    await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
+    await type('Cash handed in (₦)', '95,000');
+    await press('Next: check the figures');
+    await press('Close shift');
+    expect(await screen.findByText(/^Your shift is closed\./)).toBeTruthy();
+    expect(local.saved.map(({ table }) => table)).toEqual(['shift_closings']);
+    expect(screen.queryAllByRole('alert')).toEqual([]);
+  });
+
   it('SHF-07 SHF-10 a totals shift takes card and transfer totals and cash by notes', async () => {
     const { local } = await closing(MANAGER, { shifts: [one({ mode: 'totals' })] });
     await type('Closing meter of Pump 1 A', '1100.00');
@@ -940,6 +1003,16 @@ describe('SHF-09 closing a shift on the device', () => {
     });
     // A manager closing someone else's shift stays signed in.
     expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
+  });
+
+  it('SHF-10 the count by notes takes one of every note, ₦1,000 down to ₦5', async () => {
+    await closing(ATTENDANT, { shifts: [one()] });
+    await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
+    await choose('By notes');
+    for (const note of ['1,000', '500', '200', '100', '50', '20', '10', '5'])
+      await type(`₦${note} notes`, '1');
+    expect(screen.getByText('₦1,885.00')).toBeTruthy();
   });
 
   it('POS-12 SHF-13 in totals the slip totals include the shop sales; only the fuel part is sent, and less is refused', async () => {

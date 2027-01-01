@@ -225,6 +225,29 @@ describe('opening a shift', () => {
     expect(await rows('SELECT id FROM shift_nozzles WHERE tenant_id = $1')).toHaveLength(1);
   });
 
+  it('BR-SHF-01 a shift belongs to one station: a nozzle of another station is refused', async () => {
+    const { products } = await read<{ products: { id: string; presetKey: string }[] }>(
+      await owner.get('/products'),
+    );
+    const farTank = await made(`/stations/${world.otherStationId}/tanks`, {
+      name: 'Far tank',
+      productId: products.find((product) => product.presetKey === 'PMS')!.id,
+      capacityMilli: '33000000',
+    });
+    await made(`/stations/${world.otherStationId}/pumps`, {
+      name: 'Far pump',
+      nozzles: [{ name: 'A', tankId: farTank, startingMeter: '500' }],
+    });
+    const other = await read<{ pumps: { nozzles: { id: string }[] }[] }>(
+      await owner.get(`/stations/${world.otherStationId}`),
+    );
+    const farNozzle = other.pumps[0]!.nozzles[0]!.id;
+    expect(
+      await put('shifts', 0, opening([nozzle(nozzleA, '1000.50'), nozzle(farNozzle, '500')])),
+    ).toMatchObject({ status: 'rejected', code: 'NOT_FOUND' });
+    expect(await rows('SELECT id FROM shifts WHERE tenant_id = $1')).toEqual([]);
+  });
+
   it('BR-SHF-03 an opening meter other than the one shown needs a reason, and moves the nozzle', async () => {
     const other = (more: object) => opening([nozzle(nozzleA, '1010.25', '1000.50', more)]);
     expect(await put('shifts', 0, other({}))).toMatchObject({
@@ -304,6 +327,19 @@ describe('opening a shift', () => {
     });
   });
 
+  it('SET-14 an archived nozzle, and the nozzles of an archived pump, cannot be opened', async () => {
+    const open = (minute: number, id: string, meter: string) =>
+      put('shifts', minute, opening([nozzle(id, meter)]));
+    const gone = { status: 'rejected', code: 'NOT_FOUND' };
+    expect((await owner.patch(`/nozzles/${nozzleA}`, { archived: true })).ok).toBe(true);
+    expect(await open(0, nozzleA, '1000.50')).toMatchObject(gone);
+    expect((await owner.patch(`/pumps/${pumpId}`, { archived: true })).ok).toBe(true);
+    expect(await open(1, nozzleB, '2000')).toMatchObject(gone);
+    // Brought back, it is offered again: only the archiving kept it out.
+    expect((await owner.patch(`/pumps/${pumpId}`, { archived: false })).ok).toBe(true);
+    expect(await open(2, nozzleB, '2000')).toMatchObject({ status: 'applied' });
+  });
+
   it('SHF-01 refuses a shift without nozzles, with one twice, or changed after it is opened', async () => {
     for (const nozzles of [[], [nozzle(nozzleA, '1000.50'), nozzle(nozzleA, '1000.50')]])
       expect(await put('shifts', 0, opening(nozzles))).toMatchObject({
@@ -313,6 +349,16 @@ describe('opening a shift', () => {
     expect(
       await put('shifts', 1, { mode: 'totals' }, world.attendant, attendant, 'PATCH'),
     ).toMatchObject({ status: 'rejected', code: 'INVALID_OPERATION' });
+  });
+
+  it('SHF-01 refuses a shift with a nozzle whose opening meter is missing or blank', async () => {
+    const without = { nozzle_id: nozzleA, previous_meter: '1000.50' };
+    for (const bad of [without, { ...without, opening_meter: '' }])
+      expect(await put('shifts', 0, opening([nozzle(nozzleB, '2000'), bad]))).toMatchObject({
+        status: 'rejected',
+        code: 'INVALID_RECORD',
+      });
+    expect(await rows('SELECT id FROM shifts WHERE tenant_id = $1')).toEqual([]);
   });
 
   it('SET-04 a nozzle in an open shift keeps its tank and stays in use', async () => {

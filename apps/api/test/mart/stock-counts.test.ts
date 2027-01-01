@@ -271,6 +271,45 @@ describe('stock counts', () => {
     expect(told.map((row) => row.user_id)).toEqual([t.world.manager.userId]);
   });
 
+  it('PLT-11 INV-06 an approved and a refused count are audited, with who decided and why', async () => {
+    const manager = await managerOf();
+    const decided = async (decision: string, note: string) => {
+      const count = await start(manager, { kind: 'cycle', productIds: [t.bread] });
+      await entered(manager, count.id, [{ productId: t.bread, countedMilli: '5000' }]);
+      await made(manager, `/mart/stock-counts/${count.id}/submit`, {});
+      await made(t.owner, `/mart/stock-counts/${count.id}/decide`, { decision, note });
+      return count.id;
+    };
+    const refused = await decided('reject', 'Count it again');
+    const approved = await decided('approve', 'Counted twice');
+    const entries = await rows(
+      `SELECT action, entity_id, user_id, before, after, reason FROM audit_log
+        WHERE tenant_id = $1 AND action IN ('stock_count.approve', 'stock_count.reject')
+        ORDER BY seq`,
+      [t.world.tenantId],
+    );
+    const before = { status: 'pending_approval' };
+    const user_id = t.world.owner.userId;
+    expect(entries).toEqual([
+      {
+        action: 'stock_count.reject',
+        entity_id: refused,
+        user_id,
+        before,
+        after: expect.objectContaining({ status: 'rejected' }),
+        reason: 'Count it again',
+      },
+      {
+        action: 'stock_count.approve',
+        entity_id: approved,
+        user_id,
+        before,
+        after: expect.objectContaining({ status: 'posted' }),
+        reason: 'Counted twice',
+      },
+    ]);
+  });
+
   it('INV-06 ROLE-03 a manager may not approve a count with a cost missing: its value is unknown, so an owner decides', async () => {
     const phone = await storekeeper();
     const manager = await managerOf();

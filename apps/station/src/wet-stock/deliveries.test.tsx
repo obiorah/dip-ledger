@@ -10,6 +10,13 @@ import {
   type TankState,
   type WetStockSnapshot,
 } from './wet-stock-store';
+import { expectTouchTargets } from '../testing/touch';
+
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const tap = (control: Parameters<typeof fireEvent.press>[0]) => {
+  expectTouchTargets();
+  return fireEvent.press(control);
+};
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STATION = uuid(3);
@@ -102,9 +109,20 @@ async function afterDischarge(mm: string, meterA = '1100.00') {
 }
 
 describe('receiving a delivery', () => {
+  it('SET-14 an archived tank is not offered for a delivery', async () => {
+    const snapshot = snapshotWith();
+    await deliveryScreen({
+      ...snapshot,
+      tanks: [tank, { ...tank, id: uuid(11), name: 'Old tank', archived: true }],
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Receive a delivery' }));
+    expect(screen.getByRole('checkbox', { name: 'Tank 1' })).toBeTruthy();
+    expect(screen.queryByText('Old tank')).toBeNull();
+  });
+
   it('WET-03 BR-WET-04 takes the waybill, then the dips and meters before the discharge', async () => {
     const { started } = await deliveryScreen(snapshotWith());
-    await fireEvent.press(screen.getByRole('button', { name: 'Receive a delivery' }));
+    await tap(screen.getByRole('button', { name: 'Receive a delivery' }));
     const next = () => screen.getByRole('button', { name: 'Next' });
     expect(next()).toBeDisabled();
     for (const [label, value] of [
@@ -116,9 +134,9 @@ describe('receiving a delivery', () => {
       ['Quantity on the waybill (L)', '20000'],
     ])
       await fireEvent.changeText(screen.getByLabelText(label!), value!);
-    await fireEvent.press(screen.getByRole('checkbox', { name: 'Tank 1' }));
+    await tap(screen.getByRole('checkbox', { name: 'Tank 1' }));
     const waybillStep = screen.getByTestId('screen-scroll');
-    await fireEvent.press(next());
+    await tap(next());
     // Walk finding 2: the next step is a new scroll view, so it opens at the top.
     expect(screen.getByTestId('screen-scroll')).not.toBe(waybillStep);
 
@@ -129,7 +147,7 @@ describe('receiving a delivery', () => {
     await fireEvent.changeText(screen.getByLabelText('Pump 1 A meter before'), '1000.00');
     expect(start()).toBeDisabled();
     await fireEvent.changeText(screen.getByLabelText('Pump 1 B meter before'), '2000.00');
-    await fireEvent.press(start());
+    await tap(start());
     expect(started).toEqual([
       {
         waybillMilli: '20000000',
@@ -164,7 +182,7 @@ describe('receiving a delivery', () => {
       </>
     );
     const { rerender } = await render(screenWith(snapshotWith()));
-    await fireEvent.press(screen.getByRole('button', { name: 'Receive a delivery' }));
+    await tap(screen.getByRole('button', { name: 'Receive a delivery' }));
     expect(screen.getByLabelText('Depot')).toBeTruthy();
     // The discharge started: the draft is on the device.
     await rerender(screenWith(snapshotWith(draft)));
@@ -228,7 +246,7 @@ describe('receiving a delivery', () => {
 
   it('WET-03 a tank with nothing sold during the discharge needs no meters', async () => {
     const { started } = await deliveryScreen(snapshotWith());
-    await fireEvent.press(screen.getByRole('button', { name: 'Receive a delivery' }));
+    await tap(screen.getByRole('button', { name: 'Receive a delivery' }));
     for (const [label, value] of [
       ['Depot', 'Apapa'],
       ['Supplier', 'Lekki Oil'],
@@ -238,12 +256,12 @@ describe('receiving a delivery', () => {
       ['Quantity on the waybill (L)', '20000'],
     ])
       await fireEvent.changeText(screen.getByLabelText(label!), value!);
-    await fireEvent.press(screen.getByRole('checkbox', { name: 'Tank 1' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
+    await tap(screen.getByRole('checkbox', { name: 'Tank 1' }));
+    await tap(screen.getByRole('button', { name: 'Next' }));
     await fireEvent.changeText(screen.getByLabelText('Dip before (mm)'), '1000');
-    await fireEvent.press(screen.getByRole('radio', { name: 'Nothing will be sold' }));
+    await tap(screen.getByRole('radio', { name: 'Nothing will be sold' }));
     expect(screen.queryByLabelText('Pump 1 A meter before')).toBeNull();
-    await fireEvent.press(screen.getByRole('button', { name: 'Start the discharge' }));
+    await tap(screen.getByRole('button', { name: 'Start the discharge' }));
     expect(started[0]!.tanks[0]).toMatchObject({ nothingSold: true, meters: [] });
   });
 
@@ -253,7 +271,7 @@ describe('receiving a delivery', () => {
     await afterDischarge('2990');
     expect(screen.getAllByText('20,000.0 L').length).toBeGreaterThan(0);
     expect(screen.queryByLabelText('Claim note: what happened, and who agreed it')).toBeNull();
-    await fireEvent.press(screen.getByRole('button', { name: 'Confirm the delivery' }));
+    await tap(screen.getByRole('button', { name: 'Confirm the delivery' }));
     expect(confirmed[0]!.delivery).toMatchObject({
       receivedMilli: 20_000_000n,
       shortMilli: 0n,
@@ -284,7 +302,7 @@ describe('receiving a delivery', () => {
       screen.getByLabelText('Claim note: what happened, and who agreed it'),
       'Seal 2 broken; driver agreed',
     );
-    await fireEvent.press(confirm());
+    await tap(confirm());
     expect(confirmed[0]!.delivery).toMatchObject({
       shortMilli: 100_000n,
       claimNote: 'Seal 2 broken; driver agreed',
@@ -308,7 +326,7 @@ describe('receiving a delivery', () => {
     expect(
       screen.getByText('This tank had room for 20,050.0 L only. Dip again and check the readings.'),
     ).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Confirm the delivery' }));
+    await tap(screen.getByRole('button', { name: 'Confirm the delivery' }));
     expect(confirmed).toEqual([]);
   });
 
