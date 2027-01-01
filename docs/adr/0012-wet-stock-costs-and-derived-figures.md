@@ -22,7 +22,7 @@ litre. Stored daily or average rows would have to be updated, which the ledgers 
    stock goes back to kobo once, half-up (`stockValueKobo`).
 2. **The daily reconciliation and the weighted average cost are worked out when read**, from the append-only
    rows (`dips`, `tank_ledger`, `deliveries`, `delivery_costs`, `wetstock_tolerances`), by `reconcileDay` and
-   `averageCosts`. There is no `wetstock_daily` or average-cost table. A reopened shift reverses and reposts
+   `fuelSteps` (`averageCosts` until ADR 0024). There is no `wetstock_daily` or average-cost table. A reopened shift reverses and reposts
    its `tank_ledger` entries; a later cost is a new `delivery_costs` row; the next read shows the new figures.
 3. **The tank ledger posts sales by shift closing.** One `sale` entry per tank per closing, from
    `shift_closing_segments.sold_milli` (already net of pump tests) grouped by `shift_nozzles.tank_id`. A
