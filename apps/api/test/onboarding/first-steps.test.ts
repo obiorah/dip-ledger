@@ -155,13 +155,14 @@ describe('ONB-08 from sign-up to the first closed shift', () => {
       return names().includes('station set up');
     };
     await rows(
-      `INSERT INTO tanks (id, tenant_id, station_id, name, product_id, capacity_ml, created_at)
+      `INSERT INTO tanks (id, tenant_id, station_id, name, product_id, capacity_milli, created_at)
        VALUES ($1, $2, $3, 'Tank 1', $4, 45000000, $5)`,
       [tank, tenantId, stationId, fuel!.id, after(10)],
     );
     await rows(
-      `INSERT INTO tank_calibration_rows (tenant_id, tank_id, dip_mm, volume_ml) VALUES ($1, $2, 0, 0)`,
-      [tenantId, tank],
+      `INSERT INTO tank_calibration_rows (tenant_id, station_id, tank_id, dip_mm, volume_milli)
+       VALUES ($1, $2, $3, 0, 0)`,
+      [tenantId, stationId, tank],
     );
     expect(await exists(100)).toBe(false);
     await rows(
@@ -169,8 +170,8 @@ describe('ONB-08 from sign-up to the first closed shift', () => {
       [pump, tenantId, stationId, after(20)],
     );
     await rows(
-      `INSERT INTO nozzles (tenant_id, station_id, pump_id, tank_id, label, created_at)
-       VALUES ($1, $2, $3, $4, 'A', $5)`,
+      `INSERT INTO nozzles (tenant_id, station_id, pump_id, tank_id, name, starting_meter, meter_reading, created_at)
+       VALUES ($1, $2, $3, $4, 'A', 0, 0, $5)`,
       [tenantId, stationId, pump, tank, after(25)],
     );
     expect(await exists(200)).toBe(false);

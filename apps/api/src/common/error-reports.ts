@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { type ArgumentsHost, Catch, ConsoleLogger, HttpException } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
 import { createErrorReports, type ErrorReports } from '@dip-ledger/error-reports/server';
@@ -14,10 +15,19 @@ export function startErrorReports(app: 'api' | 'worker'): ErrorReports {
   reports = createErrorReports({
     dsn: process.env.GLITCHTIP_DSN,
     app,
-    release: process.env.RELEASE,
+    release: process.env.RELEASE || releaseOfImage(),
     environment: process.env.APP_ENVIRONMENT,
   });
   return reports;
+}
+
+/** The commit the image was built from (infra/docker/Dockerfile); on a PC there is no such file. */
+function releaseOfImage(): string | undefined {
+  try {
+    return readFileSync(new URL('../../../../RELEASE', import.meta.url), 'utf8').trim();
+  } catch {
+    return undefined;
+  }
 }
 
 /** Stops reporting; for tests. */

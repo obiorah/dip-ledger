@@ -79,6 +79,7 @@ export function createErrorReports(settings: ReportSettings): ErrorReports {
     stackParser: createStackParser(nodeStackLineParser()),
     transport,
     sendClientReports: false,
+    dataCollection: { userInfo: false },
     beforeSend: (event) => {
       const clean = cleanEvent(event);
       return mayGo(clean) ? clean : null;

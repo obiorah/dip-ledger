@@ -31,6 +31,8 @@ export function startErrorReports(settings: {
     stackParser: defaultStackParser,
     transport: makeFetchTransport,
     sendClientReports: false,
+    // Or GlitchTip is asked to note the visitor's internet address.
+    dataCollection: { userInfo: false },
     beforeSend: (event) => {
       // No connection is the visitor's network, not our error; and their extensions are not ours either.
       const last = event.exception?.values?.at(-1);
