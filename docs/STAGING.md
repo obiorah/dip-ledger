@@ -51,6 +51,9 @@ These come from a measurement on 1 Jan 2027: the whole stack on one machine with
   machine then used 5 GB. So 4 GB would run the stack and fail at the first deployment.
 - Postgres takes more as the data grows: up to 512 MB for its cache, plus its connections.
 - Ubuntu and Dokploy itself come on top and were not measured. 8 GB leaves room for them, and for GlitchTip on staging.
+- **Swap:** step 3 adds 4 GB. A build that needs more memory than there is then becomes slow, and nothing is stopped.
+- **Limits:** each part has one (`mem_limit`), three times what it used when busy or more, so one that runs wild is restarted
+  alone. Postgres has none. Should memory run out all the same, the system stops it last (`oom_score_adj`), after a build.
 - On the disk, the images take about 5 GB and the leftovers of builds grow with each deployment. Switch on Dokploy's daily
   Docker clean-up.
 
@@ -85,7 +88,17 @@ ssh root@SERVER
 
 ## 3. Dokploy
 
-On the server:
+First give the server 4 GB of swap: disk that it uses as slow memory when a build needs more than there is. On the server:
+
+```bash
+fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+```
+
+```bash
+echo '/swapfile none swap sw 0 0' >> /etc/fstab && echo 'vm.swappiness=10' > /etc/sysctl.d/90-swap.conf && sysctl --system
+```
+
+`free -h` now shows 4.0Gi beside "Swap". Then Dokploy:
 
 ```bash
 curl -sSL https://dokploy.com/install.sh | sh
@@ -114,7 +127,35 @@ docker network inspect dokploy-network --format '{{(index .IPAM.Config 0).Subnet
 
 1. Create a **private** bucket, such as `dipledger-staging-backup`. Switch on encryption. Leave object lock off.
 2. In its **Lifecycle settings**, choose to keep old versions of a file for 30 days.
-3. Under **Application Keys**, add a new key for **this bucket only**, with read and write access. Its secret part is shown once.
+3. Make the key. **Not in the browser**: "Read and Write" there also lets a key destroy old versions for good, so whoever
+   takes over the server could destroy the backups too. Use Backblaze's own tool on your PC, which makes one that cannot:
+
+   ```bash
+   pipx install b2
+   ```
+
+   ```bash
+   b2 account authorize
+   ```
+
+   It asks for your account's master key, from the page **Application Keys**. That key stays on your PC and never goes to the server.
+
+   ```bash
+   b2 key create --bucket dipledger-staging-backup staging-server listBuckets,listFiles,readFiles,writeFiles
+   ```
+
+   It prints the keyID and the applicationKey, once. Sign the tool out again:
+
+   ```bash
+   b2 account clear
+   ```
+
+This key can add files and **hide** them. A hidden file is still there for 30 days, for your account only ("Destroyed backups", below).
+pgBackRest hides the backups that are over four weeks old in the same way, and Backblaze removes them 30 days later.
+
+> Tried on 1 Jan 2027 with a store that stands in for Backblaze: its own clean-up worked with such a key, old versions could not be
+> destroyed with it, and after "delete everything" the backups came back and a restore drill passed. **Still to be checked with
+> Backblaze itself**, in step 10: its documents do not agree on whether the clean-up needs the right `deleteFiles`.
 
 **Check.** You have five values: the bucket's name, its endpoint (such as `s3.eu-central-003.backblazeb2.com`), the region
 (the middle part, `eu-central-003`), the keyID and the applicationKey.
@@ -209,6 +250,15 @@ cd "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.projec
 
 **Check.** It ends with `DRILL PASSED`. Do this once a month during Phase 1 (NFR-11), and note the date and the seconds.
 
+**Check the key**, once. This makes a second full backup and cleans up the first:
+
+```bash
+docker exec -u postgres $(docker ps -qf label=com.docker.compose.service=backup) pgbackrest --stanza=dip-ledger --type=full --repo1-retention-full-type=count --repo1-retention-full=1 backup
+```
+
+It must end with `expire command end: completed successfully`. If it says `AccessDenied` or `unauthorized` instead, tell the CTO before
+you give the key more rights.
+
 ## 11. Uptime Kuma
 
 Its own pages are not on the internet. On your PC, leave this running:
@@ -223,9 +273,14 @@ Open `http://localhost:3005` and make the account. Then:
 2. **Add new monitor**, type HTTP(s), every 60 seconds, for the first four addresses of step 8.
 3. **Add new monitor**, type **Push**, "Database backup", interval 93600 seconds (26 hours). It shows an address; copy the part
    from `/api/push/` up to the `?`, and set `BACKUP_PING_URL=http://staging-kuma:3001/api/push/…` under Environment in Dokploy.
-   The same for "Files backup" and `FILES_BACKUP_PING_URL`. Deploy again.
+   The same for "Files backup" and `FILES_BACKUP_PING_URL`.
+   And once more for "Disk", with an interval of 900 seconds, and `DISK_PING_URL`. Deploy again.
 4. **Status pages → New**: name "Dip Ledger", slug `dip-ledger`. Add the monitors, add `staging-status.dipledger.com` under
    **Domain names**, and save.
+
+"Disk" turns red when the disk is **80% full**. While Backblaze is away, all changes wait on this disk, and a full disk stops the
+database. So look first whether "Database backup" is red too. If it is, put the way to Backblaze right; never delete anything in
+`pg_wal` by hand. If it is not, run Dokploy's Docker clean-up, or rent a larger disk.
 
 **Check.** `https://staging-status.dipledger.com/status/dip-ledger` shows the monitors from any phone.
 
@@ -254,12 +309,35 @@ could help. On the server, in the folder of step 10:
 ./restore.sh "2027-02-20 14:05:00+01"
 ```
 
-Without a moment it goes to the last change that reached Backblaze, at most a few minutes old. It asks you to type `staging`, stops
-the API, restores, and starts everything again. The database of before stays beside it, and the script says how to find it. Check
-the figures in the back office before anybody works on.
+Without a moment it goes to the last change that reached Backblaze, at most a few minutes old. It goes in two halves:
 
-- Phones keep what they had not sent yet and send it afterwards. What they had already sent after that moment is on the phone's
-  own screen and no longer on the server: compare the last shifts by hand.
+1. You type `staging`. It stops the API, the worker and sync, and puts the database back. The database of before stays beside it.
+2. It shows the figures, beside those of before the restore: businesses, people, shifts, the newest shift and sale. **Nobody can work
+   yet.** Type `open` if they are right. Anything else leaves everything closed: run it again with another moment, or
+   `./restore.sh --open` to go on.
+
+What happens by itself when it opens (tried on 1 Jan 2027):
+
+- **Payments to Dip Ledger.** The worker asks Paystack what was paid after that moment, and books it. Until Paystack has answered,
+  nobody is charged, reminded or made read-only. If a payment cannot be booked, the script names it, and that business's saved card
+  is forgotten, so that it is not charged twice; you then decide. Invoice numbers may differ from those already sent.
+- **Phones.** They come right by themselves, within half a minute, also when they know more than the server. What they had not sent yet, they
+  send. What they **had** sent after that moment goes from their screens too: compare the last shifts with the paper.
+- **Waiting jobs** about something that is gone are tried and dropped. Somebody who waited for an email or an export presses the button again.
+  Messages that went out after that moment go out a second time.
+- Who signed in after that moment signs in again. Keys and settings changed in the console after it are the old ones: look there first.
+
+Other cases:
+
+- **Destroyed backups.** If somebody had the server and emptied the bucket, the files are only hidden. Within 30 days, make a new bucket
+  and a key for your whole account, and copy the bucket as it was before (your PC needs [rclone](https://rclone.org)):
+
+  ```bash
+  rclone copy ":b2,account=KEYID,key=KEY,version_at='2027-02-20 14:00:00':dipledger-staging-backup" ":b2,account=KEYID,key=KEY:the-new-bucket"
+  ```
+
+  Then set up a **new** server with the saved settings file, the new bucket's name and a new key for it.
+
 - **The whole server is gone:** do steps 1 to 7 on a new server with the **saved** settings file, not a new one. When it runs, run `./restore.sh`.
   The files come back with:
 
@@ -281,8 +359,33 @@ The same steps, with these changes:
 
 ## GlitchTip (errors)
 
-`infra/dokploy/glitchtip.yml` is a second Compose service for staging, set up like step 7 with `glitchtip.env.example` and a DNS
-record for `staging-errors`. Nothing in Dip Ledger reports to it yet, so leave it out until that is built.
+`infra/dokploy/glitchtip.yml` is a second Compose service on the staging server. It takes the errors of staging and, later, of
+production too; each says which one it is from. Dip Ledger works the same without it.
+
+1. Set it up like step 7, with `glitchtip.env.example` and a DNS record for `staging-errors`.
+2. Registration is closed, so make your own account in the terminal of its container: `./manage.py createsuperuser`.
+3. Sign in, make the organisation "Dip Ledger" and in it **one** project with the same name. All four apps report to it; the tag
+   `app` tells them apart, and the release is the commit they were built from.
+4. In the project's settings switch **Scrub IP addresses** on.
+5. Copy the project's **DSN** into `GLITCHTIP_DSN` of the Dip Ledger service and deploy again. The address is built into the pages,
+   so the web and the console need a new build, not only a restart.
+6. In the project, make an alert that emails you about a new error.
+
+To see that it works, look for an error in GlitchTip after the first real one; nothing in Dip Ledger makes a false one.
+
+## PostHog (how long a new business takes)
+
+Dip Ledger sends five moments of each new business, with a random id: signed up, station set up, first phone registered, first
+shift opened, first shift closed (ADR 0036). You make the account; it is free at our size.
+
+1. Make it on **eu.posthog.com**: the region is the **EU** (Frankfurt). Choose it now, as it belongs to the account.
+2. Make **two projects**, "Dip Ledger staging" and "Dip Ledger production", so that tests never count.
+3. In each project's settings: **Discard client IP data on**, **autocapture off**, **session replay off**, **heatmaps off**,
+   **web vitals and exception capture off**. Dip Ledger has none of PostHog's code in its apps, so this is a second lock.
+4. Copy the **project API key** (it starts with `phc_`) into `POSTHOG_KEY` of that environment and deploy. Leave `POSTHOG_URL` empty.
+   Never use a personal API key (`phx_`); it can read the account.
+5. The figure: a new insight, Trends, event "first shift closed", **median of the property** `minutes_since_sign_up`. The target is
+   under 120. For where people stop, make a funnel of the five events in their order, with a window of 30 days.
 
 ## What each part is
 
@@ -296,6 +399,7 @@ record for `staging-errors`. Nothing in Dip Ledger reports to it yet, so leave i
 | `minio`, `minio-setup` | Photos, licences and exports; makes the bucket                                                   | its bucket only, with signed links |
 | `powersync`            | Sends the phones their data                                                                      | through the proxy                  |
 | `backup`               | The database to Backblaze each night, full on Sundays; changes all day, at least every 2 minutes | no                                 |
+| `disk`                 | Says every 5 minutes how full the disk is                                                        | no                                 |
 | `backup-files`         | The files to Backblaze each day                                                                  | no                                 |
 | `uptime-kuma`          | Watches the others                                                                               | its status page only               |
 

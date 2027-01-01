@@ -1,4 +1,6 @@
+import { HttpAdapterHost } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { ReportingFilter } from './error-reports.js';
 import { onlyFromOwnPages } from './own-pages.js';
 
 /**
@@ -17,4 +19,5 @@ export const HTTP_OPTIONS = { rawBody: true, bodyParser: false } as const;
 export function configureHttp(app: NestExpressApplication): void {
   app.use(onlyFromOwnPages);
   app.useBodyParser('json', { limit: BODY_LIMIT });
+  app.useGlobalFilters(new ReportingFilter(app.get(HttpAdapterHost).httpAdapter));
 }

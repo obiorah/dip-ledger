@@ -1412,6 +1412,31 @@ describe('a feature removed from the plan (BR-SUB-09, BIL-08)', () => {
     ]);
   });
 
+  it('BR-SUB-09 a removal counts only once the device says it has kept it', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-answer-lost' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const ask = (mart: boolean) =>
+      device.post('/sync/token', { stored: { readOnly: false, features: { 'mart.pos': mart } } });
+    const later = () =>
+      entry(world, {
+        table: 'probe_mart',
+        createdAt: new Date(Date.now() + 1000).toISOString(),
+      });
+    await martInPlan(world, true);
+    await ask(true);
+    await martInPlan(world, false);
+    await ask(true);
+    expect(await handOvers(world)).toEqual([true]);
+    expect((await upload(device, [later()])).body.results).toEqual([
+      expect.objectContaining({ status: 'applied', code: FEATURE_NOT_IN_PLAN }),
+    ]);
+    await ask(false);
+    expect(await handOvers(world)).toEqual([true, false]);
+    expect((await upload(device, [later()])).body.results).toEqual([
+      expect.objectContaining({ status: 'rejected', code: FEATURE_NOT_IN_PLAN }),
+    ]);
+  });
+
   it('BR-SUB-09 the hand-over log is append-only', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-handover-log' });
     const device = await deviceClient(baseUrl, world, world.attendant);
