@@ -1278,9 +1278,9 @@ export class BillingService {
       return null;
     const { terms, startsAt, endsAt } = await this.renewalTerms(tx, subscription);
     const stations = await this.stationCount(tx);
-    const { price } = await this.price(tx, terms, stations);
+    const { price, couponCode } = await this.price(tx, terms, stations);
     const lines = [
-      ...priceLines(terms, stations, { startsAt, endsAt }, price),
+      ...priceLines(terms, stations, { startsAt, endsAt }, price, couponCode),
       ...(await this.unpaidStations(tx)),
     ];
     return { lines, ...withVat(sumOf(lines), await vatRateNow(tx, startsAt)), startsAt, endsAt };
@@ -1399,6 +1399,7 @@ export class BillingService {
         coupon && price.couponMonthsUsed > 0
           ? { id: coupon.id, months: price.couponMonthsUsed }
           : undefined,
+      couponCode: coupon?.code,
     };
   }
 
@@ -1424,6 +1425,7 @@ export class BillingService {
       endsAt: Date;
       price?: PeriodPrice;
       coupon?: BillTerms['coupon'];
+      couponCode?: string | undefined;
       extras?: BillLine[];
       lines?: BillLine[];
       now: Date;
@@ -1431,7 +1433,8 @@ export class BillingService {
   ): Promise<Bill> {
     if (!(await invoiceSeller(tx))) throw notSetUp();
     const lines = [...(bill.lines ?? [])];
-    if (bill.price) lines.push(...priceLines(bill.terms, bill.stations, bill, bill.price));
+    if (bill.price)
+      lines.push(...priceLines(bill.terms, bill.stations, bill, bill.price, bill.couponCode));
     lines.push(...(bill.extras ?? []));
     const vat = withVat(sumOf(lines), await vatRateNow(tx, bill.now));
     const terms: BillTerms = {
@@ -1692,6 +1695,7 @@ function priceLines(
   stations: number,
   { startsAt, endsAt }: { startsAt: Date; endsAt: Date },
   price: PeriodPrice,
+  couponCode?: string,
 ): BillLine[] {
   const lines = [
     {
@@ -1706,7 +1710,7 @@ function priceLines(
       label: `Volume discount, ${price.volumeDiscountBp / 100}%`,
       amountKobo: -price.volumeDiscountKobo,
     },
-    { label: 'Coupon', amountKobo: -price.couponDiscountKobo },
+    { label: `Coupon ${couponCode ?? ''}`.trim(), amountKobo: -price.couponDiscountKobo },
   ];
   return lines
     .filter((line, index) => index === 0 || line.amountKobo !== 0n)

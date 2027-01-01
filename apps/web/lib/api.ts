@@ -54,6 +54,7 @@ import {
 import { martApi } from './mart-api';
 import { stockApi } from './stock-api';
 import { expensesApi } from './expenses-api';
+import { billingApi } from './billing-api';
 import { wetStockApi } from './wet-stock-api';
 
 export type Fetch = typeof fetch;
@@ -561,6 +562,8 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     wetStock: wetStockApi(json),
     // EXP1-01, EXP1-02, EXP1-05.
     expenses: expensesApi(json),
+    // BIL-02 to BIL-14.
+    billing: billingApi(json, call),
   };
 }
 

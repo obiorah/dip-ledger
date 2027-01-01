@@ -16,6 +16,7 @@ import { NotificationsPanel } from './NotificationsPanel';
 import { PageHead } from './PageHead';
 import { Sheet } from './Sheet';
 import { NoAccess } from './ui';
+import { PlanBanner } from './plan-hint';
 import { SideMenu } from './SideMenu';
 import { useInbox } from './useInbox';
 import { usePush } from './usePush';
@@ -255,6 +256,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
         </Sheet>
         <main className="main">
           <div className="wrap">
+            <PlanBanner me={me} pathname={pathname} />
             {/* W150: a page opened by its address without its permission. The API refuses its data anyway. */}
             {barred ? (
               <>

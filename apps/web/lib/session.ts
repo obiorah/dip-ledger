@@ -163,6 +163,14 @@ export const PAGES: readonly Page[] = [
     group: 'operations',
     icon: 'cash',
   },
+  // BIL-14: the business's own plan, its bills and invoices.
+  {
+    href: '/billing',
+    label: 'Plan and billing',
+    permission: 'subscription.manage',
+    group: 'setup',
+    icon: 'card',
+  },
 ];
 
 /**

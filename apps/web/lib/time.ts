@@ -37,6 +37,9 @@ export function formatLagos(iso: string | null): string {
   return `${date.format(at)}, ${formatClock(at)}`;
 }
 
+/** The day in Lagos, e.g. "16 Dec 2026". */
+export const formatLagosDay = (at: Date): string => date.format(at);
+
 const longDay = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
   weekday: 'long',

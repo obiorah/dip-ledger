@@ -23,6 +23,8 @@ export type ChoosePlanInput = z.input<typeof choosePlanInput>;
 /** BIL-14: what a choice would cost, before anything is made. */
 export const quotePlanInput = choosePlanInput.omit({ method: true });
 
+export type QuotePlanInput = z.input<typeof quotePlanInput>;
+
 export const payBillInput = z.object({ method: payMethod.default('card') });
 export const cancelPlanInput = z.object({ cancelled: z.boolean() });
 
