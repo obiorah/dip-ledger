@@ -74,8 +74,15 @@ describe('the battery itself', () => {
     }),
   );
 
+  // `tenants` first: the probes refer to it, and another test file may be erasing a sample business, which holds
+  // `tenants` and then looks into the probes. The other way round the two wait for each other.
   afterAll(() =>
-    withClient(urls.ownerUrl, (owner) => owner.query('DROP SCHEMA tenancy_probe CASCADE')),
+    withClient(urls.ownerUrl, async (owner) => {
+      await owner.query('BEGIN');
+      await owner.query('LOCK TABLE tenants IN ACCESS EXCLUSIVE MODE');
+      await owner.query('DROP SCHEMA tenancy_probe CASCADE');
+      await owner.query('COMMIT');
+    }),
   );
 
   it('PLT-01 passes a table protected by enable_tenant_rls', async () => {
