@@ -1,5 +1,5 @@
 import { All, Controller, Inject, NotFoundException, Req, Res } from '@nestjs/common';
-import type { TenantDatabase } from '@dip-ledger/db';
+import { sql, type TenantDatabase } from '@dip-ledger/db';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { clientAddress } from '../common/client-address.js';
 import { RateLimiter, type AddressLimit } from '../common/rate-limiter.js';
@@ -63,7 +63,15 @@ export class AuthController {
         deviceId: (session.session as { deviceId?: string | null }).deviceId ?? null,
       });
     const answer = () =>
-      this.db.withUser(session?.user.id ?? null, () => this.auth.handler(request));
+      this.db.withUser(session?.user.id ?? null, async (tx) => {
+        // Codes asked for at the same moment for one address take turns: each replaces the code before it, and two at
+        // once would meet on the one row an address has.
+        if (LIMITED[path] === 'emailCode')
+          await tx.execute(
+            sql`SELECT pg_advisory_xact_lock(hashtext(${`email-code:${emailOf(req.body)}`}))`,
+          );
+        return this.auth.handler(request);
+      });
     const limit = LIMITED[path];
     const response = limit
       ? await this.limits.perAddress(
@@ -89,12 +97,17 @@ export class AuthController {
 
   /** Counted for an address without an account too, so the answer does not tell which it is. */
   private async countCode(body: unknown): Promise<void> {
-    const email = (body as { email?: unknown } | undefined)?.email;
-    if (typeof email !== 'string') return;
+    const email = emailOf(body);
+    if (!email) return;
     await this.limits.perHour(
-      `code:${sha256(email.trim().toLowerCase())}`,
+      `code:${sha256(email)}`,
       CODES_PER_EMAIL,
       `We sent ${CODES_PER_EMAIL} codes to this address`,
     );
   }
+}
+
+function emailOf(body: unknown): string {
+  const email = (body as { email?: unknown } | undefined)?.email;
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }

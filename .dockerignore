@@ -2,6 +2,10 @@
 **/.env
 **/.env.*
 .git
+# Only which commit this is (scripts/release.mjs).
+!.git/HEAD
+!.git/packed-refs
+!.git/refs/heads
 .github
 .turbo
 .demo

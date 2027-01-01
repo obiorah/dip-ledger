@@ -55,7 +55,7 @@ service without the product owner's approval.
 ```
 apps/      station (Expo) · web (Next.js) · admin (Next.js) · api (NestJS) · worker (BullMQ)
 packages/  domain (pure business rules, no I/O) · contracts (Zod schemas) · db (Drizzle schema,
-           migrations, RLS, seeds) · ui (optional) · config (eslint/tsconfig/prettier)
+           migrations, RLS, seeds) · error-reports (GlitchTip) · ui (optional) · config (eslint/tsconfig/prettier)
 infra/     docker-compose.yml (local), Dokploy compose files, PowerSync config + sync rules, pgBackRest
 docs/      PRD.md · SPRINT-PLAN.md · ARCHITECTURE.md · adr/ (one file per changed decision)
 ```

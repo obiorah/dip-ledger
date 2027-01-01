@@ -50,7 +50,7 @@ The first run of the summaries, on a database where every dip warning of the yea
 455, stock ledger 403, shop sales 383, their payments 165, goods receipt lines 122, audit log 72, calibration rows 70,
 bank matches 51, bank lines 44, tank ledger 38; every other table below 35 MB. One such business adds about 15 MB a day.
 
-**Migrations on it:** 0060 991 ms, 0061 29, 0062 13, 0063 31, 0064 12, 0065 11, 0066 (the indexes below) 660 ms. After
+**Migrations on it:** 0060 991 ms, 0061 29, 0062 13, 0063 31, 0064 12, 0065 11, 0067 (the indexes below) 660 ms. After
 0060 run `pnpm stock:rebuild` (44 s here): otherwise the first person to open the gross margin waits for it, 41 s.
 
 ## Decision
