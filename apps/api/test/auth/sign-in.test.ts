@@ -175,6 +175,25 @@ describe('PLT-03 email sign-in', () => {
     expect(await sees()).toEqual([401, 401, 200]);
   });
 
+  it('NFR-04 signing in again ends the session the browser had, and no other', async () => {
+    const own = await createWorld(adminUrl, { label: 'again' });
+    const { manager } = own;
+    const other = await signIn(baseUrl, manager.email, own.tenantId);
+    const here = client(baseUrl);
+    const enter = () =>
+      here.post('/auth/sign-in/email', { email: manager.email, password: PASSWORD });
+    await enter();
+    const cookie = [...here.cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+    const session = async (headers = { cookie }) =>
+      (await client(baseUrl).request('GET', '/auth/get-session', undefined, headers)).json();
+    expect(await session()).toMatchObject({ user: { id: manager.userId } });
+    const again = await enter();
+    expect(again.status).toBe(200);
+    expect(await session()).toBeNull();
+    expect(await (await here.get('/auth/get-session')).json()).not.toBeNull();
+    expect((await other.get('/me')).status).toBe(200);
+  });
+
   it('NFR-06 refuses a password that everybody tries first, wherever one is chosen', async () => {
     const own = await createWorld(adminUrl, { label: 'common' });
     const { manager } = own;

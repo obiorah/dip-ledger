@@ -17,7 +17,9 @@ import { PLATFORM_AUTH, type PlatformAuth } from './platform-auth.js';
 import { adminSession } from './platform.guard.js';
 
 /** Names the business an admin looks into. It proves nothing: the console's own session and the grant do. */
-export const SUPPORT_COOKIE = 'dl-support';
+const SECURE = process.env.API_URL?.startsWith('https:') ?? false;
+/** Over https the browser itself keeps every other host from setting it. */
+export const SUPPORT_COOKIE = SECURE ? '__Host-dl-support' : 'dl-support';
 export const SUPPORT_ENDED = 'SUPPORT_ENDED';
 
 /**
@@ -149,6 +151,6 @@ export const supportCookie = (tenantId: string | null): string =>
     'Path=/',
     'HttpOnly',
     'SameSite=Strict',
-    ...(process.env.API_URL?.startsWith('https:') ? ['Secure'] : []),
+    ...(SECURE ? ['Secure'] : []),
     ...(tenantId ? [] : ['Max-Age=0']),
   ].join('; ');

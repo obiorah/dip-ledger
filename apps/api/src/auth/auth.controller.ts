@@ -1,5 +1,15 @@
 import { All, Controller, Inject, NotFoundException, Req, Res } from '@nestjs/common';
-import { and, eq, isNull, ne, sessions, sql, users, type TenantDatabase } from '@dip-ledger/db';
+import {
+  and,
+  eq,
+  isNull,
+  ne,
+  sessions,
+  sql,
+  users,
+  type SQL,
+  type TenantDatabase,
+} from '@dip-ledger/db';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { clientAddress } from '../common/client-address.js';
 import { RateLimiter, type AddressLimit } from '../common/rate-limiter.js';
@@ -95,9 +105,12 @@ export class AuthController {
         )
       : await answer();
 
+    // NFR-04: a browser has one session. Signing in again ends the one it had; a device's is ended by the device.
+    if (response.ok && path.startsWith('/sign-in/') && session)
+      await this.endSessions(session.user.id, eq(sessions.id, session.session.id));
     // NFR-04: a new password signs the person out of every other browser.
     if (response.ok && path === '/change-password' && session)
-      await this.endOtherSessions(session.user.id, session.session.id);
+      await this.endSessions(session.user.id, ne(sessions.id, session.session.id));
     if (response.ok && path === '/email-otp/reset-password') await this.endSessionsOf(req.body);
 
     res.statusCode = response.status;
@@ -117,21 +130,15 @@ export class AuthController {
         .from(users)
         .where(eq(sql`lower(${users.email})`, email.toLowerCase())),
     );
-    if (user) await this.endOtherSessions(user.id, null);
+    if (user) await this.endSessions(user.id);
   }
 
   /** A session on a station's device was opened with a PIN, not with the password, and goes on. */
-  private async endOtherSessions(userId: string, keep: string | null): Promise<void> {
+  private async endSessions(userId: string, which?: SQL): Promise<void> {
     const ended = await this.db.withUser(userId, (tx) =>
       tx
         .delete(sessions)
-        .where(
-          and(
-            eq(sessions.userId, userId),
-            isNull(sessions.deviceId),
-            keep ? ne(sessions.id, keep) : undefined,
-          ),
-        )
+        .where(and(eq(sessions.userId, userId), isNull(sessions.deviceId), which))
         .returning({ id: sessions.id }),
     );
     for (const { id } of ended) await dropSessionPush(this.db, { id, userId, deviceId: null });
