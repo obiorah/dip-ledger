@@ -1,4 +1,6 @@
 // BR-SUB-03, BR-SUB-09: what a business can still do while it is read-only, over HTTP and from its devices.
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { configureHttp, HTTP_OPTIONS } from '../../src/common/http-app.js';
 import 'reflect-metadata';
 import { randomBytes } from 'node:crypto';
 import { RequestMethod, type INestApplication } from '@nestjs/common';
@@ -32,7 +34,8 @@ beforeAll(async () => {
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule, DiscoveryModule],
   }).compile();
-  app = moduleRef.createNestApplication({ logger: false, rawBody: true });
+  app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false, ...HTTP_OPTIONS });
+  configureHttp(app as NestExpressApplication);
   await app.listen(0, '127.0.0.1');
   baseUrl = await app.getUrl();
 });
