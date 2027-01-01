@@ -30,6 +30,7 @@ import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import { isDeliverable } from '../mail/mail.service.js';
+import { isSample } from '../onboarding/sample/is-sample.js';
 import { tenantContext } from '../staff/staff-access.js';
 import { StorageService } from '../storage/storage.service.js';
 import { ReportExportQueue } from './report-export-queue.js';
@@ -102,7 +103,7 @@ export class ReportExportsService {
         .select({ email: users.email })
         .from(users)
         .where(eq(users.id, auth.userId));
-      const emailed = !!person && isDeliverable(person.email);
+      const emailed = !!person && isDeliverable(person.email) && !(await isSample(tx));
       // The button pressed twice is one file.
       const [waiting] = await tx
         .select({ id: reportExports.id })

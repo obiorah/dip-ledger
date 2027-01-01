@@ -7,6 +7,7 @@ import { SETUP_STEPS, type SetupStepKey } from '@dip-ledger/domain';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { PageHead } from '../../../components/PageHead';
+import { SampleCard } from '../../../components/sample';
 import { SETUP_GUIDE, stepHref, StepList, StepStatus } from '../../../components/setup-checklist';
 import { StepBody } from '../../../components/setup-steps';
 import { Card, LoadError, Loading } from '../../../components/ui';
@@ -118,6 +119,7 @@ function Wizard() {
           <StepBody key={step.key} step={step.key} onSaved={() => void refresh()} />
         </div>
       </div>
+      <SampleCard />
     </>
   );
 }

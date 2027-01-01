@@ -1,5 +1,15 @@
 import { Controller, Get, Inject } from '@nestjs/common';
-import { and, eq, isNull, memberships, tenants, users, type TenantDatabase } from '@dip-ledger/db';
+import {
+  and,
+  eq,
+  isNull,
+  memberships,
+  sampleRemovals,
+  sampleTenants,
+  tenants,
+  users,
+  type TenantDatabase,
+} from '@dip-ledger/db';
 import { PERMISSIONS, stationsWithPermission, SUPPORT_NAME } from '@dip-ledger/domain';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import type { RequestAuth } from '../common/http.js';
@@ -25,10 +35,25 @@ export class MeController {
         .from(users)
         .where(eq(users.id, auth.userId));
       const businesses = await tx
-        .select({ id: tenants.id, name: tenants.name, logo: tenants.logo })
+        .select({
+          id: tenants.id,
+          name: tenants.name,
+          logo: tenants.logo,
+          // ONB-05: the business it is a sample for.
+          sampleOf: sampleTenants.realTenantId,
+        })
         .from(memberships)
         .innerJoin(tenants, eq(tenants.id, memberships.tenantId))
-        .where(and(eq(memberships.userId, auth.userId), isNull(memberships.deactivatedAt)));
+        .leftJoin(sampleTenants, eq(sampleTenants.tenantId, tenants.id))
+        .leftJoin(sampleRemovals, eq(sampleRemovals.sampleId, tenants.id))
+        .where(
+          and(
+            eq(memberships.userId, auth.userId),
+            isNull(memberships.deactivatedAt),
+            // One that is being erased is gone for its owner from the moment they asked.
+            isNull(sampleRemovals.sampleId),
+          ),
+        );
       return { user, businesses };
     });
     return {

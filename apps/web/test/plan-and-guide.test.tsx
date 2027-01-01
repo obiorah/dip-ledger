@@ -18,6 +18,7 @@ vi.mock('../components/BackOffice', () => ({
   useOffice: () => ({ me: { permissions: { 'company.settings.manage': 'all' } } }),
 }));
 vi.mock('../components/setup-steps', () => ({ StepBody: () => null }));
+vi.mock('../components/sample', () => ({ SampleCard: () => null }));
 vi.mock('../components/useData', () => ({
   Outcome: () => null,
   useData: () => ({ data: given.setup, message: null, loadFailed: false }),
