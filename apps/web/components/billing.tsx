@@ -9,7 +9,15 @@ import type {
   PlanOffer,
   TransferDetails,
 } from '@dip-ledger/contracts';
-import { FEATURE_KEYS, FEATURE_NAMES, LIMIT_KEYS, LIMIT_NAMES } from '@dip-ledger/domain';
+import {
+  callLink,
+  FEATURE_KEYS,
+  FEATURE_NAMES,
+  LIMIT_KEYS,
+  LIMIT_NAMES,
+  showPhone,
+  whatsAppLink,
+} from '@dip-ledger/domain';
 import type { PayMethod } from '../lib/billing-api';
 import { naira } from '../lib/setup';
 import { formatLagosDay } from '../lib/time';
@@ -294,13 +302,12 @@ export function OpenBill({
       ) : (
         <NotOpen />
       )}
+      {!view.ready && methods.length > 0 ? <NotOpen /> : null}
     </div>
   );
 }
 
-const NotOpen = () => (
-  <p className="muted">Payments are not open yet. You will find them here as soon as they are.</p>
-);
+const NotOpen = () => <p className="muted">Online payment is not set up yet.</p>;
 
 /** BIL-14: every feature and limit, with what is used now. */
 export function Included({ view }: { view: BillingOverview }) {
@@ -503,7 +510,7 @@ export function ChoosePlan({
       ) : (
         <Loading lines={4} label="Working out the price" />
       )}
-      {now && methods.length === 0 ? <NotOpen /> : null}
+      {now && !view.ready ? <NotOpen /> : null}
       <div className="form-row">
         {now && methods.length > 0 ? (
           <MethodField methods={methods} value={method} onChange={setMethod} />
@@ -533,6 +540,34 @@ export function ChoosePlan({
 }
 
 /** BIL-07: every payment's invoice. */
+/** ADM-09: where to reach Dip Ledger; nothing while none of it is set. */
+export function Support({ to: { phone, whatsapp, email } }: { to: BillingOverview['support'] }) {
+  if (!phone && !whatsapp && !email) return null;
+  return (
+    <p className="muted">
+      Questions about your plan?
+      {phone ? (
+        <>
+          {' '}
+          Call <a href={callLink(phone)}>{showPhone(phone)}</a>.
+        </>
+      ) : null}
+      {whatsapp ? (
+        <>
+          {' '}
+          WhatsApp <a href={whatsAppLink(whatsapp)}>{showPhone(whatsapp)}</a>.
+        </>
+      ) : null}
+      {email ? (
+        <>
+          {' '}
+          Write to <a href={`mailto:${email}`}>{email}</a>.
+        </>
+      ) : null}
+    </p>
+  );
+}
+
 export function Invoices({
   invoices,
   onOpen,

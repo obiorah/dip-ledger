@@ -12,6 +12,7 @@ import {
   Invoices,
   OpenBill,
   PlanNow,
+  Support,
 } from '../../../components/billing';
 import { useConfirm } from '../../../components/Confirm';
 import { PageHead } from '../../../components/PageHead';
@@ -176,6 +177,7 @@ export default function BillingPage() {
           />
         </Card>
       </div>
+      <Support to={data.support} />
     </>
   );
 }

@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   foreignKey,
   index,
   integer,
@@ -27,6 +28,8 @@ const tenantId = () =>
     .references(() => tenants.id);
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const kobo = (name: string) => bigint(name, { mode: 'bigint' });
+/** ADR 0032: whether Paystack's test or its live key made it. The two never mix. */
+const mode = () => text('mode').$type<'test' | 'live'>();
 
 /** What a paid bill changes on the subscription. Instants are ISO strings. */
 export interface BillTerms {
@@ -88,6 +91,7 @@ export const billingAuthorizations = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     tenantId: tenantId(),
+    mode: mode().notNull(),
     /** AES-256-GCM, bound to the tenant. Never logged and never sent to a browser. */
     codeEncrypted: text('code_encrypted').notNull(),
     /** Paystack charges an authorisation only with the email it was made with. */
@@ -106,8 +110,9 @@ export const billingAuthorizations = pgTable(
   (table) => [
     unique('billing_authorizations_tenant_id_id_key').on(table.tenantId, table.id),
     uniqueIndex('billing_authorizations_one_active')
-      .on(table.tenantId)
+      .on(table.tenantId, table.mode)
       .where(sql`active`),
+    check('billing_authorizations_mode', sql`mode IN ('test', 'live')`),
   ],
 );
 
@@ -117,6 +122,7 @@ export const billingMandates = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     tenantId: tenantId(),
+    mode: mode().notNull(),
     /** Paystack's, from starting the mandate. */
     reference: text('reference').notNull(),
     /** The bill it was set up to pay: charged as soon as the bank has approved. */
@@ -137,6 +143,7 @@ export const billingMandates = pgTable(
     uniqueIndex('billing_mandates_one_pending')
       .on(table.tenantId)
       .where(sql`status = 'pending'`),
+    check('billing_mandates_mode', sql`mode IN ('test', 'live')`),
   ],
 );
 
@@ -150,6 +157,8 @@ export const billingPayments = pgTable(
     reference: text('reference').notNull().unique(),
     /** checkout (Paystack's page), authorization (charged by us) or transfer (BIL-03). */
     method: text('method').notNull(),
+    /** null for a bank transfer, which is never a test. */
+    mode: mode(),
     /**
      * started, processing (Paystack is still working on it), succeeded, failed, or mismatch (money came in that
      * is not what was asked for: never counted as paid).
@@ -183,6 +192,10 @@ export const billingPayments = pgTable(
     uniqueIndex('billing_payments_one_under_way')
       .on(table.tenantId, table.billId)
       .where(sql`status IN ('started', 'processing')`),
+    check(
+      'billing_payments_mode',
+      sql`CASE WHEN method = 'transfer' THEN mode IS NULL ELSE mode IS NOT NULL AND mode IN ('test', 'live') END`,
+    ),
   ],
 );
 
@@ -193,6 +206,7 @@ export interface InvoiceParty {
   tin: string | null;
   rcNumber?: string | null;
   email?: string | null;
+  phone?: string | null;
 }
 
 /** BIL-07: append-only. */

@@ -19,6 +19,7 @@ interface Transaction {
   channel: string;
   gateway_response: string;
   callbackUrl: string;
+  mode: 'test' | 'live';
   authorization: Record<string, unknown>;
 }
 
@@ -40,6 +41,8 @@ export class FakePaystack {
   readonly deactivated: string[] = [];
   /** Every charge of a saved authorisation that arrived, in order. */
   readonly charges: { reference: string; amount: number; code: string; email: string }[] = [];
+  /** The secret keys it knows. Each mode sees only its own transactions. */
+  readonly secretKeys = new Map<string, 'test' | 'live'>([[FAKE_SECRET_KEY, 'test']]);
   nextCharge: NextCharge = 'success';
   /** Waited before answering a charge, for tests of two workers at once. */
   chargeDelayMs = 0;
@@ -100,6 +103,7 @@ export class FakePaystack {
     return {
       id: each.id,
       status: each.status,
+      domain: each.mode,
       reference: each.reference,
       amount: each.amount,
       currency: each.currency,
@@ -111,7 +115,11 @@ export class FakePaystack {
     };
   }
 
-  private make(reference: string, body: Record<string, unknown>, change: Partial<Transaction>) {
+  private make(
+    reference: string,
+    body: Record<string, unknown>,
+    change: Partial<Transaction> & Pick<Transaction, 'mode'>,
+  ) {
     const made: Transaction = {
       id: ++this.ids,
       reference,
@@ -151,16 +159,18 @@ export class FakePaystack {
     );
     if (page) return this.page(page, request.method === 'POST', response);
 
-    if (request.headers.authorization !== `Bearer ${FAKE_SECRET_KEY}`)
-      return void answer(401, { status: false, message: 'Invalid key' });
+    const mode = this.secretKeys.get((request.headers.authorization ?? '').replace('Bearer ', ''));
+    if (!mode) return void answer(401, { status: false, message: 'Invalid key' });
     const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     const route = `${request.method} ${url.pathname}`;
 
+    if (route === 'GET /transaction')
+      return void answer(200, { status: true, message: 'Transactions retrieved', data: [] });
     if (route === 'POST /transaction/initialize') {
       const reference = String(body.reference);
       if (this.transactions.has(reference))
         return void answer(400, { status: false, message: 'Duplicate Transaction Reference' });
-      this.make(reference, body, {});
+      this.make(reference, body, { mode });
       return void answer(200, {
         status: true,
         message: 'Authorization URL created',
@@ -185,7 +195,7 @@ export class FakePaystack {
         email: String(body.email),
       });
       const status = how === 'failed' ? 'failed' : how === 'processing' ? 'processing' : 'success';
-      const made = this.make(reference, body, { status });
+      const made = this.make(reference, body, { status, mode });
       made.authorization.authorization_code = code;
       made.gateway_response = status === 'failed' ? 'Insufficient funds' : 'Approved';
       if (how === 'wrong_amount') made.amount -= 100;
@@ -200,7 +210,7 @@ export class FakePaystack {
     const verify = /^GET \/transaction\/verify\/(.+)$/.exec(route);
     if (verify) {
       const found = this.transactions.get(decodeURIComponent(verify[1]!));
-      if (!found)
+      if (found?.mode !== mode)
         return void answer(400, {
           status: false,
           message: 'Transaction reference not found.',

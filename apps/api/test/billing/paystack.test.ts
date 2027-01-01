@@ -1,7 +1,7 @@
 // BIL-04: a webhook counts only with Paystack's signature over the exact bytes.
 import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { signedByPaystack } from '../../src/billing/paystack.js';
+import { signedByPaystack as check } from '../../src/billing/paystack.js';
 import { open, seal } from '../../src/billing/secret-box.js';
 
 const body = Buffer.from('{"event":"charge.success","data":{"amount":4300000}}');
@@ -11,6 +11,13 @@ const v1 = (secret: string, at = t, raw = body) =>
   createHmac('sha512', secret).update(`${at}.`).update(raw).digest('hex');
 
 afterEach(() => vi.unstubAllEnvs());
+
+/** With the keys of the environment, as ProviderKeys reads them. */
+const signedByPaystack = (...[raw, headers, at]: [Buffer, Parameters<typeof check>[1], Date]) => {
+  const secretKey = process.env.PAYSTACK_SECRET_KEY || 'sk_test_none';
+  const signingSecrets = (process.env.PAYSTACK_WEBHOOK_SECRETS ?? '').split(',').filter(Boolean);
+  return check(raw, headers, at, [{ mode: 'test', secretKey, signingSecrets }]) === 'test';
+};
 
 describe('BIL-04 the signature', () => {
   it('BIL-04 takes a right signature, also while the secret is being changed', () => {

@@ -68,6 +68,8 @@ export interface BillingPlan {
 }
 
 export interface BillingOverview {
+  /** ADM-09: where to reach Dip Ledger; null for what is not set. */
+  support: { phone: string | null; whatsapp: string | null; email: string | null };
   /** False until the platform can take payments. */
   ready: boolean;
   status: string;

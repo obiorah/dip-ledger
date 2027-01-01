@@ -103,28 +103,37 @@ export function createPlatformAuth(
           );
           return;
         }
-        const { rows } = await db.execute<{ locked: boolean }>(
-          sql`UPDATE platform_admins
-                 SET failed_sign_in_count = CASE WHEN failed_sign_in_count + 1 >= ${MAX_FAILED_SIGN_INS}
-                                                 THEN 0 ELSE failed_sign_in_count + 1 END,
-                     locked_until = CASE WHEN failed_sign_in_count + 1 >= ${MAX_FAILED_SIGN_INS}
-                                         THEN now() + make_interval(secs => ${SIGN_IN_LOCK_SECONDS})
-                                         ELSE locked_until END
-               WHERE lower(email) = lower(${email})
-           RETURNING failed_sign_in_count = 0 AS locked`,
-        );
-        if (rows[0]?.locked)
-          await mail.send({
-            to: email,
-            subject: 'Your Dip Ledger console account was locked',
-            text:
-              `There were ${MAX_FAILED_SIGN_INS} failed attempts to sign in to the platform console as you, so ` +
-              `the account is locked for ${SIGN_IN_LOCK_SECONDS / 60} minutes. If this wasn't you, change your ` +
-              'password after the lock ends.',
-          });
+        await countFailure(db, mail, email);
       }),
     },
   });
+}
+
+/** PLT-03: one more wrong password. The fifth locks the account for 15 minutes, and its admin is told. */
+export async function countFailure(
+  db: ConsoleDatabase['db'],
+  mail: MailService,
+  email: string,
+): Promise<void> {
+  const { rows } = await db.execute<{ locked: boolean }>(
+    sql`UPDATE platform_admins
+           SET failed_sign_in_count = CASE WHEN failed_sign_in_count + 1 >= ${MAX_FAILED_SIGN_INS}
+                                           THEN 0 ELSE failed_sign_in_count + 1 END,
+               locked_until = CASE WHEN failed_sign_in_count + 1 >= ${MAX_FAILED_SIGN_INS}
+                                   THEN now() + make_interval(secs => ${SIGN_IN_LOCK_SECONDS})
+                                   ELSE locked_until END
+         WHERE lower(email) = lower(${email})
+     RETURNING failed_sign_in_count = 0 AS locked`,
+  );
+  if (rows[0]?.locked)
+    await mail.send({
+      to: email,
+      subject: 'Your Dip Ledger console account was locked',
+      text:
+        `There were ${MAX_FAILED_SIGN_INS} failed attempts to sign in to the platform console as you, so ` +
+        `the account is locked for ${SIGN_IN_LOCK_SECONDS / 60} minutes. If this wasn't you, change your ` +
+        'password after the lock ends.',
+    });
 }
 
 export type PlatformAuth = ReturnType<typeof createPlatformAuth>;

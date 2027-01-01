@@ -42,7 +42,7 @@ import {
 } from './billing.service.js';
 import { invoiceNumber } from './invoice-pdf.js';
 import { Paystack } from './paystack.js';
-import { invoiceSeller, transferAccount, vatRateNow } from './platform-settings.js';
+import { invoiceSeller, supportContact, transferAccount, vatRateNow } from './platform-settings.js';
 
 const iso = (at: Date | null) => at?.toISOString() ?? null;
 
@@ -84,7 +84,7 @@ export class BillingReader {
     const [saved] = await tx
       .select()
       .from(billingAuthorizations)
-      .where(eq(billingAuthorizations.active, true));
+      .where(await this.billing.savedNow());
     const bills = await tx
       .select()
       .from(billingBills)
@@ -138,6 +138,7 @@ export class BillingReader {
       });
     }
     return {
+      support: await supportContact(tx),
       transferReady: !!account,
       suspended: subscription.suspendedAt ? { reason: subscription.suspendedReason ?? '' } : null,
       overrides: overrides.map((row) => ({
@@ -162,7 +163,7 @@ export class BillingReader {
       limits,
       addons: addonRows.map((row) => ({ ...row, endsAt: iso(row.endsAt) })),
       plans: await this.offers(tx),
-      ready: this.paystack.ready && !!(await invoiceSeller(tx)),
+      ready: !!(await this.paystack.mode()) && !!(await invoiceSeller(tx)),
       status: state.status,
       readOnly: state.readOnly,
       readOnlyAt: iso(state.readOnlyAt),

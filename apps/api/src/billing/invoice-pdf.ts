@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import type { billingInvoices } from '@dip-ledger/db';
-import { formatNaira } from '@dip-ledger/domain';
+import { formatNaira, showPhone } from '@dip-ledger/domain';
 import { color } from '@dip-ledger/ui';
 import { periodText } from './billing.service.js';
 
@@ -66,6 +66,7 @@ export function invoicePdf(invoice: Invoice): Promise<Buffer> {
     seller.name,
     seller.address,
     seller.tin && `TIN ${seller.tin}`,
+    seller.phone && showPhone(seller.phone),
     seller.email,
   ]);
   const y2 = party('To', left + width / 2 + 12, [

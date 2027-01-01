@@ -10,7 +10,7 @@ import {
   vatRates,
   type ConsoleDatabase,
 } from '@dip-ledger/db';
-import { DAY_MS, lagosDate, lagosMidnight } from '@dip-ledger/domain';
+import { DAY_MS, lagosDate, lagosMidnight, readPhone } from '@dip-ledger/domain';
 import {
   companySettingsInput,
   type CompanySettings,
@@ -59,6 +59,16 @@ export class PlatformSettingsService {
 
   async setCompany(admin: PlatformAdmin, input: CompanySettings): Promise<void> {
     const { company: before } = await this.read();
+    input = { ...input };
+    for (const key of ['support_phone', 'support_whatsapp'] as const) {
+      const number = input[key] && readPhone(input[key]);
+      if (number === null)
+        throw new BadRequestException({
+          code: 'INVALID_PHONE',
+          message: 'Enter the support numbers like 0803 123 4567, or with a + and the country.',
+        });
+      input[key] = number;
+    }
     const changed = KEYS.filter((key) => before[key] !== input[key]);
     if (changed.length === 0) return;
     await this.database!.tx(async (tx) => {

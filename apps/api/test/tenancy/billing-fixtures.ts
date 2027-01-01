@@ -32,6 +32,7 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
     appendOnly: true,
     values: (tenantId) => ({
       tenant_id: tenantId,
+      mode: 'test',
       code_encrypted: 'v1.sealed',
       email: 'battery@example.com',
       channel: 'card',
@@ -42,6 +43,7 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
     appendOnly: true,
     values: (tenantId, refs) => ({
       tenant_id: tenantId,
+      mode: 'test',
       reference: randomUUID(),
       bill_id: sub(refs),
       email: 'battery@example.com',
@@ -56,6 +58,7 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
       bill_id: sub(refs),
       reference: randomUUID(),
       method: 'checkout',
+      mode: 'test',
       amount_kobo: '4300000',
     }),
   },

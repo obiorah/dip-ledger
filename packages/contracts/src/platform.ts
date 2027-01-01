@@ -246,6 +246,10 @@ export const companySettingsInput = z.object({
   legal_address: line(400),
   tin: line(50),
   billing_email: z.union([z.literal(''), z.email('Enter an email address')]),
+  /** Shown to owners on invoices and the Billing page. Numbers as people type them. */
+  support_phone: line(40),
+  support_whatsapp: line(40),
+  support_email: z.union([z.literal(''), z.email('Enter an email address')]),
   bank_name: line(100),
   bank_account_name: line(200),
   bank_account_number: z.union([
@@ -254,6 +258,87 @@ export const companySettingsInput = z.object({
   ]),
 });
 export type CompanySettings = z.infer<typeof companySettingsInput>;
+
+/** ADR 0032: asked again for every change of a key or a provider's details. */
+const confirm = z.object({
+  password: z.string().min(1, 'Enter your password').max(200),
+  code: z.string().regex(/^\d{6}$/, 'Enter the 6 digits from your code app'),
+});
+const secret = z.string().trim().max(300);
+const noSecret = '';
+export const paystackSettingsInput = z.object({
+  publicKey: z
+    .string()
+    .trim()
+    .regex(/^pk_(test|live)_\w{1,200}$/, 'The public key starts with pk_test_ or pk_live_'),
+  /** Empty: the one in use stays. */
+  secretKey: z.union([
+    z.literal(noSecret),
+    secret.regex(/^sk_(test|live)_\w+$/, 'The secret key starts with sk_test_ or sk_live_'),
+  ]),
+  /** Empty: the one in use stays, unless the mode changes. */
+  signingSecret: z.union([
+    z.literal(noSecret),
+    secret.regex(/^\S{8,}$/, 'The webhook signing secret is not complete'),
+  ]),
+  /** LIVE, before payments become real. */
+  word: z.string().max(20).optional(),
+  confirm,
+});
+export type PaystackSettingsInput = z.infer<typeof paystackSettingsInput>;
+
+/** ZeptoMail's own servers. Only what its documentation names: docs/adr/0032-provider-keys-in-the-console.md. */
+export const ZEPTOMAIL_HOSTS = ['smtp.zeptomail.com'] as const;
+export const ZEPTOMAIL_PORTS = [587, 465] as const;
+const senderLine = (max: number) => line(max).regex(/^[^\p{Cc}<>]*$/u, 'Leave out < and >');
+export const emailSettingsInput = z.object({
+  host: z.enum(ZEPTOMAIL_HOSTS, 'Choose one of ZeptoMail’s servers'),
+  port: z.union([z.literal(587), z.literal(465)]),
+  user: senderLine(200).min(1, 'Enter the user name'),
+  /** Empty: the one in use stays. */
+  password: secret,
+  senderName: senderLine(100).min(1, 'Enter the sender’s name'),
+  senderAddress: z.email('Enter the sender’s email address'),
+  replyTo: z.union([z.literal(''), z.email('Enter the email address for replies')]),
+  confirm,
+});
+export type EmailSettingsInput = z.infer<typeof emailSettingsInput>;
+export const providerBackInput = z.object({ word: z.string().max(20).optional(), confirm });
+export type ProviderBackInput = z.infer<typeof providerBackInput>;
+
+/** Who set what is in use, and when. Null where it comes from the server's environment. */
+export interface ProviderSetBy {
+  at: string;
+  by: string;
+  secretLast4: string | null;
+}
+interface ProviderInUse {
+  source: 'console' | 'environment' | 'none';
+  set: ProviderSetBy | null;
+  /** What can be gone back to, and until when. */
+  before: { source: 'console' | 'environment'; text: string; until: string } | null;
+}
+export interface ProviderSettings {
+  /** False where this server has no encryption key or no role to read the settings with. */
+  changeable: boolean;
+  paystack: ProviderInUse & {
+    mode: 'test' | 'live' | null;
+    publicKey: string | null;
+    signingLast4: string | null;
+    webhookUrl: string;
+    lastWebhookAt: string | null;
+  };
+  email: ProviderInUse & {
+    host: string | null;
+    port: number | null;
+    user: string | null;
+    senderName: string | null;
+    senderAddress: string | null;
+    replyTo: string | null;
+    lastSentAt: string | null;
+    lastFailure: { at: string; text: string } | null;
+  };
+}
 
 export const addVatRateInput = z.object({
   /** In basis points: 750 is 7.5%. */

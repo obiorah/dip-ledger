@@ -4,7 +4,13 @@ import { PlatformAuthController } from './platform-auth.controller.js';
 import { ContactExportService } from './contact-export.service.js';
 import { PlatformReader } from './platform-reader.js';
 import { PlatformSettingsService } from './platform-settings.service.js';
-import { PlatformSettingsController, PlatformTenantsController } from './platform.controller.js';
+import {
+  PlatformSettingsController,
+  PlatformTenantsController,
+  ProviderSettingsController,
+} from './platform.controller.js';
+import { ProviderSettingsService } from './provider-settings.service.js';
+import { StepUp } from './step-up.js';
 import { PlatformSupportController, SupportController } from './support.controller.js';
 import { SupportService } from './support.service.js';
 import { TenantActionsService } from './tenant-actions.service.js';
@@ -16,6 +22,7 @@ import { TenantActionsService } from './tenant-actions.service.js';
     PlatformAuthController,
     PlatformTenantsController,
     PlatformSettingsController,
+    ProviderSettingsController,
     PlatformSupportController,
     SupportController,
   ],
@@ -23,6 +30,8 @@ import { TenantActionsService } from './tenant-actions.service.js';
     PlatformReader,
     ContactExportService,
     PlatformSettingsService,
+    ProviderSettingsService,
+    StepUp,
     TenantActionsService,
     SupportService,
   ],

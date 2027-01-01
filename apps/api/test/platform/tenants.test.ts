@@ -197,8 +197,8 @@ describe('ADM-04 what an admin does', () => {
       endsAt: new Date(start.getTime() + 29 * DAY_MS),
     });
     await rows(
-      `INSERT INTO billing_authorizations (tenant_id, code_encrypted, email, channel)
-       VALUES ($1, 'v1.sealed', 'x@example.com', 'card')`,
+      `INSERT INTO billing_authorizations (tenant_id, mode, code_encrypted, email, channel)
+       VALUES ($1, 'test', 'v1.sealed', 'x@example.com', 'card')`,
     );
     expect((await owner.post('/stations', newStation('S1'))).status).toBe(201);
 

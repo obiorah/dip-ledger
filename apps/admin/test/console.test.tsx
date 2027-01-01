@@ -1,8 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it, vi } from 'vitest';
-import type { PlatformTenant, PlatformTenantDetail, PlatformSettings } from '@dip-ledger/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import type {
+  PlatformTenant,
+  PlatformTenantDetail,
+  PlatformSettings,
+  ProviderSettings,
+} from '@dip-ledger/contracts';
 import { Scan, SignIn } from '../components/sign-in';
 import { ContactList } from '../components/contacts';
+import { ProvidersView } from '../components/providers';
 import { PlatformSettingsView } from '../components/settings';
 import { TenantView } from '../components/tenant';
 import { TenantList } from '../components/tenants';
@@ -189,6 +195,9 @@ it('ADM-09 says that nobody can pay while Dip Ledger’s own details are missing
       legal_address: '',
       tin: '',
       billing_email: '',
+      support_phone: '',
+      support_whatsapp: '',
+      support_email: '',
       bank_name: '',
       bank_account_name: '',
       bank_account_number: '',
@@ -199,6 +208,63 @@ it('ADM-09 says that nobody can pay while Dip Ledger’s own details are missing
   const page = text(<PlatformSettingsView settings={settings} onChange={() => undefined} />);
   expect(page).toContain('Nobody can pay until');
   expect(page).toContain('7.5%');
+});
+
+describe('ADM-09 the payment and email settings', () => {
+  const none = { source: 'none' as const, set: null, before: null };
+  const settings = (over: Partial<ProviderSettings> = {}): ProviderSettings => ({
+    changeable: true,
+    paystack: {
+      ...none,
+      mode: null,
+      publicKey: null,
+      signingLast4: null,
+      webhookUrl: 'https://api.example.com/billing/paystack/webhook',
+      lastWebhookAt: null,
+    },
+    email: {
+      ...none,
+      host: null,
+      port: null,
+      user: null,
+      senderName: null,
+      senderAddress: null,
+      replyTo: null,
+      lastSentAt: null,
+      lastFailure: null,
+    },
+    ...over,
+  });
+  const page = (value: ProviderSettings) =>
+    text(<ProvidersView settings={value} onChange={() => undefined} />);
+
+  it('ADM-09 shows a secret by its last characters, who set it, and the way back', () => {
+    const shown = page(
+      settings({
+        paystack: {
+          ...settings().paystack,
+          source: 'console',
+          mode: 'test',
+          set: { at: '2027-01-01T10:00:00Z', by: 'ade@example.com', secretLast4: '4f2a' },
+          before: {
+            source: 'environment',
+            text: 'the settings on the server',
+            until: '2027-01-08T10:00:00Z',
+          },
+        },
+      }),
+    );
+    expect(shown).toContain('Set on 1 Jan 2027 by ade@example.com, ends in 4f2a');
+    expect(shown).toContain('Go back to the one before');
+    expect(shown).toContain('https://api.example.com/billing/paystack/webhook');
+  });
+
+  it('ADM-09 says what works without a key, and where nothing can be kept shows no form', () => {
+    expect(page(settings())).toContain('Bank transfer works');
+    const closed = page(settings({ changeable: false }));
+    expect(closed).toContain('cannot keep secrets yet');
+    expect(closed).not.toContain('Check and save');
+  });
 });
 
 it('ADM-09 reads and writes a rate in percent without a decimal number', () => {

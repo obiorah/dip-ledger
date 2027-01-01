@@ -39,7 +39,22 @@ Use **test** keys only, in `.env`, never in a commit, a chat or a screenshot.
 | 8   | Choose direct debit and approve it with the test bank details                                                 | Processing first, and active only when Paystack says it succeeded                                                         |
 | 9   | Remove the card                                                                                               | It is gone from Billing, and the dashboard shows the authorisation as deactivated                                         |
 
-Write down what Paystack really answers for these three, which its documentation leaves open:
+### The keys in the console (ADR 0032)
+
+With `DATABASE_KEYS_URL` and `PROVIDER_KEYS_ENCRYPTION_KEY` in `.env`, and test keys only:
+
+| #   | Do this                                                                            | Expect                                                                                                              |
+| --- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 10  | In the console, open Settings, then Payments, and save a made-up `sk_test_` key    | Refused; the key in `.env` stays in use                                                                             |
+| 11  | Save the real test keys, with the webhook signing secret if the dashboard has one  | "Set on … by …, ends in …", mode Test, and an email to every admin                                                  |
+| 12  | Copy the webhook address into the dashboard (with the tunnel's host), and pay once | The payment counts, and "Last webhook received" shows the time                                                      |
+| 13  | Make a new test key in the dashboard, and save it                                  | Payments go on without a restart. Renewals use the saved card as before                                             |
+| 14  | Try to save a live key                                                             | Refused: this is not the production server. Do not paste a real live key for this; type `sk_live_x` and `pk_live_x` |
+
+Going live happens on production only. End every business that paid with a test card first: its plan would run on to the
+end of the period it got for a test payment.
+
+Write down what Paystack really answers for these three, which its documentation leaves open. Note too whether it accepts `GET /transaction?perPage=1`, which the console's check uses:
 
 - `GET /transaction/verify/<a reference that does not exist>`: the HTTP status and `code`. We expect 400 with
   `transaction_not_found`, or 404.
