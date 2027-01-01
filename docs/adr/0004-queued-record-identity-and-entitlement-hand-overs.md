@@ -42,3 +42,11 @@ The second needs the server to know when a device was shown a removal. Nothing r
 - A device that never asks for a token after the removal is never "shown" it, so all its records are applied and
   flagged. That matches "before the device's last entitlements sync showed the removal".
 - Migration 0008 is reversible; 0009 is one-way data (a seed row in an append-only table).
+
+## Changed on 1 Jan 2027: told means kept
+
+A row used to be written when the answer was sent. An answer can be lost on the way, and then an honest phone that never heard of a
+removal had its records refused. Now each request for a token says what the phone has **stored**: the features it was given, and
+whether it is read-only. The server writes a removal, or read-only, only when the phone says that it has kept it. Until then its
+records are accepted and flagged. An app that does not send it yet is treated as before for features, and is never
+counted as told that it is read-only.

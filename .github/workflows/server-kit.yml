@@ -47,13 +47,20 @@ jobs:
           docker compose -p kit ps -a
           ! docker compose -p kit ps --format '{{.Status}}' | grep -vq '(healthy)'
       - name: Restore drill
-        # The first backup can be older than the migrations. `check` has the log since then archived, and waits for it.
+        # The first backup may have been taken before the tables were made. The check has Postgres send its changes at
+        # once, not within 2 minutes, and waits until the store has them.
         run: |
           docker compose -p kit exec -T backup pgbackrest --stanza=dip-ledger check
           ./drill.sh
       - name: Put the newest backup back
+        # Two answers: before, and when the figures are on the screen. In between nobody gets in.
         run: |
-          echo staging | ./restore.sh
+          if echo staging | ./restore.sh; then exit 1; fi
+          if docker compose -p kit ps --services --status running | grep -E '^(api|worker|powersync)$'; then exit 1; fi
+          echo open | ./restore.sh --open
+          test "$(docker inspect kit-postgres-1 --format '{{.HostConfig.OomScoreAdj}}')" = -900
+          docker compose -p kit exec -T disk disk.sh once
+          docker compose -p kit exec -T postgres pgbackrest version
           docker compose -p kit exec -T postgres psql -U postgres -d dip_ledger -Atc 'select count(*) from tenants'
       - name: Logs
         if: failure()

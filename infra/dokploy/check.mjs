@@ -86,10 +86,23 @@ for (const [file, template] of stacks)
       expect(port.host_ip === '127.0.0.1', `${where} opens port ${port.published} to the internet`);
     if (service.labels?.['traefik.enable'] === 'true')
       checkHttps(where, service.labels, file === 'docker-compose.yml');
-    expect(!service.privileged, `${where} is privileged`);
-    const inside = ['postgres', 'redis', 'worker', 'migrate', 'backup', 'backup-files'].includes(
-      name,
+    expect(
+      file !== 'docker-compose.yml' ||
+        service.mem_limit ||
+        service.restart === 'no' ||
+        name === 'postgres',
+      `${where} has no memory limit`,
     );
+    expect(!service.privileged, `${where} is privileged`);
+    const inside = [
+      'postgres',
+      'redis',
+      'worker',
+      'migrate',
+      'backup',
+      'backup-files',
+      'disk',
+    ].includes(name);
     expect(
       !inside || !('dokploy-network' in (service.networks ?? {})),
       `${where} is on Traefik's network`,

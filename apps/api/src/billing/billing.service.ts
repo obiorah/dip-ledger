@@ -78,7 +78,13 @@ import {
 import type { Mode } from '../providers/provider-keys.js';
 import { AddonsService, type AddonTerms } from './addons.service.js';
 import { PlanChangesService } from './plan-changes.service.js';
-import { invoiceSeller, transferAccount, vatRateNow } from './platform-settings.js';
+import { openNote, sealNote } from './charge-note.js';
+import {
+  invoiceSeller,
+  paymentsUnchecked,
+  transferAccount,
+  vatRateNow,
+} from './platform-settings.js';
 import { open, seal } from './secret-box.js';
 
 // BIL-02 to BIL-07, BR-SUB-02 to BR-SUB-05, ADR 0030. We keep the dates, the amounts and the tries; Paystack only
@@ -483,6 +489,7 @@ export class BillingService {
 
   private async pay(caller: Caller, bill: Bill, method: PayMethod, now: Date): Promise<PayOutcome> {
     if (method === 'transfer') return this.payByTransfer(caller, bill);
+    if (await this.unchecked(caller.tenantId)) throw notYet();
     const mode = await this.paystack.mode();
     if (!mode) throw notSetUp();
     if (method === 'saved') return this.chargeSaved(caller.tenantId, bill.id, now);
@@ -518,6 +525,7 @@ export class BillingService {
         amountKobo: payment.amountKobo,
         reference: payment.reference,
         callbackUrl,
+        note: noteFor(payment, bill),
       });
       await this.change(caller, (tx) =>
         tx
@@ -736,6 +744,10 @@ export class BillingService {
       });
     const payment = await this.start(tenantId, billId, 'authorization', saved.mode, saved.id, now);
     if (!payment) return { next: 'processing' };
+    const bill = await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
+      const [row] = await tx.select().from(billingBills).where(eq(billingBills.id, billId));
+      return row!;
+    });
     let charge: Charge;
     try {
       charge = await this.paystack.charge({
@@ -744,6 +756,7 @@ export class BillingService {
         amountKobo: payment.amountKobo,
         reference: payment.reference,
         code: open(saved.codeEncrypted, tenantId),
+        note: noteFor(payment, bill),
       });
     } catch (error) {
       // Refused or unclear: either way it stays under way until Paystack, asked, says what became of it.
@@ -818,10 +831,11 @@ export class BillingService {
     charge: Charge,
     now: Date,
   ): Promise<PayOutcome> {
-    const [payment] = await tx
+    const [known] = await tx
       .select()
       .from(billingPayments)
       .where(eq(billingPayments.reference, reference));
+    const payment = known ?? (await this.putBack(tx, tenantId, charge, now));
     if (!payment || charge.reference !== reference)
       return { next: 'failed', reason: 'This payment is not known.' };
     if (payment.status === 'succeeded') return { next: 'paid' };
@@ -916,6 +930,164 @@ export class BillingService {
     }
     await this.markPaid(tx, tenantId, bill!, payment.id, now);
     return { next: 'paid' };
+  }
+
+  /**
+   * NFR-11: a payment that Paystack took and the database does not know, because a backup was put back to a moment
+   * before it. What was paid for comes back with it (charge-note.ts). Null when there is no such note.
+   */
+  private async putBack(
+    tx: TenantTx,
+    tenantId: string,
+    charge: Charge,
+    now: Date,
+  ): Promise<Payment | null> {
+    if (!['success', 'processing'].includes(charge.status) || !charge.mode) return null;
+    const note = openNote(charge.note, charge.reference, tenantId);
+    if (!note) return null;
+    const { terms, lines, vatRateBp } = note.bill;
+    const kind = note.bill.kind as BillKind;
+    let [bill] = await tx.select().from(billingBills).where(eq(billingBills.id, note.bill.id));
+    if (!bill) {
+      const subscription = await this.subscription(tx);
+      const had = await this.alreadyHas(tx, subscription, kind, terms);
+      // The one that stands in its place was for the same thing.
+      if (!had && !(await this.voidOpen(tx, tenantId, [kind], now))) throw underWay();
+      [bill] = await tx
+        .insert(billingBills)
+        .values({
+          id: note.bill.id,
+          tenantId,
+          subscriptionId: subscription.id,
+          kind,
+          // Paid for again in the meantime: this money goes back (surplus).
+          status: had ? 'void' : 'open',
+          terms,
+          lines,
+          netKobo: BigInt(note.bill.netKobo),
+          vatRateBp,
+          vatKobo: BigInt(note.bill.vatKobo),
+          totalKobo: BigInt(note.bill.totalKobo),
+          dueAt: new Date(note.bill.dueAt),
+        })
+        .returning();
+    }
+    const tries = await tx
+      .select()
+      .from(billingPayments)
+      .where(and(eq(billingPayments.billId, bill!.id), inArray(billingPayments.status, UNDER_WAY)));
+    if (tries.some((each) => !each.checkoutUrl)) throw underWay();
+    for (const each of tries) await this.endTry(tx, each.id, 'Paid another way.', now);
+    const [payment] = await tx
+      .insert(billingPayments)
+      .values({
+        tenantId,
+        billId: bill!.id,
+        method: note.method,
+        mode: charge.mode,
+        reference: charge.reference,
+        amountKobo: BigInt(note.bill.totalKobo),
+        startedAt: charge.at ?? now,
+      })
+      .returning();
+    await this.audit.record(tx, system(tenantId), {
+      action: 'billing.payment_put_back',
+      entityType: 'billing_payment',
+      entityId: payment!.id,
+      after: { reference: charge.reference, billId: bill!.id, kind },
+    });
+    return payment!;
+  }
+
+  /** Whether the business has what a bill is for, so that paying it again would buy nothing. */
+  private async alreadyHas(
+    tx: TenantTx,
+    subscription: Subscription,
+    kind: BillKind,
+    terms: BillTerms,
+  ): Promise<boolean> {
+    const endsAt = subscription.currentPeriodEndsAt?.getTime() ?? 0;
+    const termsEnd = new Date(terms.periodEndsAt).getTime();
+    if (kind === 'subscribe' || kind === 'renewal') return endsAt >= termsEnd;
+    if (endsAt !== termsEnd) return true;
+    const stations = (subscription.paidStations ?? 0) >= terms.stations;
+    if (kind === 'stations') return stations;
+    if (kind === 'upgrade') return stations && subscription.planVersionId === terms.planVersionId;
+    const paid = await tx
+      .select({ terms: billingBills.terms })
+      .from(billingBills)
+      .where(and(eq(billingBills.status, 'paid'), eq(billingBills.kind, 'addon')));
+    const ids = (of: BillTerms) => (of.addons ?? []).map((each) => each.addonId).sort();
+    return paid.some(
+      (each) =>
+        each.terms.periodEndsAt === terms.periodEndsAt &&
+        ids(each.terms).join() === ids(terms).join(),
+    );
+  }
+
+  /**
+   * NFR-11: one payment that Paystack names after a backup was put back. `unclear` when money was or may have been
+   * taken and it cannot be booked here: then the saved card is forgotten, so that nobody is charged twice by
+   * itself, and a person looks at it.
+   */
+  async takeIn(charge: Charge, now = new Date()): Promise<'known' | 'booked' | 'left' | 'unclear'> {
+    const tenantId = tenantOfReference(charge.reference);
+    if (!tenantId) return 'left';
+    const found = await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
+      const [tenant] = await tx.select({ id: tenants.id }).from(tenants);
+      const [payment] = await tx
+        .select({ id: billingPayments.id })
+        .from(billingPayments)
+        .where(eq(billingPayments.reference, charge.reference));
+      return { tenant, payment };
+    });
+    const taken = charge.status === 'success' || charge.status === 'processing';
+    if (!found.tenant) return taken ? 'unclear' : 'left';
+    const at = charge.at && charge.at < now ? charge.at : now;
+    if (found.payment) {
+      await this.settle(tenantId, charge.reference, charge, at);
+      return 'known';
+    }
+    // One that failed, or a page nobody paid on, took nothing. Should it still be paid, the webhook books it.
+    if (!taken) return 'left';
+    try {
+      const booked = await this.change({ tenantId, userId: null }, async (tx) => {
+        await this.settleIn(tx, tenantId, charge.reference, charge, at);
+        const [row] = await tx
+          .select({ id: billingPayments.id })
+          .from(billingPayments)
+          .where(eq(billingPayments.reference, charge.reference));
+        return !!row;
+      });
+      if (booked) return 'booked';
+    } catch (error) {
+      this.logger.error(`Payment ${charge.reference} not booked: ${(error as Error).message}`);
+    }
+    await this.change({ tenantId, userId: null }, async (tx) => {
+      const cards = await tx
+        .update(billingAuthorizations)
+        .set({ active: false, removedAt: now })
+        .where(eq(billingAuthorizations.active, true))
+        .returning({ id: billingAuthorizations.id });
+      await this.audit.record(tx, system(tenantId), {
+        action: 'billing.payment_unclear',
+        entityType: 'billing_payment',
+        entityId: tenantId,
+        after: {
+          reference: charge.reference,
+          amountKobo: String(charge.amountKobo),
+          cardsForgotten: cards.length,
+        },
+      });
+    });
+    return 'unclear';
+  }
+
+  private unchecked(tenantId: string): Promise<boolean> {
+    return this.db.withTenant(
+      { tenantId, userId: null },
+      async (tx) => (await paymentsUnchecked(tx)) !== null,
+    );
   }
 
   private async keepAuthorization(
@@ -1075,6 +1247,8 @@ export class BillingService {
 
   /** BIL-04, BIL-05: everything that is due for one business now. Safe to run at any time, twice, or together. */
   async run(tenantId: string, now = new Date()): Promise<void> {
+    // NFR-11: what was paid is not known yet, so nobody is charged, reminded or made read-only.
+    if (await this.unchecked(tenantId)) return;
     const mode = await this.paystack.mode();
     if (mode) {
       await this.lookUp(tenantId, now);
@@ -1906,6 +2080,33 @@ export class BillingService {
     });
   }
 }
+
+/** NFR-11: a backup was put back, and what was paid since is being asked. It takes a minute. */
+const notYet = () =>
+  new ConflictException({
+    code: 'PAYMENTS_BEING_CHECKED',
+    message: 'We are checking the latest payments. Try again in a few minutes.',
+  });
+
+const noteFor = (payment: Payment, bill: Bill): string =>
+  sealNote(
+    {
+      reference: payment.reference,
+      method: payment.method as 'checkout' | 'authorization',
+      bill: {
+        id: bill.id,
+        kind: bill.kind,
+        terms: bill.terms,
+        lines: bill.lines,
+        netKobo: String(bill.netKobo),
+        vatRateBp: bill.vatRateBp,
+        vatKobo: String(bill.vatKobo),
+        totalKobo: String(bill.totalKobo),
+        dueAt: bill.dueAt.toISOString(),
+      },
+    },
+    payment.tenantId,
+  );
 
 /** ADR 0032. */
 const TEST_PAYMENT = 'This was a test payment, which pays for nothing.';

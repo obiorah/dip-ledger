@@ -185,6 +185,8 @@ describe('NOT-04 the daily owner summary', () => {
     const set = (time: string) => owner.request('PUT', '/settings/daily-summary', { time });
     const lagos = (ms: number) => new Date(Date.now() + ms + HOUR).toISOString().slice(11, 16);
 
+    // Ten minutes from now can be 22:00 itself, and a time that does not change is not audited.
+    await timeIs(world.tenantId, lagos(12 * HOUR));
     const soon = await read<SummaryTime>(await set(lagos(10 * 60_000)));
     expect(Date.parse(soon.next.at) - Date.now()).toBeLessThan(11 * 60_000);
     const passed = await read<SummaryTime>(await set(lagos(-10 * 60_000)));

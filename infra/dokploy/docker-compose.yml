@@ -59,8 +59,11 @@ x-backup-env: &backup-env
   PGBACKREST_REPO1_CIPHER_PASS: ${BACKUP_PASSPHRASE:?}
 
 services:
+  # When memory runs out, in a build for example, the system stops something else first: everybody waits for this one. The
+  # others have a limit, so that one that runs wild is restarted alone (docs/STAGING.md, "How large a server").
   postgres:
     <<: [*service, *postgres-image]
+    oom_score_adj: -900
     # Do not remove (ADR 0013): every Postgres container runs with `init: true`, so that Postgres is not PID 1.
     init: true
     command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf']
@@ -106,6 +109,7 @@ services:
     <<: *service
     build: *api-build
     image: dip-ledger-api:${APP_ENVIRONMENT}
+    mem_limit: 1500m
     environment: { <<: *server-env, API_PORT: 4000 }
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -137,6 +141,7 @@ services:
     <<: *service
     build: { context: ../.., dockerfile: infra/docker/Dockerfile, target: worker }
     image: dip-ledger-worker:${APP_ENVIRONMENT}
+    mem_limit: 1500m
     environment: *server-env
     # A job that is running may finish.
     stop_grace_period: 30s
@@ -152,6 +157,7 @@ services:
       target: web
       args: { API_URL: 'https://${API_HOST}' }
     image: dip-ledger-web:${APP_ENVIRONMENT}
+    mem_limit: 768m
     networks: [dokploy-network]
     labels:
       - traefik.enable=true
@@ -179,6 +185,7 @@ services:
       target: admin
       args: { API_URL: 'https://${API_HOST}' }
     image: dip-ledger-admin:${APP_ENVIRONMENT}
+    mem_limit: 512m
     networks: [dokploy-network]
     labels:
       - traefik.enable=true
@@ -201,6 +208,7 @@ services:
   redis:
     <<: *service
     image: docker.io/library/redis:7-alpine
+    mem_limit: 512m
     # Jobs wait here, so nothing is ever thrown away for space, and a restart loses a second at most.
     command:
       [
@@ -220,6 +228,7 @@ services:
     <<: *service
     build: ../minio
     image: dip-ledger-minio:${APP_ENVIRONMENT}
+    mem_limit: 1g
     command: ['server', '/data']
     environment:
       MINIO_ROOT_USER: dip-ledger-root
@@ -278,6 +287,7 @@ services:
         FROM docker.io/journeyapps/powersync-service:1.31.1
         COPY config.yaml sync-config.yaml /config/
     image: dip-ledger-powersync:${APP_ENVIRONMENT}
+    mem_limit: 1200m
     command: ['start', '-r', 'unified']
     environment:
       POWERSYNC_CONFIG_PATH: /config/config.yaml
@@ -323,6 +333,7 @@ services:
   backup:
     <<: [*service, *postgres-image]
     user: postgres
+    mem_limit: 1g
     command: ['backup.sh']
     environment: { <<: *backup-env, BACKUP_PING_URL: '${BACKUP_PING_URL:-}' }
     volumes: &backup-volumes
@@ -337,6 +348,21 @@ services:
       retries: 3
       start_period: 1h
 
+  # NFR-13: says when the disk is 80% full. It waits for nothing, as a full disk may be why Postgres does not start.
+  disk:
+    <<: [*service, *postgres-image]
+    user: postgres
+    mem_limit: 64m
+    command: ['disk.sh']
+    environment: { DISK_PING_URL: '${DISK_PING_URL:-}' }
+    volumes: ['postgres_data:/var/lib/postgresql/data:ro']
+    healthcheck:
+      test: ['CMD-SHELL', 'test -n "$$(find /tmp/last-look -mmin -15 2>/dev/null)"']
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 1m
+
   # NFR-12: the files go to the same store each day. They are copied, never deleted there.
   backup-files:
     <<: *service
@@ -348,6 +374,7 @@ services:
         USER nobody
         ENTRYPOINT ["/bin/sh", "/files-backup.sh"]
     image: dip-ledger-files-backup:${APP_ENVIRONMENT}
+    mem_limit: 512m
     environment:
       HOME: /tmp
       RCLONE_CONFIG_FILES_TYPE: s3
@@ -378,6 +405,7 @@ services:
   uptime-kuma:
     <<: *service
     image: docker.io/louislam/uptime-kuma:2.5.14-slim
+    mem_limit: 512m
     environment: { UPTIME_KUMA_DB_TYPE: sqlite }
     volumes: [kuma_data:/app/data]
     ports: ['127.0.0.1:${KUMA_LOCAL_PORT:-3005}:3001']
