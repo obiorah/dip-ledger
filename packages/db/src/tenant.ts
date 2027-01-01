@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
-import pg from 'pg';
+import type pg from 'pg';
 import * as schema from './schema/index.js';
 import { APP_ROLE } from './migrate.js';
+import { openPool } from './pool.js';
 
 export type Schema = typeof schema;
 export type TenantTx = Parameters<Parameters<NodePgDatabase<Schema>['transaction']>[0]>[0];
@@ -54,7 +55,7 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
  * `withTenant` and nothing that can run a query without a tenant set.
  */
 export function createTenantDatabase(url: string, options: { max?: number } = {}): TenantDatabase {
-  const pool = new pg.Pool({ connectionString: url, max: options.max ?? 10 });
+  const pool = openPool(url, options.max ?? 10);
   const db = drizzle(pool, { schema });
   const current = new AsyncLocalStorage<TenantTx>();
 
