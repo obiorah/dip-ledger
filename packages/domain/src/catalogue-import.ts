@@ -82,7 +82,10 @@ export function checkCatalogueRows(
   const add = (row: number, column: string, message: string) =>
     problems.push({ row, column, message });
 
-  const headings = (rows[0] ?? []).map((cell) => cell.trim().replace(/\s*\*$/, ''));
+  const headings = (rows[0] ?? []).map((cell) => {
+    const heading = cell.trim();
+    return heading.endsWith('*') ? heading.slice(0, -1).trimEnd() : heading;
+  });
   const known = new Map(
     importHeadings(context).map((heading) => [heading.toLowerCase(), heading] as const),
   );
