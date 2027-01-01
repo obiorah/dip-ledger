@@ -1,6 +1,6 @@
 # 0024: Gross margin and the station's profit and loss
 
-- Status: proposed (1 January 2027), P1.7 (RPT-05, EXP1-05, BR-WET-06, BR-MRT-01, WET-11).
+- Status: accepted (CTO, 1 January 2027), P1.7 (RPT-05, EXP1-05, BR-WET-06, BR-MRT-01, WET-11).
 - Date: 1 January 2027
 - Builds on: [0012](0012-wet-stock-costs-and-derived-figures.md), [0021](0021-mart-stock-timing-and-cost.md),
   [0023](0023-running-stock-position.md)

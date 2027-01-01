@@ -161,6 +161,7 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'PATCH /bank/accounts/:id': 'allowed',
   'POST /bank/lodgements': 'allowed',
   'POST /bank/lodgements/:id/reversal': 'allowed',
+  'PUT /bank/lodgements/start': 'allowed',
   'POST /bank/statements/preview': 'allowed',
   'POST /bank/statements': 'allowed',
   'POST /bank/statements/:id/reversal': 'allowed',

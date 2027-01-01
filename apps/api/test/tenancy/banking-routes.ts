@@ -71,6 +71,7 @@ const stateOfB = ({ adminUrl, b }: TwoTenants) =>
       `SELECT (SELECT string_agg(name || coalesce(archived_at::text, ''), ',' ORDER BY id)
                  FROM bank_accounts WHERE tenant_id = $1)
               || '|' || (SELECT count(*) FROM lodgements WHERE tenant_id = $1)
+              || '|' || (SELECT string_agg(coalesce(lodgements_start::text, '-'), ',') FROM stations WHERE tenant_id = $1)
               || '|' || (SELECT count(*) FROM lodgement_reversals WHERE tenant_id = $1)
               || '|' || (SELECT count(*) FROM bank_statements WHERE tenant_id = $1)
               || '|' || (SELECT count(*) FROM bank_statement_lines WHERE tenant_id = $1)
@@ -169,6 +170,25 @@ export const BANK_ROUTES: Record<string, RouteEntry> = {
     {
       what: "PATCH B's bank account",
       response: await env.ownerA.patch(`/bank/accounts/${ofB.accountId}`, { archived: true }),
+      expect: 'not found',
+    },
+  ]),
+
+  'PUT /bank/lodgements/start': checked(async (env) => [
+    {
+      what: 'PUT /bank/lodgements/start',
+      response: await env.ownerA.request('PUT', '/bank/lodgements/start', {
+        stationId: env.a.stationId,
+        startDay: null,
+      }),
+      expect: 'success',
+    },
+    {
+      what: "PUT /bank/lodgements/start at B's station",
+      response: await env.ownerA.request('PUT', '/bank/lodgements/start', {
+        stationId: env.b.stationId,
+        startDay: '2026-01-01',
+      }),
       expect: 'not found',
     },
   ]),
