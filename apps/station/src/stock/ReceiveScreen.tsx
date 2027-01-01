@@ -1,6 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { RecentGoodsReceipts } from '@dip-ledger/contracts';
 import { Text, View } from 'react-native';
-import { formatNaira, formatQuantity, parseNaira, parseQuantity } from '@dip-ledger/domain';
+import {
+  formatNaira,
+  formatQuantity,
+  parseNaira,
+  parseQuantity,
+  quantityWithUnit,
+} from '@dip-ledger/domain';
 import { t, type StringKey } from '../i18n';
 import { formatLagosTime } from '../screens/NeedsAttentionScreen';
 import {
@@ -23,7 +30,13 @@ import {
   type NewReceipt,
   type NewReceiptLine,
 } from './receive-saves';
-import type { OrderLineState, OrderState, StockItem, StockSnapshot } from './stock-store';
+import type {
+  OrderLineState,
+  OrderState,
+  ReceiptState,
+  StockItem,
+  StockSnapshot,
+} from './stock-store';
 import { itemMatches, itemTitle } from './stock-store';
 
 /** A line as typed on the form. */
@@ -101,13 +114,36 @@ const isLine = (value: ReturnType<typeof lineOf>): value is NewReceiptLine =>
 export function ReceiveScreen({
   snapshot,
   onSave,
+  serverReceipts,
   onBack,
 }: {
   snapshot: StockSnapshot;
   /** Saves the receipt; true when it waits for approval. */
   onSave: (receipt: NewReceipt, orderLines: readonly OrderLineState[]) => Promise<boolean>;
+  /**
+   * INV-03 (CTO, 1 Jan): the station's recent receipts read live from the server (ADR 0011), nothing
+   * written to the phone; undefined offline. The sync rules send a device only its own receipts.
+   */
+  serverReceipts?: () => Promise<RecentGoodsReceipts>;
   onBack: () => void;
 }) {
+  const [live, setLive] = useState<ReceiptState[] | null>(null);
+  // Read once when the screen opens: the parent passes a new function on every render.
+  const [ask] = useState(() => serverReceipts);
+  useEffect(() => {
+    if (!ask) return;
+    let gone = false;
+    ask().then(
+      (answer) => {
+        if (!gone) setLive(answer.receipts.map((receipt) => ({ ...receipt, pending: false })));
+      },
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+  }, [ask]);
+  const receipts = recentReceipts(snapshot.receipts, live);
   const [view, setView] = useState<{ kind: 'list' } | { kind: 'form'; orderId: string | null }>({
     kind: 'list',
   });
@@ -178,10 +214,9 @@ export function ReceiveScreen({
         </Card>
       ))}
       <SectionHeading>{t('stock.receive.recent')}</SectionHeading>
-      {snapshot.receipts.length === 0 ? (
-        <Text style={styles.note}>{t('stock.receive.none')}</Text>
-      ) : null}
-      {snapshot.receipts.map((receipt) => (
+      {receipts.length === 0 ? <Text style={styles.note}>{t('stock.receive.none')}</Text> : null}
+      {live === null ? <Text style={styles.note}>{t('stock.receive.olderOnline')}</Text> : null}
+      {receipts.map((receipt) => (
         <Card key={receipt.id} style={{ gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Text style={[styles.body, { flex: 1 }]}>
@@ -210,6 +245,20 @@ export function ReceiveScreen({
         </Card>
       ))}
     </Screen>
+  );
+}
+
+/** The server's list with what this device has not uploaded yet (or the server has not returned) first. */
+function recentReceipts(device: ReceiptState[], live: ReceiptState[] | null): ReceiptState[] {
+  if (live === null) return device;
+  const onServer = new Set(live.map((receipt) => receipt.id));
+  const mine = new Map(device.map((receipt) => [receipt.id, receipt]));
+  const merged = [
+    ...device.filter((receipt) => receipt.pending || !onServer.has(receipt.id)),
+    ...live.filter((receipt) => !mine.get(receipt.id)?.pending),
+  ];
+  return merged.sort((a, b) =>
+    a.receivedAt === b.receivedAt ? 0 : a.receivedAt < b.receivedAt ? 1 : -1,
   );
 }
 
@@ -272,6 +321,17 @@ function ReceiveForm({
     orderLines,
   );
   const waits = waiting.some(Boolean);
+  // INV-04 (CTO, 1 Jan): a second expiry card of one order line shows what is left after the other cards.
+  const leftAfterOthers = (line: DraftLine, index: number): bigint => {
+    if (!line.orderLine) return 0n;
+    // What is typed on the other cards counts at once, before their expiry date or cost is filled in.
+    const others = lines.reduce((sum, other, at) => {
+      if (at === index || other.orderLine?.id !== line.orderLine!.id) return sum;
+      return sum + (parseQuantity(other.quantityText.trim()) ?? 0n);
+    }, 0n);
+    const left = leftToReceiveMilli(line.orderLine) - others;
+    return left > 0n ? left : 0n;
+  };
   const canSave = supplierId !== null && ready.length > 0 && !problem;
 
   const query = search.trim().toLowerCase();
@@ -347,19 +407,20 @@ function ReceiveForm({
               <>
                 <FigureRow
                   label={t('stock.receive.ordered')}
-                  value={`${formatQuantity(line.orderLine.quantityMilli)} ${unit.name}`}
+                  value={quantityWithUnit(line.orderLine.quantityMilli, unit.name)}
                 />
                 {line.orderLine.receivedBaseMilli > 0n ? (
                   <FigureRow
                     label={t('stock.receive.receivedSoFar')}
-                    value={`${formatQuantity(
+                    value={quantityWithUnit(
                       (line.orderLine.receivedBaseMilli * 1000n) / line.orderLine.factorMilli,
-                    )} ${unit.name}`}
+                      unit.name,
+                    )}
                   />
                 ) : null}
                 <FigureRow
                   label={t('stock.receive.left')}
-                  value={`${formatQuantity(leftToReceiveMilli(line.orderLine))} ${unit.name}`}
+                  value={quantityWithUnit(leftAfterOthers(line, index), unit.name)}
                 />
                 <Text style={styles.note}>
                   {t('stock.receive.orderPrice', {

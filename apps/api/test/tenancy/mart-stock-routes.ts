@@ -506,6 +506,23 @@ export function martStockRoutes({
       },
     },
 
+    'GET /mart/goods-receipts/recent': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await orderOfB(env);
+        return [
+          ...(await clean(
+            await env.ownerA.get(`/mart/goods-receipts/recent?stationId=${env.a.stationId}`),
+            env.b,
+            'GET /mart/goods-receipts/recent (own)',
+          )),
+          ...(await bothRefused(env, 'GET /mart/goods-receipts/recent', (caller) =>
+            caller.get(`/mart/goods-receipts/recent?stationId=${env.b.stationId}`),
+          )),
+        ];
+      },
+    },
+
     'GET /mart/goods-receipts/to-approve': {
       access: 'tenant',
       crossTenant: async (env) => {

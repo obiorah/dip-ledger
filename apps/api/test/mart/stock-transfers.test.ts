@@ -3,7 +3,7 @@
 // at both; a difference tells both stations' managers.
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import type { StockLevelRow, StockTransferRow } from '@dip-ledger/contracts';
+import type { StockLevelRow, StockTransferRow, StockValuation } from '@dip-ledger/contracts';
 import { signIn } from '../support/world.js';
 import { at, deviceClient, put, read, rows, tillWorld, type ApiClient } from './till-world.js';
 
@@ -97,6 +97,29 @@ const ledgerOf = (productId: string) =>
   );
 
 describe('transfers between stations', () => {
+  it('INV-13 INV-10 goods on the way are in the sender’s valuation as a separate line outside the total', async () => {
+    await received(t.world.stationId, t.bread, '10000', '30000');
+    const transfer = await sent(t.owner, {
+      lines: [{ productId: t.bread, quantityMilli: '4000' }],
+    });
+    const valuationAt = async (stationId: string) =>
+      read<StockValuation>(await t.owner.get(`/mart/valuation?stationId=${stationId}`));
+    const before = await valuationAt(t.world.stationId);
+    // 6 loaves left at ₦300 in the total; 4 on the way at the ₦300 they left with, outside it.
+    expect(before.totalValueKobo).toBe('180000');
+    expect(before.onTheWay).toMatchObject({
+      totalValueKobo: '120000',
+      costMissing: 0,
+      rows: [{ productId: t.bread, quantityMilli: '4000', valueKobo: '120000' }],
+    });
+    expect((await valuationAt(t.world.otherStationId)).onTheWay.rows).toEqual([]);
+
+    await arrive(t.owner, transfer.id, [{ lineId: transfer.lines[0]!.id, receivedMilli: '4000' }]);
+    const after = await valuationAt(t.world.stationId);
+    expect(after.onTheWay).toEqual({ totalValueKobo: '0', costMissing: 0, rows: [] });
+    expect((await valuationAt(t.world.otherStationId)).totalValueKobo).toBe('120000');
+  });
+
   it('INV-10 stock leaves on sending, is on the way at both stations, and enters on arrival at the sender average', async () => {
     await received(t.world.stationId, t.water, '24000', '20000');
     const transfer = await sent(t.owner, {
@@ -212,6 +235,12 @@ describe('transfers between stations', () => {
   });
 
   it('INV-10 a difference marks the transfer and tells the managers of both stations', async () => {
+    // CTO, 1 Jan 2027: an accountant decides stock adjustments but does not move stock: no notice.
+    await rows(
+      `INSERT INTO role_assignments (tenant_id, membership_id, role, station_id, created_at)
+       VALUES ($1, $2, 'accountant', $3, now() - interval '30 days')`,
+      [t.world.tenantId, t.world.attendant.membershipId, t.world.stationId],
+    );
     await received(t.world.stationId, t.water, '24000', '20000');
     await received(t.world.stationId, t.bread, '10000', '50000');
     const transfer = await sent(t.owner, {
@@ -243,7 +272,7 @@ describe('transfers between stations', () => {
         WHERE tenant_id = $1 AND type = 'stock_transfer_difference' AND entity_id = $2`,
       [t.world.tenantId, transfer.id],
     );
-    // The main station's manager, and the owner at each station.
+    // The main station's manager, and the owner at each station; not the accountant.
     expect(told.map((one) => `${one.station_id}:${one.user_id}`).sort()).toEqual(
       [
         `${t.world.stationId}:${t.world.manager.userId}`,
@@ -251,8 +280,13 @@ describe('transfers between stations', () => {
         `${t.world.otherStationId}:${t.world.owner.userId}`,
       ].sort(),
     );
-    expect(told[0]!.params.items).toContain('Eva water 75cl 2 bottle short');
-    expect(told[0]!.params.items).toContain('Agege bread 4 loaf short');
+    // Both figures, the unit named as many (CTO, 1 Jan 2027).
+    expect(told[0]!.params.items).toContain(
+      'Eva water 75cl 2 bottles short (6 bottles sent, 4 bottles arrived)',
+    );
+    expect(told[0]!.params.items).toContain(
+      'Agege bread 4 loaves short (4 loaves sent, 0 loaves arrived)',
+    );
   });
 
   it('INV-10 a phone sends offline, dated when it was made there; the receiver records it on the web', async () => {

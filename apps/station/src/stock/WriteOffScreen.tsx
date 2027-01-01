@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { formatQuantity, parseQuantity } from '@dip-ledger/domain';
+import { formatQuantity, parseQuantity, pluralUnitName, unitNameFor } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { PhotoField, usePhotoCamera, type PhotoCameraComponent } from '../photos/PhotoCamera';
 import type { TakenPhoto } from '../photos/photo-store';
@@ -134,7 +134,7 @@ function WriteOffRow({ writeOff }: { writeOff: WriteOffState }) {
       <Text style={styles.note}>
         {t('stock.writeOff.line', {
           quantity: formatQuantity(writeOff.quantityMilli),
-          unit: writeOff.unit,
+          unit: unitNameFor(writeOff.quantityMilli, writeOff.unit),
           reason: reasonLabel(writeOff.reason),
         })}
       </Text>
@@ -249,7 +249,7 @@ function WriteOffForm({
       {item ? (
         <>
           <Field
-            label={t('stock.writeOff.quantity', { unit: item.unit })}
+            label={t('stock.writeOff.quantity', { unit: pluralUnitName(item.unit) })}
             value={quantityText}
             onChangeText={setQuantityText}
             keyboardType="decimal-pad"

@@ -3,7 +3,7 @@
 // INV-06, INV-07, ROLE-03: the Shop stock page's write-offs: the list, the form, a write-off's panel where
 // an approver decides it, and the station's adjustment limit (set by an owner only).
 import { useState, type FormEvent } from 'react';
-import { formatNaira, formatQuantity } from '@dip-ledger/domain';
+import { formatNaira, quantityWithUnit } from '@dip-ledger/domain';
 import {
   WRITE_OFF_REASONS,
   type DocumentItem,
@@ -29,7 +29,7 @@ import {
 import { formatLagos } from '../lib/time';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
-const quantity = (milli: string, unit: string) => `${formatQuantity(BigInt(milli))} ${unit}`;
+const quantity = (milli: string, unit: string) => quantityWithUnit(BigInt(milli), unit);
 
 const STATUS_TONE: Record<StockWriteOffStatus, ChipTone> = {
   pending_approval: 'wait',

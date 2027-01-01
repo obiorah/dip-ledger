@@ -403,8 +403,8 @@ describe('goods received in the back office', () => {
       );
     const html = panel(receipt.overlaps);
     expect(html).toContain('counted while these goods waited for approval');
-    expect(html).toContain('Bread: 120 loaf waiting since');
-    expect(html).toContain('220 loaf counted');
+    expect(html).toContain('Bread: 120 loaves waiting since');
+    expect(html).toContain('220 loaves counted');
     expect(panel([])).not.toContain('counted while these goods waited');
   });
 });

@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
-import { formatNaira, formatQuantity } from '@dip-ledger/domain';
+import { formatNaira, formatQuantity, unitNameFor } from '@dip-ledger/domain';
 import { color } from '@dip-ledger/ui';
 
 // INV-02, NFR-25: a purchase order as the PDF the supplier receives. It is the tenant's document: headed by
@@ -182,7 +182,10 @@ export function purchaseOrderPdf(order: PurchaseOrderDocument): Promise<Buffer> 
         width: cols.no.w - 4,
       });
     doc.fillColor(color.ink).text(line.name, cols.item.x, y, { width: cols.item.w });
-    doc.text(line.unitName, cols.unit.x + 8, y, { width: cols.unit.w - 8 });
+    // "12 cartons", "1 carton" (CTO, 1 Jan 2027): the unit is named for the quantity beside it.
+    doc.text(unitNameFor(line.quantityMilli, line.unitName), cols.unit.x + 8, y, {
+      width: cols.unit.w - 8,
+    });
     doc.font('figures').fontSize(9);
     doc.text(formatQuantity(line.quantityMilli), cols.qty.x, y, {
       width: cols.qty.w,

@@ -5,10 +5,10 @@
 import { useState, type FormEvent } from 'react';
 import {
   formatNaira,
-  formatQuantity,
   lineAmountKobo,
   parseNaira,
   parseQuantity,
+  quantityWithUnit,
 } from '@dip-ledger/domain';
 import type {
   PurchaseOrderInput,
@@ -117,7 +117,7 @@ export function OrderPanel({
     {
       label: 'Quantity',
       figure: true,
-      cell: (line) => `${formatQuantity(BigInt(line.quantityMilli))} ${line.unitName}`,
+      cell: (line) => quantityWithUnit(BigInt(line.quantityMilli), line.unitName),
     },
     { label: 'Unit cost', figure: true, cell: (line) => naira(line.unitCostKobo) },
     { label: 'Amount', figure: true, cell: (line) => naira(line.lineTotalKobo) },
@@ -347,7 +347,7 @@ export function OrderSetup({
                   <option value="">{item ? item.unit : 'Base unit'}</option>
                   {item?.packs.map((pack) => (
                     <option key={pack.id} value={pack.id}>
-                      {`${pack.name} (${formatQuantity(BigInt(pack.factorMilli))} ${item.unit})`}
+                      {`${pack.name} (${quantityWithUnit(BigInt(pack.factorMilli), item.unit)})`}
                     </option>
                   ))}
                 </select>

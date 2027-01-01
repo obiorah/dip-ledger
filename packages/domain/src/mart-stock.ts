@@ -851,3 +851,74 @@ export function supplierAgeing(
       totals[ageingBucket(invoice.dueOn, today)] += invoice.outstandingKobo;
   return totals;
 }
+
+/**
+ * INV-10 (CTO, 1 Jan): an arrival the form asks about once before it is recorded: more than was sent, or
+ * nothing at all of something that was sent. It is never refused or held.
+ * TODO(PRD-GAP): should an arrival of more than was sent need a manager's approval?
+ */
+export function arrivalNeedsAsking(sentMilli: bigint, receivedMilli: bigint): boolean {
+  return receivedMilli > sentMilli || (receivedMilli === 0n && sentMilli > 0n);
+}
+
+/** INV-10, INV-13: goods of one item sent from a station and not yet arrived at a moment. */
+export interface OnTheWayPosition {
+  quantityMilli: bigint;
+  /** At the cost the goods left with; null when any of them left with no cost ("Cost missing"). */
+  valueKobo: bigint | null;
+}
+
+export interface OnTheWayFrom {
+  items: Map<string, OnTheWayPosition>;
+  /** The value of the items whose cost is known; outside the station's valuation total. */
+  totalKobo: bigint;
+  costMissing: number;
+}
+
+/**
+ * INV-10, INV-13 (CTO, 1 Jan): goods on the way from a station at a moment (inclusive): sent by then and
+ * not arrived by then, at the sender's average when they left (the cost they arrive with). They are in
+ * neither station's valuation, so this is a separate line, never added to the total. A sending taken back
+ * by then is not on the way. `arrivals` is when each transfer arrived; it counts no earlier than it left.
+ */
+export function onTheWayFrom(
+  eventsByItem: ReadonlyMap<string, readonly StockEvent[]>,
+  stationId: string,
+  arrivals: ReadonlyMap<string, Date>,
+  until?: Date,
+): OnTheWayFrom {
+  const limit = until?.getTime() ?? Number.POSITIVE_INFINITY;
+  const items = new Map<string, OnTheWayPosition>();
+  let totalKobo = 0n;
+  let costMissing = 0;
+  for (const [productId, events] of eventsByItem) {
+    const takenBackAt = new Map<string, number>();
+    for (const event of events)
+      if (event.type === 'reversal' && event.reversesId)
+        takenBackAt.set(event.reversesId, event.at.getTime());
+    let costs: Map<string, bigint | null> | null = null;
+    let quantityMilli = 0n;
+    let valueKobo: bigint | null = 0n;
+    for (const event of events) {
+      if (event.type !== 'transfer_out' || event.stationId !== stationId || !event.transferId)
+        continue;
+      const sent = event.at.getTime();
+      if (sent > limit) continue;
+      const takenBack = takenBackAt.get(event.id);
+      if (takenBack !== undefined && takenBack <= limit) continue;
+      const arrived = arrivals.get(event.transferId);
+      if (arrived && Math.max(arrived.getTime(), sent) <= limit) continue;
+      costs ??= replayStock(events, until).transferCosts;
+      const quantity = -event.quantityMilli;
+      const cost = costs.get(event.transferId) ?? null;
+      quantityMilli += quantity;
+      valueKobo =
+        valueKobo === null || cost === null ? null : valueKobo + stockValueKobo(quantity, cost);
+    }
+    if (quantityMilli === 0n) continue;
+    if (valueKobo === null) costMissing += 1;
+    else totalKobo += valueKobo;
+    items.set(productId, { quantityMilli, valueKobo });
+  }
+  return { items, totalKobo, costMissing };
+}

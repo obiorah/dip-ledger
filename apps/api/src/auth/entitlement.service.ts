@@ -27,6 +27,7 @@ import {
   isFeatureKey,
   isLimitKey,
   platformAiCapFor,
+  TRIAL_CAPS,
   tenantLimits,
   withinLimit,
   type EffectiveEntitlements,
@@ -92,7 +93,12 @@ export class EntitlementService {
       .from(planVersionLimits)
       .where(eq(planVersionLimits.planVersionId, subscription.planVersionId));
 
-    const source: EntitlementSource = { features: {}, limits: {} };
+    const source: EntitlementSource = {
+      features: {},
+      limits: {},
+      // BR-SUB-01: a trial gives up to 3 stations, though Growth's are unlimited.
+      ...(subscription.status === 'trialing' ? { caps: TRIAL_CAPS } : {}),
+    };
     for (const row of features)
       if (isFeatureKey(row.featureKey)) source.features[row.featureKey] = row.enabled;
     for (const row of limits) if (isLimitKey(row.limitKey)) source.limits[row.limitKey] = row.value;
@@ -197,12 +203,15 @@ export class EntitlementService {
     key: Extract<LimitKey, 'users' | 'stations' | 'devices'>,
     adding = 1n,
   ): Promise<void> {
-    const { entitlements } = await this.load(tx);
+    const { entitlements, status } = await this.load(tx);
     const limit = entitlements.limits[key];
     if (withinLimit(limit, await this.usage(tx, key), adding)) return;
     throw new ForbiddenException({
       code: 'PLAN_LIMIT_REACHED',
-      message: `Your plan allows ${String(limit)} ${key} for your stations. Upgrade or remove one first.`,
+      message:
+        key === 'stations'
+          ? `Your ${status === 'trialing' ? 'trial' : 'plan'} allows up to ${String(limit)} stations. ${status === 'trialing' ? 'Choose a plan to add more.' : 'Upgrade or archive one first.'}`
+          : `Your plan allows ${String(limit)} ${key} for your stations. Upgrade or remove one first.`,
     });
   }
 }

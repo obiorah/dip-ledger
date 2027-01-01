@@ -262,7 +262,7 @@ describe('POS-06 promotions on the Mart page', () => {
 
   it('POS-06 says what each promotion gives, and whether it is running', () => {
     expect(promotionOffer(promotion())).toBe(
-      'Buy 3 Bottle of Table water, get 1 Loaf of Bread free',
+      'Buy 3 Bottles of Table water, get 1 Loaf of Bread free',
     );
     expect(
       promotionOffer(

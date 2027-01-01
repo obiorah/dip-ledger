@@ -30,6 +30,7 @@ import {
 import {
   DEFAULT_TRADING_DAY_START,
   effectiveGrant,
+  onTheWayFrom,
   positionAt,
   stockMovements,
   stockValuation,
@@ -133,14 +134,30 @@ export class StockLevelsService {
         day === today ? now : new Date(tradingDayBounds(day, dayStart).to.getTime() - 1);
       const events = await stationEvents(tx, station.id);
       const valued = stockValuation(events, station.id, until);
+      // INV-10 (CTO, 1 Jan): what left here and had not arrived by then, outside the total.
+      const arrived = await tx
+        .select({
+          transferId: stockTransferArrivals.transferId,
+          at: stockTransferArrivals.arrivedAt,
+        })
+        .from(stockTransferArrivals)
+        .innerJoin(stockTransfers, eq(stockTransfers.id, stockTransferArrivals.transferId))
+        .where(eq(stockTransfers.stationId, station.id));
+      const away = onTheWayFrom(
+        events,
+        station.id,
+        new Map(arrived.map((row) => [row.transferId, row.at])),
+        until,
+      );
       // Archived items too: one archived with stock still has value.
+      const ids = [...new Set([...valued.items.keys(), ...away.items.keys()])];
       const items =
-        valued.items.size === 0
+        ids.length === 0
           ? []
           : await tx
               .select({ id: products.id, name: products.name, unit: products.unit })
               .from(products)
-              .where(inArray(products.id, [...valued.items.keys()]))
+              .where(inArray(products.id, ids))
               .orderBy(asc(sql`lower(${products.name})`), asc(products.id));
       return {
         stationId: station.id,
@@ -150,17 +167,37 @@ export class StockLevelsService {
         at: until.toISOString(),
         totalValueKobo: valued.totalKobo.toString(),
         costMissing: valued.costMissing,
-        rows: items.map((item) => {
-          const position = valued.items.get(item.id)!;
-          return {
-            productId: item.id,
-            productName: item.name,
-            unit: item.unit,
-            onHandMilli: position.onHandMilli.toString(),
-            averageMillikobo: position.averageMillikobo?.toString() ?? null,
-            valueKobo: position.valueKobo?.toString() ?? null,
-          };
+        rows: items.flatMap((item) => {
+          const position = valued.items.get(item.id);
+          if (!position) return [];
+          return [
+            {
+              productId: item.id,
+              productName: item.name,
+              unit: item.unit,
+              onHandMilli: position.onHandMilli.toString(),
+              averageMillikobo: position.averageMillikobo?.toString() ?? null,
+              valueKobo: position.valueKobo?.toString() ?? null,
+            },
+          ];
         }),
+        onTheWay: {
+          totalValueKobo: away.totalKobo.toString(),
+          costMissing: away.costMissing,
+          rows: items.flatMap((item) => {
+            const sent = away.items.get(item.id);
+            if (!sent) return [];
+            return [
+              {
+                productId: item.id,
+                productName: item.name,
+                unit: item.unit,
+                quantityMilli: sent.quantityMilli.toString(),
+                valueKobo: sent.valueKobo?.toString() ?? null,
+              },
+            ];
+          }),
+        },
       };
     });
   }

@@ -181,7 +181,7 @@ describe('the count panel', () => {
       }),
     );
     expect(open).toContain('Your figure');
-    expect(open).toContain('7 loaf');
+    expect(open).toContain('7 loaves');
     expect(open).not.toContain('Books');
     expect(open).toContain('Scan a barcode');
     expect(open).toContain('Finish counting');
@@ -209,7 +209,7 @@ describe('the count panel', () => {
     });
     const shown = panel(waiting);
     expect(shown).toContain('Books');
-    expect(shown).toContain('-40 loaf');
+    expect(shown).toContain('-40 loaves');
     expect(shown).toContain('₦10,000.00');
     expect(shown).toContain('₦22,000.00');
     // An item nobody counted is not listed once counting is over.
@@ -268,7 +268,7 @@ describe('goods waiting for approval, and items not counted (CTO, 29 Dec)', () =
 
   it('INV-04 INV-05 an open count tells how many are waiting for approval and not to count them, still blind', () => {
     const shown = panel(count({ items: [item({ waitingMilli: '120000' })] }));
-    expect(shown).toContain('120 loaf are waiting for approval. Do not count them.');
+    expect(shown).toContain('120 loaves are waiting for approval. Do not count them.');
     expect(shown).not.toContain('Books');
     expect(panel(count())).not.toContain('waiting for approval');
   });
@@ -292,8 +292,8 @@ describe('goods waiting for approval, and items not counted (CTO, 29 Dec)', () =
     });
     const shown = panel(waiting);
     expect(shown).toContain('were waiting for approval when they were counted');
-    expect(shown).toContain('Bread: 120 loaf waiting since');
-    expect(shown).toContain('130 loaf counted');
+    expect(shown).toContain('Bread: 120 loaves waiting since');
+    expect(shown).toContain('130 loaves counted');
     expect(panel({ ...waiting, overlaps: [] })).not.toContain('when they were counted');
   });
 

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { goodsReceiptUpload } from '@dip-ledger/contracts';
+import { goodsReceiptUpload, type RecentGoodsReceipts } from '@dip-ledger/contracts';
 import { MessageHost } from '../ui';
 import { ReceiveScreen } from './ReceiveScreen';
 import { leftToReceiveMilli, saveReceipt } from './receive-saves';
@@ -101,7 +101,10 @@ const snapshotWith = (
 });
 
 /** The screen, saving each receipt as the device's outbox would: the row as it goes up. */
-async function receiveScreen(snapshot: StockSnapshot) {
+async function receiveScreen(
+  snapshot: StockSnapshot,
+  serverReceipts?: () => Promise<RecentGoodsReceipts>,
+) {
   const rows: Record<string, unknown>[] = [];
   await render(
     <>
@@ -118,6 +121,7 @@ async function receiveScreen(snapshot: StockSnapshot) {
           });
           return rows.at(-1)!.status === 'pending_approval';
         }}
+        serverReceipts={serverReceipts}
         onBack={() => undefined}
       />
       <MessageHost />
@@ -264,6 +268,70 @@ describe('receiving the shop’s goods', () => {
       { orderLineId: uuid(33), quantityMilli: '60000', expiresOn: '2027-01-04' },
       { orderLineId: uuid(33), quantityMilli: '50000', expiresOn: '2027-01-06' },
     ]);
+  });
+
+  it('INV-04 the second expiry card shows what is left after the other cards of the same order line', async () => {
+    const yoghurtLine: OrderLineState = {
+      ...breadLine,
+      id: uuid(33),
+      productId: YOGHURT,
+      productName: 'Yoghurt',
+      unitName: 'cup',
+      unitCostKobo: 30_000n,
+      receivedBaseMilli: 10_000n,
+    };
+    await receiveScreen(snapshotWith([orderWith([yoghurtLine])]));
+    await press('Receive');
+    // 100 ordered, 10 came before: the first card offers the 90 left.
+    await fireEvent.changeText(screen.getByLabelText('Quantity received (cup)'), '60');
+    await press('Add another expiry date');
+    expect(screen.getByText('90 cups')).toBeTruthy();
+    expect(screen.getByText('30 cups')).toBeTruthy();
+    await fireEvent.changeText(screen.getAllByLabelText('Quantity received (cup)')[1]!, '29');
+    expect(screen.getByText('61 cups')).toBeTruthy();
+    expect(screen.getByText('30 cups')).toBeTruthy();
+    // More than is left on the others: never below zero.
+    await fireEvent.changeText(screen.getAllByLabelText('Quantity received (cup)')[1]!, '95');
+    expect(screen.getByText('0 cups')).toBeTruthy();
+  });
+
+  it('INV-03 received lately: online, the station’s receipts from the server with this phone’s unsent ones', async () => {
+    const snapshot: StockSnapshot = {
+      ...snapshotWith([]),
+      receipts: [
+        {
+          id: uuid(70),
+          supplierName: 'Chivita',
+          orderNumber: null,
+          status: 'posted',
+          receivedAt: '2026-12-31T10:00:00.000Z',
+          lineCount: 1,
+          pending: true,
+        },
+      ],
+    };
+    await receiveScreen(snapshot, async () => ({
+      receipts: [
+        {
+          id: uuid(71),
+          supplierName: 'Dangote',
+          orderNumber: 'PO-00003',
+          status: 'posted',
+          receivedAt: '2026-12-30T08:00:00.000Z',
+          lineCount: 2,
+        },
+      ],
+    }));
+    expect(await screen.findByText('Dangote · PO-00003')).toBeTruthy();
+    expect(screen.getByText('Chivita · No order')).toBeTruthy();
+    expect(screen.getByText('Not sent yet')).toBeTruthy();
+    expect(screen.queryByText('Older receipts need a connection.')).toBeNull();
+  });
+
+  it('INV-03 received lately: offline, what is on the device, and older receipts need a connection', async () => {
+    await receiveScreen(snapshotWith([]));
+    expect(screen.getByText('Nothing received yet.')).toBeTruthy();
+    expect(screen.getByText('Older receipts need a connection.')).toBeTruthy();
   });
 
   it('INV-04 a cost more than 10% above the order’s price waits too; exactly 10% does not', async () => {

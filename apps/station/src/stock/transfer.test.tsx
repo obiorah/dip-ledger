@@ -103,7 +103,7 @@ describe('shop stock between stations on the phone', () => {
     await press('Send stock to another station');
     await fireEvent.changeText(screen.getByLabelText('Find an item to send'), 'bread');
     await press('Agege bread');
-    await fireEvent.changeText(screen.getByLabelText('How many loaf?'), '12');
+    await fireEvent.changeText(screen.getByLabelText('How many loaves?'), '12');
     await fireEvent.changeText(screen.getByLabelText('Note (optional)'), 'Ikeja ran out');
     await press('Send the stock');
     // The only other station is chosen for the storekeeper.
@@ -129,7 +129,7 @@ describe('shop stock between stations on the phone', () => {
     expect(screen.queryByRole('button', { name: 'Eva water 75cl' })).toBeNull();
     await fireEvent.changeText(screen.getByLabelText('Find an item to send'), '6150000000017');
     await press('Agege bread · AGG-1');
-    await fireEvent.changeText(screen.getByLabelText('How many loaf?'), '3');
+    await fireEvent.changeText(screen.getByLabelText('How many loaves?'), '3');
     await press('Send the stock');
     expect(sent).toEqual([
       { toStationId: IKEJA, note: '', lines: [{ productId: BREAD, quantityMilli: 3_000n }] },
@@ -141,7 +141,7 @@ describe('shop stock between stations on the phone', () => {
     await press('Send stock to another station');
     await fireEvent.changeText(screen.getByLabelText('Find an item to send'), 'water');
     await press('Eva water 75cl');
-    await fireEvent.changeText(screen.getByLabelText('How many bottle?'), '0');
+    await fireEvent.changeText(screen.getByLabelText('How many bottles?'), '0');
     expect(screen.getByText('Type how many, such as 12 or 1.5.')).toBeTruthy();
     await press('Send the stock');
     expect(sent).toEqual([]);
@@ -151,8 +151,8 @@ describe('shop stock between stations on the phone', () => {
     const { arrived } = await transferScreen(snapshot({ transfers: [incoming] }));
     expect(screen.getByText('From Ikeja')).toBeTruthy();
     await press('Record what arrived');
-    expect(screen.getByText('Sent 24 bottle')).toBeTruthy();
-    const field = screen.getByLabelText('How many bottle arrived?');
+    expect(screen.getByText('Sent 24 bottles')).toBeTruthy();
+    const field = screen.getByLabelText('How many bottles arrived?');
     expect(field.props.value).toBe('24');
     expect(
       screen.queryByText(
@@ -168,6 +168,24 @@ describe('shop stock between stations on the phone', () => {
     await press('Save what arrived');
     expect(arrived).toEqual([
       { transferId: INCOMING, note: '', lines: [{ lineId: LINE, receivedMilli: 22_000n }] },
+    ]);
+  });
+
+  it('INV-10 an arrival of more than was sent, or of nothing, is asked about once, then recorded', async () => {
+    const { arrived } = await transferScreen(snapshot({ transfers: [incoming] }));
+    await press('Record what arrived');
+    await fireEvent.changeText(screen.getByLabelText('How many bottles arrived?'), '900');
+    await press('Save what arrived');
+    expect(arrived).toEqual([]);
+    expect(screen.getByText('24 bottles was sent. Record 900 as arrived?')).toBeTruthy();
+    await press('Change the figures');
+    await fireEvent.changeText(screen.getByLabelText('How many bottles arrived?'), '0');
+    await press('Save what arrived');
+    expect(screen.getByText('24 bottles was sent. Record 0 as arrived?')).toBeTruthy();
+    expect(arrived).toEqual([]);
+    await press('Yes, record what arrived');
+    expect(arrived).toEqual([
+      { transferId: INCOMING, note: '', lines: [{ lineId: LINE, receivedMilli: 0n }] },
     ]);
   });
 

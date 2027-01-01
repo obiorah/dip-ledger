@@ -87,7 +87,11 @@ describe('BIL-08 entitlements', () => {
     });
     expect(plans).toEqual(['starter', 'growth', 'enterprise']);
 
-    const world = await createWorld(adminUrl, { label: 'ent-growth', plan: 'growth' });
+    const world = await createWorld(adminUrl, {
+      label: 'ent-growth',
+      plan: 'growth',
+      status: 'trialing',
+    });
     const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
     const entitlements = await (await owner.get('/entitlements')).json();
     expect(entitlements).toMatchObject({
@@ -95,10 +99,10 @@ describe('BIL-08 entitlements', () => {
       status: 'trialing',
       features: { 'forecourt.shifts': true },
     });
-    // Growth: 40 users and 8 devices per station; the test world has two stations.
+    // Growth: 40 users and 8 devices per station; the test world has two stations. BR-SUB-01: a trial gives 3.
     expect(entitlements.planLimits).toMatchObject({ users: '40', devices: '8' });
     expect(entitlements.stations).toBe('2');
-    expect(entitlements.limits).toMatchObject({ users: '80', devices: '16', stations: null });
+    expect(entitlements.limits).toMatchObject({ users: '80', devices: '16', stations: '3' });
     expect((await owner.get('/entitlement-probe')).status).toBe(200);
   });
 

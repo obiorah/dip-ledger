@@ -8,10 +8,12 @@ import {
   parseNaira,
   parseQuantity,
   promotionRunning,
-  tradingDayOf,
-  vatRateAt,
+  quantityWithUnit,
   type ReceiptData,
   type TillPaymentMethod,
+  tradingDayOf,
+  unitNameFor,
+  vatRateAt,
 } from '@dip-ledger/domain';
 import type { StaffSession } from '../api';
 import { t } from '../i18n';
@@ -930,7 +932,7 @@ function Sell({
                   t('till.badQuantity', {
                     name: line.item.name,
                     step: formatQuantity(stepOf(line.item)),
-                    unit: line.item.unitName,
+                    unit: unitNameFor(stepOf(line.item), line.item.unitName),
                   }),
                 );
               setCart(next);
@@ -1092,7 +1094,7 @@ function FreeRow({
         value={t('till.free.value')}
         hint={t('till.free.hint', {
           quantity: formatQuantity(quantityMilli),
-          unit,
+          unit: unitNameFor(quantityMilli, unit),
           name: promotion,
         })}
       />
@@ -1142,7 +1144,7 @@ function CartRow({
     <Card>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${name}, ${formatQuantity(quantityMilli)} ${unit}`}
+        accessibilityLabel={`${name}, ${quantityWithUnit(quantityMilli, unit)}`}
         style={local.lineTap}
         onPress={onToggle}
       >
@@ -1152,7 +1154,7 @@ function CartRow({
           hint={
             t('till.each', {
               quantity: formatQuantity(quantityMilli),
-              unit,
+              unit: unitNameFor(quantityMilli, unit),
               price: naira(priceKobo),
             }) +
             (discountKobo > 0n

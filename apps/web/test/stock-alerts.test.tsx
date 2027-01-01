@@ -27,7 +27,7 @@ const water = (more: Partial<ReorderRow> = {}): ReorderRow => ({
 
 describe('the reorder list', () => {
   it('INV-08 suggests whole packs from the last receipt, or the base unit when none', () => {
-    expect(reorderText(water())).toBe('2 × Pack of 12 (24 bottle)');
+    expect(reorderText(water())).toBe('2 × Pack of 12 (24 bottles)');
     expect(
       reorderText(
         water({
@@ -38,14 +38,14 @@ describe('the reorder list', () => {
           suggestedBaseMilli: '10000',
         }),
       ),
-    ).toBe('10 loaf');
+    ).toBe('10 loaves');
   });
 
   it('INV-08 shows the items, says how many are left out while counted, and shows no cost', () => {
     const list: ReorderList = { stationId: STATION, rows: [water()], beingCounted: 2 };
     const html = renderToStaticMarkup(<ReorderTable list={list} />);
     expect(html).toContain('Eva water 75cl');
-    expect(html).toContain('2 × Pack of 12 (24 bottle)');
+    expect(html).toContain('2 × Pack of 12 (24 bottles)');
     expect(html).toContain('Eva Distributors');
     expect(html).toContain('2 items are being counted');
     expect(html).not.toContain('On the way here');
@@ -64,7 +64,7 @@ describe('the reorder list', () => {
     };
     const html = renderToStaticMarkup(<ReorderTable list={list} />);
     expect(html).toContain('On the way here');
-    expect(html).toContain('6 bottle');
+    expect(html).toContain('6 bottles');
   });
 });
 
@@ -101,7 +101,7 @@ describe('near expiry', () => {
     // Each row is shown once in the table and once in the phone layout; only B-1 has expired.
     expect(html.match(/>Expired</g)?.length).toBe(html.match(/B-1/g)?.length);
     expect(html).toContain('Yoghurt');
-    expect(html).toContain('4 bottle');
+    expect(html).toContain('4 bottles');
     const empty = renderToStaticMarkup(<NearExpiryTable list={{ ...list, rows: [] }} />);
     expect(empty).toContain('No batch in stock expires within 30 days.');
   });
