@@ -1,7 +1,7 @@
 # ADR 0033: a plan change is a new version and a rollout, which each business takes up by itself
 
 Date: 1 Jan 2027. Status: accepted (within the CTO's P1.8 prompt: versions, never edits). Serves ADM-05, ADM-10, BIL-01,
-BIL-09, BIL-12 and BR-SUB-06 to BR-SUB-10.
+BIL-09, BIL-12, BIL-13, ADM-12 and BR-SUB-05 to BR-SUB-11.
 
 ## Decision
 
@@ -39,7 +39,24 @@ transaction, and a worker that stops halfway goes on where it was.
 - Every change is in the admin log with before and after.
 - The trial's length is a platform setting, for new sign-ups only.
 
-## Open question for the product owner
+## Add-ons and the AI cap (BIL-13, ADM-12)
+
+- An add-on's terms are said **for each plan it goes on** (`plan_id` on its features and limits). Before, an add-on gave
+  the same on every plan, which BR-SUB-11 does not allow. One price counts on all its plans.
+- Add-ons are versioned like plans. There is no rollout table for them: a business compares its own version with the
+  newer ones and writes one row for each in `addon_change_notices`, which never changes. The 30 days are counted from
+  that row. `addonVersionAt` in `packages/domain` then says which version a renewal pays for.
+- The platform-wide AI cap works the same way. Its rows are append-only, and the day a business was told is its own.
+- An add-on counts once the rest of the period is paid, renews with the plan, and is stopped at a renewal (BR-SUB-05).
+  An upgrade to a plan it does not go on ends it, and the quote says so.
+- After a break, when everything is chosen anew, the add-ons a business had come back in their latest version. They can be
+  stopped on the same page.
+- The limits of an add-on are not added to the plan's: the most generous one counts (BR-SUB-11).
+
+## Open questions for the product owner
+
+The PRD does not say whether the yearly, volume and coupon discounts count for add-ons. Default: they do
+(`TODO(PRD-GAP)` at `perStation`).
 
 BR-SUB-07 gives what only adds to "every subscriber of the plan", and BR-SUB-08 lets some keep an older version. Default:
 each business's own version is compared with the new one. One that kept a lower price therefore keeps it, and does not get

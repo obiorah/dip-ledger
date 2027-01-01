@@ -1,12 +1,13 @@
 'use client';
 
 // BIL-03, BIL-09, BIL-14: the parts of the billing page. Prices are shown without VAT and say so (Obiorah, 1 Jan 2027).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   BillAmounts,
   BillingOverview,
   BillingQuote,
   PlanOffer,
+  QuotePlanInput,
   TransferDetails,
 } from '@dip-ledger/contracts';
 import {
@@ -423,16 +424,16 @@ const PaystackNote = ({ method }: { method: PayMethod }) =>
   );
 
 /** What a choice costs; nothing while the answer is for another choice. */
-function useQuote(
-  key: string,
-  ask: () => Promise<BillingQuote>,
-): { quote?: BillingQuote; error?: string } {
+function useQuote(choice: QuotePlanInput | { addonId: string }): {
+  quote?: BillingQuote;
+  error?: string;
+} {
   const [answer, setAnswer] = useState<{ key: string; quote?: BillingQuote; error?: string }>();
-  const latest = useRef(ask);
-  latest.current = ask;
+  const key = JSON.stringify(choice);
   useEffect(() => {
     let live = true;
-    latest.current().then(
+    const asked = JSON.parse(key) as typeof choice;
+    ('addonId' in asked ? api.billing.quoteAddon(asked.addonId) : api.billing.quote(asked)).then(
       (quote) => live && setAnswer({ key, quote }),
       (error: unknown) => live && setAnswer({ key, error: errorText(error) }),
     );
@@ -466,9 +467,11 @@ export function ChoosePlan({
   const [typed, setTyped] = useState('');
   const [coupon, setCoupon] = useState('');
   const [chosen, setMethod] = useState<PayMethod | null>(null);
-  const { quote, error } = useQuote(JSON.stringify([plan.key, interval, coupon]), () =>
-    api.billing.quote({ planKey: plan.key, interval, ...(coupon ? { coupon } : {}) }),
-  );
+  const { quote, error } = useQuote({
+    planKey: plan.key,
+    interval,
+    ...(coupon ? { coupon } : {}),
+  });
   const methods = methodsFor(view, interval);
   const method = chosen && methods.includes(chosen) ? chosen : (methods[0] ?? 'card');
   const now = quote?.when === 'now';
@@ -719,7 +722,7 @@ export function AddAddon({
   onPay: (method: PayMethod) => void;
   onClose: () => void;
 }) {
-  const { quote, error } = useQuote(addon.id, () => api.billing.quoteAddon(addon.id));
+  const { quote, error } = useQuote({ addonId: addon.id });
   const methods = methodsFor(view, view.interval ?? 'monthly');
   const [chosen, setMethod] = useState<PayMethod | null>(null);
   const method = chosen && methods.includes(chosen) ? chosen : (methods[0] ?? 'card');
@@ -732,8 +735,9 @@ export function AddAddon({
       ) : quote ? (
         <>
           <p>
-            For today to {day(before(quote.periodEndsAt))}. From then on it is paid with your plan,
-            until you stop it.
+            It works as soon as it is paid, and this price is for the time to{' '}
+            {day(before(quote.periodEndsAt))}. From then on it is paid with your plan, until you
+            stop it.
           </p>
           <Amounts of={quote} />
         </>
