@@ -8,6 +8,7 @@ import type {
   ToleranceList,
   WetStockDay,
   WetStockDayTank,
+  WetStockToday,
   WetStockTrend,
 } from '@dip-ledger/contracts';
 import { formatNaira } from '@dip-ledger/domain';
@@ -761,12 +762,7 @@ function ClaimForm({
 }
 
 /** WET-07, WET-08 on Home: litres in each tank by the books today, and yesterday's result. */
-export interface TankToday {
-  stationId: string;
-  stationName: string;
-  tank: WetStockDayTank;
-  yesterday: WetStockTrend['tanks'][number]['days'][number] | null;
-}
+export type TankToday = WetStockToday['tanks'][number];
 
 export function TanksTodayTable({
   rows,

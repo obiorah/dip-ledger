@@ -2,7 +2,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { configureHttp, HTTP_OPTIONS } from '../../src/common/http-app.js';
 import 'reflect-metadata';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { RequestMethod, type INestApplication } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
 import { DiscoveryModule, DiscoveryService, MetadataScanner } from '@nestjs/core';
@@ -253,6 +253,103 @@ describe('a read-only business', () => {
     await endIt();
     expect(await openShift(new Date(Date.now() + 1000))).toMatchObject({
       status: 'applied',
+      code: SUBSCRIPTION_READ_ONLY,
+    });
+  });
+});
+
+describe('BR-SUB-03 what it says of orders, tills and reports', () => {
+  // By name, and not through READ_ONLY_ROUTES and READ_ONLY_SYNC_TABLES: a wrong line there must fail here.
+  it('BR-SUB-03 takes no new order, and still sends out its reports', async () => {
+    const order = async () =>
+      read<{ code?: string }>(await owner.post('/mart/purchase-orders', {}));
+    expect((await order()).code).not.toBe(SUBSCRIPTION_READ_ONLY);
+    await endIt();
+    const refused = await owner.post('/mart/purchase-orders', {});
+    expect([refused.status, await read(refused)]).toMatchObject([
+      403,
+      { code: SUBSCRIPTION_READ_ONLY },
+    ]);
+
+    const period = { from: '2027-01-01', to: '2027-01-01' };
+    const query = new URLSearchParams(period).toString();
+    expect((await owner.get(`/reports/payment-mix?${query}`)).status).toBe(200);
+    const pdf = await owner.get(`/reports/payment-mix/export?${query}&format=pdf`);
+    expect([pdf.status, pdf.headers.get('content-type')]).toEqual([200, 'application/pdf']);
+    const later = await owner.post('/reports/payment-mix/exports', { ...period, format: 'xlsx' });
+    expect(later.ok, await later.text()).toBe(true);
+  });
+
+  it('BR-SUB-03 opens no new till, and one that is open sells and closes', async () => {
+    await rows(
+      `INSERT INTO role_assignments (tenant_id, membership_id, role, station_id, created_at)
+       VALUES ($1, $2, 'mart_cashier', $3, now() - interval '30 days')`,
+      [world.tenantId, world.attendant.membershipId, world.stationId],
+    );
+    const { id: bread } = await read<{ id: string }>(
+      await owner.post('/catalogue', { name: 'Bread', unit: 'loaf', vatStatus: 'zero_rated' }),
+    );
+    await rows(
+      `INSERT INTO prices (tenant_id, product_id, price_kobo, effective_at, set_by)
+       VALUES ($1, $2, 120000, now() - interval '1 day', $3)`,
+      [world.tenantId, bread, world.owner.userId],
+    );
+    const [codes] = await rows<{ receipt: string }>(
+      `SELECT s.code || '-' || d.code || '-1' AS receipt FROM devices d JOIN stations s ON s.id = d.station_id
+        WHERE d.id = $1`,
+      [world.device.id],
+    );
+    const openTill = (at: Date) =>
+      put(
+        'till_sessions',
+        { cashier_id: world.attendant.userId, opening_float_kobo: '500000' },
+        at,
+      );
+    const till = await openTill(new Date(Date.now() - 30 * MINUTE));
+    expect(till).toMatchObject({ status: 'applied' });
+
+    await endIt();
+    expect((await sync(['read_only'])).readOnly).toBe(true);
+    const sold = await put('mart_sales', {
+      till_session_id: till.id,
+      receipt_no: codes!.receipt,
+      receipt_seq: 1,
+      sale_discount_kobo: '0',
+      total_kobo: '120000',
+      lines: JSON.stringify([
+        {
+          id: randomUUID(),
+          product_id: bread,
+          unit_id: null,
+          quantity_milli: '1000',
+          unit_price_kobo: '120000',
+          price_source: 'retail',
+          line_discount_kobo: '0',
+        },
+      ]),
+      payments: JSON.stringify([
+        {
+          id: randomUUID(),
+          method: 'cash',
+          amount_kobo: '120000',
+          tendered_kobo: '120000',
+          reference: null,
+        },
+      ]),
+    });
+    expect(sold).toMatchObject({ status: 'applied' });
+    expect(sold.code).toBeUndefined();
+    const closed = await put('till_closings', {
+      till_session_id: till.id,
+      attempt: 1,
+      declared_cash_kobo: '620000',
+      cash_count: null,
+    });
+    expect(closed).toMatchObject({ status: 'applied' });
+    expect(closed.code).toBeUndefined();
+
+    expect(await openTill(new Date(Date.now() + 1000))).toMatchObject({
+      status: 'rejected',
       code: SUBSCRIPTION_READ_ONLY,
     });
   });

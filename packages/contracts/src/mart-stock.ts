@@ -256,9 +256,14 @@ export const goodsReceiptUpload = z.object({
   lines: json.pipe(receiptLines),
 });
 
+/** The most receipts of a station that are listed at once. */
+export const GOODS_RECEIPTS_LISTED = 300;
+
 export const goodsReceiptQuery = z.object({
   stationId: id,
   status: z.enum(GOODS_RECEIPT_STATUSES).optional(),
+  /** The newest this many, with their lines: a receipt may have a hundred. */
+  limit: z.coerce.number().int().min(1).max(GOODS_RECEIPTS_LISTED).default(GOODS_RECEIPTS_LISTED),
 });
 
 /**

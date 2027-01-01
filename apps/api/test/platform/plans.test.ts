@@ -218,6 +218,19 @@ describe('ADM-05 BIL-01 the plans', () => {
     ]);
   });
 
+  it('BIL-01 ADM-05 a plan gets another name, which its businesses see, but not one that is taken', async () => {
+    const business = await subscriber(plan);
+    const name = `Renamed ${randomUUID().slice(0, 8)}`;
+    expect((await send('PATCH', `/plans/${plan.id}`, { name })).status).toBe(204);
+    expect((await overview(business)).plan.name).toBe(name);
+    const { name: taken } = await newPlan();
+    expect(await code(send('PATCH', `/plans/${plan.id}`, { name: taken }))).toEqual([
+      409,
+      'PLAN_EXISTS',
+    ]);
+    expect((await planOf(plan.id)).name).toBe(name);
+  });
+
   it('BIL-12 every limit must be said, and only what the code knows', async () => {
     const missing = Object.fromEntries(
       Object.entries(TERMS.limits).filter(([key]) => key !== 'users'),
@@ -360,6 +373,47 @@ describe('ADM-10 moving businesses', () => {
   });
 });
 
+describe('ADM-10 what a move says, and where it can go', () => {
+  it('ADM-10 the preview says what each business gains and loses', async () => {
+    const business = await subscriber(plan);
+    const to = await newPlan(terms({ pricePerStationKobo: '7000000' }, { users: '25' }));
+    await send('PATCH', `/plans/${plan.id}`, { status: 'retired' });
+    const move = {
+      fromVersionId: (await planOf(plan.id)).versions[0]!.id,
+      toVersionId: (await planOf(to.id)).versions[0]!.id,
+    };
+    const change = {
+      gains: ['Users: 20 a station to 25 a station'],
+      losses: ['Price: ₦50,000.00 to ₦70,000.00 a station a month'],
+    };
+    expect((await send('POST', '/plan-moves/preview', move)).body).toMatchObject({
+      ...change,
+      renewal: 1,
+      businesses: [{ name: business.world.name, outcome: 'renewal', ...change }],
+    });
+  });
+
+  it('ADM-10 those who kept an old version can be moved to the newest one of the same plan', async () => {
+    const business = await subscriber(plan);
+    const fewer = terms({}, { users: '10' });
+    await publish(plan, fewer, 'grandfather');
+    await billing.run(business.world.tenantId);
+    expect(await mailed(business)).toEqual([]);
+    const [newest, old] = (await planOf(plan.id)).versions;
+    const move = { fromVersionId: old!.id, toVersionId: newest!.id };
+    const seen = (await send('POST', '/plan-moves/preview', move)).body as RolloutPreview;
+    expect((await send('POST', '/plan-moves', { ...move, reason: 'One version' })).status).toBe(
+      204,
+    );
+    await billing.run(business.world.tenantId);
+    expect(await mailed(business)).toHaveLength(1);
+    await billing.run(business.world.tenantId, inDays(10));
+    expect(await version(business)).toBe(`${plan.name} v1`);
+    await billing.run(business.world.tenantId, new Date(seen.businesses[0]!.at!));
+    expect(await version(business)).toBe(`${plan.name} v2`);
+  });
+});
+
 describe('ADM-05 BIL-09 the trial and coupons', () => {
   it('BIL-09 a coupon is made once, taken, and ended for everybody else', async () => {
     const coupon = { code: `half-${randomUUID().slice(0, 6)}`, percentBp: 5000, months: 2 };
@@ -403,4 +457,89 @@ describe('ADM-05 BIL-09 the trial and coupons', () => {
       after: { version: 2, limits: { users: '21' } },
     });
   });
+});
+
+it('ADM-05 each change of plans, coupons and the trial is in the admin log, with what it was and is', async () => {
+  const [{ last }] = (await sql<{ last: string }>(
+    'SELECT coalesce(max(seq), 0)::text AS last FROM platform_admin_log',
+  )) as [{ last: string }];
+  const name = `Logged ${randomUUID().slice(0, 8)}`;
+  await send('PATCH', `/plans/${plan.id}`, { name });
+  await send('PATCH', `/plans/${plan.id}`, { status: 'retired' });
+  const before = (await read()).plans;
+  const order = [...before].reverse();
+  await send('PUT', '/plans/order', { ids: order.map((each) => each.id) });
+  const { trialDays } = (await (await admin.api.get('/platform/settings')).json()) as {
+    trialDays: number;
+  };
+  await send('PUT', '/settings/trial', { days: trialDays + 1 });
+  await send('PUT', '/settings/trial', { days: trialDays });
+  const coupon = `LOG-${randomUUID().slice(0, 8).toUpperCase()}`;
+  await send('POST', '/coupons', { code: coupon, percentBp: 2500, months: 3 });
+  const made = (await read()).coupons.find((each) => each.code === coupon)!;
+  await send('POST', `/coupons/${made.id}/end`);
+
+  const names = (plans: readonly { name: string }[]) => plans.map((each) => each.name).join(', ');
+  expect(
+    await sql(
+      'SELECT action, admin_email AS by, entity_id, before, after FROM platform_admin_log WHERE seq > $1 ORDER BY seq',
+      [last],
+    ),
+  ).toMatchObject(
+    [
+      {
+        action: 'plan.updated',
+        entity_id: plan.id,
+        before: { name: plan.name, status: 'active' },
+        after: { name, status: 'active' },
+      },
+      {
+        action: 'plan.updated',
+        entity_id: plan.id,
+        before: { name, status: 'active' },
+        after: { name, status: 'retired' },
+      },
+      {
+        action: 'plan.reordered',
+        before: { order: names(before) },
+        after: { order: names(order) },
+      },
+      {
+        action: 'settings.trial_days',
+        before: { days: trialDays },
+        after: { days: trialDays + 1 },
+      },
+      {
+        action: 'settings.trial_days',
+        before: { days: trialDays + 1 },
+        after: { days: trialDays },
+      },
+      {
+        action: 'coupon.created',
+        entity_id: coupon,
+        after: { code: coupon, percentBp: 2500, months: 3 },
+      },
+      { action: 'coupon.ended', entity_id: coupon },
+    ].map((entry) => ({ ...entry, by: admin.email })),
+  );
+});
+
+it('ADM-09 a new VAT rate counts for the bills of a plan from its day on', async () => {
+  const business = await subscriber(plan);
+  const from = lagosDate(inDays(5));
+  expect(
+    (await send('POST', '/settings/vat-rates', { from, rateBp: 1000, reason: 'New law' })).status,
+  ).toBe(204);
+  await billing.run(business.world.tenantId, inDays(10));
+  // Two stations at ₦50,000: 7.5% on the first bill, 10% on the renewal after the change.
+  expect(
+    await sql(
+      `SELECT kind, vat_rate_bp AS rate, vat_kobo AS vat FROM billing_bills
+        WHERE tenant_id = $1 AND status = 'paid' ORDER BY created_at`,
+      [business.world.tenantId],
+    ),
+  ).toEqual([
+    { kind: 'subscribe', rate: 750, vat: '750000' },
+    { kind: 'renewal', rate: 1000, vat: '1000000' },
+  ]);
 });

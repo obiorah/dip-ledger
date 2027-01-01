@@ -11,11 +11,12 @@ export interface Matchable {
   amountKobo: bigint;
 }
 
-export const daysApart = (a: string, b: string): number =>
-  Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
-
-export const mayBeSame = (record: Matchable, line: Matchable): boolean =>
-  record.amountKobo === line.amountKobo && daysApart(record.day, line.day) <= MATCH_DAYS;
+const daysAround = (day: string): string[] =>
+  Array.from({ length: 2 * MATCH_DAYS + 1 }, (_, index) =>
+    new Date(Date.parse(`${day}T00:00:00Z`) + (index - MATCH_DAYS) * 86_400_000)
+      .toISOString()
+      .slice(0, 10),
+  );
 
 export interface MatchCandidates {
   /** Exactly one fits on both sides: suggested, and a person confirms it. */
@@ -30,19 +31,31 @@ export function matchCandidates(
   records: readonly Matchable[],
   lines: readonly Matchable[],
 ): MatchCandidates {
-  const byAmount = new Map<bigint, Matchable[]>();
+  // By amount and day: many people pay the same round amount, so an amount alone finds thousands.
+  const keyOf = (amountKobo: bigint, day: string) => `${amountKobo} ${day}`;
+  const byKey = new Map<string, Matchable[]>();
   for (const line of lines) {
-    const same = byAmount.get(line.amountKobo);
+    const key = keyOf(line.amountKobo, line.day);
+    const same = byKey.get(key);
     if (same) same.push(line);
-    else byAmount.set(line.amountKobo, [line]);
+    else byKey.set(key, [line]);
   }
+  const around = new Map<string, string[]>();
   const linesFor = new Map<string, string[]>();
   const recordsFor = new Map<string, string[]>();
   for (const record of records) {
-    for (const line of byAmount.get(record.amountKobo) ?? []) {
-      if (!mayBeSame(record, line)) continue;
-      linesFor.set(record.id, [...(linesFor.get(record.id) ?? []), line.id]);
-      recordsFor.set(line.id, [...(recordsFor.get(line.id) ?? []), record.id]);
+    const near = around.get(record.day) ?? daysAround(record.day);
+    around.set(record.day, near);
+    const fits = near.flatMap((day) => byKey.get(keyOf(record.amountKobo, day)) ?? []);
+    if (fits.length === 0) continue;
+    linesFor.set(
+      record.id,
+      fits.map((line) => line.id),
+    );
+    for (const line of fits) {
+      const held = recordsFor.get(line.id);
+      if (held) held.push(record.id);
+      else recordsFor.set(line.id, [record.id]);
     }
   }
   const suggested: MatchCandidates['suggested'] = [];

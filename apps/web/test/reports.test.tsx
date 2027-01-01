@@ -128,6 +128,32 @@ describe('Reports (P1.7)', () => {
     expect(html).toContain('Forecourt sales only.');
   });
 
+  it('RPT-04 draws the period’s loss and gain chart of each tank', () => {
+    const tank = (tankId: string, tankName: string, varianceMilli: string) => ({
+      tankId,
+      tankName,
+      productName: 'PMS',
+      unit: 'litre',
+      toleranceBp: 50,
+      days: [
+        {
+          tradingDay: '2027-01-04',
+          varianceMilli,
+          varianceBp: '-788',
+          status: 'loss' as const,
+          final: true,
+        },
+      ],
+    });
+    const trends = [tank('t1', 'Tank 1', '-9500'), tank('t2', 'Tank 2', '-4000')];
+    const html = renderToStaticMarkup(<ReportTable report={report({ trends })} />);
+    expect(html).toContain('Loss and gain by day');
+    expect(html.match(/<svg/g)).toHaveLength(2);
+    expect(html).toContain('4 January 2027: −9.5 L, −7.88%, Loss beyond limit');
+    expect(html).toContain('4 January 2027: −4.0 L, −7.88%, Loss beyond limit');
+    expect(renderToStaticMarkup(<ReportTable report={report()} />)).not.toContain('Loss and gain');
+  });
+
   it('RPT-05 warns above the table of sales with no cost, with links to where the cost is missing', () => {
     const html = renderToStaticMarkup(
       <ReportTable

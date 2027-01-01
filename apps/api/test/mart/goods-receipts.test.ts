@@ -694,6 +694,24 @@ describe('receiving goods', () => {
     expect((await manager.get(`/mart/suppliers/${supplier}/prices`)).status).toBe(403);
   });
 
+  it('INV-03 NFR-03 the list gives the newest receipts asked for, at most 300', async () => {
+    const supplier = await supplierId();
+    for (const note of ['first', 'second'])
+      await made<GoodsReceiptRow>(t.owner, '/mart/goods-receipts', {
+        stationId: t.world.stationId,
+        supplierId: supplier,
+        orderId: null,
+        supplierInvoiceNo: '',
+        note,
+        lines: [receiptLine(null, t.water, t.crate, '1000', '250000')],
+      });
+    const ask = (limit: number) =>
+      t.owner.get(`/mart/goods-receipts?stationId=${t.world.stationId}&limit=${limit}`);
+    const newest = await read<GoodsReceiptRow[]>(await ask(1));
+    expect(newest.map((row) => [row.note, row.lines.length])).toEqual([['second', 1]]);
+    expect((await ask(301)).status).toBe(400);
+  });
+
   it('INV-03 PLT-01 a station of another business is not found', async () => {
     const response = await t.owner.get(
       '/mart/goods-receipts?stationId=00000000-0000-4000-8000-000000000000',

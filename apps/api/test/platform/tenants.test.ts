@@ -235,6 +235,35 @@ describe('ADM-04 what an admin does', () => {
     expect(mailsTo(world.owner.email)[0]!.text).toContain('Fraud check');
   });
 
+  it('ADM-04 a suspension and its end are in both logs, with who and why', async () => {
+    await act('/suspension', { suspended: true, reason: 'Fraud check' });
+    await act('/suspension', { suspended: false, reason: 'All clear' });
+    const steps = [
+      { action: 'suspended', reason: 'Fraud check', before: false, after: true },
+      { action: 'reactivated', reason: 'All clear', before: true, after: false },
+    ];
+    expect(
+      await rows(
+        `SELECT action, reason, before, after FROM audit_log
+          WHERE tenant_id = $1 AND entity_type = 'subscription' ORDER BY seq`,
+      ),
+    ).toEqual(
+      steps.map(({ action, reason, before, after }) => ({
+        action: `platform.${action}`,
+        reason,
+        before: { suspended: before },
+        after: { suspended: after, platformAdmin: admin.email },
+      })),
+    );
+    expect((await detail()).log.reverse()).toMatchObject(
+      steps.map(({ action, reason }) => ({
+        action: `tenant.${action}`,
+        admin: admin.email,
+        reason,
+      })),
+    );
+  });
+
   it('BIL-03 ADM-04 notes a yearly transfer that arrived, and refuses another amount', async () => {
     await rows(
       `INSERT INTO platform_settings (key, value) VALUES ('bank_name', 'Test Bank'),
@@ -310,6 +339,39 @@ describe('ADM-11 BR-SUB-11 overrides', () => {
     expect(await act(end, { reason: 'Over' })).toEqual([204, '']);
     expect((await entitlements()).limits.users).toBe('30');
     expect((await act(end, { reason: 'Twice' }))[0]).toBe(404);
+  });
+
+  it('ADM-11 giving one and ending it are in both logs, with who and why', async () => {
+    const lastDay = inDays(30);
+    await act('/overrides', { key: 'users', value: '40', lastDay, reason: 'Agreed' });
+    const [given] = (await detail()).overrides;
+    await act(`/overrides/${given!.id}/end`, { reason: 'Over' });
+    const gives = { gives: 'Users: 40 a station', expiresAt: endOf(lastDay).toISOString() };
+    const platformAdmin = admin.email;
+    expect(
+      await rows(
+        `SELECT action, entity_id, reason, before, after FROM audit_log
+          WHERE tenant_id = $1 AND entity_type = 'tenant_override' ORDER BY seq`,
+      ),
+    ).toMatchObject([
+      {
+        action: 'platform.override_added',
+        entity_id: given!.id,
+        reason: 'Agreed',
+        after: { ...gives, platformAdmin },
+      },
+      {
+        action: 'platform.override_ended',
+        entity_id: given!.id,
+        reason: 'Over',
+        before: gives,
+        after: { platformAdmin },
+      },
+    ]);
+    expect((await detail()).log.reverse()).toMatchObject([
+      { action: 'tenant.override_added', admin: admin.email, reason: 'Agreed' },
+      { action: 'tenant.override_ended', admin: admin.email, reason: 'Over' },
+    ]);
   });
 
   it('ADM-11 refuses what is no feature or limit, a day gone by, and a limit without a number', async () => {

@@ -1,8 +1,9 @@
 // WET-03 to WET-06, WET-11, BR-WET-04, BR-WET-06: deliveries from the station app, through /sync/upload,
 // and their costs and claims in the back office.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { sha256 } from '@dip-ledger/db';
 import { withClient } from '@dip-ledger/db/testing';
 import { uuidv7 } from '@dip-ledger/domain';
 import type { DeliveryList } from '@dip-ledger/contracts';
@@ -41,8 +42,13 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 
 /** A tank of 33,000 L (or `capacityMilli`) whose chart is 10 L a millimetre, so 1,000 mm is 10,000 L. */
-async function newTank(name: string, productId = pms, capacityMilli = '33000000') {
-  const response = await owner.post(`/stations/${world.stationId}/tanks`, {
+async function newTank(
+  name: string,
+  productId = pms,
+  capacityMilli = '33000000',
+  stationId = world.stationId,
+) {
+  const response = await owner.post(`/stations/${stationId}/tanks`, {
     name,
     productId,
     capacityMilli,
@@ -486,10 +492,10 @@ describe('receiving a delivery (WET-03, WET-04, WET-05, BR-WET-04)', () => {
 });
 
 describe('costs and claims in the back office (WET-04, WET-06, WET-11, BR-WET-06)', () => {
-  const list = async (caller: ApiClient) => {
+  const list = async (caller: ApiClient, stationId = world.stationId) => {
     const day = new Date(testNow()).toISOString().slice(0, 10);
     const response = await caller.get(
-      `/deliveries?stationId=${world.stationId}&from=2020-01-01&to=${day}`,
+      `/deliveries?stationId=${stationId}&from=2020-01-01&to=${day}`,
     );
     expect(response.status).toBe(200);
     return read<DeliveryList>(response);
@@ -615,5 +621,98 @@ describe('costs and claims in the back office (WET-04, WET-06, WET-11, BR-WET-06
       action: 'delivery.claim.decide',
       after: { status: 'settled', amountKobo: '8000000', deliveryId: saved.id },
     });
+  });
+
+  it('WET-04 a claim is written off with a note and no amount, audited', async () => {
+    await deliver({ waybillMilli: '20100000', extra: { claim_note: 'Seal 2 was broken' } });
+    const claim = (await list(owner)).deliveries[0]!.claim!;
+    const response = await owner.post(`/deliveries/claims/${claim.id}/decision`, {
+      status: 'written_off',
+      note: 'Supplier refused',
+    });
+    expect(response.status).toBe(204);
+    expect((await list(owner)).deliveries[0]!.claim).toMatchObject({
+      status: 'written_off',
+      amountKobo: null,
+      decisionNote: 'Supplier refused',
+    });
+    expect(
+      await rows(`SELECT action, after->>'status' AS status FROM audit_log WHERE entity_id = $1`, [
+        claim.id,
+      ]),
+    ).toEqual([{ action: 'delivery.claim.decide', status: 'written_off' }]);
+  });
+
+  it('WET-03 keeps the depot, supplier, waybill, truck, driver, seal numbers and times', async () => {
+    const [started, ended] = [at(3), at(35)];
+    const saved = await deliver({
+      extra: {
+        seal_numbers: '1101, 1102',
+        discharge_started_at: started.toISOString(),
+        discharge_ended_at: ended.toISOString(),
+      },
+    });
+    expect(saved.status).toBe('applied');
+    expect((await list(owner)).deliveries).toEqual([
+      expect.objectContaining({
+        id: saved.id,
+        depot: 'Apapa',
+        supplier: 'Lagos Fuels',
+        waybillNo: 'WB-1001',
+        truckNo: 'LAG-123-XY',
+        driverName: 'Sani',
+        sealNumbers: '1101, 1102',
+        waybillMilli: '20000000',
+        dischargeStartedAt: started.toISOString(),
+        dischargeEndedAt: ended.toISOString(),
+      }),
+    ]);
+  });
+
+  it('WET-03 freight and other landed costs may come with the delivery, and count in its cost', async () => {
+    // 20,000 L at ₦800.00, ₦25,000 freight and ₦15,000 other: ₦16,040,000, or ₦802.00 a litre.
+    await deliver({
+      extra: {
+        product_cost_per_unit_kobo: '80000',
+        freight_kobo: '2500000',
+        other_costs_kobo: '1500000',
+      },
+    });
+    expect((await list(owner)).deliveries[0]!.cost!.latest).toMatchObject({
+      productCostPerUnitKobo: '80000',
+      freightKobo: '2500000',
+      otherCostsKobo: '1500000',
+      landedKobo: '1604000000',
+      deliveredUnitCostMillikobo: '80200000',
+    });
+  });
+
+  it('BR-WET-06 the average cost is per station: another station’s delivery does not move it', async () => {
+    const deviceId = randomUUID();
+    const secret = randomBytes(32).toString('base64url');
+    await rows(
+      'INSERT INTO devices (id, tenant_id, station_id, name, secret_hash) VALUES ($1, $2, $3, $4, $5)',
+      [deviceId, world.tenantId, world.otherStationId, 'Other tablet', sha256(secret)],
+    );
+    await rows(
+      `INSERT INTO role_assignments (tenant_id, membership_id, role, station_id, created_at)
+       VALUES ($1, $2, 'station_manager', $3, now() - interval '30 days')`,
+      [world.tenantId, world.manager.membershipId, world.otherStationId],
+    );
+    const device = { id: deviceId, secret, credential: `${world.tenantId}.${deviceId}.${secret}` };
+    const far = await deviceClient(baseUrl, { ...world, device }, world.manager);
+    const farTank = await newTank('Far tank', pms, '33000000', world.otherStationId);
+    // First 20,000 L at ₦900.00 there, then 20,000 L at ₦800.00 here.
+    const there = await deliver(
+      { tank: farTank, extra: { product_cost_per_unit_kobo: '90000' } },
+      far,
+    );
+    expect(there.status).toBe('applied');
+    const here = await deliver({ minute: 60, extra: { product_cost_per_unit_kobo: '80000' } });
+    expect(here.status).toBe('applied');
+    const averages = async (stationId: string) =>
+      (await list(owner, stationId)).deliveries.map(({ cost }) => cost!.averageAfterMillikobo);
+    expect(await averages(world.stationId)).toEqual(['80000000']);
+    expect(await averages(world.otherStationId)).toEqual(['90000000']);
   });
 });

@@ -11,6 +11,13 @@ type Value = string | number | null;
 interface Connector {
   fetchCredentials(): Promise<unknown>;
 }
+interface Queued {
+  op: 'PUT';
+  type: string;
+  id: string;
+  metadata: string;
+  data: Record<string, unknown>;
+}
 
 const files = new Map<string, DatabaseSync>();
 export const forgetFiles = () => files.clear();
@@ -35,11 +42,17 @@ export class PowerSyncDatabase {
       this.sqlite.exec(
         `CREATE TABLE ${quote(name)} (${['id TEXT PRIMARY KEY', ...columns, '_metadata TEXT'].join(', ')})`,
       );
-      if (!table.options.localOnly)
-        this.sqlite.exec(
-          `CREATE TRIGGER ${quote(`crud_${name}`)} AFTER INSERT ON ${quote(name)}
-           BEGIN INSERT INTO ps_crud (data) VALUES ('${name}'); END`,
-        );
+      if (table.options.localOnly) continue;
+      // As PowerSync queues a new record: its table, its id, its columns and who made it.
+      const values = Object.keys(table.columns).flatMap((each) => [
+        `'${each}'`,
+        `NEW.${quote(each)}`,
+      ]);
+      this.sqlite.exec(
+        `CREATE TRIGGER ${quote(`crud_${name}`)} AFTER INSERT ON ${quote(name)}
+         BEGIN INSERT INTO ps_crud (data) VALUES (json_object('op', 'PUT', 'type', '${name}', 'id', NEW.id,
+           'metadata', NEW._metadata, 'data', json_object(${values.join(', ')}))); END`,
+      );
     }
   }
 
@@ -48,6 +61,22 @@ export class PowerSyncDatabase {
   }
   async getOptional<T>(sql: string, params: unknown[] = []): Promise<T | null> {
     return (await this.getAll<T>(sql, params))[0] ?? null;
+  }
+  /** The first changes of the queue; they leave it only when `complete` is called. */
+  async getCrudBatch(limit: number) {
+    const queued = await this.getAll<{ id: number; data: string }>(
+      'SELECT id, data FROM ps_crud ORDER BY id LIMIT ?',
+      [limit],
+    );
+    if (queued.length === 0) return null;
+    return {
+      crud: queued.map((row) => {
+        const { type: table, data: opData, ...rest } = JSON.parse(row.data) as Queued;
+        return { ...rest, clientId: row.id, table, opData };
+      }),
+      complete: async () =>
+        void this.sqlite.prepare('DELETE FROM ps_crud WHERE id <= ?').run(queued.at(-1)!.id),
+    };
   }
   writeTransaction<T>(run: (tx: unknown) => Promise<T>): Promise<T> {
     const next = this.queue.then(async () => {

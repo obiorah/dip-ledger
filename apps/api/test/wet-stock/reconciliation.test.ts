@@ -8,11 +8,13 @@ import { withClient } from '@dip-ledger/db/testing';
 import { uuidv7 } from '@dip-ledger/domain';
 import type {
   DeliveryList,
+  Overview,
   ReportDocument,
   ReportListItem,
   ToleranceList,
   WetStockDay,
   WetStockDayTank,
+  WetStockToday,
   WetStockTrend,
 } from '@dip-ledger/contracts';
 import {
@@ -567,6 +569,87 @@ describe('the 30-day trend (WET-12)', () => {
     expect((await ask(world.stationId)).status).toBe(200);
     expect((await ask(world.otherStationId)).status).toBe(404);
     expect((await ask(world.stationId, '27-12-2026')).status).toBe(400);
+  });
+});
+
+describe('the tanks on Home', () => {
+  it('WET-07 WET-08 has every station’s tanks at once: the day as the Tanks page has it, and the day before', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    await closedShift();
+    await dip(tank1, 'closing', 1987, 40);
+    const day = await tradingDay();
+    const ask = async (on: string, caller = owner) =>
+      read<WetStockToday>(await caller.get(`/wet-stock/today?tradingDay=${on}`));
+    const { tanks } = await ask(day);
+    const mine = tanks.filter((each) => each.stationId === world.stationId);
+    expect(mine.map((each) => each.tank.tankId)).toEqual(expect.arrayContaining([tank1, tank2]));
+    const line = await tankDay(tank1);
+    expect(mine.find((each) => each.tank.tankId === tank1)!.tank).toEqual(line);
+    // The day after, today's result is yesterday's.
+    const next = new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
+    const after = await ask(next);
+    expect(after.tanks.find((each) => each.tank.tankId === tank1)!.yesterday).toEqual({
+      tradingDay: day,
+      varianceMilli: '-9500',
+      varianceBp: '-788',
+      status: 'loss',
+      final: true,
+    });
+    // ROLE-02: a storekeeper of one station has that station's only.
+    await rows(`UPDATE role_assignments SET role = 'storekeeper' WHERE id = $1`, [
+      world.manager.assignmentIds[0],
+    ]);
+    const storekeeper = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const theirs = (await ask(day, storekeeper)).tanks;
+    expect(new Set(theirs.map((each) => each.stationId))).toEqual(new Set([world.stationId]));
+    const other = `/wet-stock/today?tradingDay=${day}&stationId=${world.otherStationId}`;
+    expect((await storekeeper.get(other)).status).toBe(404);
+    const attendant = await deviceClient(baseUrl, world, world.attendant);
+    expect((await attendant.get(`/wet-stock/today?tradingDay=${day}`)).status).toBe(403);
+  });
+});
+
+describe('the wet stock on the dashboard (RPT-01)', () => {
+  it('RPT-01 Home has each station’s loss or gain as the Tanks page has it, and the company’s is their sum', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    await closedShift();
+    await dip(tank1, 'closing', 1987, 40);
+    await dip(tank2, 'opening', 1000, 41);
+    await dip(tank2, 'closing', 1001, 42);
+    const day = await tradingDay();
+    const home = async () =>
+      read<Overview>(await owner.get(`/overview?tradingDay=${day}`)).then((overview) => ({
+        company: overview.figures.wetStock,
+        station: (id: string) =>
+          overview.stations.find((each) => each.stationId === id)!.figures.wetStock,
+      }));
+    // −9.5 L in tank 1 and +10 L in tank 2.
+    const tanks = [await tankDay(tank1), await tankDay(tank2)];
+    expect(tanks.map((tank) => tank.varianceMilli)).toEqual(['-9500', '10000']);
+    const one = await home();
+    expect(one.station(world.stationId)).toEqual({
+      varianceMilli: '500',
+      missing: 0,
+      otherUnits: [],
+    });
+    // No dips at the other station: not known, never 0.
+    expect(one.station(world.otherStationId).varianceMilli).toBeNull();
+
+    const other = await made(`/stations/${world.otherStationId}/tanks`, {
+      name: 'Tank 9',
+      productId: pms,
+      capacityMilli: '33000000',
+    });
+    await rows(
+      `INSERT INTO dips (id, tenant_id, station_id, tank_id, purpose, dip_mm, volume_milli, dipped_at,
+         trading_day, created_by)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'opening', 1000, 10000000, $4, $6, $7),
+              (gen_random_uuid(), $1, $2, $3, 'closing', 998, 9980000, $5, $6, $7)`,
+      [world.tenantId, world.otherStationId, other, at(0), at(40), day, world.owner.userId],
+    );
+    const both = await home();
+    expect(both.station(world.otherStationId).varianceMilli).toBe('-20000');
+    expect(both.company).toEqual({ varianceMilli: '-19500', missing: 0, otherUnits: [] });
   });
 });
 

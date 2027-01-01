@@ -1,5 +1,7 @@
 // NFR-22, SHF-01, SHF-13 (P1.4): photos of shift records, through MinIO and Postgres with RLS on.
 import { randomBytes, randomUUID } from 'node:crypto';
+import { globSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import {
@@ -25,6 +27,7 @@ import {
   type ApiClient,
   type World,
 } from '../support/world.js';
+import { ROUTES } from '../tenancy/routes.js';
 
 let app: INestApplication;
 let baseUrl: string;
@@ -350,6 +353,28 @@ describe('NFR-22 photos of shift records', () => {
       code: '42501',
     });
     await expect(asApp(`DELETE FROM documents`)).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('NFR-22 no route and no job takes a photo out of the store: only the files of exports are deleted', () => {
+    // ROUTES is every route the API serves (PLT-01).
+    expect(Object.keys(ROUTES).filter((route) => /^DELETE .*(document|photo)/.test(route))).toEqual(
+      [],
+    );
+    const src = fileURLToPath(new URL('../../src/', import.meta.url));
+    const calls = globSync('**/*.ts', { cwd: src }).flatMap((file) =>
+      [
+        ...readFileSync(src + file, 'utf8').matchAll(
+          /storage\.remove\(.*|new DeleteObject.*|new PutBucketLifecycle.*/g,
+        ),
+      ].map(([call]) => `${file}: ${call}`),
+    );
+    expect(calls.sort()).toEqual([
+      'reports/report-exporter.ts: storage.remove(tenantId, exportPath(id, format));',
+      'reports/report-exporter.ts: storage.remove(tenantId, exportPath(row.id, row.format));',
+      'storage/storage.service.ts: new DeleteObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),',
+    ]);
+    const setup = new URL('../../../../infra/minio-setup/setup.sh', import.meta.url);
+    expect(readFileSync(setup, 'utf8')).not.toMatch(/\bilm\b|expir|mc rm/i);
   });
 
   it('NFR-22 refuses a photo above the limit before any upload', async () => {

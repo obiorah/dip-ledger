@@ -1,7 +1,7 @@
 // ONB-03, ONB-04: the setup wizard's progress, through the endpoints the wizard's forms use.
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import { afterAll, beforeAll, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, expect, inject, it, vi } from 'vitest';
 import type { SetupProgress, SetupStepKey } from '@dip-ledger/domain';
 import { withClient } from '@dip-ledger/db/testing';
 import type { MailMessage } from '../../src/mail/mail.service.js';
@@ -144,4 +144,50 @@ it('ONB-04 a step can be put away and brought back, and both are audited', async
   expect((await owner.post('/setup/dismiss', { step: 'nothing', dismissed: true })).status).toBe(
     400,
   );
+});
+
+it('ONB-04 a mart item, a phone and a closed shift finish their steps, and then the checklist goes', async () => {
+  const sql = <T extends object>(text: string, values: unknown[] = []) =>
+    withClient(adminUrl, async (c) => (await c.query<T>(text, [tenantId, ...values])).rows);
+  for (const key of ['catalogue', 'devices', 'first_shift'] as const)
+    expect([key, await missing(key)]).toEqual([key, expect.any(String)]);
+
+  await ok(
+    await owner.post('/catalogue', { name: 'Water', unit: 'bottle', vatStatus: 'standard' }),
+  );
+  expect(await missing('catalogue')).toBeNull();
+
+  const [station] = await sql<{ id: string }>(
+    `INSERT INTO stations (tenant_id, name) VALUES ($1, 'Shift station') RETURNING id`,
+  );
+  await sql(
+    `INSERT INTO devices (tenant_id, station_id, name, secret_hash) VALUES ($1, $2, 'Phone', $3)`,
+    [station!.id, randomUUID()],
+  );
+  expect(await missing('devices')).toBeNull();
+
+  const [shift] = await sql<{ id: string }>(
+    `INSERT INTO shifts (id, tenant_id, station_id, attendant_id, mode, trading_day, opened_at, created_by)
+     SELECT gen_random_uuid(), $1, $2, user_id, 'per_transaction', current_date, now(), user_id
+       FROM memberships WHERE tenant_id = $1 LIMIT 1 RETURNING id`,
+    [station!.id],
+  );
+  expect(await missing('first_shift')).toEqual(expect.any(String));
+  await sql(`UPDATE shifts SET status = 'closed' WHERE tenant_id = $1 AND id = $2`, [shift!.id]);
+  expect(await missing('first_shift')).toBeNull();
+
+  const left = (await progress()).steps.filter((step) => !step.done && !step.dismissed);
+  expect(left.length).toBeGreaterThan(0);
+  expect((await progress()).open).toBe(true);
+  for (const { key } of left)
+    await ok(await owner.post('/setup/dismiss', { step: key, dismissed: true }));
+  expect((await progress()).open).toBe(false);
+});
+
+it('ONB-04 a step carries the address of its guide video once it is set', async () => {
+  vi.stubEnv('SETUP_GUIDE_VIDEOS', 'tanks=https://v.example/tanks');
+  const { steps } = await progress().finally(() => vi.unstubAllEnvs());
+  expect(steps.filter((step) => step.videoUrl).map((step) => [step.key, step.videoUrl])).toEqual([
+    ['tanks', 'https://v.example/tanks'],
+  ]);
 });

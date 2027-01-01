@@ -359,6 +359,32 @@ it('SET-12 the history shows old and new price, who set it and when; managers se
   expect(lines[1]).toContain('970.00');
 });
 
+it('SET-12 the history and its export show when a price starts and when it was set', async () => {
+  const effectiveAt = new Date(Math.ceil(Date.now() / 60_000) * 60_000 + 24 * 3_600_000);
+  const before = Date.now();
+  await schedule('98000', [world.stationId], effectiveAt);
+  const { changes } = await read<{ changes: { effectiveAt: string; setAt: string }[] }>(
+    await owner.get('/prices/history'),
+  );
+  expect(changes).toHaveLength(1);
+  expect(changes[0]!.effectiveAt).toBe(effectiveAt.toISOString());
+  const setAt = Date.parse(changes[0]!.setAt);
+  expect(setAt).toBeGreaterThanOrEqual(before - 1000);
+  expect(setAt).toBeLessThanOrEqual(Date.now() + 1000);
+
+  const csv = await (await owner.get('/prices/history?format=csv')).text();
+  const [header, row] = csv
+    .trim()
+    .split('\r\n')
+    .map((each) => each.split(','));
+  // One hour ahead of UTC all year.
+  const inLagos = (at: Date) =>
+    new Date(at.getTime() + 3_600_000).toISOString().slice(0, 16).replace('T', ' ');
+  const column = (name: string) => row![header!.indexOf(name)];
+  expect(column('Effective (Lagos time)')).toBe(inLagos(effectiveAt));
+  expect(column('Set at (Lagos time)')).toBe(inLagos(new Date(setAt)));
+});
+
 it('SET-12 a price can’t be edited or removed, even by the database role the API uses', async () => {
   await ok(set('95000', null));
   const { changes } = await read<{ changes: { id: string }[] }>(await owner.get('/prices/history'));
