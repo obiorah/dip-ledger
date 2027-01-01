@@ -12,6 +12,7 @@ import { StorageModule } from './storage/storage.module.js';
 import { SyncModule } from './sync/sync.module.js';
 import { WetStockModule } from './forecourt/wet-stock/wet-stock.module.js';
 import { DocumentsModule } from './documents/documents.module.js';
+import { BankingModule } from './banking/banking.module.js';
 import { ExpensesModule } from './expenses/expenses.module.js';
 import { BillingModule } from './billing/billing.module.js';
 import { PlatformModule } from './platform/platform.module.js';
@@ -32,6 +33,7 @@ import { OnboardingModule } from './onboarding/onboarding.module.js';
     MartModule,
     WetStockModule,
     DocumentsModule,
+    BankingModule,
     ExpensesModule,
     OnboardingModule,
     BillingModule,

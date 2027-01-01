@@ -8,12 +8,13 @@ export const DOCUMENT_TYPES = [
   'dip_photo',
   'expense_receipt',
   'write_off_photo',
+  'lodgement_slip',
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
 /** The records a photo can belong to, by document type. */
 export const DOCUMENT_ENTITY: Readonly<
-  Record<DocumentType, 'shift' | 'terminal_total' | 'dip' | 'expense' | 'write_off'>
+  Record<DocumentType, 'shift' | 'terminal_total' | 'dip' | 'expense' | 'write_off' | 'lodgement'>
 > = {
   /** SHF-01: an opening meter, so the shift and its nozzle. */
   meter_photo: 'shift',
@@ -25,6 +26,8 @@ export const DOCUMENT_ENTITY: Readonly<
   expense_receipt: 'expense',
   /** INV-07: the goods written off, an optional photo. */
   write_off_photo: 'write_off',
+  /** RPT-09: the bank's slip of a lodgement, an optional photo. */
+  lodgement_slip: 'lodgement',
 };
 
 /** Photos are JPEG only: the camera writes JPEG, and one type keeps the check simple. */

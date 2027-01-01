@@ -140,6 +140,7 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   Shop stock has one (ADR 0023): read a position through `apps/api/src/mart/stock-positions.ts`, post through
   `postStock`, and `pnpm stock:rebuild` makes it again.
   What goods sold cost is read at the moment of each sale, never at today's average (ADR 0024).
+  A lodgement stores its share of each trading day; the cash to lodge is read from the daily figures (ADR 0025).
 
 Core entities (Phase 1): tenants, users, memberships, role_assignments, roles, permissions, devices, plans, plan_versions,
 features (catalogue), limits (catalogue), plan_version_entitlements, plan_version_limits, addons, addon_versions,

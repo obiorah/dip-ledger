@@ -1,5 +1,5 @@
 // PLT-08: which business the back office is working in. Pure, so it is tested without a browser.
-import { ROLE_NAMES, type Permission } from '@dip-ledger/domain';
+import { mayOpenReport, ROLE_NAMES, type Permission } from '@dip-ledger/domain';
 import type { Business, Me } from './api';
 
 export type TenantStep =
@@ -65,6 +65,8 @@ export interface Page {
   permission: Permission;
   group: MenuGroup;
   icon: IconName;
+  /** About money: not for a storekeeper, whose `reports.station.view` is for stock only. */
+  cash?: true;
 }
 
 /** The back office's pages, each shown only with the permission it needs, grouped in the menu by `group`. */
@@ -172,6 +174,15 @@ export const PAGES: readonly Page[] = [
     group: 'operations',
     icon: 'cash',
   },
+  // RPT-09 (P1.7): the cash taken to the bank, and for owners and accountants the bank's statements.
+  {
+    href: '/bank',
+    label: 'Bank',
+    permission: 'reports.station.view',
+    group: 'operations',
+    icon: 'card',
+    cash: true,
+  },
   // BIL-14: the business's own plan, its bills and invoices.
   {
     href: '/billing',
@@ -182,6 +193,9 @@ export const PAGES: readonly Page[] = [
   },
 ];
 
+const mayOpenPage = (me: Me, page: Page) =>
+  can(me, page.permission) && (!page.cash || mayOpenReport(me.roles, 'cash', null));
+
 /**
  * W150: the back-office page at `pathname` when the person lacks its permission, so the shell shows one
  * no-access state that never names the permission. The API refuses the page's data either way.
@@ -189,7 +203,7 @@ export const PAGES: readonly Page[] = [
 export function barredPage(me: Me, pathname: string): Page | undefined {
   return PAGES.find(
     (page) =>
-      (pathname === page.href || pathname.startsWith(`${page.href}/`)) && !can(me, page.permission),
+      (pathname === page.href || pathname.startsWith(`${page.href}/`)) && !mayOpenPage(me, page),
   );
 }
 
@@ -230,7 +244,7 @@ export function menuFor(
   const oneStation = Array.isArray(setupAt) && setupAt.length === 1;
   const groups = GROUP_TITLES.map(([group, title]) => ({
     title,
-    items: PAGES.filter((page) => page.group === group && can(me, page.permission)).map((page) => ({
+    items: PAGES.filter((page) => page.group === group && mayOpenPage(me, page)).map((page) => ({
       href: page.href,
       label: page.href === '/stations' && oneStation ? 'My station' : page.label,
       icon: page.icon,
