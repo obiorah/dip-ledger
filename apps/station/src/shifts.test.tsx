@@ -293,6 +293,16 @@ describe('SHF-01 opening a shift on the device', () => {
     });
   });
 
+  it('SHF-01 does not open while a chosen nozzle has no opening meter', async () => {
+    await signedIn(ATTENDANT);
+    await press('Shifts');
+    await press('Open a shift');
+    await tick('Pump 1 A');
+    expect(isDisabled('button', 'Open shift')).toBe(false);
+    await fireEvent.changeText(screen.getByLabelText('Opening meter of Pump 1 A'), '');
+    expect(isDisabled('button', 'Open shift')).toBe(true);
+  });
+
   it('SHF-S1 a manager picks the attendant, and the station decides the recording mode', async () => {
     const { local } = await signedIn(MANAGER, { recordingMode: 'totals' });
     await press('Shifts');
@@ -940,6 +950,16 @@ describe('SHF-09 closing a shift on the device', () => {
     });
     // A manager closing someone else's shift stays signed in.
     expect(screen.getByRole('header', { name: 'Shifts' })).toBeTruthy();
+  });
+
+  it('SHF-10 the count by notes takes one of every note, ₦1,000 down to ₦5', async () => {
+    await closing(ATTENDANT, { shifts: [one()] });
+    await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
+    await choose('By notes');
+    for (const note of ['1,000', '500', '200', '100', '50', '20', '10', '5'])
+      await type(`₦${note} notes`, '1');
+    expect(screen.getByText('₦1,885.00')).toBeTruthy();
   });
 
   it('POS-12 SHF-13 in totals the slip totals include the shop sales; only the fuel part is sent, and less is refused', async () => {
