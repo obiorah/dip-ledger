@@ -1,5 +1,10 @@
 // RPT-07, RPT-12, RPT-14, NFR-15: what the Reports pages work out, without React.
-import type { ReportColumn, ReportListItem, ReportValue } from '@dip-ledger/contracts';
+import type {
+  ReportColumn,
+  ReportExportStatus,
+  ReportListItem,
+  ReportValue,
+} from '@dip-ledger/contracts';
 import { reportCellText, REPORT_MAX_DAYS, reportDays } from '@dip-ledger/domain';
 import type { ReportAsked } from './reports-api';
 import { formatDay, formatLagos } from './time';
@@ -79,4 +84,20 @@ export function asAtText(asAt: string): string {
  */
 export function exportHint(stationId: string, mayExportCompany: boolean): string | null {
   return stationId === '' && !mayExportCompany ? 'Choose a station to export.' : null;
+}
+
+/** RPT-12: what the page of a background export says, by how far it is. */
+export function exportStateText(
+  exported: Pick<ReportExportStatus, 'status' | 'expiresAt'>,
+): string {
+  switch (exported.status) {
+    case 'pending':
+      return 'The file is being made. This page shows it as soon as it is ready.';
+    case 'ready':
+      return `The file is ready. It is deleted on ${formatLagos(exported.expiresAt!)}.`;
+    case 'failed':
+      return 'The file could not be made. Open the report and export it again.';
+    case 'expired':
+      return 'The file was deleted after 7 days. Open the report and export it again.';
+  }
 }

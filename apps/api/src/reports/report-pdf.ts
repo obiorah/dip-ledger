@@ -35,7 +35,7 @@ const LAGOS_TIME = new Intl.DateTimeFormat('en-GB', {
 
 /** A trading day as "Fri 1 Jan 2027". */
 export function reportDayText(day: string): string {
-  return LAGOS_DAY.format(new Date(`${day}T12:00:00Z`));
+  return LAGOS_DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
 }
 
 /** "Fri 1 Jan 2027", or "Fri 1 Jan 2027 to Sun 31 Jan 2027". */
@@ -55,6 +55,66 @@ const NUMERIC: readonly ReportColumnType[] = ['count', 'naira', 'quantity', 'sha
 function cell(type: ReportColumnType, value: ReportRow[string] | undefined): string {
   if (value === undefined) return '';
   return type === 'day' && value !== null ? reportDayText(value) : reportCellText(type, value);
+}
+
+const CELL_SIZE = 8.5;
+const SMALLEST_SIZE = 6;
+/** The space between a cell's text and its column's edges, both sides together. */
+const PADDING = 8;
+
+/**
+ * Each column as wide as its widest figure, so a figure never breaks over two lines; the text columns share what is
+ * left. When that is too wide for the page the letters get smaller, down to a size that can still be read.
+ */
+function columnWidths(
+  doc: InstanceType<typeof PDFDocument>,
+  report: ReportDocument,
+  width: number,
+): { size: number; widths: number[] } {
+  const widest = (face: string, size: number, texts: Iterable<string>) => {
+    doc.font(face).fontSize(size);
+    let most = 0;
+    // Long files repeat many texts; each is measured once.
+    for (const text of new Set(texts)) most = Math.max(most, doc.widthOfString(text));
+    return most;
+  };
+  const needed = report.columns.map((column) => {
+    const label = widest('body-strong', 8, column.label.split(' '));
+    const face = NUMERIC.includes(column.type) ? 'figures' : 'body';
+    const body = Math.max(
+      widest(
+        face,
+        CELL_SIZE,
+        report.rows.map((row) => cell(column.type, row[column.key])),
+      ),
+      // The total line is set in the strong face.
+      widest('body-strong', CELL_SIZE, [cell(column.type, report.totals?.[column.key])]),
+    );
+    // A long text may wrap; it asks for no more than a good line.
+    const most = column.type === 'text' ? Math.min(body, 150) : body;
+    return { label, body: Math.max(most, column.type === 'text' ? 40 : 0) };
+  });
+  const totalAt = (size: number) =>
+    needed.map(({ label, body }) => Math.max(label, (body * size) / CELL_SIZE) + PADDING + 1);
+  const sum = (each: number[]) => each.reduce((all, one) => all + one, 0);
+  let size = CELL_SIZE;
+  while (size > SMALLEST_SIZE && sum(totalAt(size)) > width) size -= 0.5;
+  const least = totalAt(size);
+  const spare = width - sum(least);
+  if (spare < 0) return { size, widths: least.map((each) => (each * width) / sum(least)) };
+  const texts = report.columns.filter((column) => column.type === 'text').length;
+  return {
+    size,
+    widths: least.map(
+      (each, index) =>
+        each +
+        (texts === 0
+          ? spare / least.length
+          : report.columns[index]!.type === 'text'
+            ? spare / texts
+            : 0),
+    ),
+  };
 }
 
 /** The report as PDF bytes. */
@@ -101,12 +161,10 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
   doc.text(`As at ${reportAsAtText(report.asAt)}`, { width });
   doc.moveDown(0.8);
 
-  // Columns share the width; text columns get twice a number column's share.
-  const weights = report.columns.map((column) => (NUMERIC.includes(column.type) ? 1 : 2));
-  const unit = width / weights.reduce((sum, each) => sum + each, 0);
+  const { size, widths } = columnWidths(doc, report, width);
   let x = left;
   const cols = report.columns.map((column, index) => {
-    const w = weights[index]! * unit;
+    const w = widths[index]!;
     const placed = {
       ...column,
       x,
@@ -140,7 +198,7 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
       ...cols.map((col, index) =>
         doc
           .font(NUMERIC.includes(col.type) ? 'figures' : 'body')
-          .fontSize(8.5)
+          .fontSize(size)
           .heightOfString(texts[index]!, { width: col.w - 8 }),
       ),
     );
@@ -154,7 +212,7 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
       const numeric = NUMERIC.includes(col.type);
       doc
         .font(strong ? 'body-strong' : numeric ? 'figures' : 'body')
-        .fontSize(8.5)
+        .fontSize(size)
         .fillColor(row[col.key] === null ? color.slate : color.ink)
         .text(text, col.x + 4, at, { width: col.w - 8, align: col.align });
     });
@@ -184,6 +242,8 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
   for (let page = range.start; page < range.start + range.count; page += 1) {
     doc.switchToPage(page);
     const bottom = doc.page.height - doc.page.margins.bottom + 12;
+    // The foot is in the bottom margin, where pdfkit would begin a new page instead.
+    doc.page.margins.bottom = 0;
     doc.font('body').fontSize(7).fillColor(color['line-strong']);
     doc.text(`${report.title} · page ${page + 1} of ${range.count}`, left, bottom, {
       width: width / 2,

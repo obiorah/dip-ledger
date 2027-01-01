@@ -1,0 +1,18 @@
+import type { Provider } from '@nestjs/common';
+import { OverviewService } from './overview.service.js';
+import { PaymentMixReport } from './payment-mix.report.js';
+import { ReportRegistry } from './report-registry.js';
+import { ReportsService } from './reports.service.js';
+
+/**
+ * Every report, and what it reads with. The API (ReportsModule) and the worker (JobsModule) both take this list, because
+ * the worker makes the big exports (RPT-12). A new report adds its class here, with any reader it needs that asks
+ * only for the database: a report registered anywhere else could not be exported in the background, and
+ * test/reports/report-exports.test.ts fails.
+ */
+export const REPORT_PROVIDERS: Provider[] = [
+  ReportRegistry,
+  ReportsService,
+  OverviewService,
+  PaymentMixReport,
+];

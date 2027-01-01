@@ -23,3 +23,4 @@ export * from './onboarding.js';
 export * from './billing.js';
 export * from './platform.js';
 export * from './provider-settings.js';
+export * from './reports.js';
