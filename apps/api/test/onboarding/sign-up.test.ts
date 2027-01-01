@@ -71,9 +71,9 @@ describe('the emailed code', () => {
     expect(again.filter((answer) => answer.status >= 500)).toEqual([]);
     expect(again.filter((answer) => answer.ok)).toHaveLength(1);
     expect(mail.filter((each) => each.to === email)).toHaveLength(2);
-    expect(
-      (await web.post('/sign-up/verify', { signUpId, code: codeFor(email) })).status,
-    ).toBe(201);
+    expect((await web.post('/sign-up/verify', { signUpId, code: codeFor(email) })).status).toBe(
+      201,
+    );
   });
 
   it('ONB-01 makes no account and no business before the code is right', async () => {

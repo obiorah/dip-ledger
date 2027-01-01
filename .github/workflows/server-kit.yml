@@ -49,8 +49,14 @@ jobs:
       - name: Restore drill
         run: ./drill.sh
       - name: Put the newest backup back
+        # Two answers: before, and when the figures are on the screen. In between nobody gets in.
         run: |
-          echo staging | ./restore.sh
+          if echo staging | ./restore.sh; then exit 1; fi
+          if docker compose -p kit ps --services --status running | grep -E '^(api|worker|powersync)$'; then exit 1; fi
+          echo open | ./restore.sh --open
+          test "$(docker inspect kit-postgres-1 --format '{{.HostConfig.OomScoreAdj}}')" = -900
+          docker compose -p kit exec -T disk disk.sh once
+          docker compose -p kit exec -T postgres pgbackrest version
           docker compose -p kit exec -T postgres psql -U postgres -d dip_ledger -Atc 'select count(*) from tenants'
       - name: Logs
         if: failure()
