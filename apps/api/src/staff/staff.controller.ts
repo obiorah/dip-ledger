@@ -8,6 +8,7 @@ import {
   unlockPinInput,
 } from '@dip-ledger/contracts';
 import { parse, type ApiRequest, type TenantAuth } from '../common/http.js';
+import { RateLimiter } from '../common/rate-limiter.js';
 import { Public, RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { deviceCredentialFrom } from '../device/device.service.js';
 import { InvitationService } from './invitation.service.js';
@@ -126,21 +127,33 @@ export class StaffController {
 /** The invitee's side of PLT-04. No session: the token or the device credential is the proof. */
 @Controller('invitations')
 export class InvitationAcceptController {
-  constructor(private readonly invitations: InvitationService) {}
+  constructor(
+    private readonly invitations: InvitationService,
+    private readonly limits: RateLimiter,
+  ) {}
 
   @Public()
   @Post('accept')
-  accept(@Body() body: unknown) {
-    return this.invitations.accept(parse(acceptInvitationInput, body));
+  accept(@Req() req: ApiRequest, @Body() body: unknown) {
+    const input = parse(acceptInvitationInput, body);
+    return this.limits.perAddress(
+      req,
+      'secret',
+      () => this.invitations.accept(input),
+      () => true,
+    );
   }
 
   @Public()
   @Post('redeem-code')
   redeemCode(@Req() req: ApiRequest, @Body() body: unknown) {
-    return this.invitations.redeemCode(
-      deviceCredentialFrom(req),
-      parse(redeemInviteCodeInput, body),
-      req.headers['user-agent'],
+    const device = deviceCredentialFrom(req);
+    const input = parse(redeemInviteCodeInput, body);
+    return this.limits.perAddress(
+      req,
+      'secret',
+      () => this.invitations.redeemCode(device, input, req.headers['user-agent']),
+      () => true,
     );
   }
 }

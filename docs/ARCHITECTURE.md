@@ -78,6 +78,15 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   `POST /sign-up/verify` makes anything: tenant, owner, trial and audit entry in one `withTenant` transaction; the
   presets come from the `tenants` triggers. Before the code is right, no answer tells whether the address has an
   account. Someone who has one gets the business added to it and keeps their password (PLT-08).
+- **Limits on public endpoints (ONB-01):** `RateLimiter` counts per internet address and hour in Redis, before any
+  password is hashed: 20 sign-ups, 30 codes asked for, 100 wrong passwords, codes or invitations (20 in the console). A
+  right one is taken off again. Codes to one email address (5 an hour) count the same with and without an account. The
+  limit over all sign-ups is a platform setting (200 emails an hour), counted in Postgres; the admins get one email when
+  it is used up. While Redis is away each process counts for itself. `clientAddress` reads `X-Forwarded-For` only when
+  the call comes from `TRUSTED_PROXIES`, and from the right, so what a caller types never counts. Better Auth's own
+  limiter stays off. A new public route that emails or checks a secret goes through `RateLimiter`. Without one, for a
+  reason: the Paystack webhook (signed, and a refused event would be lost), device sign-in and sync (a 32-byte device
+  secret first, then the PIN lock), and the sign-up code (5 tries for each code).
 - **Phone numbers (ONB-01, ONB-03):** the number for calls and the WhatsApp number belong to the person (`users`), in the
   form `+2348031234567`, read by `readPhone` in `packages/domain` (never guessed; an unread one stays as typed and is asked
   for again). Nothing proves them and the system messages nobody, so the console says "not checked". In a business only

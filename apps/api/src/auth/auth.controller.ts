@@ -1,11 +1,25 @@
 import { All, Controller, Inject, NotFoundException, Req, Res } from '@nestjs/common';
 import type { TenantDatabase } from '@dip-ledger/db';
 import { TENANT_DATABASE } from '../database/database.module.js';
+import { clientAddress } from '../common/client-address.js';
+import { RateLimiter, type AddressLimit } from '../common/rate-limiter.js';
 import { toHeaders, type ApiRequest, type ApiResponse } from '../common/http.js';
+import { sha256 } from './tokens.js';
 import { AUTH } from './auth.tokens.js';
 import { AUTH_ROUTES, type Auth } from './auth.config.js';
 import { Public } from './decorators.js';
 import { dropSessionPush } from '../notifications/push-tokens.js';
+
+/** Each email address gets this many codes an hour, whether or not it has an account, as at sign-up. */
+const CODES_PER_EMAIL = 5;
+/** The public routes that send an email or check a secret. Wrong passwords also lock the account (PLT-03). */
+const LIMITED: Record<string, AddressLimit> = {
+  '/sign-in/email': 'secret',
+  '/sign-in/email-otp': 'secret',
+  '/email-otp/reset-password': 'secret',
+  '/email-otp/send-verification-otp': 'emailCode',
+  '/forget-password/email-otp': 'emailCode',
+};
 
 /**
  * Better Auth's endpoints under /auth (PLT-03, PLT-08). Only the paths in AUTH_ROUTES are passed on.
@@ -17,6 +31,7 @@ export class AuthController {
   constructor(
     @Inject(AUTH) private readonly auth: Auth,
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
+    private readonly limits: RateLimiter,
   ) {}
 
   @Public()
@@ -28,6 +43,8 @@ export class AuthController {
 
     const headers = toHeaders(req.headers);
     headers.delete('content-length');
+    // The session keeps the address we found, never one the caller typed.
+    headers.set('x-forwarded-for', clientAddress(req));
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
     if (hasBody) headers.set('content-type', 'application/json');
     const base = process.env.API_URL ?? 'http://localhost';
@@ -45,9 +62,21 @@ export class AuthController {
         userId: session.user.id,
         deviceId: (session.session as { deviceId?: string | null }).deviceId ?? null,
       });
-    const response = await this.db.withUser(session?.user.id ?? null, () =>
-      this.auth.handler(request),
-    );
+    const answer = () =>
+      this.db.withUser(session?.user.id ?? null, () => this.auth.handler(request));
+    const limit = LIMITED[path];
+    const response = limit
+      ? await this.limits.perAddress(
+          req,
+          limit,
+          async () => {
+            if (limit === 'emailCode') await this.countCode(req.body);
+            return answer();
+          },
+          // A wrong password is a 401; a locked account or a wrong code another refusal.
+          (result) => limit === 'secret' && result.ok,
+        )
+      : await answer();
 
     res.statusCode = response.status;
     response.headers.forEach((value, name) => {
@@ -56,5 +85,16 @@ export class AuthController {
     const cookies = response.headers.getSetCookie();
     if (cookies.length > 0) res.setHeader('set-cookie', cookies);
     res.end(Buffer.from(await response.arrayBuffer()));
+  }
+
+  /** Counted for an address without an account too, so the answer does not tell which it is. */
+  private async countCode(body: unknown): Promise<void> {
+    const email = (body as { email?: unknown } | undefined)?.email;
+    if (typeof email !== 'string') return;
+    await this.limits.perHour(
+      `code:${sha256(email.trim().toLowerCase())}`,
+      CODES_PER_EMAIL,
+      `We sent ${CODES_PER_EMAIL} codes to this address`,
+    );
   }
 }
