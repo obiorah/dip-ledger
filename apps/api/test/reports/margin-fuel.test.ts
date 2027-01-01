@@ -15,6 +15,7 @@ import {
   type World,
 } from '../support/world.js';
 import { minutesIntoOneDay, testNow } from '../support/clock.js';
+import { seedMonth, type BookDay } from './seeded-month.js';
 
 let app: INestApplication;
 let baseUrl: string;
@@ -350,4 +351,44 @@ describe('EXP1-05 the station’s profit and loss', () => {
       amount2: '-100000',
     });
   });
+});
+
+describe('RPT-05 RPT-13 the margin and the daily figures', () => {
+  it('RPT-05 RPT-13 over a month with reopened shifts and late uploads, fuel sold is the daily figures’ to the kobo and the millilitre', async () => {
+    const month = await seedMonth(baseUrl, adminUrl);
+    await month.arriveLate();
+    const names = new Set(
+      (
+        await rows<{ name: string }>(
+          `SELECT name FROM products WHERE tenant_id = $1 AND kind = 'fuel'`,
+          [month.world.tenantId],
+        )
+      ).map((row) => row.name),
+    );
+    const get = async (from: string, to: string) => {
+      const response = await month.owner.get(
+        `/reports/gross-margin?stationId=${month.world.stationId}&from=${from}&to=${to}`,
+      );
+      expect(response.status).toBe(200);
+      return (await read<ReportDocument>(response)).rows.filter(
+        (row) => row.product && names.has(row.product),
+      );
+    };
+    const add = (values: (string | bigint | null | undefined)[]) =>
+      values.reduce<bigint>((all, each) => all + BigInt(each ?? 0), 0n);
+    const fuels = (day: BookDay) => Object.values(day.fuels);
+    const whole = await get(month.from, month.to);
+    expect(add(whole.map((row) => row.sales))).toBe(
+      add(month.book.flatMap((day) => fuels(day).map((fuel) => fuel.valueKobo))),
+    );
+    expect(add(whole.map((row) => row.sold))).toBe(
+      add(month.book.flatMap((day) => fuels(day).map((fuel) => fuel.soldMilli))),
+    );
+    for (const day of month.book.slice(0, 8)) {
+      const rowsOfDay = await get(day.tradingDay, day.tradingDay);
+      expect(add(rowsOfDay.map((row) => row.sales)), day.tradingDay).toBe(
+        add(fuels(day).map((fuel) => fuel.valueKobo)),
+      );
+    }
+  }, 90_000);
 });
