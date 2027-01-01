@@ -293,8 +293,8 @@ export class MartStockController {
   @RequirePermission('goods.receive')
   @RequireEntitlement('mart.pos')
   listReceipts(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
-    const { stationId, status } = parse(goodsReceiptQuery, query);
-    return this.receipts.list(auth, stationId, status);
+    const { stationId, status, limit } = parse(goodsReceiptQuery, query);
+    return this.receipts.list(auth, stationId, status, limit);
   }
 
   @Get('goods-receipts/recent')

@@ -23,7 +23,7 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { daysApart, matchCandidates, tradingDayOf, type Matchable } from '@dip-ledger/domain';
+import { matchCandidates, tradingDayOf, type Matchable } from '@dip-ledger/domain';
 import {
   TRANSFER_CHOICES,
   TRANSFERS_LISTED,
@@ -186,6 +186,13 @@ export class MatchingService {
         (record) => record.amountKobo.toString(),
       );
       const named = new Set<string>();
+      // Each day read once: a line may have hundreds of the same amount to put in order.
+      const numberOf = new Map<string, number>();
+      const dayNumber = (day: string) => {
+        const known = numberOf.get(day) ?? Date.parse(day) / 86_400_000;
+        numberOf.set(day, known);
+        return known;
+      };
       const choicesFor = (line: Line) => {
         const near = (recordsFor.get(line.id) ?? []).filter((key) => choosable.has(key));
         const mayBe = near.slice(0, TRANSFER_CHOICES);
@@ -194,10 +201,14 @@ export class MatchingService {
           ...(sameAmount.get(line.amountKobo.toString()) ?? []),
           ...totals.filter((record) => openOf(record) >= line.amountKobo),
         ]
-          .filter((record) => !isNear.has(keyOf(record)))
-          .sort((a, b) => daysApart(a.day, line.day) - daysApart(b.day, line.day))
+          .map((record) => ({
+            key: keyOf(record),
+            away: Math.abs(dayNumber(record.day) - dayNumber(line.day)),
+          }))
+          .filter(({ key }) => !isNear.has(key))
+          .sort((a, b) => a.away - b.away)
           .slice(0, TRANSFER_CHOICES)
-          .map(keyOf);
+          .map(({ key }) => key);
         for (const key of [...mayBe, ...others]) named.add(key);
         return { mayBe, others };
       };
@@ -423,6 +434,9 @@ async function matchesOf(
   return [...found.values()];
 }
 
+/** Days and ids are plain letters and digits; localeCompare takes many times as long for thousands. */
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 /** Transfers paid on these days of the calendar. Their trading day is the same one, or the one before. */
 async function recordsBetween(
   tx: TenantTx,
@@ -451,9 +465,9 @@ async function recordsBetween(
     .filter((record) => from <= record.day && record.day <= to)
     .sort(
       (a, b) =>
-        a.day.localeCompare(b.day) ||
+        byText(a.day, b.day) ||
         (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0) ||
-        a.id.localeCompare(b.id),
+        byText(a.id, b.id),
     );
 }
 
@@ -485,7 +499,17 @@ async function recordsById(
 
 async function fuelTransfers(tx: TenantTx, where: SQL): Promise<Recorded[]> {
   const rows = await tx
-    .select({ sale: fuelSales, stationName: stations.name })
+    .select({
+      sale: {
+        id: fuelSales.id,
+        stationId: fuelSales.stationId,
+        soldAt: fuelSales.soldAt,
+        amountKobo: fuelSales.amountKobo,
+        reference: fuelSales.reference,
+        createdBy: fuelSales.createdBy,
+      },
+      stationName: stations.name,
+    })
     .from(fuelSales)
     .innerJoin(stations, eq(stations.id, fuelSales.stationId))
     .leftJoin(fuelSaleVoids, eq(fuelSaleVoids.saleId, fuelSales.id))
@@ -505,7 +529,20 @@ async function fuelTransfers(tx: TenantTx, where: SQL): Promise<Recorded[]> {
 
 async function shopTransfers(tx: TenantTx, where: SQL): Promise<Recorded[]> {
   const rows = await tx
-    .select({ payment: martSalePayments, sale: martSales, stationName: stations.name })
+    .select({
+      payment: {
+        id: martSalePayments.id,
+        amountKobo: martSalePayments.amountKobo,
+        reference: martSalePayments.reference,
+      },
+      sale: {
+        stationId: martSales.stationId,
+        soldAt: martSales.soldAt,
+        receiptNo: martSales.receiptNo,
+        createdBy: martSales.createdBy,
+      },
+      stationName: stations.name,
+    })
     .from(martSalePayments)
     .innerJoin(martSales, eq(martSales.id, martSalePayments.saleId))
     .innerJoin(stations, eq(stations.id, martSales.stationId))

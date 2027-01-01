@@ -3,13 +3,14 @@
 import '../../wet-stock.css';
 import { Suspense, useCallback, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type {
-  GoodsReceiptRow,
-  StockAdjustmentLimitRow,
-  StockCountRow,
-  StockTransferRow,
-  StockWriteOffRow,
-  SupplierRow,
+import {
+  GOODS_RECEIPTS_LISTED,
+  type GoodsReceiptRow,
+  type StockAdjustmentLimitRow,
+  type StockCountRow,
+  type StockTransferRow,
+  type StockWriteOffRow,
+  type SupplierRow,
 } from '@dip-ledger/contracts';
 import { formatNaira } from '@dip-ledger/domain';
 import { PageHead } from '../../../components/PageHead';
@@ -332,6 +333,8 @@ function Levels({ stationId, showsCost }: { stationId: string; showsCost: boolea
 }
 
 /** INV-03, INV-04: goods received at the station, the form, and those waiting for a decision. */
+const RECEIPTS_FIRST = 50;
+
 function Receipts({
   stationId,
   myUserId,
@@ -341,9 +344,11 @@ function Receipts({
   myUserId: string | null;
   mayApprove: boolean;
 }) {
+  // Each comes with its lines: 300 receipts of a busy shop are 6 MB (ADR 0028).
+  const [listed, setListed] = useState(RECEIPTS_FIRST);
   const load = useCallback(async () => {
     const [receipts, waiting, orders, suppliers, items] = await Promise.all([
-      api.stock.receipts(stationId),
+      api.stock.receipts(stationId, listed),
       // INV-04: the receipts above 10% waiting at this station, for someone who may approve them here.
       mayApprove ? api.stock.receiptsToApprove(stationId) : Promise.resolve<GoodsReceiptRow[]>([]),
       api.stock.orders(stationId),
@@ -357,7 +362,7 @@ function Receipts({
       suppliers,
       items,
     };
-  }, [stationId, mayApprove]);
+  }, [stationId, mayApprove, listed]);
   const { data, act, message, loadFailed, reload } = useData(load);
   const [openId, setOpenId] = useState<string | null>(null);
   const open =
@@ -380,7 +385,22 @@ function Receipts({
       ) : null}
       <Card title="Goods received">
         {data ? (
-          <ReceiptTable rows={data.receipts} openId={openId} onOpen={(row) => setOpenId(row.id)} />
+          <>
+            <ReceiptTable
+              rows={data.receipts}
+              openId={openId}
+              onOpen={(row) => setOpenId(row.id)}
+            />
+            {listed < GOODS_RECEIPTS_LISTED && data.receipts.length === listed ? (
+              <button
+                type="button"
+                className="btn alt"
+                onClick={() => setListed(GOODS_RECEIPTS_LISTED)}
+              >
+                Show older
+              </button>
+            ) : null}
+          </>
         ) : loadFailed ? (
           <LoadError onRetry={reload}>The goods received could not be loaded.</LoadError>
         ) : (

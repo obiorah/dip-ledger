@@ -76,7 +76,7 @@ export class DailySalesReport implements OnModuleInit {
     const stationId = stations[0]!.id;
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       const of = { stationIds: [stationId], from: to, to };
-      const [day] = await dailyFigures(tx, of);
+      const [day] = await dailyFigures(tx, { ...of, byCategory: true });
       const spent = (await expenseFigures(tx, of)).byCategory;
       const { figures } = day!;
       const about = await figureNames(tx, {

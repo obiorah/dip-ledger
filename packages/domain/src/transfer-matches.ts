@@ -11,9 +11,6 @@ export interface Matchable {
   amountKobo: bigint;
 }
 
-export const daysApart = (a: string, b: string): number =>
-  Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
-
 const daysAround = (day: string): string[] =>
   Array.from({ length: 2 * MATCH_DAYS + 1 }, (_, index) =>
     new Date(Date.parse(`${day}T00:00:00Z`) + (index - MATCH_DAYS) * 86_400_000)
@@ -43,12 +40,13 @@ export function matchCandidates(
     if (same) same.push(line);
     else byKey.set(key, [line]);
   }
+  const around = new Map<string, string[]>();
   const linesFor = new Map<string, string[]>();
   const recordsFor = new Map<string, string[]>();
   for (const record of records) {
-    const fits = daysAround(record.day).flatMap(
-      (day) => byKey.get(keyOf(record.amountKobo, day)) ?? [],
-    );
+    const near = around.get(record.day) ?? daysAround(record.day);
+    around.set(record.day, near);
+    const fits = near.flatMap((day) => byKey.get(keyOf(record.amountKobo, day)) ?? []);
     if (fits.length === 0) continue;
     linesFor.set(
       record.id,

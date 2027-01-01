@@ -108,11 +108,12 @@ interface Period {
 
 /**
  * RPT-13: the figures of each of these stations on each trading day from `from` to `to`, every day of every
- * station in order, also those nothing happened on.
+ * station in order, also those nothing happened on. The shop's sales by category are read only when asked for, as they
+ * need every line of every sale; without it `categories` is empty.
  */
 export async function dailyFigures(
   tx: TenantTx,
-  of: { stationIds: readonly string[] } & Period,
+  of: { stationIds: readonly string[]; byCategory?: boolean } & Period,
 ): Promise<StationDayRead[]> {
   const stationIds = [...of.stationIds];
   if (stationIds.length === 0) return [];
@@ -120,7 +121,7 @@ export async function dailyFigures(
     tx,
     and(inArray(shifts.stationId, stationIds), between(shifts.tradingDay, of))!,
   );
-  const dayTills = await readTills(tx, stationIds, of);
+  const dayTills = await readTills(tx, stationIds, of, of.byCategory ?? false);
   const terminals = await tx
     .select()
     .from(terminalTotals)
@@ -387,7 +388,12 @@ export async function readShifts(tx: TenantTx, where: SQL): Promise<ReadShift[]>
 }
 
 /** The day's tills by the count that stands, oldest first: mart tills, and the forecourt tills of its shifts. */
-async function readTills(tx: TenantTx, stationIds: string[], of: Period): Promise<ReadTill[]> {
+async function readTills(
+  tx: TenantTx,
+  stationIds: string[],
+  of: Period,
+  byCategory: boolean,
+): Promise<ReadTill[]> {
   const columns = {
     id: tillSessions.id,
     stationId: tillSessions.stationId,
@@ -440,30 +446,34 @@ async function readTills(tx: TenantTx, stationIds: string[], of: Period): Promis
     .from(martReturns)
     .where(inArray(martReturns.tillSessionId, ids))
     .groupBy(martReturns.tillSessionId, martReturns.refundMethod);
-  const soldIn = await tx
-    .select({
-      tillId: martSales.tillSessionId,
-      categoryId: products.categoryId,
-      kobo: sql<string>`sum(${martSaleLines.netKobo})`,
-    })
-    .from(martSales)
-    .innerJoin(martSaleLines, eq(martSaleLines.saleId, martSales.id))
-    .innerJoin(products, eq(products.id, martSaleLines.productId))
-    .leftJoin(martSaleVoids, eq(martSaleVoids.saleId, martSales.id))
-    .where(stands)
-    .groupBy(martSales.tillSessionId, products.categoryId);
+  const soldIn = !byCategory
+    ? []
+    : await tx
+        .select({
+          tillId: martSales.tillSessionId,
+          categoryId: products.categoryId,
+          kobo: sql<string>`sum(${martSaleLines.netKobo})`,
+        })
+        .from(martSales)
+        .innerJoin(martSaleLines, eq(martSaleLines.saleId, martSales.id))
+        .innerJoin(products, eq(products.id, martSaleLines.productId))
+        .leftJoin(martSaleVoids, eq(martSaleVoids.saleId, martSales.id))
+        .where(stands)
+        .groupBy(martSales.tillSessionId, products.categoryId);
   // The refund's till, not the sale's: that is whose cash went down.
-  const returnedIn = await tx
-    .select({
-      tillId: martReturns.tillSessionId,
-      categoryId: products.categoryId,
-      kobo: sql<string>`sum(${martReturnLines.refundKobo})`,
-    })
-    .from(martReturns)
-    .innerJoin(martReturnLines, eq(martReturnLines.returnId, martReturns.id))
-    .innerJoin(products, eq(products.id, martReturnLines.productId))
-    .where(inArray(martReturns.tillSessionId, ids))
-    .groupBy(martReturns.tillSessionId, products.categoryId);
+  const returnedIn = !byCategory
+    ? []
+    : await tx
+        .select({
+          tillId: martReturns.tillSessionId,
+          categoryId: products.categoryId,
+          kobo: sql<string>`sum(${martReturnLines.refundKobo})`,
+        })
+        .from(martReturns)
+        .innerJoin(martReturnLines, eq(martReturnLines.returnId, martReturns.id))
+        .innerJoin(products, eq(products.id, martReturnLines.productId))
+        .where(inArray(martReturns.tillSessionId, ids))
+        .groupBy(martReturns.tillSessionId, products.categoryId);
   const counts = new Map(
     martIds.length === 0
       ? []
