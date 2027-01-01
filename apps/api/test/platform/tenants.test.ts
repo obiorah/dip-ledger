@@ -128,8 +128,8 @@ describe('ADM-02 ADM-03 looking at a business', () => {
 
   it('ADM-03 shows metadata, billing and counts, and no figure of the business itself', async () => {
     await rows(
-      `INSERT INTO shifts (tenant_id, station_id, attendant_id, mode, trading_day, opened_at, created_by)
-       VALUES ($1, $2, $3, 'per_transaction', current_date, now(), $3)`,
+      `INSERT INTO shifts (id, tenant_id, station_id, attendant_id, mode, trading_day, opened_at, created_by)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'per_transaction', current_date, now(), $3)`,
       [world.tenantId, world.stationId, world.attendant.userId],
     );
     expect(await detail()).toMatchObject({
