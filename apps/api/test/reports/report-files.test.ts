@@ -1,6 +1,6 @@
 // RPT-12, NFR-15, NFR-25 (P1.7, ADR 0014, ADR 0022): a report as an Excel file and a PDF, drawn from one
 // description. No database: these check the files themselves.
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, unzipSync, unzlibSync } from 'fflate';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import type { ReportDocument } from '@dip-ledger/contracts';
@@ -39,6 +39,42 @@ function sheetOf(bytes: Uint8Array) {
     strings: text('xl/sharedStrings.xml'),
     styles: text('xl/styles.xml'),
   };
+}
+
+/** The text of each page of a PDF made by pdfkit, in the order it was drawn, one run of text a line. */
+function pagesOf(pdf: Buffer): string[] {
+  const text = pdf.toString('latin1');
+  const objects = new Map(
+    [...text.matchAll(/(?:^|\n)(\d+) 0 obj\n([^]*?)\nendobj/g)].map((each) => [each[1]!, each[2]!]),
+  );
+  const streamOf = (id: string) => {
+    const body = /stream\n([^]*)\nendstream/.exec(objects.get(id)!)![1]!;
+    return Buffer.from(unzlibSync(Buffer.from(body, 'latin1'))).toString('latin1');
+  };
+  /** The letters of a font, by the number of their glyph. */
+  const letters = (font: string) =>
+    [...streamOf(/\/ToUnicode (\d+) 0 R/.exec(objects.get(font)!)![1]!).matchAll(/\[(.*)\]/g)]
+      .flatMap(([, range]) => range!.match(/[0-9a-f]+/gi)!)
+      .map((hex) => Buffer.from(hex, 'hex').swap16().toString('utf16le'));
+  return [...objects.values()]
+    .filter((each) => /\/Type \/Page\b/.test(each))
+    .map((page) => {
+      const resources = objects.get(/\/Resources (\d+) 0 R/.exec(page)![1]!)!;
+      const fonts = new Map(
+        [...resources.matchAll(/\/(F\d+) (\d+) 0 R/g)].map((each) => [each[1]!, letters(each[2]!)]),
+      );
+      let font: string[] = [];
+      let drawn = '';
+      const content = streamOf(/\/Contents (\d+) 0 R/.exec(page)![1]!);
+      for (const [, name, run] of content.matchAll(/\/(F\d+) [\d.]+ Tf|\[(.*)\] TJ/g))
+        if (name) font = fonts.get(name)!;
+        else
+          drawn += `${[...run!.matchAll(/<([0-9a-f]+)>/gi)]
+            .flatMap(([, hex]) => hex!.match(/.{4}/g)!)
+            .map((glyph) => font[parseInt(glyph, 16)])
+            .join('')}\n`;
+      return drawn;
+    });
 }
 
 describe('RPT-12 the Excel file', () => {
@@ -234,6 +270,40 @@ describe('RPT-12 NFR-25 the PDF', () => {
     wide.totals = null;
     const pdf = (await reportPdf(wide)).toString('latin1');
     expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(1);
+  });
+
+  it('NFR-25 the business heads the PDF, and Dip Ledger is only "Powered by" at the foot of each page', async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      day: '2027-01-05',
+      payee: `Payee ${i}`,
+      amount: String(i),
+      litres: '0',
+      share: '0',
+    }));
+    const pages = pagesOf(await reportPdf(report(rows)));
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages[0]!.split('\n').slice(0, 3)).toEqual([
+      'Adaeze Energy Ltd',
+      'Payment mix',
+      'Lekki Road · Fri 1 Jan 2027 to Sun 31 Jan 2027',
+    ]);
+    for (const page of pages) {
+      expect(page.match(/Dip Ledger/g)).toHaveLength(1);
+      expect(page.trimEnd().endsWith('Powered by Dip Ledger')).toBe(true);
+    }
+  });
+
+  it('NFR-15 the PDF has each figure and total to the kobo and the millilitre', async () => {
+    const [page] = pagesOf(
+      await reportPdf(
+        report([
+          { day: '2027-01-05', payee: 'Kunle', amount: '30', litres: '1234567', share: '4250' },
+        ]),
+      ),
+    );
+    expect(page!.split('\n')).toEqual(
+      expect.arrayContaining(['0.30', '1,234.567', '1,234,567.89']),
+    );
   });
 
   it('RPT-12 draws many pages', async () => {

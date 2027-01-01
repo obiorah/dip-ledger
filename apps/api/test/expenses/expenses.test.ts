@@ -267,6 +267,43 @@ describe('expenses from the station app (EXP1-01, EXP1-02)', () => {
     ]);
   });
 
+  it('PLT-11 EXP1-02 an expense approved or refused by an owner is audited, with who decided and why', async () => {
+    const shiftId = await openShift();
+    const waiting = (minute: number) =>
+      put(
+        'expenses',
+        minute,
+        spend({ source: 'shift_cash', shift_id: shiftId, amount_kobo: naira(20_001) }),
+      );
+    const [fine, wrong] = [await waiting(5), await waiting(6)];
+    for (const [id, decision, reason] of [
+      [fine.id, 'approved', 'Receipt seen'],
+      [wrong.id, 'rejected', 'No receipt'],
+    ])
+      expect((await owner.post(`/expenses/${id}/decision`, { decision, reason })).status).toBe(204);
+    const entries = await rows(
+      `SELECT action, entity_id, user_id, before, after->>'status' AS after, reason FROM audit_log
+        WHERE tenant_id = $1 AND action IN ('expense.approved', 'expense.rejected') ORDER BY seq`,
+    );
+    const common = { user_id: world.owner.userId, before: { status: 'pending' } };
+    expect(entries).toEqual([
+      {
+        ...common,
+        action: 'expense.approved',
+        entity_id: fine.id,
+        after: 'approved',
+        reason: 'Receipt seen',
+      },
+      {
+        ...common,
+        action: 'expense.rejected',
+        entity_id: wrong.id,
+        after: 'rejected',
+        reason: 'No receipt',
+      },
+    ]);
+  });
+
   it('BR-APR-04 a sole owner’s own expense above the limit is approved as owner self-approved', async () => {
     const saved = await put(
       'expenses',

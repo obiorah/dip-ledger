@@ -57,6 +57,14 @@ describe('PLT-14 company settings', () => {
     expect(await (await owner.get('/settings')).json()).toMatchObject(change);
   });
 
+  it('PLT-14 the owner changes the business name and how money is shown', async () => {
+    const was = await (await owner.get('/settings')).json();
+    const shown = was.currencyDisplay === 'code' ? 'symbol' : 'code';
+    const change = { name: `${world.name} Energy`, currencyDisplay: shown };
+    expect((await owner.patch('/settings', change)).status).toBe(200);
+    expect(await (await owner.get('/settings')).json()).toMatchObject(change);
+  });
+
   it('PLT-14 rejects unknown or invalid settings', async () => {
     expect((await owner.patch('/settings', { plan: 'enterprise' })).status).toBe(400);
     expect((await owner.patch('/settings', { tradingDayStart: '25:00' })).status).toBe(400);
@@ -149,6 +157,28 @@ describe('PLT-13 audit search and export', () => {
     // Newest first.
     const seqs = all.map((entry) => BigInt(entry.seq));
     expect([...seqs].sort((a, b) => (a > b ? -1 : 1))).toEqual(seqs);
+  });
+
+  it('PLT-13 filters by entity, its kind and the one record', async () => {
+    await owner.patch('/settings', { receiptFooter: 'Find me by entity' });
+    const ofTenant = await entries('?entityType=tenant');
+    expect(ofTenant.length).toBeGreaterThan(0);
+    expect(new Set(ofTenant.map((entry) => entry.entityType))).toEqual(new Set(['tenant']));
+    expect((await entries()).some((entry) => entry.entityType !== 'tenant')).toBe(true);
+    const one = await entries(`?entityType=tenant&entityId=${world.tenantId}`);
+    expect(one).toEqual(ofTenant);
+    expect(await entries(`?entityType=tenant&entityId=${world.stationId}`)).toEqual([]);
+  });
+
+  it('PLT-13 the date range has an end: entries from it on are left out', async () => {
+    await owner.patch('/settings', { receiptFooter: 'After the end' });
+    const [last] = await entries('?action=settings.update&limit=1');
+    const until = (at: number) =>
+      entries(`?action=settings.update&to=${encodeURIComponent(new Date(at).toISOString())}`);
+    const seqs = (list: Entry[]) => list.map((entry) => entry.seq);
+    const at = Date.parse(last!.serverAt);
+    expect(seqs(await until(at + 1000))).toContain(last!.seq);
+    expect(seqs(await until(at))).not.toContain(last!.seq);
   });
 
   it('PLT-13 exports the search as CSV, safe to open in a spreadsheet', async () => {
