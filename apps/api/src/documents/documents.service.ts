@@ -13,6 +13,7 @@ import {
   documents,
   eq,
   expenses,
+  lodgements,
   shiftNozzles,
   shifts,
   sql,
@@ -185,7 +186,7 @@ export class DocumentsService {
   /**
    * The record a photo belongs to, and whether the caller may add its photo: SHF-01, whoever may open that
    * shift (an attendant their own); SHF-13, whoever enters the station's terminal totals (a manager);
-   * WET-01, whoever records dips at the dip's station; INV-07, whoever asks for write-offs there; EXP1-01, whoever may request expenses there (with
+   * WET-01, whoever records dips at the dip's station; RPT-09, whoever records lodgements; INV-07, whoever asks for write-offs there; EXP1-01, whoever may request expenses there (with
    * own scope, only the one who made it), and EXP1-06, a receipt under RECEIPT_MAX_BYTES. TODO(PRD-GAP): "whoever may make the record may add
    * its photo" is the CTO's default (28 Dec).
    * Another business's record, or one not yet arrived, is not found.
@@ -258,6 +259,19 @@ export class DocumentsService {
       if (!writeOff || !grant) throw notFound;
       if (grant.scope === 'own' && writeOff.requestedBy !== auth.userId) throw denied;
       return { stationId: writeOff.stationId };
+    }
+    if (input.docType === 'lodgement_slip') {
+      // RPT-09 (P1.7): whoever records lodgements.
+      const [lodgement] = await tx
+        .select({ stationId: lodgements.stationId })
+        .from(lodgements)
+        .where(eq(lodgements.id, input.entityId));
+      if (
+        !lodgement ||
+        !effectiveGrant(auth.assignments, 'reports.company.view', lodgement.stationId)
+      )
+        throw notFound;
+      return { stationId: lodgement.stationId };
     }
     const [row] = await tx
       .select({ stationId: terminalTotals.stationId })

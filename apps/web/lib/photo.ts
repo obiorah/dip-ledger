@@ -43,7 +43,7 @@ export interface PhotoSender {
   storeDocument: (
     input: {
       id: string;
-      docType: 'terminal_summary';
+      docType: 'terminal_summary' | 'lodgement_slip';
       entityId: string;
       nozzleId: null;
       contentType: typeof PHOTO_CONTENT_TYPE;
@@ -57,9 +57,19 @@ export interface PhotoSender {
  * SHF-13: keeps the photo of a terminal's end-of-day slip with the total just saved. Throws a message
  * for the person when it cannot; the total stays saved either way (NFR-22: a photo never blocks a save).
  */
-export async function storeTerminalPhoto(
+export const storeTerminalPhoto = (sender: PhotoSender, terminalTotalId: string, ...rest: Rest) =>
+  storePhoto(sender, 'terminal_summary', terminalTotalId, ...rest);
+
+/** RPT-09: keeps the photo of a lodgement's slip, in the same way. */
+export const storeLodgementSlip = (sender: PhotoSender, lodgementId: string, ...rest: Rest) =>
+  storePhoto(sender, 'lodgement_slip', lodgementId, ...rest);
+
+type Rest = [file: File, compress?: (file: File) => Promise<ReadyPhoto>, newId?: () => string];
+
+async function storePhoto(
   sender: PhotoSender,
-  terminalTotalId: string,
+  docType: 'terminal_summary' | 'lodgement_slip',
+  entityId: string,
   file: File,
   compress: (file: File) => Promise<ReadyPhoto> = compressPhoto,
   newId: () => string = () => crypto.randomUUID(),
@@ -69,8 +79,8 @@ export async function storeTerminalPhoto(
   await sender.storeDocument(
     {
       id: newId(),
-      docType: 'terminal_summary',
-      entityId: terminalTotalId,
+      docType,
+      entityId,
       nozzleId: null,
       contentType: PHOTO_CONTENT_TYPE,
       sizeBytes: ready.blob.size,
