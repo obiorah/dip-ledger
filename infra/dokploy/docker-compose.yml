@@ -39,6 +39,9 @@ x-server-env: &server-env
   PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
   PAYSTACK_WEBHOOK_SECRETS: ${PAYSTACK_WEBHOOK_SECRETS:-}
   SETUP_GUIDE_VIDEOS: ${SETUP_GUIDE_VIDEOS:-}
+  GLITCHTIP_DSN: ${GLITCHTIP_DSN:-}
+  POSTHOG_KEY: ${POSTHOG_KEY:-}
+  POSTHOG_URL: ${POSTHOG_URL:-}
 
 x-postgres: &postgres-image
   build: ../postgres
@@ -155,7 +158,10 @@ services:
       context: ../..
       dockerfile: infra/docker/Dockerfile
       target: web
-      args: { API_URL: 'https://${API_HOST}' }
+      args:
+        API_URL: 'https://${API_HOST}'
+        GLITCHTIP_DSN: ${GLITCHTIP_DSN:-}
+        APP_ENVIRONMENT: ${APP_ENVIRONMENT}
     image: dip-ledger-web:${APP_ENVIRONMENT}
     mem_limit: 768m
     networks: [dokploy-network]
@@ -183,7 +189,10 @@ services:
       context: ../..
       dockerfile: infra/docker/Dockerfile
       target: admin
-      args: { API_URL: 'https://${API_HOST}' }
+      args:
+        API_URL: 'https://${API_HOST}'
+        GLITCHTIP_DSN: ${GLITCHTIP_DSN:-}
+        APP_ENVIRONMENT: ${APP_ENVIRONMENT}
     image: dip-ledger-admin:${APP_ENVIRONMENT}
     mem_limit: 512m
     networks: [dokploy-network]

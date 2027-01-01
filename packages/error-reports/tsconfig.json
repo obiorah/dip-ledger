@@ -1,0 +1,6 @@
+{
+  "extends": "@dip-ledger/config/tsconfig/library.json",
+  "compilerOptions": { "noEmit": true, "lib": ["ES2023", "DOM"], "types": ["node"] },
+  "include": ["**/*.ts"],
+  "exclude": ["dist", "node_modules"]
+}
