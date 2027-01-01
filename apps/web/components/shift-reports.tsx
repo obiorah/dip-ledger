@@ -14,7 +14,13 @@ import type {
 import { formatMeter, formatNaira, formatVolume, parseNaira } from '@dip-ledger/domain';
 import { naira, unitLabel } from '../lib/setup';
 import { formatLagos } from '../lib/time';
-import { AfterExpensesLines, CashExpenseList, LESS_EXPENSES } from './cash-expenses';
+import {
+  AfterExpensesLines,
+  CashExpenseList,
+  LESS_EXPENSES,
+  bothDifferences,
+  differenceNow,
+} from './cash-expenses';
 import { SeePhotos } from './shift-photos';
 import { SeeSales } from './shift-sales';
 import { shopCashOf, shopNonCashLines, type ShopTakings } from './shop-takings';
@@ -451,8 +457,9 @@ function Figures({
           ))}
           <Line label="Cash difference" sum>
             <strong>{varianceText(last.varianceKobo)}</strong>
-            {/* BR-SHF-13: until payroll (Phase 2) a shortage is recorded and charged to nobody. */}
-            {uncharged && BigInt(last.varianceKobo) < 0n ? (
+            {/* BR-SHF-13: until payroll (Phase 2) a shortage is recorded and charged to nobody. EXP1-03:
+                the shortage is the one that stands now, after any expense decided since the count. */}
+            {uncharged && BigInt(differenceNow(last)) < 0n ? (
               <span className="muted sm block">Attendant shortage, uncharged</span>
             ) : null}
           </Line>
@@ -469,14 +476,16 @@ function Counts({ version, waiting }: { version: ShiftVersion; waiting: boolean 
       {version.declarations.map((count) => (
         <li key={count.id}>
           {formatLagos(count.declaredAt)}: {naira(count.declaredCashKobo)} declared by{' '}
-          {count.declaredByName ?? 'Unknown'}. {varianceText(count.varianceKobo)}.{' '}
+          {count.declaredByName ?? 'Unknown'}. {bothDifferences(count, varianceText)}.{' '}
           {count.decision
             ? `${count.decision.decision === 'approve' ? 'Approved' : 'Sent back'} by ${
                 count.decision.decidedByName ?? 'Unknown'
               }, ${formatLagos(count.decision.decidedAt)}: ${count.decision.comment}`
             : waiting
               ? 'Waiting for approval.'
-              : 'Within the limit, no approval needed.'}
+              : count.afterExpenses
+                ? 'No approval needed. An expense decided after the count changed the difference.'
+                : 'Within the limit, no approval needed.'}
         </li>
       ))}
     </ul>

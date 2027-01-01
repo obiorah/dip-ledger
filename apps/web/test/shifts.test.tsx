@@ -171,6 +171,74 @@ describe('variance approvals', () => {
     expect(page).not.toMatch(/<button(?![^>]*class="x")/);
   });
 
+  it('EXP1-03 BR-SHF-13 a shift closed by an expense approved after the count shows the difference that stands', () => {
+    // The walk of 30 Dec: short ₦25,000 at the close, ₦0.00 once the ₦25,000 expense was approved.
+    const [first] = waiting().declarations;
+    const after = {
+      expectedCashKobo: '8525000',
+      varianceKobo: '0',
+      band: 'automatic',
+      at: '2026-12-19T15:00:00Z',
+    };
+    const approval = waiting({ declarations: [{ ...first!, afterExpenses: after }] });
+    const row = { ...rowOfApproval(approval), status: 'closed' as const };
+    const page = withMarks(
+      renderToStaticMarkup(
+        <ShiftDetails
+          row={row}
+          detail={null}
+          owner
+          tier2Kobo="1000000"
+          today={TODAY}
+          mayReport={false}
+          onDecide={decide}
+        />,
+      ),
+    );
+    // The first count is never edited: it still says short, with both differences below it.
+    expect(page).toContain('Short ₦5,000.00');
+    expect(page).toContain('Difference at the close');
+    expect(page).toContain('Difference after expenses');
+    // The heading, the sentence and the count line follow the difference after expenses.
+    // The big figure, before the note that gives the difference at the close.
+    const heading = page.slice(page.indexOf('shift-box'), page.indexOf('After expenses.'));
+    expect(heading).toContain('No difference');
+    expect(heading).not.toContain('Short');
+    // Which figure is which is said in words: the heading is after expenses, the count line gives both.
+    expect(page).toContain('After expenses. At the close: Short ₦5,000.00.');
+    expect(page).toContain('counted. Short ₦5,000.00 at the close, no difference after expenses.');
+    expect(page).not.toContain('Within the limit');
+    expect(page).toContain(
+      'Closed with no approval needed. An expense was decided after the count, so the difference after expenses is shown.',
+    );
+    expect(page).toContain(
+      'No approval needed. An expense decided after the count changed the difference.',
+    );
+    // Nothing is short any more, so nothing is recorded as an uncharged shortage.
+    expect(page).not.toContain('uncharged');
+    // A shortage that still stands after expenses is still recorded as uncharged.
+    const stillShort = waiting({
+      declarations: [{ ...first!, afterExpenses: { ...after, varianceKobo: '-200000' } }],
+    });
+    expect(
+      renderToStaticMarkup(
+        <ShiftDetails
+          row={{ ...rowOfApproval(stillShort), status: 'closed' }}
+          detail={null}
+          owner
+          tier2Kobo="1000000"
+          today={TODAY}
+          mayReport={false}
+          onDecide={decide}
+        />,
+      ),
+    ).toContain('Attendant shortage, uncharged');
+    // Without a later expense the texts are as before.
+    expect(explainText({ row, approval, last: first, owner: true, tier2Kobo: null })).toBe(
+      'Within the limit, so the shift closed by itself.',
+    );
+  });
+
   it('SHF-11 says who decides next in the chip and the sentence', () => {
     const row = (more: Partial<ShiftApproval>) => rowOfApproval(waiting(more));
     expect(shiftState(row({}), false).label).toBe('Waiting for you');

@@ -196,6 +196,32 @@ describe('shift reports', () => {
     expect(html({ shifts: [report({ status: 'pending_approval' })] })).not.toContain('uncharged');
   });
 
+  it('EXP1-03 BR-SHF-13 records no uncharged shortage once an expense approved after the count clears it', () => {
+    const [declaration] = report().declarations;
+    const after = {
+      expectedCashKobo: '8565000',
+      varianceKobo: '0',
+      band: 'automatic',
+      at: '2026-12-19T15:00:00Z',
+    };
+    const cleared = report({
+      declarations: [{ ...declaration!, decision: null, afterExpenses: after }],
+    });
+    const page = html({ shifts: [cleared] });
+    expect(page).toContain('Short by ₦5,000.00');
+    expect(page).toContain('Difference after expenses');
+    expect(page).toContain('Short by ₦5,000.00 at the close, no difference after expenses.');
+    expect(page).not.toContain('uncharged');
+    expect(page).not.toContain('Within the limit');
+    expect(page).toContain(
+      'No approval needed. An expense decided after the count changed the difference.',
+    );
+    const stillShort = report({
+      declarations: [{ ...declaration!, afterExpenses: { ...after, varianceKobo: '-100000' } }],
+    });
+    expect(html({ shifts: [stillShort] })).toContain('Attendant shortage, uncharged');
+  });
+
   it('SHF-13 BR-SHF-09 shows the card difference apart from the cash, and flags a large one', () => {
     expect(cardText(none)).toBe('No terminal total entered');
     const off = {
