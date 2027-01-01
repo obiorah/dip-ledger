@@ -51,6 +51,18 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'vat_rates',
     'The Nigerian VAT rate with its start date (BR-MRT-06), one value for every tenant. app_user may only read it.',
   ],
+  [
+    'platform_settings',
+    "Dip Ledger's own details for invoices and checkout (ADM-09), the same for every tenant. app_user may only read it.",
+  ],
+  [
+    'billing_schedule',
+    "When the worker must next look at which business's subscription (BIL-04, BIL-05): an id and a time, no business data. The worker has to find due work before it can set a tenant.",
+  ],
+  [
+    'billing_invoice_counter',
+    'The last invoice number given out (BIL-07). One series for the whole platform, so it belongs to no tenant; a trigger lets it go up by one and nothing else.',
+  ],
 ]);
 
 /** Platform tables app_user may read but never change. */
@@ -67,6 +79,7 @@ export const READ_ONLY_TABLES = [
   'platform_ai_cap_versions',
   'min_app_versions',
   'vat_rates',
+  'platform_settings',
 ];
 
 /** Append-only tables (ARCHITECTURE rule 6, PLT-12): no UPDATE, DELETE or TRUNCATE for app_user. */
@@ -99,6 +112,8 @@ export const APPEND_ONLY_TABLES = [
   'expense_settings',
   'expense_decisions',
   'expense_cash_changes',
+  'billing_invoices',
+  'billing_events',
 ];
 
 /**

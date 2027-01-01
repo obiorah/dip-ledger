@@ -27,6 +27,7 @@ import {
   isFeatureKey,
   isLimitKey,
   platformAiCapFor,
+  subscriptionState,
   TRIAL_CAPS,
   tenantLimits,
   withinLimit,
@@ -37,8 +38,10 @@ import {
 
 export interface TenantEntitlements {
   plan: { key: string; name: string; version: number } | null;
-  /** BIL-04 status; null when the tenant has no subscription row. */
+  /** BIL-04 status now (subscriptionState); null when the tenant has no subscription row. */
   status: string | null;
+  /** BR-SUB-03: nothing new can be started. ReadOnlyGuard and SyncUploadService enforce it. */
+  readOnly: boolean;
   /**
    * Limits are the tenant-wide allowance: per-station limits (users, devices, AI cap) are already
    * multiplied by the tenant's non-archived stations (BIL-12, CTO decision 17 Dec 2026).
@@ -55,8 +58,7 @@ export interface TenantEntitlements {
  * caller's withTenant transaction, so subscription rows are the tenant's own; plan and add-on rows
  * are the global catalogue.
  *
- * TODO(P1.8): add unexpired tenant overrides (ADM-11) as a further source, and apply the
- * subscription status (read_only blocks writes, BIL-04) once billing defines it.
+ * TODO(P1.8): add unexpired tenant overrides (ADM-11) as a further source.
  */
 @Injectable()
 export class EntitlementService {
@@ -64,6 +66,9 @@ export class EntitlementService {
     const [subscription] = await tx
       .select({
         status: subscriptions.status,
+        trialEndsAt: subscriptions.trialEndsAt,
+        currentPeriodEndsAt: subscriptions.currentPeriodEndsAt,
+        billingInterval: subscriptions.billingInterval,
         planVersionId: subscriptions.planVersionId,
         version: planVersions.version,
         key: plans.key,
@@ -78,6 +83,7 @@ export class EntitlementService {
       return {
         plan: null,
         status: null,
+        readOnly: false,
         entitlements: none,
         planLimits: none.limits,
         stationCount: await this.usage(tx, 'stations'),
@@ -97,7 +103,11 @@ export class EntitlementService {
       features: {},
       limits: {},
       // BR-SUB-01: a trial gives up to 3 stations, though Growth's are unlimited.
-      ...(subscription.status === 'trialing' ? { caps: TRIAL_CAPS } : {}),
+      // It stays so once the trial has ended, until a plan is paid for.
+      ...(subscription.status === 'trialing' ||
+      (subscription.trialEndsAt && !subscription.billingInterval)
+        ? { caps: TRIAL_CAPS }
+        : {}),
     };
     for (const row of features)
       if (isFeatureKey(row.featureKey)) source.features[row.featureKey] = row.enabled;
@@ -105,9 +115,11 @@ export class EntitlementService {
 
     const effective = effectiveEntitlements([source, ...(await this.addonSources(tx))]);
     const stationCount = await this.usage(tx, 'stations');
+    const state = subscriptionState(subscription, new Date());
     return {
       plan: { key: subscription.key, name: subscription.name, version: subscription.version },
-      status: subscription.status,
+      status: state.status,
+      readOnly: state.readOnly,
       entitlements: {
         features: effective.features,
         limits: tenantLimits(effective.limits, stationCount),

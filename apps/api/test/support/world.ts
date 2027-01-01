@@ -51,7 +51,7 @@ export async function bootApp(): Promise<{
   mail: MailMessage[];
 }> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = moduleRef.createNestApplication({ logger: false });
+  const app = moduleRef.createNestApplication({ logger: false, rawBody: true });
   await app.listen(0, '127.0.0.1');
   return { app, baseUrl: await app.getUrl(), mail: app.get(MailService).sent };
 }

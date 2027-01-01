@@ -24,6 +24,9 @@ export const SYNC_SETTINGS = Symbol('SYNC_SETTINGS');
  * claims are what the sync config filters on (infra/powersync/sync-config.yaml): the device gets its
  * own tenant and station only. A web session gets no token: only station devices sync.
  */
+/** What device_entitlement_syncs notes beside the features when the device was told (BR-SUB-03). */
+export const READ_ONLY_KEY = 'subscription.read_only';
+
 @Injectable()
 export class SyncTokenService {
   constructor(
@@ -38,7 +41,11 @@ export class SyncTokenService {
    * (server time minus the device time it sent; the network delay is small beside the 5-minute
    * warning). The device works out its own offset from the serverTime in the answer.
    */
-  async issue(auth: TenantAuth, input: SyncTokenInput = {}, now = new Date()): Promise<SyncToken> {
+  async issue(
+    auth: TenantAuth,
+    input: SyncTokenInput = { understands: [] },
+    now = new Date(),
+  ): Promise<SyncToken> {
     const deviceId = auth.deviceId;
     if (!deviceId) {
       throw new ForbiddenException({
@@ -67,10 +74,17 @@ export class SyncTokenService {
           .where(eq(devices.id, deviceId));
         const current = await this.entitlements.load(tx);
         const features: Record<string, boolean> = { ...current.entitlements.features };
-        await this.recordHandOver(tx, auth.tenantId, deviceId, features);
+        // BR-SUB-03: a device counts as told only if its app says it can show it. An older build ignores the
+        // field, so what it records stays accepted and flagged.
+        const told = current.readOnly && input.understands.includes('read_only');
+        await this.recordHandOver(tx, auth.tenantId, deviceId, {
+          ...features,
+          ...(told ? { [READ_ONLY_KEY]: true } : {}),
+        });
         return {
           stationId: row.stationId,
           features,
+          readOnly: current.readOnly,
           minimumAppVersion: await minimumAppVersionNow(tx, now),
           mart: await tillDeviceInfo(tx, deviceId),
         };
@@ -98,6 +112,7 @@ export class SyncTokenService {
       expiresAt: new Date(expiresAt * 1000).toISOString(),
       endpoint: this.settings.endpoint,
       features: device.features,
+      readOnly: device.readOnly,
       serverTime: now.toISOString(),
       minimumAppVersion: device.minimumAppVersion,
       ...(device.mart ? { mart: device.mart } : {}),

@@ -1,4 +1,13 @@
-import { foreignKey, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  foreignKey,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { addonVersions } from './addons.js';
 import { planVersions } from './plans.js';
 import { tenants } from './tenants.js';
@@ -17,9 +26,23 @@ export const subscriptions = pgTable(
       .notNull()
       .references(() => planVersions.id),
     /** trialing, active, past_due, read_only or cancelled (BIL-04). */
-    status: text('status').notNull(),
+    status: text('status')
+      .$type<'trialing' | 'active' | 'past_due' | 'read_only' | 'cancelled'>()
+      .notNull(),
     trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
     currentPeriodEndsAt: timestamp('current_period_ends_at', { withTimezone: true }),
+    currentPeriodStartedAt: timestamp('current_period_started_at', { withTimezone: true }),
+    /** monthly, quarterly or annual (BIL-01); null until a plan is paid for. */
+    billingInterval: text('billing_interval').$type<'monthly' | 'quarterly' | 'annual'>(),
+    /** BIL-06: the stations this period is paid for; null until a plan is paid for. */
+    paidStations: integer('paid_stations'),
+    /** The day of the month it renews on, so 31 comes back after a shorter month. */
+    anchorDay: integer('anchor_day'),
+    /** BR-SUB-05: a downgrade or another interval, applied at the next renewal. */
+    nextPlanVersionId: uuid('next_plan_version_id').references(() => planVersions.id),
+    nextInterval: text('next_interval').$type<'monthly' | 'quarterly' | 'annual'>(),
+    /** The owner cancelled: it ends with the period instead of renewing. */
+    cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

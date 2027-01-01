@@ -13,6 +13,7 @@ import { SyncModule } from './sync/sync.module.js';
 import { WetStockModule } from './forecourt/wet-stock/wet-stock.module.js';
 import { DocumentsModule } from './documents/documents.module.js';
 import { ExpensesModule } from './expenses/expenses.module.js';
+import { BillingModule } from './billing/billing.module.js';
 import { OnboardingModule } from './onboarding/onboarding.module.js';
 
 @Module({
@@ -32,6 +33,7 @@ import { OnboardingModule } from './onboarding/onboarding.module.js';
     DocumentsModule,
     ExpensesModule,
     OnboardingModule,
+    BillingModule,
   ],
   controllers: [AppController],
 })

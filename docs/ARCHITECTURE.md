@@ -253,6 +253,10 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   creates), taking the platform-wide value from append-only `platform_ai_cap_versions`. Which version applies to a
   subscription follows BR-SUB-07/08 and is resolved by `platformAiCapFor` in `packages/domain`; with no version set
   the cap is 0.
+- **Billing (ADR 0030):** `BillingService` keeps the dates, bills and tries; `src/billing/paystack.ts` is the only code
+  that calls Paystack. `subscriptionState` (packages/domain) decides trial, grace and read-only from the dates. A new write
+  endpoint or synced table needs an entry in `apps/api/src/billing/read-only-access.ts` (BR-SUB-03); without one it is
+  refused while a business is read-only, and a test fails.
 - Devices receive effective entitlements at sync. Uploads for a feature removed while the device was offline are
   accepted and flagged, never dropped (BR-SUB-09). Removed features become read-only, never deleted.
 - What the device has been shown (BR-SUB-09, ADR 0004): `POST /sync/token` returns the tenant's `features`, and
