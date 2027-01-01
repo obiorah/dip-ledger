@@ -49,6 +49,7 @@ import {
 } from '@dip-ledger/domain';
 import { signUpEmailsPerHour, trialDays } from '../billing/platform-settings.js';
 import { AuditService } from '../audit/audit.service.js';
+import { assertUncommonPassword } from '../auth/common-passwords.js';
 import { sameDigest } from '../auth/tokens.js';
 import {
   assertWording,
@@ -83,6 +84,7 @@ export class SignUpService {
 
   async start(input: SignUpInput): Promise<SignUpStarted> {
     const numbers = readNumbers(input, { phoneNeeded: true });
+    assertUncommonPassword(input.password);
     if (input.marketing) assertWording(input.marketing);
     const signUpId = randomUUID();
     const code = newCode();
