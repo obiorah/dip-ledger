@@ -46,9 +46,14 @@ import {
   type DayTill,
   type TerminalTotal,
 } from '@dip-ledger/domain';
+import { anyId } from '../common/any-id.js';
+import { groupBy } from '../common/group-by.js';
 import { afterExpensesOf, cashExpensesOf } from '../expenses/expense-cash.js';
 import { countedExpenses } from '../expenses/expense-totals.js';
-import { reconcile } from '../forecourt/wet-stock/reconciliation.service.js';
+import {
+  reconcileStations,
+  type ReconciledTank,
+} from '../forecourt/wet-stock/reconciliation.service.js';
 import { forecourtTakings, NO_SHOP_TAKINGS } from '../mart/forecourt-till.js';
 
 // RPT-13 (P1.7): the one place a trading day's figures are read. Home, the dashboard, the daily sales report, the
@@ -91,17 +96,7 @@ export interface StationDayRead {
   dayTerminals: TerminalTotal[];
 }
 
-export type WetStockTankDay = Awaited<ReturnType<typeof reconcile>>[number];
-
-function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): Map<string, T[]> {
-  const found = new Map<string, T[]>();
-  for (const row of rows) {
-    const held = found.get(keyOf(row));
-    if (held) held.push(row);
-    else found.set(keyOf(row), [row]);
-  }
-  return found;
-}
+export type WetStockTankDay = ReconciledTank;
 
 const between = (column: typeof shifts.tradingDay | typeof tillSessions.tradingDay, of: Period) =>
   and(gte(column, of.from), lte(column, of.to));
@@ -113,11 +108,12 @@ interface Period {
 
 /**
  * RPT-13: the figures of each of these stations on each trading day from `from` to `to`, every day of every
- * station in order, also those nothing happened on.
+ * station in order, also those nothing happened on. The shop's sales by category are read only when asked for, as they
+ * need every line of every sale; without it `categories` is empty.
  */
 export async function dailyFigures(
   tx: TenantTx,
-  of: { stationIds: readonly string[] } & Period,
+  of: { stationIds: readonly string[]; byCategory?: boolean } & Period,
 ): Promise<StationDayRead[]> {
   const stationIds = [...of.stationIds];
   if (stationIds.length === 0) return [];
@@ -125,7 +121,7 @@ export async function dailyFigures(
     tx,
     and(inArray(shifts.stationId, stationIds), between(shifts.tradingDay, of))!,
   );
-  const dayTills = await readTills(tx, stationIds, of);
+  const dayTills = await readTills(tx, stationIds, of, of.byCategory ?? false);
   const terminals = await tx
     .select()
     .from(terminalTotals)
@@ -181,11 +177,7 @@ export async function wetStockDays(
   tx: TenantTx,
   of: { stationIds: readonly string[] } & Period,
 ): Promise<Map<string, WetStockTankDay[]>> {
-  const days = reportDays(of.from, of.to);
-  const found = new Map<string, WetStockTankDay[]>();
-  for (const stationId of of.stationIds)
-    found.set(stationId, await reconcile(tx, stationId, days, true));
-  return found;
+  return reconcileStations(tx, of.stationIds, reportDays(of.from, of.to), true);
 }
 
 /**
@@ -201,18 +193,22 @@ export async function enteredSalesUntil(
     inArray(shifts.stationId, [...of.stationIds]),
     eq(shifts.tradingDay, of.tradingDay),
   );
-  const [totals] = await tx
-    .select({ id: shifts.id })
-    .from(shifts)
-    .where(and(inDay, eq(shifts.mode, 'totals')))
-    .limit(1);
-  if (totals) return null;
+  const found = await tx.select({ id: shifts.id, mode: shifts.mode }).from(shifts).where(inDay);
+  if (found.some(({ mode }) => mode === 'totals')) return null;
   const [sold] = await tx
     .select({ kobo: sql<string>`coalesce(sum(${fuelSales.amountKobo}), 0)` })
-    .from(shifts)
-    .innerJoin(fuelSales, eq(fuelSales.shiftId, shifts.id))
+    .from(fuelSales)
     .leftJoin(fuelSaleVoids, eq(fuelSaleVoids.saleId, fuelSales.id))
-    .where(and(inDay, lte(fuelSales.soldAt, of.until), isNull(fuelSaleVoids.id)));
+    .where(
+      and(
+        anyId(
+          fuelSales.shiftId,
+          found.map(({ id }) => id),
+        ),
+        lte(fuelSales.soldAt, of.until),
+        isNull(fuelSaleVoids.id),
+      ),
+    );
   return BigInt(sold!.kobo);
 }
 
@@ -245,10 +241,9 @@ export async function readShifts(tx: TenantTx, where: SQL): Promise<ReadShift[]>
       pump: pumps.name,
     })
     .from(shiftNozzles)
-    .innerJoin(shifts, eq(shifts.id, shiftNozzles.shiftId))
     .innerJoin(nozzles, eq(nozzles.id, shiftNozzles.nozzleId))
     .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
-    .where(where)
+    .where(anyId(shiftNozzles.shiftId, ids))
     .orderBy(asc(pumps.name), asc(nozzles.name));
   // SHF-17: the highest version of a closing is the one that counts.
   const closings = new Map(
@@ -393,7 +388,12 @@ export async function readShifts(tx: TenantTx, where: SQL): Promise<ReadShift[]>
 }
 
 /** The day's tills by the count that stands, oldest first: mart tills, and the forecourt tills of its shifts. */
-async function readTills(tx: TenantTx, stationIds: string[], of: Period): Promise<ReadTill[]> {
+async function readTills(
+  tx: TenantTx,
+  stationIds: string[],
+  of: Period,
+  byCategory: boolean,
+): Promise<ReadTill[]> {
   const columns = {
     id: tillSessions.id,
     stationId: tillSessions.stationId,
@@ -446,30 +446,34 @@ async function readTills(tx: TenantTx, stationIds: string[], of: Period): Promis
     .from(martReturns)
     .where(inArray(martReturns.tillSessionId, ids))
     .groupBy(martReturns.tillSessionId, martReturns.refundMethod);
-  const soldIn = await tx
-    .select({
-      tillId: martSales.tillSessionId,
-      categoryId: products.categoryId,
-      kobo: sql<string>`sum(${martSaleLines.netKobo})`,
-    })
-    .from(martSales)
-    .innerJoin(martSaleLines, eq(martSaleLines.saleId, martSales.id))
-    .innerJoin(products, eq(products.id, martSaleLines.productId))
-    .leftJoin(martSaleVoids, eq(martSaleVoids.saleId, martSales.id))
-    .where(stands)
-    .groupBy(martSales.tillSessionId, products.categoryId);
+  const soldIn = !byCategory
+    ? []
+    : await tx
+        .select({
+          tillId: martSales.tillSessionId,
+          categoryId: products.categoryId,
+          kobo: sql<string>`sum(${martSaleLines.netKobo})`,
+        })
+        .from(martSales)
+        .innerJoin(martSaleLines, eq(martSaleLines.saleId, martSales.id))
+        .innerJoin(products, eq(products.id, martSaleLines.productId))
+        .leftJoin(martSaleVoids, eq(martSaleVoids.saleId, martSales.id))
+        .where(stands)
+        .groupBy(martSales.tillSessionId, products.categoryId);
   // The refund's till, not the sale's: that is whose cash went down.
-  const returnedIn = await tx
-    .select({
-      tillId: martReturns.tillSessionId,
-      categoryId: products.categoryId,
-      kobo: sql<string>`sum(${martReturnLines.refundKobo})`,
-    })
-    .from(martReturns)
-    .innerJoin(martReturnLines, eq(martReturnLines.returnId, martReturns.id))
-    .innerJoin(products, eq(products.id, martReturnLines.productId))
-    .where(inArray(martReturns.tillSessionId, ids))
-    .groupBy(martReturns.tillSessionId, products.categoryId);
+  const returnedIn = !byCategory
+    ? []
+    : await tx
+        .select({
+          tillId: martReturns.tillSessionId,
+          categoryId: products.categoryId,
+          kobo: sql<string>`sum(${martReturnLines.refundKobo})`,
+        })
+        .from(martReturns)
+        .innerJoin(martReturnLines, eq(martReturnLines.returnId, martReturns.id))
+        .innerJoin(products, eq(products.id, martReturnLines.productId))
+        .where(inArray(martReturns.tillSessionId, ids))
+        .groupBy(martReturns.tillSessionId, products.categoryId);
   const counts = new Map(
     martIds.length === 0
       ? []

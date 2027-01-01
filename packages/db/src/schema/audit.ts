@@ -31,5 +31,13 @@ export const auditLog = pgTable(
     /** When the device says it happened, for records made offline. */
     deviceAt: timestamp('device_at', { withTimezone: true }),
   },
-  (table) => [index('audit_log_tenant_id_server_at_idx').on(table.tenantId, table.serverAt)],
+  (table) => [
+    index('audit_log_tenant_id_server_at_idx').on(table.tenantId, table.serverAt),
+    // ADR 0028: the last change of one kind before a moment, which every shop sale a phone uploads asks for (the till
+    // limits then).
+    index('audit_log_action_idx').on(table.tenantId, table.action, table.serverAt),
+    // DEV-03, ADR 0028: whether a person has used a device, asked with every change a phone uploads for somebody who is
+    // not signed in.
+    index('audit_log_device_person_idx').on(table.tenantId, table.deviceId, table.userId),
+  ],
 );
