@@ -1,0 +1,385 @@
+# Staging and production (P1.9, docs/STAGING.md). One file for both, so that they cannot drift apart: everything that
+# differs is in the Environment tab of Dokploy (staging.env.example, production.env.example). Dokploy's own Traefik
+# reads the labels. Only Traefik is open to the internet: no service here publishes a port to it, and CI checks that.
+
+x-service: &service
+  restart: unless-stopped
+  init: true
+  logging: { driver: json-file, options: { max-size: 10m, max-file: '5' } }
+
+# What the API and the worker both need. Passwords are hex, so they need no escaping in an address.
+x-server-env: &server-env
+  APP_ENVIRONMENT: ${APP_ENVIRONMENT:?}
+  DATABASE_URL: postgresql://app_user:${DB_APP_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+  DATABASE_CONSOLE_URL: postgresql://app_console:${DB_CONSOLE_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+  DATABASE_KEYS_URL: postgresql://app_keys:${DB_KEYS_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+  REDIS_URL: redis://${APP_ENVIRONMENT}-redis:6379
+  API_URL: https://${API_HOST:?}
+  APP_URL: https://${APP_HOST:?}
+  ADMIN_URL: https://${ADMIN_HOST:?}
+  SYNC_URL: https://${SYNC_HOST:?}
+  AUTH_COOKIE_DOMAIN: ${AUTH_COOKIE_DOMAIN:?}
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:?}
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
+  SYNC_JWT_PRIVATE_KEY: ${SYNC_JWT_PRIVATE_KEY:?}
+  BILLING_ENCRYPTION_KEY: ${BILLING_ENCRYPTION_KEY:?}
+  PROVIDER_KEYS_ENCRYPTION_KEY: ${PROVIDER_KEYS_ENCRYPTION_KEY:?}
+  # Browsers and phones fetch files with addresses the API signs, so this is the public address.
+  S3_ENDPOINT: https://${FILES_HOST:?}
+  S3_REGION: us-east-1
+  S3_BUCKET: ${S3_BUCKET:?}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
+  S3_FORCE_PATH_STYLE: 'true'
+  SMTP_URL: ${SMTP_URL:-}
+  MAIL_FROM: ${MAIL_FROM:?}
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+  PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+  PAYSTACK_WEBHOOK_SECRETS: ${PAYSTACK_WEBHOOK_SECRETS:-}
+  SETUP_GUIDE_VIDEOS: ${SETUP_GUIDE_VIDEOS:-}
+
+x-postgres: &postgres-image
+  build: ../postgres
+  image: dip-ledger-postgres:${APP_ENVIRONMENT}
+
+# pgBackRest to Backblaze B2, which speaks S3 (NFR-11).
+x-backup-env: &backup-env
+  POSTGRES_DB: dip_ledger
+  PGDATA: /var/lib/postgresql/data/pgdata
+  PGBACKREST_REPO1_TYPE: ${BACKUP_STORE:-s3}
+  PGBACKREST_REPO1_PATH: /${APP_ENVIRONMENT}/postgres
+  PGBACKREST_REPO1_S3_ENDPOINT: ${B2_ENDPOINT:?}
+  PGBACKREST_REPO1_S3_REGION: ${B2_REGION:?}
+  PGBACKREST_REPO1_S3_BUCKET: ${B2_BUCKET:?}
+  PGBACKREST_REPO1_S3_KEY: ${B2_KEY_ID:?}
+  PGBACKREST_REPO1_S3_KEY_SECRET: ${B2_APPLICATION_KEY:?}
+  PGBACKREST_REPO1_S3_URI_STYLE: path
+  PGBACKREST_REPO1_CIPHER_PASS: ${BACKUP_PASSPHRASE:?}
+
+services:
+  postgres:
+    <<: [*service, *postgres-image]
+    # Do not remove (ADR 0013): every Postgres container runs with `init: true`, so that Postgres is not PID 1.
+    init: true
+    command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf']
+    environment:
+      <<: *backup-env
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - postgres_socket:/var/run/postgresql
+      - backup_local:/var/lib/pgbackrest
+    shm_size: 256m
+    stop_grace_period: 2m
+    networks: { default: { aliases: ['${APP_ENVIRONMENT}-postgres'] } }
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -q -h 127.0.0.1 -U postgres -d dip_ledger']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10m # a restored database first replays its last changes
+
+  # Makes the database roles with the passwords of the environment, then applies the migrations. The API and the worker
+  # start only after it has finished well. Two at once wait for each other (packages/db/src/migrate.ts).
+  migrate:
+    <<: *service
+    restart: 'no'
+    build: &api-build { context: ../.., dockerfile: infra/docker/Dockerfile, target: api }
+    image: dip-ledger-api:${APP_ENVIRONMENT}
+    working_dir: /app/packages/db
+    command: ['node', 'dist/migrate-cli.js']
+    healthcheck: { disable: true }
+    environment:
+      DATABASE_ADMIN_URL: postgresql://postgres:${POSTGRES_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+      DATABASE_OWNER_URL: postgresql://app_owner:${DB_OWNER_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+      DATABASE_URL: postgresql://app_user:${DB_APP_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+      DATABASE_CONSOLE_URL: postgresql://app_console:${DB_CONSOLE_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+      DATABASE_KEYS_URL: postgresql://app_keys:${DB_KEYS_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+      DATABASE_REPLICATION_URL: postgresql://powersync_replicator:${DB_REPLICATION_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+      SYNC_STORAGE_DATABASE_URL: postgresql://powersync_storage:${DB_SYNC_STORAGE_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/powersync_storage
+    depends_on: { postgres: { condition: service_healthy } }
+
+  api:
+    <<: *service
+    build: *api-build
+    image: dip-ledger-api:${APP_ENVIRONMENT}
+    environment: { <<: *server-env, API_PORT: 4000 }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      minio-setup: { condition: service_completed_successfully }
+    # The names on the shared network must differ between staging and production, or one could answer for the other.
+    networks: { default: { aliases: ['${APP_ENVIRONMENT}-api'] }, dokploy-network: {} }
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.${APP_ENVIRONMENT}-api.rule=Host(`${API_HOST}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-api.entrypoints=websecure
+      - traefik.http.routers.${APP_ENVIRONMENT}-api.tls.certresolver=letsencrypt
+      - traefik.http.routers.${APP_ENVIRONMENT}-api.middlewares=${APP_ENVIRONMENT}-headers
+      - traefik.http.services.${APP_ENVIRONMENT}-api.loadbalancer.server.port=4000
+      # NFR-05: a browser that has been here once never again tries without TLS. Shared by every host below.
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-headers.headers.referrerPolicy=strict-origin-when-cross-origin
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-headers.headers.customFrameOptionsValue=DENY
+      # Every host of this environment: http goes to https.
+      - traefik.http.routers.${APP_ENVIRONMENT}-http.rule=Host(`${API_HOST}`) || Host(`${APP_HOST}`) || Host(`${ADMIN_HOST}`) || Host(`${SYNC_HOST}`) || Host(`${FILES_HOST}`) || Host(`${STATUS_HOST:?}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-http.entrypoints=web
+      - traefik.http.routers.${APP_ENVIRONMENT}-http.middlewares=${APP_ENVIRONMENT}-https
+      - traefik.http.routers.${APP_ENVIRONMENT}-http.service=${APP_ENVIRONMENT}-api
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-https.redirectscheme.permanent=true
+
+  worker:
+    <<: *service
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile, target: worker }
+    image: dip-ledger-worker:${APP_ENVIRONMENT}
+    environment: *server-env
+    # A job that is running may finish.
+    stop_grace_period: 30s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  web:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile
+      target: web
+      args: { API_URL: 'https://${API_HOST}' }
+    image: dip-ledger-web:${APP_ENVIRONMENT}
+    networks: [dokploy-network]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.${APP_ENVIRONMENT}-web.rule=Host(`${APP_HOST}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-web.entrypoints=websecure
+      - traefik.http.routers.${APP_ENVIRONMENT}-web.tls.certresolver=letsencrypt
+      - traefik.http.routers.${APP_ENVIRONMENT}-web.middlewares=${APP_ENVIRONMENT}-headers
+      - traefik.http.services.${APP_ENVIRONMENT}-web.loadbalancer.server.port=3000
+
+  admin:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile
+      target: admin
+      args: { API_URL: 'https://${API_HOST}' }
+    image: dip-ledger-admin:${APP_ENVIRONMENT}
+    networks: [dokploy-network]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.${APP_ENVIRONMENT}-admin.rule=Host(`${ADMIN_HOST}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-admin.entrypoints=websecure
+      - traefik.http.routers.${APP_ENVIRONMENT}-admin.tls.certresolver=letsencrypt
+      - traefik.http.routers.${APP_ENVIRONMENT}-admin.middlewares=${APP_ENVIRONMENT}-headers
+      - traefik.http.services.${APP_ENVIRONMENT}-admin.loadbalancer.server.port=3000
+
+  redis:
+    <<: *service
+    image: docker.io/library/redis:7-alpine
+    # Jobs wait here, so nothing is ever thrown away for space, and a restart loses a second at most.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '256mb', '--maxmemory-policy', 'noeviction']
+    volumes: [redis_data:/data]
+    networks: { default: { aliases: ['${APP_ENVIRONMENT}-redis'] } }
+    healthcheck: { test: ['CMD', 'redis-cli', 'ping'], interval: 10s, timeout: 5s, retries: 6 }
+
+  minio:
+    <<: *service
+    build: ../minio
+    image: dip-ledger-minio:${APP_ENVIRONMENT}
+    command: ['server', '/data']
+    environment:
+      MINIO_ROOT_USER: dip-ledger-root
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+      # There is no console at all, and only our own pages may fetch files from a browser.
+      MINIO_BROWSER: 'off'
+      MINIO_API_CORS_ALLOW_ORIGIN: https://${APP_HOST},https://${ADMIN_HOST}
+    volumes: [minio_data:/data]
+    networks: { default: { aliases: ['${APP_ENVIRONMENT}-minio'] }, dokploy-network: {} }
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:9000/minio/health/live']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      # Only the bucket: MinIO's own administration, under /minio, is not reachable from outside.
+      - traefik.http.routers.${APP_ENVIRONMENT}-files.rule=Host(`${FILES_HOST}`) && PathPrefix(`/${S3_BUCKET}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-files.entrypoints=websecure
+      - traefik.http.routers.${APP_ENVIRONMENT}-files.tls.certresolver=letsencrypt
+      - traefik.http.routers.${APP_ENVIRONMENT}-files.middlewares=${APP_ENVIRONMENT}-headers,${APP_ENVIRONMENT}-file-size
+      - traefik.http.services.${APP_ENVIRONMENT}-files.loadbalancer.server.port=9000
+      # The largest file is a licence of 10 MB (ONB-06).
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-file-size.buffering.maxRequestBodyBytes=11000000
+
+  # Makes the bucket, and a user for the API that reaches this bucket and nothing else.
+  minio-setup:
+    <<: *service
+    restart: 'no'
+    build: ../minio-setup
+    image: dip-ledger-minio-setup:${APP_ENVIRONMENT}
+    environment:
+      MC_HOST_store: http://dip-ledger-root:${MINIO_ROOT_PASSWORD}@${APP_ENVIRONMENT}-minio:9000
+      S3_BUCKET: ${S3_BUCKET}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+    depends_on: { minio: { condition: service_healthy } }
+
+  powersync:
+    <<: *service
+    # The sync rules go into an image, not a mounted folder: a deploy replaces the folder, and the running container
+    # would go on with the old rules. The version must be that of infra/docker-compose.yml; CI checks it.
+    build:
+      context: ../powersync
+      dockerfile_inline: |
+        FROM docker.io/journeyapps/powersync-service:1.31.1
+        COPY config.yaml sync-config.yaml /config/
+    image: dip-ledger-powersync:${APP_ENVIRONMENT}
+    command: ['start', '-r', 'unified']
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/config.yaml
+      NODE_OPTIONS: --max-old-space-size=768
+      PS_DATA_SOURCE_URI: postgresql://powersync_replicator:${DB_REPLICATION_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+      PS_DATA_SOURCE_SSLMODE: disable
+      PS_STORAGE_SOURCE_URI: postgresql://powersync_storage:${DB_SYNC_STORAGE_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/powersync_storage
+      PS_STORAGE_SOURCE_SSLMODE: disable
+      # Inside the server's own network (ADR 0003), so sync does not depend on DNS or a certificate.
+      PS_JWKS_URI: http://${APP_ENVIRONMENT}-api:4000/sync/jwks
+      PS_BLOCK_LOCAL_JWKS: 'false'
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    networks: [default, dokploy-network]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/probes/liveness').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 2m
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.${APP_ENVIRONMENT}-sync.rule=Host(`${SYNC_HOST}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-sync.entrypoints=websecure
+      - traefik.http.routers.${APP_ENVIRONMENT}-sync.tls.certresolver=letsencrypt
+      - traefik.http.routers.${APP_ENVIRONMENT}-sync.middlewares=${APP_ENVIRONMENT}-headers
+      - traefik.http.services.${APP_ENVIRONMENT}-sync.loadbalancer.server.port=8080
+
+  # NFR-11: a backup each night. Healthy means that the last good one is younger than 26 hours.
+  backup:
+    <<: [*service, *postgres-image]
+    user: postgres
+    command: ['backup.sh']
+    environment: { <<: *backup-env, BACKUP_PING_URL: '${BACKUP_PING_URL:-}' }
+    volumes: &backup-volumes
+      - postgres_data:/var/lib/postgresql/data:ro
+      - postgres_socket:/var/run/postgresql
+      - backup_local:/var/lib/pgbackrest
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck:
+      test: ['CMD-SHELL', 'test -n "$$(find /tmp/last-backup-ok -mmin -1560 2>/dev/null)"']
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 1h
+
+  # NFR-12: the files go to the same store each day. They are copied, never deleted there.
+  backup-files:
+    <<: *service
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM docker.io/rclone/rclone:1.76.1
+        COPY files-backup.sh /files-backup.sh
+        USER nobody
+        ENTRYPOINT ["/bin/sh", "/files-backup.sh"]
+    image: dip-ledger-files-backup:${APP_ENVIRONMENT}
+    environment:
+      HOME: /tmp
+      RCLONE_CONFIG_FILES_TYPE: s3
+      RCLONE_CONFIG_FILES_PROVIDER: Minio
+      RCLONE_CONFIG_FILES_ENDPOINT: http://${APP_ENVIRONMENT}-minio:9000
+      RCLONE_CONFIG_FILES_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      RCLONE_CONFIG_FILES_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      RCLONE_CONFIG_B2_TYPE: s3
+      RCLONE_CONFIG_B2_PROVIDER: Other
+      RCLONE_CONFIG_B2_ENDPOINT: https://${B2_ENDPOINT}
+      RCLONE_CONFIG_B2_REGION: ${B2_REGION}
+      RCLONE_CONFIG_B2_ACCESS_KEY_ID: ${B2_KEY_ID}
+      RCLONE_CONFIG_B2_SECRET_ACCESS_KEY: ${B2_APPLICATION_KEY}
+      # The key may reach one bucket only, and may not ask whether it exists.
+      RCLONE_CONFIG_B2_NO_CHECK_BUCKET: 'true'
+      FROM: files:${S3_BUCKET}
+      TO: b2:${B2_BUCKET}/${APP_ENVIRONMENT}/files
+      FILES_BACKUP_PING_URL: ${FILES_BACKUP_PING_URL:-}
+    depends_on: { minio-setup: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ['CMD-SHELL', 'test -n "$$(find /tmp/last-copy-ok -mmin -1560 2>/dev/null)"']
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 1h
+
+  # NFR-13. Its own pages are only on the server itself, at 127.0.0.1 (docs/STAGING.md); the internet gets the status page.
+  uptime-kuma:
+    <<: *service
+    image: docker.io/louislam/uptime-kuma:2.5.14-slim
+    volumes: [kuma_data:/app/data]
+    ports: ['127.0.0.1:${KUMA_LOCAL_PORT:-3005}:3001']
+    networks: { default: { aliases: ['${APP_ENVIRONMENT}-kuma'] }, dokploy-network: {} }
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      # Without /socket.io nobody outside can sign in, or claim it before we do.
+      - traefik.http.routers.${APP_ENVIRONMENT}-status.rule=Host(`${STATUS_HOST}`) && !PathPrefix(`/socket.io`) && !PathPrefix(`/api/push`) && !PathPrefix(`/metrics`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-status.entrypoints=websecure
+      - traefik.http.routers.${APP_ENVIRONMENT}-status.tls.certresolver=letsencrypt
+      - traefik.http.routers.${APP_ENVIRONMENT}-status.middlewares=${APP_ENVIRONMENT}-headers
+      - traefik.http.services.${APP_ENVIRONMENT}-status.loadbalancer.server.port=3001
+
+  # Started by restore.sh and drill.sh in this folder, never by a deploy.
+  restore:
+    <<: [*service, *postgres-image]
+    profiles: [restore]
+    restart: 'no'
+    user: postgres
+    command: ['restore.sh']
+    environment: *backup-env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - postgres_socket:/var/run/postgresql
+      - backup_local:/var/lib/pgbackrest
+
+  drill:
+    <<: [*service, *postgres-image]
+    profiles: [restore]
+    restart: 'no'
+    init: true
+    user: postgres
+    command: ['drill.sh']
+    environment: *backup-env
+    volumes: *backup-volumes
+
+volumes:
+  postgres_data:
+  postgres_socket:
+  # Used only where BACKUP_STORE is posix: backups on this server itself, to try things out without Backblaze.
+  backup_local:
+  redis_data:
+  minio_data:
+  kuma_data:
+
+networks:
+  # Dokploy's network, where its Traefik is.
+  dokploy-network:
+    external: true

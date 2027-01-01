@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { migrateDatabase } from './migrate.js';
+import { migrateDatabase, OWNER_ROLE } from './migrate.js';
 import { createTestDatabase, withClient, type TestDatabase } from './testing/index.js';
 
 // Staging and production migrate in a container of their own. A second one may start beside it.
@@ -26,13 +26,15 @@ afterAll(async () => {
 
 describe('migrating a server', () => {
   it('two containers that start together apply every migration once', async () => {
-    const urls = {
-      adminUrl: inEmpty(first.adminUrl),
-      ownerUrl: inEmpty(first.ownerUrl),
-      appUrl: inEmpty(first.appUrl),
-    };
+    // The roles are there already, as on every later deploy, so nothing but the lock spaces the two runs out.
+    await withClient(inEmpty(first.adminUrl), (client) =>
+      client.query(
+        `ALTER SCHEMA public OWNER TO ${OWNER_ROLE}; GRANT CREATE ON DATABASE ${name} TO ${OWNER_ROLE}`,
+      ),
+    );
+    const urls = { ownerUrl: inEmpty(first.ownerUrl), appUrl: inEmpty(first.appUrl) };
     await Promise.all([migrateDatabase(urls), migrateDatabase(urls)]);
-    expect(await count(urls.adminUrl)).toBe(await count(first.adminUrl));
+    expect(await count(inEmpty(first.adminUrl))).toBe(await count(first.adminUrl));
   });
 
   it('an older version leaves a newer database as it is', async () => {
