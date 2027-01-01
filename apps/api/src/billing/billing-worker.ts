@@ -22,6 +22,7 @@ import { TENANT_DATABASE } from '../database/database.module.js';
 import { isDeliverable, MailService, type MailMessage } from '../mail/mail.service.js';
 import { jobsCaptured } from '../notifications/job-queue.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { AfterRestore } from './after-restore.js';
 import { BillingService } from './billing.service.js';
 import { invoiceNumber, invoicePdf } from './invoice-pdf.js';
 
@@ -40,6 +41,7 @@ export class BillingWorker implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly billing: BillingService,
     private readonly mail: MailService,
     private readonly notifications: NotificationsService,
+    private readonly afterRestore: AfterRestore,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -56,6 +58,8 @@ export class BillingWorker implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** One business that fails never holds up the next; it is looked at again in five minutes. */
   async sweep(now = new Date()): Promise<void> {
+    // Throws while Paystack cannot be asked what was paid: then nobody is charged, and the next sweep asks again.
+    await this.afterRestore.run(now);
     for (const tenantId of await this.billing.claimDue(AT_ONCE, now)) {
       try {
         await this.billing.run(tenantId, now);
