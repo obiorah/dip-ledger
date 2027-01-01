@@ -107,8 +107,9 @@ function Today({ title }: { title: string }) {
     data?.overview?.tradingDay ??
     (tradingDayStart ? tradingDayOf(new Date(), tradingDayStart) : '');
   // RPT-01: a day of the past, also in the address. Needs you and the tanks stay today's.
-  const day = pickedDay(params.get('day'), today);
-  const past = usePastDay(day, mayReport);
+  // Someone without cash reports has no day to pick.
+  const day = data && !data.overview ? null : pickedDay(params.get('day'), today);
+  const past = usePastDay(day, mayReport && Boolean(data?.overview));
   const trend = useTrend(day, station, mayReport && Boolean(data?.overview));
   const place = pickedName ?? (several ? 'All stations' : (stations[0]?.name ?? title));
   const heading = day
