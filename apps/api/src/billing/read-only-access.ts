@@ -166,6 +166,7 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /bank/statements/:id/reversal': 'allowed',
   'POST /bank/matches': 'allowed',
   'POST /bank/matches/:id/undo': 'allowed',
+  'PUT /stock-record-layout': 'allowed',
   'POST /reports/:key/exports': 'allowed', // RPT-12: a business can always take its figures out
   'POST /expenses/categories': 'blocked',
   'PATCH /expenses/categories/:categoryId': 'blocked',

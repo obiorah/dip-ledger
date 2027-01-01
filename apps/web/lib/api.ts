@@ -31,6 +31,7 @@ import type {
   SignUpInput,
   SignUpStarted,
   TerminalTotalInput,
+  StockRecordLayoutSettings,
   UpdateSettingsInput,
   VarianceDecisionInput,
 } from '@dip-ledger/contracts';
@@ -490,6 +491,9 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       if (!stored.ok) throw new ApiError(stored.status, 'The logo could not be uploaded.');
       await json<void>('POST', '/settings/logo', { key });
     },
+    stockRecordLayout: () => json<StockRecordLayoutSettings>('GET', '/stock-record-layout'),
+    setStockRecordLayout: (input: StockRecordLayoutSettings) =>
+      json<StockRecordLayoutSettings>('PUT', '/stock-record-layout', input),
     // NOT-04: when the daily owner summary goes out.
     summaryTime: () => json<SummaryTime>('GET', '/settings/daily-summary'),
     setSummaryTime: (time: string) => json<SummaryTime>('PUT', '/settings/daily-summary', { time }),
