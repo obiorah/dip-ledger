@@ -20,7 +20,7 @@ import { PhotoGallery } from './shift-photos';
 import { errorText } from './useData';
 import { Card, Chip, DataTable, Difference, ErrorNote, Loading, type Column } from './ui';
 
-const accountName = (account: BankAccount) =>
+export const accountName = (account: BankAccount) =>
   `${account.bankName}, ${account.name}${account.lastDigits ? ` (${account.lastDigits})` : ''}`;
 
 /** RPT-09: per station and day: to lodge, lodged, the difference and the running total. Empty days are left out. */
