@@ -71,6 +71,8 @@ const snapshotWith = (
       name: 'Bread',
       unit: 'loaf',
       trackExpiry: false,
+      sku: null,
+      barcodes: [],
       units: [{ id: null, name: 'loaf', factorMilli: 1000n }],
     },
     {
@@ -78,6 +80,8 @@ const snapshotWith = (
       name: 'Water 75cl',
       unit: 'bottle',
       trackExpiry: false,
+      sku: null,
+      barcodes: [],
       units: [
         { id: null, name: 'bottle', factorMilli: 1000n },
         { id: CRATE, name: 'pack of 12', factorMilli: 12_000n },
@@ -88,6 +92,8 @@ const snapshotWith = (
       name: 'Yoghurt',
       unit: 'cup',
       trackExpiry: true,
+      sku: null,
+      barcodes: [],
       units: [{ id: null, name: 'cup', factorMilli: 1000n }],
     },
   ],
@@ -321,6 +327,22 @@ describe('receiving the shop’s goods', () => {
         expiresOn: '2027-01-15',
       },
     ]);
+  });
+
+  it('INV-03 goods without an order: an item is found by its SKU or barcode too, and shows its SKU', async () => {
+    const base = snapshotWith([]);
+    await receiveScreen({
+      ...base,
+      items: base.items.map((item) =>
+        item.name === 'Water 75cl' ? { ...item, sku: 'WAT-75', barcodes: ['6151000000010'] } : item,
+      ),
+    });
+    await press('Goods without an order');
+    await fireEvent.changeText(screen.getByLabelText('Find an item'), 'wat-7');
+    expect(screen.getByRole('button', { name: 'Add Water 75cl · WAT-75' })).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Find an item'), '6151000000010');
+    expect(screen.getByRole('button', { name: 'Add Water 75cl · WAT-75' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add Yoghurt' })).toBeNull();
   });
 
   it('INV-03 left to receive is in the line’s unit, rounded down, and never below zero', () => {
