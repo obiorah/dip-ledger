@@ -80,6 +80,15 @@ describe('DEV-07 every call to the API has a time limit', () => {
     expect(failure).toBeInstanceOf(NetworkError);
   });
 
+  it('DEV-07 takes a 404 of the proxy, while the API starts again, for no answer', async () => {
+    const proxy = createStationApi('http://api.test', answers(404, '404 page not found\n'));
+    await expect(proxy.syncToken('token')).rejects.toBeInstanceOf(NetworkError);
+    const server = createStationApi('http://api.test', answers(404, '{"message":"No such code"}'));
+    await expect(server.syncToken('token')).rejects.toThrow('No such code');
+    const tooLarge = createStationApi('http://api.test', answers(413, 'Request Entity Too Large'));
+    await expect(tooLarge.syncUpload({ token: 't' }, [])).rejects.toMatchObject({ status: 413 });
+  });
+
   it('DEV-07 leaves no timer running after an answer', async () => {
     const api = createStationApi('http://api.test', answers(200, '{"token":"t"}'));
     expect(await api.syncToken('token')).toEqual({ token: 't' });

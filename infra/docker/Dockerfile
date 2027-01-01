@@ -61,7 +61,7 @@ COPY --from=server-tree /app /app
 WORKDIR /app/apps/api
 ENV API_PORT=4000
 EXPOSE 4000
-HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --start-interval=1s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+process.env.API_PORT).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 CMD ["node", "dist/main.js"]
 
@@ -88,7 +88,7 @@ RUN test -n "$API_URL" && pnpm --filter admin run build
 FROM server AS pages
 ENV PORT=3000 HOSTNAME=0.0.0.0
 EXPOSE 3000
-HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --start-interval=1s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:3000/',{redirect:'manual'}).then((r)=>process.exit(r.status<500?0:1),()=>process.exit(1))"]
 
 FROM pages AS web

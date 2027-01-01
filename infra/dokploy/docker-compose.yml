@@ -113,26 +113,25 @@ services:
       minio-setup: { condition: service_completed_successfully }
     # The names on the shared network must differ between staging and production, or one could answer for the other.
     networks: { default: { aliases: ['${APP_ENVIRONMENT}-api'] }, dokploy-network: {} }
+    # NFR-05, the same for each host: TLS only (http is sent on to https), and a browser that has been here once never
+    # tries without it again. Each service carries its own, so that one that is down takes no other with it.
     labels:
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
       - traefik.http.routers.${APP_ENVIRONMENT}-api.rule=Host(`${API_HOST}`)
       - traefik.http.routers.${APP_ENVIRONMENT}-api.entrypoints=websecure
       - traefik.http.routers.${APP_ENVIRONMENT}-api.tls.certresolver=letsencrypt
-      - traefik.http.routers.${APP_ENVIRONMENT}-api.middlewares=${APP_ENVIRONMENT}-headers
+      - traefik.http.routers.${APP_ENVIRONMENT}-api.middlewares=${APP_ENVIRONMENT}-api-headers
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-api-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-api-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-api-headers.headers.referrerPolicy=strict-origin-when-cross-origin
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-api-headers.headers.customFrameOptionsValue=DENY
+      - traefik.http.routers.${APP_ENVIRONMENT}-api-http.rule=Host(`${API_HOST}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-api-http.entrypoints=web
+      - traefik.http.routers.${APP_ENVIRONMENT}-api-http.middlewares=${APP_ENVIRONMENT}-api-https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-api-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-api-https.redirectscheme.permanent=true
       - traefik.http.services.${APP_ENVIRONMENT}-api.loadbalancer.server.port=4000
-      # NFR-05: a browser that has been here once never again tries without TLS. Shared by every host below.
-      - traefik.http.middlewares.${APP_ENVIRONMENT}-headers.headers.stsSeconds=31536000
-      - traefik.http.middlewares.${APP_ENVIRONMENT}-headers.headers.contentTypeNosniff=true
-      - traefik.http.middlewares.${APP_ENVIRONMENT}-headers.headers.referrerPolicy=strict-origin-when-cross-origin
-      - traefik.http.middlewares.${APP_ENVIRONMENT}-headers.headers.customFrameOptionsValue=DENY
-      # Every host of this environment: http goes to https.
-      - traefik.http.routers.${APP_ENVIRONMENT}-http.rule=Host(`${API_HOST}`) || Host(`${APP_HOST}`) || Host(`${ADMIN_HOST}`) || Host(`${SYNC_HOST}`) || Host(`${FILES_HOST}`) || Host(`${STATUS_HOST:?}`)
-      - traefik.http.routers.${APP_ENVIRONMENT}-http.entrypoints=web
-      - traefik.http.routers.${APP_ENVIRONMENT}-http.middlewares=${APP_ENVIRONMENT}-https
-      - traefik.http.routers.${APP_ENVIRONMENT}-http.service=${APP_ENVIRONMENT}-api
-      - traefik.http.middlewares.${APP_ENVIRONMENT}-https.redirectscheme.scheme=https
-      - traefik.http.middlewares.${APP_ENVIRONMENT}-https.redirectscheme.permanent=true
 
   worker:
     <<: *service
@@ -160,7 +159,16 @@ services:
       - traefik.http.routers.${APP_ENVIRONMENT}-web.rule=Host(`${APP_HOST}`)
       - traefik.http.routers.${APP_ENVIRONMENT}-web.entrypoints=websecure
       - traefik.http.routers.${APP_ENVIRONMENT}-web.tls.certresolver=letsencrypt
-      - traefik.http.routers.${APP_ENVIRONMENT}-web.middlewares=${APP_ENVIRONMENT}-headers
+      - traefik.http.routers.${APP_ENVIRONMENT}-web.middlewares=${APP_ENVIRONMENT}-web-headers
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-web-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-web-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-web-headers.headers.referrerPolicy=strict-origin-when-cross-origin
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-web-headers.headers.customFrameOptionsValue=DENY
+      - traefik.http.routers.${APP_ENVIRONMENT}-web-http.rule=Host(`${APP_HOST}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-web-http.entrypoints=web
+      - traefik.http.routers.${APP_ENVIRONMENT}-web-http.middlewares=${APP_ENVIRONMENT}-web-https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-web-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-web-https.redirectscheme.permanent=true
       - traefik.http.services.${APP_ENVIRONMENT}-web.loadbalancer.server.port=3000
 
   admin:
@@ -178,14 +186,32 @@ services:
       - traefik.http.routers.${APP_ENVIRONMENT}-admin.rule=Host(`${ADMIN_HOST}`)
       - traefik.http.routers.${APP_ENVIRONMENT}-admin.entrypoints=websecure
       - traefik.http.routers.${APP_ENVIRONMENT}-admin.tls.certresolver=letsencrypt
-      - traefik.http.routers.${APP_ENVIRONMENT}-admin.middlewares=${APP_ENVIRONMENT}-headers
+      - traefik.http.routers.${APP_ENVIRONMENT}-admin.middlewares=${APP_ENVIRONMENT}-admin-headers
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-admin-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-admin-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-admin-headers.headers.referrerPolicy=strict-origin-when-cross-origin
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-admin-headers.headers.customFrameOptionsValue=DENY
+      - traefik.http.routers.${APP_ENVIRONMENT}-admin-http.rule=Host(`${ADMIN_HOST}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-admin-http.entrypoints=web
+      - traefik.http.routers.${APP_ENVIRONMENT}-admin-http.middlewares=${APP_ENVIRONMENT}-admin-https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-admin-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-admin-https.redirectscheme.permanent=true
       - traefik.http.services.${APP_ENVIRONMENT}-admin.loadbalancer.server.port=3000
 
   redis:
     <<: *service
     image: docker.io/library/redis:7-alpine
     # Jobs wait here, so nothing is ever thrown away for space, and a restart loses a second at most.
-    command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '256mb', '--maxmemory-policy', 'noeviction']
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--maxmemory',
+        '256mb',
+        '--maxmemory-policy',
+        'noeviction',
+      ]
     volumes: [redis_data:/data]
     networks: { default: { aliases: ['${APP_ENVIRONMENT}-redis'] } }
     healthcheck: { test: ['CMD', 'redis-cli', 'ping'], interval: 10s, timeout: 5s, retries: 6 }
@@ -215,7 +241,16 @@ services:
       - traefik.http.routers.${APP_ENVIRONMENT}-files.rule=Host(`${FILES_HOST}`) && PathPrefix(`/${S3_BUCKET}`)
       - traefik.http.routers.${APP_ENVIRONMENT}-files.entrypoints=websecure
       - traefik.http.routers.${APP_ENVIRONMENT}-files.tls.certresolver=letsencrypt
-      - traefik.http.routers.${APP_ENVIRONMENT}-files.middlewares=${APP_ENVIRONMENT}-headers,${APP_ENVIRONMENT}-file-size
+      - traefik.http.routers.${APP_ENVIRONMENT}-files.middlewares=${APP_ENVIRONMENT}-files-headers,${APP_ENVIRONMENT}-file-size
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-files-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-files-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-files-headers.headers.referrerPolicy=strict-origin-when-cross-origin
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-files-headers.headers.customFrameOptionsValue=DENY
+      - traefik.http.routers.${APP_ENVIRONMENT}-files-http.rule=Host(`${FILES_HOST}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-files-http.entrypoints=web
+      - traefik.http.routers.${APP_ENVIRONMENT}-files-http.middlewares=${APP_ENVIRONMENT}-files-https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-files-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-files-https.redirectscheme.permanent=true
       - traefik.http.services.${APP_ENVIRONMENT}-files.loadbalancer.server.port=9000
       # The largest file is a licence of 10 MB (ONB-06).
       - traefik.http.middlewares.${APP_ENVIRONMENT}-file-size.buffering.maxRequestBodyBytes=11000000
@@ -272,7 +307,16 @@ services:
       - traefik.http.routers.${APP_ENVIRONMENT}-sync.rule=Host(`${SYNC_HOST}`)
       - traefik.http.routers.${APP_ENVIRONMENT}-sync.entrypoints=websecure
       - traefik.http.routers.${APP_ENVIRONMENT}-sync.tls.certresolver=letsencrypt
-      - traefik.http.routers.${APP_ENVIRONMENT}-sync.middlewares=${APP_ENVIRONMENT}-headers
+      - traefik.http.routers.${APP_ENVIRONMENT}-sync.middlewares=${APP_ENVIRONMENT}-sync-headers
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-sync-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-sync-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-sync-headers.headers.referrerPolicy=strict-origin-when-cross-origin
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-sync-headers.headers.customFrameOptionsValue=DENY
+      - traefik.http.routers.${APP_ENVIRONMENT}-sync-http.rule=Host(`${SYNC_HOST}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-sync-http.entrypoints=web
+      - traefik.http.routers.${APP_ENVIRONMENT}-sync-http.middlewares=${APP_ENVIRONMENT}-sync-https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-sync-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-sync-https.redirectscheme.permanent=true
       - traefik.http.services.${APP_ENVIRONMENT}-sync.loadbalancer.server.port=8080
 
   # NFR-11: a backup each night. Healthy means that the last good one is younger than 26 hours.
@@ -334,17 +378,27 @@ services:
   uptime-kuma:
     <<: *service
     image: docker.io/louislam/uptime-kuma:2.5.14-slim
+    environment: { UPTIME_KUMA_DB_TYPE: sqlite }
     volumes: [kuma_data:/app/data]
     ports: ['127.0.0.1:${KUMA_LOCAL_PORT:-3005}:3001']
     networks: { default: { aliases: ['${APP_ENVIRONMENT}-kuma'] }, dokploy-network: {} }
     labels:
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
-      # Without /socket.io nobody outside can sign in, or claim it before we do.
-      - traefik.http.routers.${APP_ENVIRONMENT}-status.rule=Host(`${STATUS_HOST}`) && !PathPrefix(`/socket.io`) && !PathPrefix(`/api/push`) && !PathPrefix(`/metrics`)
+      # Only the status page and what it shows. Kuma's sign-in, set-up and push addresses stay inside.
+      - traefik.http.routers.${APP_ENVIRONMENT}-status.rule=Host(`${STATUS_HOST:?}`) && (Path(`/`) || PathPrefix(`/status`) || PathPrefix(`/assets`) || PathPrefix(`/api/status-page`) || PathPrefix(`/api/entry-page`) || PathPrefix(`/upload`) || PathRegexp(`^/[a-z0-9-]+[.](png|svg|ico)$$`))
       - traefik.http.routers.${APP_ENVIRONMENT}-status.entrypoints=websecure
       - traefik.http.routers.${APP_ENVIRONMENT}-status.tls.certresolver=letsencrypt
-      - traefik.http.routers.${APP_ENVIRONMENT}-status.middlewares=${APP_ENVIRONMENT}-headers
+      - traefik.http.routers.${APP_ENVIRONMENT}-status.middlewares=${APP_ENVIRONMENT}-status-headers
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-status-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-status-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-status-headers.headers.referrerPolicy=strict-origin-when-cross-origin
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-status-headers.headers.customFrameOptionsValue=DENY
+      - traefik.http.routers.${APP_ENVIRONMENT}-status-http.rule=Host(`${STATUS_HOST}`)
+      - traefik.http.routers.${APP_ENVIRONMENT}-status-http.entrypoints=web
+      - traefik.http.routers.${APP_ENVIRONMENT}-status-http.middlewares=${APP_ENVIRONMENT}-status-https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-status-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-status-https.redirectscheme.permanent=true
       - traefik.http.services.${APP_ENVIRONMENT}-status.loadbalancer.server.port=3001
 
   # Started by restore.sh and drill.sh in this folder, never by a deploy.
