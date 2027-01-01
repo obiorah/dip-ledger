@@ -25,12 +25,13 @@ import {
   type TenantTx,
 } from '@dip-ledger/db';
 import {
+  compareTerms,
   LIMIT_KEYS,
   overrideText,
   subscriptionState,
   type BillingInterval,
 } from '@dip-ledger/domain';
-import type { BillingOverview, PlanOffer } from '@dip-ledger/contracts';
+import type { BillingOverview, BillingPlan, PlanOffer } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { EntitlementService, overrideInForce } from '../auth/entitlement.service.js';
 import {
@@ -42,6 +43,7 @@ import {
 } from './billing.service.js';
 import { invoiceNumber } from './invoice-pdf.js';
 import { Paystack } from './paystack.js';
+import { planVersionsById, PlanChangesService, renewalToTell } from './plan-changes.service.js';
 import { invoiceSeller, supportContact, transferAccount, vatRateNow } from './platform-settings.js';
 
 const iso = (at: Date | null) => at?.toISOString() ?? null;
@@ -54,6 +56,7 @@ export class BillingReader {
     private readonly billing: BillingService,
     private readonly paystack: Paystack,
     private readonly entitlements: EntitlementService,
+    private readonly planChanges: PlanChangesService,
   ) {}
 
   overview(caller: Caller, now = new Date()): Promise<BillingOverview> {
@@ -162,7 +165,13 @@ export class BillingReader {
       features: entitlements.features,
       limits,
       addons: addonRows.map((row) => ({ ...row, endsAt: iso(row.endsAt) })),
-      plans: await this.offers(tx),
+      plans: await this.offers(
+        tx,
+        ['active', 'past_due'].includes(state.status) && subscription.billingInterval
+          ? subscription.planVersionId
+          : null,
+      ),
+      change: await this.change(tx, subscription, plan),
       ready: !!(await this.paystack.mode()) && !!(await invoiceSeller(tx)),
       status: state.status,
       readOnly: state.readOnly,
@@ -222,8 +231,34 @@ export class BillingReader {
     };
   }
 
-  /** BIL-14, BR-SUB-06, BR-SUB-10: the latest version of every plan that can be chosen. */
-  private async offers(tx: TenantTx): Promise<PlanOffer[]> {
+  /** BR-SUB-08: what was announced and still has to come. */
+  private async change(
+    tx: TenantTx,
+    subscription: Awaited<ReturnType<BillingService['subscription']>>,
+    plan: (versionId: string) => Promise<BillingPlan>,
+  ): Promise<BillingOverview['change']> {
+    const pending = await this.planChanges.pending(tx);
+    if (!pending?.appliesFrom) return null;
+    const at = renewalToTell(subscription, pending.appliesFrom);
+    // The owner chose another plan, so this one's change no longer reaches them.
+    if ((await this.planChanges.versionAt(tx, subscription, at)) !== pending.toVersionId)
+      return null;
+    const versions = await planVersionsById(tx);
+    return {
+      at: at.toISOString(),
+      plan: await plan(pending.toVersionId),
+      ...compareTerms(
+        versions.get(pending.fromVersionId)!.terms,
+        versions.get(pending.toVersionId)!.terms,
+      ),
+    };
+  }
+
+  /**
+   * BIL-14, BR-SUB-06, BR-SUB-10: the latest version of every plan that can be chosen, and in place of its latest
+   * the version the business pays for, also of a retired plan: staying is not choosing anew.
+   */
+  private async offers(tx: TenantTx, ownVersionId: string | null): Promise<PlanOffer[]> {
     const rows = await tx
       .selectDistinctOn([plans.displayOrder, plans.id], {
         id: planVersions.id,
@@ -234,7 +269,17 @@ export class BillingReader {
       })
       .from(plans)
       .innerJoin(planVersions, eq(planVersions.planId, plans.id))
-      .where(eq(plans.status, 'active'))
+      .where(
+        ownVersionId
+          ? or(
+              eq(planVersions.id, ownVersionId),
+              and(
+                eq(plans.status, 'active'),
+                sql`${plans.id} <> (SELECT plan_id FROM plan_versions WHERE id = ${ownVersionId})`,
+              ),
+            )
+          : eq(plans.status, 'active'),
+      )
       .orderBy(asc(plans.displayOrder), asc(plans.id), desc(planVersions.version));
     const features = await tx.select().from(planVersionFeatures);
     const limits = await tx.select().from(planVersionLimits);

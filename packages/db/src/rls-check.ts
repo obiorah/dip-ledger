@@ -41,6 +41,10 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'When a sign-up code went to which address (ONB-01), to limit sending. No tenant exists yet.',
   ],
   ['plans', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
+  [
+    'plan_rollouts',
+    'New plan versions and moves by the platform admin (ADM-05, ADM-10), which the worker carries out for each business. app_user may only read it.',
+  ],
   ['plan_versions', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
   ['plan_version_features', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
   ['plan_version_limits', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
@@ -130,6 +134,7 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'current_period_ends_at',
     'billing_interval',
     'paid_stations',
+    'anchor_day',
     'next_plan_version_id',
     'next_interval',
     'cancel_at_period_end',
@@ -217,6 +222,8 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'uploaded_at',
     'decided_at',
   ],
+  // ADM-05, ADM-10: who is waiting for which change.
+  scheduled_plan_changes: ['tenant_id', 'rollout_seq', 'to_version_id', 'status', 'applies_from'],
   // ADM-06: whether support may look, and until when.
   support_grants: ['id', 'tenant_id', 'access', 'expires_at', 'ended_at'],
   tenant_overrides: [
@@ -243,6 +250,7 @@ export const CONSOLE_POLICY = 'console_read';
 export const READ_ONLY_TABLES = [
   'plans',
   'plan_versions',
+  'plan_rollouts',
   'plan_version_features',
   'plan_version_limits',
   'addons',
@@ -258,6 +266,7 @@ export const READ_ONLY_TABLES = [
 
 /** Append-only tables (ARCHITECTURE rule 6, PLT-12): no UPDATE, DELETE or TRUNCATE for app_user. */
 export const APPEND_ONLY_TABLES = [
+  'plan_rollouts',
   'audit_log',
   'platform_ai_cap_versions',
   'min_app_versions',

@@ -88,6 +88,8 @@ export interface BillingOverview {
   cancelAtPeriodEnd: boolean;
   /** BR-SUB-05: what changes at the next renewal. */
   next: { plan: BillingPlan; interval: z.infer<typeof billingInterval> } | null;
+  /** BR-SUB-08, ADM-10: what Dip Ledger changes at a renewal; the owner had at least 30 days' notice. */
+  change: { at: string; plan: BillingPlan; gains: string[]; losses: string[] } | null;
   vatRateBp: number;
   paymentMethod: {
     channel: string;
