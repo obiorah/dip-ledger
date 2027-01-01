@@ -1,9 +1,11 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { asc, isNull, stations, tenants, type TenantTx } from '@dip-ledger/db';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { asc, isNull, sql, stations, tenants, type TenantTx } from '@dip-ledger/db';
 import {
   DEFAULT_TRADING_DAY_START,
   effectiveGrant,
   mayOpenReport,
+  REPORT_MAX_DAYS,
+  reportDays,
   tradingDayOf,
 } from '@dip-ledger/domain';
 import type { TenantAuth } from '../common/http.js';
@@ -17,6 +19,35 @@ export const BANK_FEATURES = ['forecourt.shifts', 'mart.pos'] as const;
 /** Whether the person records lodgements for the station. */
 export const mayRecordAt = (auth: TenantAuth, stationId: string): boolean =>
   effectiveGrant(auth.assignments, 'reports.company.view', stationId) !== null;
+
+/**
+ * RPT-09 (CTO, 1 Jan 2027): a bank's lines are customers' names and amounts, of the whole business. Only an owner or an
+ * accountant of the whole business sees them: one of a single station does not.
+ */
+export function assertSeesStatements(auth: TenantAuth): void {
+  if (effectiveGrant(auth.assignments, 'reports.company.view', null)) return;
+  throw new ForbiddenException({
+    code: 'PERMISSION_DENIED',
+    message: 'Bank statements are for owners and accountants of the whole business.',
+  });
+}
+
+/** Statements and matches change one writer at a time, so a line is never imported or matched twice. */
+export const lockStatements = (tx: TenantTx, auth: TenantAuth) =>
+  tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`bank_statements:${auth.tenantId}`}))`);
+
+export function assertPeriod(from: string, to: string): void {
+  if (from > to)
+    throw new BadRequestException({
+      code: 'BAD_PERIOD',
+      message: 'The first day is after the last.',
+    });
+  if (reportDays(from, to).length > REPORT_MAX_DAYS)
+    throw new BadRequestException({
+      code: 'PERIOD_TOO_LONG',
+      message: `Choose ${REPORT_MAX_DAYS} days or fewer.`,
+    });
+}
 
 /** The stations whose lodgements the person sees; a station they may not see is not found. */
 export async function bankStations(tx: TenantTx, auth: TenantAuth, stationId?: string) {

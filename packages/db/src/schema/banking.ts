@@ -4,6 +4,8 @@ import {
   date,
   foreignKey,
   index,
+  integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -37,6 +39,8 @@ export const bankAccounts = pgTable(
     /** What the business calls it, such as "Main account". */
     name: text('name').notNull(),
     lastDigits: text('last_digits'),
+    /** RPT-09: the columns chosen for its last statement and the headings they were chosen for. */
+    statementLayout: jsonb('statement_layout'),
     archivedAt: at('archived_at'),
     createdBy: uuid('created_by').notNull(),
     createdAt: at('created_at').notNull().defaultNow(),
@@ -132,6 +136,152 @@ export const lodgementReversals = pgTable(
       name: 'lodgement_reversals_lodgement_fk',
       columns: [table.tenantId, table.stationId, table.lodgementId],
       foreignColumns: [lodgements.tenantId, lodgements.stationId, lodgements.id],
+    }),
+  ],
+);
+
+/**
+ * RPT-09 (ADR 0026): a bank statement read into lines, all of it or nothing. Never changed: one imported by mistake is
+ * taken back whole (bank_statement_reversals). Its id comes from the browser, so a retry is the same import.
+ */
+export const bankStatements = pgTable(
+  'bank_statements',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    bankAccountId: uuid('bank_account_id').notNull(),
+    fileName: text('file_name').notNull(),
+    /** The first and last day of the lines in the file, also of those that were imported before. */
+    fromDay: date('from_day').notNull(),
+    toDay: date('to_day').notNull(),
+    linesInFile: integer('lines_in_file').notNull(),
+    linesAdded: integer('lines_added').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('bank_statements_tenant_id_id_key').on(table.tenantId, table.id),
+    index('bank_statements_account_idx').on(table.tenantId, table.bankAccountId, table.fromDay),
+    foreignKey({
+      name: 'bank_statements_account_fk',
+      columns: [table.tenantId, table.bankAccountId],
+      foreignColumns: [bankAccounts.tenantId, bankAccounts.id],
+    }),
+  ],
+);
+
+/** RPT-09: a line of a statement, as the bank wrote it: customers' names and amounts. Never changed. */
+export const bankStatementLines = pgTable(
+  'bank_statement_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    bankAccountId: uuid('bank_account_id').notNull(),
+    statementId: uuid('statement_id').notNull(),
+    /** Its row in the file. */
+    fileRow: integer('file_row').notNull(),
+    lineDay: date('line_day').notNull(),
+    /** Money in is above zero, money out below. */
+    amountKobo: kobo('amount_kobo').notNull(),
+    narration: text('narration').notNull(),
+    reference: text('reference'),
+  },
+  (table) => [
+    unique('bank_statement_lines_tenant_id_id_key').on(table.tenantId, table.id),
+    index('bank_statement_lines_account_day_idx').on(
+      table.tenantId,
+      table.bankAccountId,
+      table.lineDay,
+    ),
+    index('bank_statement_lines_day_idx').on(table.tenantId, table.lineDay),
+    index('bank_statement_lines_statement_idx').on(table.tenantId, table.statementId),
+    foreignKey({
+      name: 'bank_statement_lines_statement_fk',
+      columns: [table.tenantId, table.statementId],
+      foreignColumns: [bankStatements.tenantId, bankStatements.id],
+    }),
+  ],
+);
+
+/** RPT-09: a statement imported by mistake, such as into the wrong account. Its lines count nowhere from then on. */
+export const bankStatementReversals = pgTable(
+  'bank_statement_reversals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    statementId: uuid('statement_id').notNull(),
+    reason: text('reason').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    reversedBy: uuid('reversed_by').notNull(),
+    reversedAt: at('reversed_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('bank_statement_reversals_statement_key').on(table.tenantId, table.statementId),
+    foreignKey({
+      name: 'bank_statement_reversals_statement_fk',
+      columns: [table.tenantId, table.statementId],
+      foreignColumns: [bankStatements.tenantId, bankStatements.id],
+    }),
+  ],
+);
+
+/**
+ * RPT-09, BR-SHF-10: a line in the bank is the money of a transfer recorded at a station. It changes no sale, shift or
+ * till. Undone by a row of bank_match_undos; a line has at most one match that is not undone.
+ */
+export const bankMatches = pgTable(
+  'bank_matches',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    lineId: uuid('line_id').notNull(),
+    /**
+     * fuel_sale, shop_payment (mart_sale_payments), or shift_total: the transfers of a shift recorded as totals,
+     * which several lines make up.
+     */
+    recordKind: text('record_kind').notNull(),
+    recordId: uuid('record_id').notNull(),
+    stationId: uuid('station_id').notNull(),
+    amountKobo: kobo('amount_kobo').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    matchedBy: uuid('matched_by').notNull(),
+    matchedAt: at('matched_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('bank_matches_tenant_id_id_key').on(table.tenantId, table.id),
+    index('bank_matches_line_idx').on(table.tenantId, table.lineId),
+    index('bank_matches_record_idx').on(table.tenantId, table.recordId),
+    foreignKey({
+      name: 'bank_matches_line_fk',
+      columns: [table.tenantId, table.lineId],
+      foreignColumns: [bankStatementLines.tenantId, bankStatementLines.id],
+    }),
+    foreignKey({
+      name: 'bank_matches_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+  ],
+);
+
+/** RPT-09: a match taken back, at most once. */
+export const bankMatchUndos = pgTable(
+  'bank_match_undos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    matchId: uuid('match_id').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    undoneBy: uuid('undone_by').notNull(),
+    undoneAt: at('undone_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('bank_match_undos_match_key').on(table.tenantId, table.matchId),
+    foreignKey({
+      name: 'bank_match_undos_match_fk',
+      columns: [table.tenantId, table.matchId],
+      foreignColumns: [bankMatches.tenantId, bankMatches.id],
     }),
   ],
 );

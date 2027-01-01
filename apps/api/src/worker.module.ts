@@ -26,6 +26,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 import { FirstStepsWorker } from './onboarding/first-steps.js';
 import { PushService } from './notifications/push.service.js';
 import { ShiftReportsService } from './forecourt/shifts/shift-reports.service.js';
+import { DailySummaryService } from './reports/daily-summary.service.js';
 import { ReportExportQueue } from './reports/report-export-queue.js';
 import { ReportExporter, ReportExportRunner } from './reports/report-exporter.js';
 import { REPORT_PROVIDERS } from './reports/report-providers.js';
@@ -76,6 +77,7 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     PurchaseOrderEmailRunner,
     TankAlertsService,
     StockDigestsService,
+    DailySummaryService,
     AuditService,
     EntitlementService,
     Paystack,

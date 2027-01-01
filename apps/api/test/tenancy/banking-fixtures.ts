@@ -4,10 +4,13 @@ import { randomUUID } from 'node:crypto';
 import type { AdminClient } from '@dip-ledger/db/testing';
 import type { TableFixture, TenantRefs } from './fixtures.js';
 
-/** A bank account and a lodgement into it, not reversed. */
+/** A bank account with a lodgement and a statement of one matched line, none of them taken back. */
 export interface BankRefs {
   accountId: string;
   lodgementId: string;
+  statementId: string;
+  lineId: string;
+  matchId: string;
 }
 
 function bank(refs: TenantRefs | undefined): TenantRefs & { bank: BankRefs } {
@@ -38,6 +41,54 @@ const lodgementRow = (
   lodged_on: '2026-12-20',
   trading_day: '2026-12-20',
   created_by: refs.userId,
+});
+
+const statementRow = (
+  tenantId: string,
+  refs: TenantRefs & { bank: BankRefs },
+  id: string = randomUUID(),
+) => ({
+  id,
+  tenant_id: tenantId,
+  bank_account_id: refs.bank.accountId,
+  file_name: 'battery.csv',
+  from_day: '2026-12-01',
+  to_day: '2026-12-20',
+  lines_in_file: 1,
+  lines_added: 1,
+  trading_day: '2026-12-20',
+  created_by: refs.userId,
+});
+
+const lineRow = (
+  tenantId: string,
+  refs: TenantRefs & { bank: BankRefs },
+  id: string = randomUUID(),
+) => ({
+  id,
+  tenant_id: tenantId,
+  bank_account_id: refs.bank.accountId,
+  statement_id: refs.bank.statementId,
+  file_row: 2,
+  line_day: '2026-12-10',
+  amount_kobo: '5000',
+  narration: 'Battery',
+});
+
+const matchRow = (
+  tenantId: string,
+  refs: TenantRefs & { bank: BankRefs },
+  id: string = randomUUID(),
+) => ({
+  id,
+  tenant_id: tenantId,
+  line_id: refs.bank.lineId,
+  record_kind: 'fuel_sale',
+  record_id: randomUUID(),
+  station_id: refs.stationId,
+  amount_kobo: '5000',
+  trading_day: '2026-12-20',
+  matched_by: refs.userId,
 });
 
 let day = 0;
@@ -78,6 +129,44 @@ export const BANK_FIXTURES: Record<string, TableFixture> = {
       reversed_by: bank(refs).userId,
     }),
   },
+  bank_statements: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => statementRow(tenantId, bank(refs)),
+  },
+  bank_statement_lines: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => lineRow(tenantId, bank(refs)),
+  },
+  bank_statement_reversals: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      statement_id: bank(refs).bank.statementId,
+      reason: 'Battery',
+      trading_day: '2026-12-20',
+      reversed_by: bank(refs).userId,
+    }),
+  },
+  bank_matches: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => matchRow(tenantId, bank(refs)),
+  },
+  bank_match_undos: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      match_id: bank(refs).bank.matchId,
+      trading_day: '2026-12-20',
+      undone_by: bank(refs).userId,
+    }),
+  },
 };
 
 export async function createBankRefs(
@@ -85,7 +174,14 @@ export async function createBankRefs(
   tenantId: string,
   refs: TenantRefs,
 ): Promise<BankRefs> {
-  const ids: BankRefs = { accountId: randomUUID(), lodgementId: randomUUID() };
+  const ids: BankRefs = {
+    accountId: randomUUID(),
+    lodgementId: randomUUID(),
+    statementId: randomUUID(),
+    lineId: randomUUID(),
+    matchId: randomUUID(),
+  };
+  const all = { ...refs, bank: ids };
   const insert = (table: string, row: Record<string, unknown>) =>
     admin.query(
       `INSERT INTO ${table} (${Object.keys(row).join(', ')})
@@ -93,6 +189,9 @@ export async function createBankRefs(
       Object.values(row),
     );
   await insert('bank_accounts', accountRow(tenantId, refs, ids.accountId));
-  await insert('lodgements', lodgementRow(tenantId, { ...refs, bank: ids }, ids.lodgementId));
+  await insert('lodgements', lodgementRow(tenantId, all, ids.lodgementId));
+  await insert('bank_statements', statementRow(tenantId, all, ids.statementId));
+  await insert('bank_statement_lines', lineRow(tenantId, all, ids.lineId));
+  await insert('bank_matches', matchRow(tenantId, all, ids.matchId));
   return ids;
 }

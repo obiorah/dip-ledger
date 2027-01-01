@@ -99,6 +99,7 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /devices/:id/revoke': 'allowed',
   // Company details go on the invoice.
   'PATCH /settings': 'allowed',
+  'PUT /settings/daily-summary': 'allowed',
   'POST /settings/logo-upload': 'allowed',
   'POST /settings/logo': 'allowed',
   'POST /setup/dismiss': 'allowed',
@@ -160,6 +161,11 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'PATCH /bank/accounts/:id': 'allowed',
   'POST /bank/lodgements': 'allowed',
   'POST /bank/lodgements/:id/reversal': 'allowed',
+  'POST /bank/statements/preview': 'allowed',
+  'POST /bank/statements': 'allowed',
+  'POST /bank/statements/:id/reversal': 'allowed',
+  'POST /bank/matches': 'allowed',
+  'POST /bank/matches/:id/undo': 'allowed',
   'POST /reports/:key/exports': 'allowed', // RPT-12: a business can always take its figures out
   'POST /expenses/categories': 'blocked',
   'PATCH /expenses/categories/:categoryId': 'blocked',

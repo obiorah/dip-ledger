@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ShiftsModule } from '../forecourt/shifts/shifts.module.js';
+import { DailySummaryController } from './daily-summary.controller.js';
 import { OverviewController } from './overview.controller.js';
 import { OverviewService } from './overview.service.js';
 import { ReportExportQueue } from './report-export-queue.js';
@@ -12,7 +13,7 @@ import { ReportsController } from './reports.controller.js';
 // the Reports list shares (P1.7). A new report joins REPORT_PROVIDERS (report-providers.ts).
 @Module({
   imports: [ShiftsModule],
-  controllers: [OverviewController, ReportsController],
+  controllers: [DailySummaryController, OverviewController, ReportsController],
   providers: [...REPORT_PROVIDERS, ReportExportQueue, ReportExportsService],
   exports: [ReportRegistry, OverviewService],
 })
