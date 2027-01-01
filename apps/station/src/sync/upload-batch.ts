@@ -1,4 +1,4 @@
-import { serverUnreachable } from '../api';
+import { ApiError, serverUnreachable } from '../api';
 
 // DEV-07: how many queued changes go in one upload. An upload has 20 seconds like every other call,
 // so on a slow network a full batch might never finish. Each failure to reach the server halves the
@@ -14,6 +14,8 @@ export class UploadBatch {
   }
 
   failed(error: unknown) {
-    if (serverUnreachable(error)) this.size = Math.max(1, Math.floor(this.size / 2));
+    // DEV-05: a 413 says the changes are too many for one upload, so fewer go next; or they would never go.
+    const tooLarge = error instanceof ApiError && error.status === 413;
+    if (tooLarge || serverUnreachable(error)) this.size = Math.max(1, Math.floor(this.size / 2));
   }
 }
