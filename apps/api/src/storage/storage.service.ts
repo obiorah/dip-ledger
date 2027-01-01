@@ -47,6 +47,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Relative object paths inside a tenant's prefix, e.g. "deliveries/2026-12-15/waybill.jpg".
 const OBJECT_PATH = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._\-/]{0,511}$/;
 
+/** What a browser may show, by the ending of its path. */
+const SHOWN_AS: Partial<Record<string, string>> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+};
+
 @Injectable()
 export class StorageService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(StorageService.name);
@@ -126,7 +135,8 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * A short-lived URL to download one object; files are only ever served this way. With `saveAs` (letters,
-   * digits, dots and hyphens) the browser saves it under that name.
+   * digits, dots and hyphens) the browser saves it under that name. NFR-04: the browser is told the type we know from
+   * the path, not the one the file was sent with, and saves whatever is no picture or PDF.
    */
   presignGet(
     tenantId: string,
@@ -134,12 +144,18 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
     expiresInSeconds = 300,
     saveAs?: string,
   ): Promise<string> {
+    const type = SHOWN_AS[path.split('.').pop()!.toLowerCase()];
     return getSignedUrl(
       this.client,
       new GetObjectCommand({
         Bucket: this.config.bucket,
         Key: this.objectKey(tenantId, path),
-        ...(saveAs ? { ResponseContentDisposition: `attachment; filename="${saveAs}"` } : {}),
+        ResponseContentType: type ?? 'application/octet-stream',
+        ...(saveAs
+          ? { ResponseContentDisposition: `attachment; filename="${saveAs}"` }
+          : type
+            ? {}
+            : { ResponseContentDisposition: 'attachment' }),
       }),
       { expiresIn: expiresInSeconds },
     );
@@ -208,7 +224,8 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
         Key: this.objectKey(tenantId, path),
         ContentType: contentType,
       }),
-      { expiresIn: expiresInSeconds },
+      // Without it the address takes a file of any type.
+      { expiresIn: expiresInSeconds, signableHeaders: new Set(['content-type']) },
     );
   }
 

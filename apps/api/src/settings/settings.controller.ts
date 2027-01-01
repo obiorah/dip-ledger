@@ -16,10 +16,10 @@ import { parse, type TenantAuth } from '../common/http.js';
 import { RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { AuditService } from '../audit/audit.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { assertImageArrived, IMAGE_ENDINGS } from '../storage/image-type.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 
 const LOGO_PATH = /^branding\/logo-[0-9a-f-]{36}\.(png|jpg|webp)$/;
-const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' } as const;
 
 /** PLT-14: company settings. Every member can read them (receipts and the station app need them). */
 @Controller('settings')
@@ -78,7 +78,7 @@ export class SettingsController {
   @RequirePermission('company.settings.manage')
   async logoUpload(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     const { contentType } = parse(logoUploadInput, body);
-    const key = `branding/logo-${randomUUID()}.${EXTENSIONS[contentType]}`;
+    const key = `branding/logo-${randomUUID()}.${IMAGE_ENDINGS[contentType]}`;
     return { key, uploadUrl: await this.storage.presignPut(auth.tenantId, key, contentType) };
   }
 
@@ -89,6 +89,7 @@ export class SettingsController {
   async setLogo(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     const { key } = parse(setLogoInput, body);
     if (!LOGO_PATH.test(key)) throw new BadRequestException('Not a logo upload key');
+    await assertImageArrived(this.storage, auth.tenantId, key);
     await this.db.withTenant(tenantContext(auth), async (tx) => {
       const before = await read(tx);
       await tx
