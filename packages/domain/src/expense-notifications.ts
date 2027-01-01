@@ -46,6 +46,15 @@ export function expenseNotificationText(
         .join(' '),
     };
   }
+  // EXP1-03 (CTO, 1 Jan 2027): approved as it arrived, after a shift or till had closed or been decided.
+  if (type === 'expense_after_count')
+    return {
+      title: 'An expense arrived after the count',
+      body: `An expense${at} arrived after a count that was already closed or decided.`,
+      detail: [made, 'The figures after expenses changed; the count stays as it was decided.']
+        .join(' ')
+        .trim(),
+    };
   return {
     title: 'Expense to approve',
     body: `An expense${at} waits for your decision.`,
