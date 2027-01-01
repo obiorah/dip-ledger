@@ -98,6 +98,25 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
     return result.Body.transformToByteArray();
   }
 
+  /** An object of at most `maxBytes`, or null when it is larger. Gives up after `timeoutMs`. */
+  async getSmall(
+    tenantId: string,
+    path: string,
+    maxBytes: number,
+    timeoutMs: number,
+  ): Promise<Uint8Array | null> {
+    const result = await this.client.send(
+      new GetObjectCommand({
+        Bucket: this.config.bucket,
+        Key: this.objectKey(tenantId, path),
+        Range: `bytes=0-${maxBytes}`,
+      }),
+      { abortSignal: AbortSignal.timeout(timeoutMs) },
+    );
+    const bytes = result.Body ? await result.Body.transformToByteArray() : new Uint8Array();
+    return bytes.length > maxBytes ? null : bytes;
+  }
+
   /** RPT-12: takes one object away for good. One that is not there is no error. Never for a record's own file. */
   async remove(tenantId: string, path: string): Promise<void> {
     await this.client.send(

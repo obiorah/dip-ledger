@@ -20,6 +20,7 @@ export interface CostedDelivery {
   receivedMilli: bigint;
   /** When its discharge ended: the moment it enters the average. */
   at: Date;
+  tradingDay: string;
   cost: {
     productCostPerUnitKobo: bigint;
     freightKobo: bigint;

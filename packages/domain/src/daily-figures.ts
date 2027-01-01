@@ -466,6 +466,7 @@ function addTwo(a: DayFigures, b: DayFigures): DayFigures {
     lodge: {
       declaredKobo: a.lodge.declaredKobo + b.lodge.declaredKobo,
       cashExpensesPaidKobo: a.lodge.cashExpensesPaidKobo + b.lodge.cashExpensesPaidKobo,
+      counted: a.lodge.counted + b.lodge.counted,
       toLodgeKobo: a.lodge.toLodgeKobo + b.lodge.toLodgeKobo,
     },
   };
@@ -480,9 +481,24 @@ export function dayPaid(figures: Pick<DayFigures, 'fuel' | 'shop'>): ByMethod {
   );
 }
 
+/** RPT-13: whether any shift gave fuel figures. Without one, fuel sales are "Not recorded", never ₦0.00. */
+export function fuelRecorded(figures: Pick<DayFigures, 'shifts' | 'fuel'>): boolean {
+  return figures.shifts - figures.fuel.reportAtClose > 0;
+}
+
+/** RPT-13: whether any till was opened. Without one, shop sales are "Not recorded", never ₦0.00. */
+export function shopRecorded(figures: Pick<DayFigures, 'shop'>): boolean {
+  return figures.shop.tills > 0;
+}
+
+/** RPT-13: whether any expense was entered, whatever was decided on it. */
+export function expensesRecorded({ expenses }: Pick<DayFigures, 'expenses'>): boolean {
+  return expenses.approved.count + expenses.pending.count + expenses.rejected.count > 0;
+}
+
 /** RPT-13: whether the day has any figure: a shift that counts, or a till. Without one it is "Not recorded". */
 export function hasFigures(figures: DayFigures): boolean {
-  return figures.shifts - figures.fuel.reportAtClose > 0 || figures.shop.tills > 0;
+  return fuelRecorded(figures) || shopRecorded(figures);
 }
 
 /** RPT-03: what still keeps a day from being final, in words; empty when every shift and till is closed. */
