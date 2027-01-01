@@ -1,16 +1,31 @@
 // NOT-04 (P1.7): the daily owner summary: when it goes out, to whom, once, and with the dashboard's own figures.
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { NotificationInbox, Overview, SummaryTime } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
-import { formatNaira, summaryRunOn, tradingDayOf } from '@dip-ledger/domain';
+import {
+  dayBefore,
+  formatNaira,
+  summaryRunOn,
+  tradingDayBounds,
+  tradingDayOf,
+  uuidv7,
+} from '@dip-ledger/domain';
 import { MailService } from '../../src/mail/mail.service.js';
 import { DeliveryService } from '../../src/notifications/delivery.service.js';
 import { JobQueue } from '../../src/notifications/job-queue.js';
 import { JobsModule } from '../../src/worker.module.js';
-import { bootApp, createWorld, signIn, type ApiClient, type World } from '../support/world.js';
+import { testNow } from '../support/clock.js';
+import {
+  bootApp,
+  createWorld,
+  deviceClient,
+  signIn,
+  type ApiClient,
+  type World,
+} from '../support/world.js';
 import { seedMonth, type SeededMonth } from '../reports/seeded-month.js';
 
 const HOUR = 60 * 60_000;
@@ -189,6 +204,119 @@ describe('NOT-04 the daily owner summary', () => {
       [world.tenantId],
     );
     expect(Number(audited[0]!.n)).toBe(2);
+  });
+});
+
+describe('NOT-04 what the email says', () => {
+  it('NOT-04 gives litres by product, stock loss or gain and open alerts, for all stations and for each', async () => {
+    const made = async (path: string, body: object) => {
+      const response = await owner.post(path, body);
+      expect(response.status).toBe(201);
+      return ((await response.json()) as { id: string }).id;
+    };
+    const { products } = await read<{ products: { id: string; presetKey: string }[] }>(
+      await owner.get('/products'),
+    );
+    const pms = products.find((product) => product.presetKey === 'PMS')!.id;
+    const tankId = await made(`/stations/${world.stationId}/tanks`, {
+      name: 'Tank 1',
+      productId: pms,
+      capacityMilli: '33000000',
+    });
+    await made(`/stations/${world.stationId}/pumps`, {
+      name: 'Pump 1',
+      nozzles: [{ name: 'A', tankId, startingMeter: '1000' }],
+    });
+    // 1 mm is 10 L.
+    const chart = await owner.request('PUT', `/tanks/${tankId}/calibration`, {
+      rows: [
+        { dipMm: 0, volumeMilli: '0' },
+        { dipMm: 3300, volumeMilli: '33000000' },
+      ],
+    });
+    expect(chart.status).toBe(204);
+    const station = await read<{ pumps: { nozzles: { id: string }[] }[] }>(
+      await owner.get(`/stations/${world.stationId}`),
+    );
+    const nozzleId = station.pumps[0]!.nozzles[0]!.id;
+    // Yesterday: a whole trading day in the past, whatever the hour.
+    const day = dayBefore(tradingDayOf(new Date(testNow()), '06:00'));
+    const { from } = tradingDayBounds(day, '06:00');
+    await rows(
+      `INSERT INTO prices (tenant_id, product_id, price_kobo, effective_at, set_by)
+       VALUES ($1, $2, 95000, $3, $4)`,
+      [world.tenantId, pms, new Date(from.getTime() - 24 * HOUR), world.owner.userId],
+    );
+    const manager = await deviceClient(baseUrl, world, world.manager);
+    const put = async (table: string, hour: number, data: object) => {
+      const madeAt = new Date(from.getTime() + hour * HOUR);
+      const id = uuidv7(madeAt.getTime(), randomBytes(10));
+      const { results } = await read<{ results: { status: string }[] }>(
+        await manager.post('/sync/upload', {
+          entries: [
+            {
+              opId: randomBytes(8).toString('hex'),
+              op: 'PUT',
+              table,
+              id,
+              data,
+              createdAt: madeAt.toISOString(),
+              createdBy: world.manager.userId,
+            },
+          ],
+        }),
+      );
+      expect(results[0], table).toMatchObject({ status: 'applied' });
+      return id;
+    };
+    // 10,000 L, 100 L sold at ₦950, then a dip of 9,850 L: 50 L lost, beyond the 0.5% of PMS.
+    await put('dips', 1, { tank_id: tankId, purpose: 'opening', dip_mm: 1000 });
+    const shiftId = await put('shifts', 2, {
+      attendant_id: world.manager.userId,
+      mode: 'per_transaction',
+      nozzles: JSON.stringify([
+        { nozzle_id: nozzleId, opening_meter: '1000', previous_meter: '1000' },
+      ]),
+    });
+    await put('shift_closings', 10, {
+      shift_id: shiftId,
+      nozzles: JSON.stringify([{ nozzle_id: nozzleId, closing_meter: '1100' }]),
+      declared_cash_kobo: '9500000',
+      expected_cash_kobo: '9500000',
+    });
+    await put('dips', 12, { tank_id: tankId, purpose: 'closing', dip_mm: 985 });
+    const next = new Date(Date.parse(`${day}T00:00:00Z`) + 24 * HOUR).toISOString().slice(0, 10);
+    const due = summaryRunOn(next, '06:30', '06:00').at;
+    await rows('UPDATE devices SET last_synced_at = $2 WHERE tenant_id = $1', [
+      world.tenantId,
+      due,
+    ]);
+    await timeIs(world.tenantId, '06:30');
+    await run(world.tenantId, due);
+
+    const blocks = mailed(world.owner.email)[0]!.text.split('\n\n');
+    const block = (title: string) => blocks.find((each) => each.startsWith(`${title}\n`))!;
+    const sold = [
+      expect.stringMatching(/^PMS.*: 100\.0 L$/),
+      'Fuel sales: ₦95,000.00',
+      'Shop sales: Not recorded',
+      'Cash difference: No difference',
+      'Card difference: No total entered',
+      'Stock loss or gain: −50.0 L',
+      'Expenses: Not recorded',
+      'Open alerts: 1 tank beyond its limit',
+    ];
+    expect(block('ALL STATIONS').split('\n').slice(1)).toEqual(sold);
+    expect(block('MAIN').split('\n').slice(1)).toEqual(sold);
+    expect(block('OTHER').split('\n').slice(1)).toEqual([
+      'Fuel sales: Not recorded',
+      'Shop sales: Not recorded',
+      'Cash difference: Not counted yet',
+      'Card difference: No total entered',
+      'Stock loss or gain: No dips yet',
+      'Expenses: Not recorded',
+      'Open alerts: None',
+    ]);
   });
 });
 

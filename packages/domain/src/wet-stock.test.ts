@@ -367,6 +367,10 @@ describe('daily reconciliation (BR-WET-02, BR-WET-03, WET-07 to WET-09)', () => 
     expect(reconcileDay({ ...quiet, closingMilli: L(19990) }, 50).status).toBe('loss');
   });
 
+  it('BR-WET-03 the default tolerance of DPK is 0.3%', () => {
+    expect(toleranceFor({ id: 't1', productId: 'dpk', presetKey: 'DPK' }, [])).toBe(30);
+  });
+
   it('WET-09 a tank tolerance wins over the product one, which wins over the preset', () => {
     const tank = { id: 't1', productId: 'pms', presetKey: 'PMS' };
     expect(toleranceFor(tank, [])).toBe(50);

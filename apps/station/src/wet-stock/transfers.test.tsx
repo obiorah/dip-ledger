@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { transferArrivalUpload, transferUpload } from '@dip-ledger/contracts';
+import { expectTouchTargets } from '../testing/touch';
 import { MessageHost } from '../ui';
 import { recordArrival, sendTransfer, type NewArrival, type NewTransfer } from './transfer-saves';
 import { TransferScreen, transfersToReceive } from './TransferScreen';
@@ -101,7 +102,11 @@ async function transferScreen(
   return { sent, arrived };
 }
 
-const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const press = (name: string) => {
+  expectTouchTargets();
+  return fireEvent.press(screen.getByRole('button', { name }));
+};
 const choose = (name: string) => fireEvent.press(screen.getByRole('radio', { name }));
 
 describe('transfers between tanks', () => {
@@ -144,6 +149,18 @@ describe('transfers between tanks', () => {
         'Transfer saved: 2,000.0 L left Tank 1. Now record its arrival in Tank 2.',
       ),
     ).toBeTruthy();
+  });
+
+  it('SET-14 an archived tank is offered neither to send from nor to send to', async () => {
+    const snapshot = snapshotWith();
+    await transferScreen({
+      ...snapshot,
+      tanks: [...snapshot.tanks, { ...tankOf(uuid(14), 'Old tank'), archived: true }],
+    });
+    await press('Send fuel to another tank');
+    await choose('Tank 1');
+    expect(screen.getAllByRole('radio', { name: 'Tank 2' })).toHaveLength(2);
+    expect(screen.queryByText('Old tank')).toBeNull();
   });
 
   it("WET-13 a transfer to another station's tank needs the truck and the driver", async () => {

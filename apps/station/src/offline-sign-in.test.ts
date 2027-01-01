@@ -1,3 +1,6 @@
+import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import {
   ApiError,
   messageFor,
@@ -88,6 +91,20 @@ describe('DEV-07 signing in with a PIN while offline', () => {
       idleMinutes: 5,
     });
     expect(await start().api.signIn(CREDENTIAL, ' 0003 ', '1357')).toMatchObject({ token: '' });
+  });
+
+  it('DEV-07 keeps the PIN only as a hash of 1,000 rounds, as the app makes it', async () => {
+    const { vault } = setUp();
+    const signIn = jest.fn().mockResolvedValueOnce(SESSION).mockRejectedValue(new NetworkError());
+    // No number of rounds given, as in the app.
+    const staff = createStaffSignIn({ signIn } as unknown as StationApi, vault, async () => false);
+    await staff.api.signIn(CREDENTIAL, '0003', '1357');
+    // Signing in offline waits for the hash to be kept, whether or not it is let in.
+    await staff.api.signIn(CREDENTIAL, '0003', '1357').catch(() => undefined);
+    const kept = (await vault.get('0003'))!;
+    expect(kept.iterations).toBe(1000);
+    const hash = pbkdf2(sha256, '1357', hexToBytes(kept.salt), { c: 1000, dkLen: 32 });
+    expect(kept.hash).toBe(bytesToHex(hash));
   });
 
   it('DEV-07 tells someone new to the device that they need a connection', async () => {

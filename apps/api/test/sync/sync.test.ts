@@ -11,12 +11,14 @@ import {
   FEATURE_NOT_IN_PLAN,
   INVALID_RECORD_ID,
   REFUSED_BY_MANAGER,
+  type Overview,
+  type ReportDocument,
   type SyncAttentionItem,
   type SyncUploadEntry,
 } from '@dip-ledger/contracts';
-import { auditLog, type TenantTx } from '@dip-ledger/db';
+import { auditLog, sha256, type TenantTx } from '@dip-ledger/db';
 import { withClient } from '@dip-ledger/db/testing';
-import { uuidv7 } from '@dip-ledger/domain';
+import { tradingDayOf, uuidv7 } from '@dip-ledger/domain';
 import {
   auditActorFor,
   SyncHandlerRegistry,
@@ -34,6 +36,7 @@ import {
   type ApiClient,
   type World,
 } from '../support/world.js';
+import { minutesIntoOneDay, testNow } from '../support/clock.js';
 
 let app: INestApplication;
 let baseUrl: string;
@@ -775,6 +778,31 @@ describe('device clock and last sync (DEV-04, DEV-S3)', () => {
     expect(row.clockOffsetMs).toBeGreaterThanOrEqual(7 * 60_000 - 1000);
     expect(row.clockOffsetMs).toBeLessThanOrEqual(7 * 60_000 + 10_000);
     expect(Date.parse(row.lastSyncedAt!)).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  it('DEV-04 the last sync moves only with a sync token or an upload, not with other requests', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-clock-only' });
+    const lastSync = async () => {
+      const [row] = (await withClient(adminUrl, async (admin) => {
+        const result = await admin.query('SELECT last_synced_at FROM devices WHERE id = $1', [
+          world.device.id,
+        ]);
+        return result.rows;
+      })) as { last_synced_at: Date | null }[];
+      return row!.last_synced_at?.toISOString() ?? null;
+    };
+    const before = await lastSync();
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    for (const path of ['/me', '/settings', '/stations', '/notifications'])
+      expect([path, (await device.get(path)).status]).toEqual([path, 200]);
+    await device.post('/sync/decisions', { opIds: ['op-not-held'] });
+    expect(await lastSync()).toBe(before);
+
+    await device.post('/sync/token');
+    const atToken = await lastSync();
+    expect(atToken).not.toBe(before);
+    expect((await upload(device, [entry(world)])).status).toBe(200);
+    expect(await lastSync()).not.toBe(atToken);
   });
 
   it('DEV-04 keeps the last known offset when a device sends no clock', async () => {
@@ -1572,5 +1600,228 @@ describe('sync config (DEV-08, ADR 0003)', () => {
     ).toHaveLength(1);
     // Costs typed on the phone come back to it; averages and the ledger never do.
     expect(of('goods_receipts').join(' ')).not.toMatch(/average|ledger/);
+  });
+});
+
+describe('NFR-02 two phones at one station, each 8 hours without a connection', () => {
+  const MINUTE = 60_000;
+  const first = testNow() - 9 * 60 * MINUTE;
+  /** One working day, whatever the hour the test runs at. */
+  const start = first + minutesIntoOneDay(first, 0, 8 * 60) * MINUTE;
+  const at = (minute: number) => start + minute * MINUTE;
+  const day = tradingDayOf(new Date(at(8 * 60)), '06:00');
+
+  /** A business whose attendant and manager each work 8 hours on a phone of their own: a shift and a till. */
+  async function business() {
+    const world = await createWorld(adminUrl, { label: 'two-phones' });
+    const secret = `secret-${randomUUID()}`;
+    const second = randomUUID();
+    const sql = <T extends object>(text: string, values: unknown[]) =>
+      withClient(adminUrl, async (admin) => (await admin.query<T>(text, values)).rows);
+    await sql(
+      'INSERT INTO devices (id, tenant_id, station_id, name, secret_hash) VALUES ($1, $2, $3, $4, $5)',
+      [second, world.tenantId, world.stationId, 'Second phone', sha256(secret)],
+    );
+    for (const [person, role] of [
+      [world.attendant, 'mart_cashier'],
+      [world.manager, 'mart_cashier'],
+      [world.manager, 'pump_attendant'],
+    ] as const)
+      await sql(
+        `INSERT INTO role_assignments (tenant_id, membership_id, role, station_id, created_at)
+         VALUES ($1, $2, $3, $4, now() - interval '30 days')`,
+        [world.tenantId, person.membershipId, role, world.stationId],
+      );
+    const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+    const read = async <T>(path: string) => (await (await owner.get(path)).json()) as T;
+    const made = async (path: string, body: object) => {
+      const response = await owner.post(path, body);
+      expect(response.status).toBe(201);
+      return ((await response.json()) as { id: string }).id;
+    };
+    const { products } = await read<{ products: { id: string; presetKey: string }[] }>('/products');
+    const pms = products.find((product) => product.presetKey === 'PMS')!.id;
+    const station = `/stations/${world.stationId}`;
+    const tankId = await made(`${station}/tanks`, {
+      name: 'Tank 1',
+      productId: pms,
+      capacityMilli: '33000000',
+    });
+    await made(`${station}/pumps`, {
+      name: 'Pump 1',
+      nozzles: [
+        { name: 'A', tankId, startingMeter: '1000' },
+        { name: 'B', tankId, startingMeter: '2000' },
+      ],
+    });
+    const { pumps } = await read<{ pumps: { nozzles: { id: string; name: string }[] }[] }>(station);
+    const water = await made('/catalogue', {
+      name: 'Eva water 75cl',
+      unit: 'bottle',
+      vatStatus: 'standard',
+    });
+    await sql(
+      `INSERT INTO prices (tenant_id, product_id, price_kobo, effective_at, set_by)
+       VALUES ($1, $2, 95000, $4, $5), ($1, $3, 107500, $4, $5)`,
+      [world.tenantId, pms, water, new Date(start - 86_400_000), world.owner.userId],
+    );
+    const codes = await sql<{ id: string; station: string; device: number }>(
+      `SELECT d.id, s.code AS station, d.code AS device
+         FROM devices d JOIN stations s ON s.id = d.station_id WHERE d.tenant_id = $1`,
+      [world.tenantId],
+    );
+
+    /** What one phone recorded in its 8 hours: 10 litres and a bottle an hour, then both counted. */
+    const queue = (
+      deviceId: string,
+      person: World['attendant'],
+      nozzle: string,
+      opening: number,
+      offset: number,
+    ) => {
+      const nozzleId = pumps[0]!.nozzles.find((each) => each.name === nozzle)!.id;
+      const { station: stationCode, device } = codes.find((each) => each.id === deviceId)!;
+      const entries: SyncUploadEntry[] = [];
+      const put = (table: string, minute: number, data: Record<string, unknown>) => {
+        const made = at(minute + offset);
+        const id = uuidv7(made, randomBytes(10));
+        const createdAt = new Date(made).toISOString();
+        entries.push(entry(world, { table, id, data, createdAt, createdBy: person.userId }));
+        return id;
+      };
+      const shiftId = put('shifts', 0, {
+        attendant_id: person.userId,
+        mode: 'per_transaction',
+        nozzles: JSON.stringify([
+          { nozzle_id: nozzleId, opening_meter: `${opening}`, previous_meter: `${opening}` },
+        ]),
+      });
+      const tillId = put('till_sessions', 1, {
+        cashier_id: person.userId,
+        opening_float_kobo: '500000',
+      });
+      for (let hour = 0; hour < 7; hour++) {
+        put('fuel_sales', hour * 60 + 10, {
+          shift_id: shiftId,
+          nozzle_id: nozzleId,
+          entered_as: 'litres',
+          quantity_milli: '10000',
+          unit_price_kobo: '95000',
+          amount_kobo: '950000',
+          method: 'cash',
+        });
+        put('mart_sales', hour * 60 + 20, {
+          till_session_id: tillId,
+          receipt_no: `${stationCode}-${device}-${hour + 1}`,
+          receipt_seq: hour + 1,
+          sale_discount_kobo: '0',
+          total_kobo: '107500',
+          lines: JSON.stringify([
+            {
+              id: randomUUID(),
+              product_id: water,
+              unit_id: null,
+              quantity_milli: '1000',
+              unit_price_kobo: '107500',
+              price_source: 'retail',
+              line_discount_kobo: '0',
+            },
+          ]),
+          payments: JSON.stringify([
+            {
+              id: randomUUID(),
+              method: 'cash',
+              amount_kobo: '107500',
+              tendered_kobo: '107500',
+              reference: null,
+            },
+          ]),
+        });
+      }
+      put('till_closings', 470, {
+        till_session_id: tillId,
+        attempt: 1,
+        declared_cash_kobo: String(500_000 + 7 * 107_500),
+      });
+      put('shift_closings', 471, {
+        shift_id: shiftId,
+        nozzles: JSON.stringify([{ nozzle_id: nozzleId, closing_meter: `${opening + 70}` }]),
+        declared_cash_kobo: '6650000',
+        expected_cash_kobo: '6650000',
+      });
+      return entries;
+    };
+    const one = {
+      api: await deviceClient(baseUrl, world, world.attendant),
+      entries: queue(world.device.id, world.attendant, 'A', 1000, 0),
+    };
+    const device = { id: second, secret, credential: `${world.tenantId}.${second}.${secret}` };
+    const two = {
+      api: await deviceClient(baseUrl, { ...world, device }, world.manager),
+      entries: queue(second, world.manager, 'B', 2000, 3),
+    };
+
+    /** Every record the server has, without its ids, and what the owner sees of the day. */
+    const result = async () => {
+      const list = (text: string) => sql<Record<string, unknown>>(text, [world.tenantId]);
+      const seen = `tradingDay=${day}`;
+      const { totals, figures } = await read<Overview>(`/overview?${seen}`);
+      const mix = await read<ReportDocument>(
+        `/reports/payment-mix?stationId=${world.stationId}&from=${day}&to=${day}`,
+      );
+      return {
+        shifts: await list(
+          `SELECT status, opened_at, trading_day::text FROM shifts WHERE tenant_id = $1 ORDER BY opened_at`,
+        ),
+        fuel: await list(
+          `SELECT sold_at, quantity_milli, amount_kobo FROM fuel_sales WHERE tenant_id = $1 ORDER BY sold_at`,
+        ),
+        counts: await list(
+          `SELECT declared_at, attempt, expected_sales_kobo, expected_cash_kobo, variance_kobo, band
+             FROM shift_declarations WHERE tenant_id = $1 ORDER BY declared_at`,
+        ),
+        shop: await list(
+          `SELECT sold_at, receipt_seq, total_kobo, vat_kobo FROM mart_sales WHERE tenant_id = $1 ORDER BY sold_at`,
+        ),
+        tills: await list(
+          `SELECT closed_at, expected_cash_kobo, variance_kobo, band FROM till_closings WHERE tenant_id = $1 ORDER BY closed_at`,
+        ),
+        stock: await list(`SELECT on_hand_milli FROM stock_positions WHERE tenant_id = $1`),
+        fuels: totals.fuels.map(({ soldMilli }) => soldMilli),
+        paid: totals.paid,
+        sales: totals.salesKobo,
+        figures,
+        mix: mix.totals,
+      };
+    };
+    return { one, two, result };
+  }
+
+  it('NFR-02 both phones sync in either order, and every record and total is there once, the same', async () => {
+    const results = [];
+    for (const order of [
+      ['one', 'two'],
+      ['two', 'one'],
+    ] as const) {
+      const made = await business();
+      for (const phone of order) {
+        const { api, entries } = made[phone];
+        const { body } = await upload(api, entries);
+        expect(body.results).toEqual(entries.map(({ opId }) => ({ opId, status: 'applied' })));
+      }
+      results.push(await made.result());
+    }
+    const [oneFirst, twoFirst] = results;
+    expect(twoFirst).toEqual(oneFirst);
+    expect(oneFirst!.fuel).toHaveLength(14);
+    expect(oneFirst!.shop).toHaveLength(14);
+    // 140 litres at ₦950, and 14 bottles at ₦1,075.
+    expect(oneFirst).toMatchObject({
+      fuels: ['140000'],
+      sales: '13300000',
+      stock: [{ on_hand_milli: '-14000' }],
+      figures: { shopKobo: '1505000', cashDifferenceKobo: '0' },
+      shifts: [{ status: 'closed' }, { status: 'closed' }],
+    });
   });
 });

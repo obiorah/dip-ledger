@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { csvCell, parseCsv } from './csv.js';
-import { calibrationProblems, parseCalibrationCsv } from './setup-rules.js';
+import { calibrationProblems, parseCalibrationCsv, STARTER_CATEGORIES } from './setup-rules.js';
 
 describe('calibration charts (SET-03)', () => {
   it('SET-03 reads dip and volume from CSV, with or without a heading', () => {
@@ -44,5 +44,18 @@ describe('CSV', () => {
   it('SET-12 writes cells a spreadsheet does not run as a formula', () => {
     expect(csvCell('=1+1')).toBe("'=1+1");
     expect(csvCell('1,250.50')).toBe('"1,250.50"');
+  });
+});
+
+describe('starter categories (SET-09)', () => {
+  it('SET-09 are lubricants with their grades and pack sizes, auto consumables and FMCG', () => {
+    expect(STARTER_CATEGORIES.map((starter) => starter.name)).toEqual([
+      'Lubricants',
+      'Auto consumables',
+      'FMCG',
+    ]);
+    const [lubricants] = STARTER_CATEGORIES;
+    expect(lubricants!.grades).toContain('20W-50');
+    expect(lubricants!.sizes).toEqual(['1L', '4L', '25L', '208L']);
   });
 });

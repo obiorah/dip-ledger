@@ -1,8 +1,13 @@
 // POS-09: an older receipt the phone no longer holds, looked up on the server for a return. Only this
 // station's receipts are found (TODO(PRD-GAP) in TillReceiptsService), and a return of another
-// station's sale is refused.
+// station's sale is refused. POS-07: a receipt emailed from the till, sent by the worker.
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MailService } from '../../src/mail/mail.service.js';
+import { ReceiptEmailQueue } from '../../src/mart/receipt-email-queue.js';
+import { ReceiptMailer } from '../../src/mart/receipt-mailer.js';
+import { JobsModule } from '../../src/worker.module.js';
 import { cash, line, openTill, put, read, rows, sale, tillWorld } from './till-world.js';
 
 const shared = tillWorld();
@@ -127,5 +132,55 @@ describe('older receipts', () => {
         ]),
       }),
     ).toMatchObject({ status: 'rejected', code: 'OTHER_STATION' });
+  });
+});
+
+describe('emailed receipts', () => {
+  let worker: TestingModule;
+  beforeAll(async () => {
+    worker = await Test.createTestingModule({ imports: [JobsModule] }).compile();
+    await worker.init();
+  });
+  afterAll(() => worker?.close());
+
+  it('POS-07 a receipt asked for at the till is emailed once, tried again when the mail server refuses it', async () => {
+    const tillId = await openTill(0);
+    const lines = [line(water, '2000', '107500'), line(bread, '1000', '120000')];
+    const sold = await put(
+      'mart_sales',
+      2,
+      sale(tillId, 1, lines, [cash('335000', '400000')], '335000'),
+    );
+    expect(sold).toMatchObject({ status: 'applied' });
+    const queue = shared.app.get(ReceiptEmailQueue);
+    queue.captured.length = 0;
+    const asked = await put('receipt_emails', 3, {
+      sale_id: sold.id,
+      email: 'customer@mail.example',
+    });
+    expect(asked).toMatchObject({ status: 'applied' });
+    expect(queue.captured).toEqual([{ tenantId: world.tenantId, receiptEmailId: asked.id }]);
+
+    const mail = worker.get(MailService);
+    const mailer = worker.get(ReceiptMailer);
+    mail.sent.length = 0;
+    const refused = vi.spyOn(mail, 'deliver').mockRejectedValueOnce(new Error('Busy'));
+    const state = () =>
+      rows('SELECT status, attempts FROM receipt_emails WHERE id = $1', [asked.id]);
+    await expect(mailer.send(queue.captured[0]!)).rejects.toThrow();
+    refused.mockRestore();
+    expect(mail.sent).toEqual([]);
+    expect(await state()).toEqual([{ status: 'pending', attempts: 1 }]);
+
+    await mailer.send(queue.captured[0]!);
+    await mailer.send(queue.captured[0]!);
+    expect(await state()).toEqual([{ status: 'sent', attempts: 2 }]);
+    expect(mail.sent).toHaveLength(1);
+    const [message] = mail.sent;
+    const receiptNo = `${shared.stationCode}-${shared.deviceCode}-1`;
+    expect(message!.to).toBe('customer@mail.example');
+    expect(message!.subject).toBe(`Your receipt ${receiptNo} from ${world.name}`);
+    for (const part of [world.name, receiptNo, 'Eva water 75cl', 'Agege bread', '3,350.00'])
+      expect(message!.text).toContain(part);
   });
 });
