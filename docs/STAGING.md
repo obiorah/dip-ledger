@@ -281,8 +281,33 @@ The same steps, with these changes:
 
 ## GlitchTip (errors)
 
-`infra/dokploy/glitchtip.yml` is a second Compose service for staging, set up like step 7 with `glitchtip.env.example` and a DNS
-record for `staging-errors`. Nothing in Dip Ledger reports to it yet, so leave it out until that is built.
+`infra/dokploy/glitchtip.yml` is a second Compose service on the staging server. It takes the errors of staging and, later, of
+production too; each says which one it is from. Dip Ledger works the same without it.
+
+1. Set it up like step 7, with `glitchtip.env.example` and a DNS record for `staging-errors`.
+2. Registration is closed, so make your own account in the terminal of its container: `./manage.py createsuperuser`.
+3. Sign in, make the organisation "Dip Ledger" and in it **one** project with the same name. All four apps report to it; the tag
+   `app` tells them apart, and the release is the commit they were built from.
+4. In the project's settings switch **Scrub IP addresses** on.
+5. Copy the project's **DSN** into `GLITCHTIP_DSN` of the Dip Ledger service and deploy again. The address is built into the pages,
+   so the web and the console need a new build, not only a restart.
+6. In the project, make an alert that emails you about a new error.
+
+To see that it works, look for an error in GlitchTip after the first real one; nothing in Dip Ledger makes a false one.
+
+## PostHog (how long a new business takes)
+
+Dip Ledger sends five moments of each new business, with a random id: signed up, station set up, first phone registered, first
+shift opened, first shift closed (ADR 0036). You make the account; it is free at our size.
+
+1. Make it on **eu.posthog.com**: the region is the **EU** (Frankfurt). Choose it now, as it belongs to the account.
+2. Make **two projects**, "Dip Ledger staging" and "Dip Ledger production", so that tests never count.
+3. In each project's settings: **Discard client IP data on**, **autocapture off**, **session replay off**, **heatmaps off**,
+   **web vitals and exception capture off**. Dip Ledger has none of PostHog's code in its apps, so this is a second lock.
+4. Copy the **project API key** (it starts with `phc_`) into `POSTHOG_KEY` of that environment and deploy. Leave `POSTHOG_URL` empty.
+   Never use a personal API key (`phx_`); it can read the account.
+5. The figure: a new insight, Trends, event "first shift closed", **median of the property** `minutes_since_sign_up`. The target is
+   under 120. For where people stop, make a funnel of the five events in their order, with a window of 30 days.
 
 ## What each part is
 
