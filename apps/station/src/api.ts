@@ -8,6 +8,7 @@ import {
   shiftDay,
   shiftSales,
   transferTargets,
+  type Announcement,
   type DeviceStatus,
   type DocumentInput,
   type DocumentUpload,
@@ -26,6 +27,12 @@ import { APP_VERSION } from './app-version';
 import { t } from './i18n';
 
 // The station app's calls to the API (DEV-01, PLT-05, PLT-06). Every URL comes from configuration.
+
+/**
+ * BR-SUB-03: what this build acts on, sent with every token request. The server refuses a shift or till opened after
+ * it told a device that says 'read_only' here, so it stays true only while the app stops them itself.
+ */
+const UNDERSTANDS = ['read_only'];
 
 /** A staff session on this device, as POST /device/sign-in returns it. */
 export interface StaffSession {
@@ -109,6 +116,8 @@ export interface StationApi {
    * DEV-10: `status` is shown to the manager on the web.
    */
   syncToken(token: string, deviceTime?: string, status?: DeviceStatus): Promise<SyncToken>;
+  /** ADM-08: what Dip Ledger tells this business now, newest first. */
+  announcements(token: string): Promise<Announcement[]>;
   /**
    * DEV-03 / DEV-05: uploads queued changes as the signed-in staff member, or, with only the device
    * credential, a removed device's last upload (DEV-02).
@@ -209,8 +218,9 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
     try {
       payload = answer.text ? JSON.parse(answer.text) : null;
     } catch {
-      // Not JSON, such as a network's own sign-in page: not an answer from the API.
-      if (answer.ok) throw new NetworkError();
+      // Not JSON: not an answer from the API, but a network's own sign-in page, or the proxy's "404 page not found"
+      // while the API starts again. Taken for the API's, that would be "no such receipt". A proxy may say 413 (DEV-05).
+      if (answer.status !== 413) throw new NetworkError();
     }
     if (answer.ok) return payload as T;
     const { code, message, minimumAppVersion } = (payload ?? {}) as {
@@ -248,7 +258,13 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
       );
     },
     syncToken: (token, deviceTime, status) =>
-      call<SyncToken>('/sync/token', { deviceTime, status }, { authorization: `Bearer ${token}` }),
+      call<SyncToken>(
+        '/sync/token',
+        { deviceTime, status, understands: UNDERSTANDS },
+        { authorization: `Bearer ${token}` },
+      ),
+    announcements: (token) =>
+      call<Announcement[]>('/announcements', GET, { authorization: `Bearer ${token}` }),
     async syncUpload(auth, entries, status) {
       const headers: Record<string, string> =
         'token' in auth

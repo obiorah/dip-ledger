@@ -76,6 +76,8 @@ export interface PlatformTenant {
   lastActivityAt: string | null;
   trialEndsAt: string | null;
   verification: 'unverified' | 'pending' | 'verified' | 'rejected';
+  /** ONB-02: trials its owner had before, in other businesses. */
+  trialsBefore: number;
 }
 export interface PlatformTenantList {
   tenants: PlatformTenant[];
@@ -367,8 +369,18 @@ export const trialDaysInput = z.object({
     .max(365, 'A trial has at most 365 days'),
 });
 
+/** ONB-01: the sign-up codes that may go out in an hour, over all sign-ups. */
+export const signUpEmailsInput = z.object({
+  perHour: z
+    .number()
+    .int()
+    .min(10, 'Allow at least 10 an hour')
+    .max(10_000, 'Allow at most 10,000 an hour'),
+});
+
 export interface PlatformSettings {
   trialDays: number;
+  signUpEmailsPerHour: number;
   company: CompanySettings;
   vatRates: { rateBp: number; from: string; reason: string; current: boolean }[];
   minAppVersions: { version: string | null; from: string; reason: string; current: boolean }[];
@@ -635,12 +647,13 @@ export interface Announcement {
   kind: 'banner' | 'release_note';
   title: string;
   body: string;
+  /** The phones keep it offline, and stop showing it then. */
+  endsAt: string;
 }
 export interface PlatformAnnouncement extends Announcement {
   /** null = every business. */
   plan: string | null;
   startsAt: string;
-  endsAt: string;
   state: 'waiting' | 'shown' | 'ended' | 'stopped';
 }
 export interface PlatformAnnouncements {

@@ -1,0 +1,57 @@
+# Builds the images of the server kit as they will be built on the server, starts the whole stack, and runs the restore
+# drill and a restore (NFR-11). Only when something of the kit changes. It deploys nothing and uses no secret: the settings are made
+# here with new random passwords, and the backups go to the runner's own disk.
+name: Server kit
+
+on:
+  pull_request:
+    paths:
+      - 'infra/**'
+      - 'packages/db/src/migrate*.ts'
+      - '.github/workflows/server-kit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-kit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    name: Build, start, back up and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: infra/dokploy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Settings
+        run: |
+          node make-env.mjs staging
+          docker network create dokploy-network
+          subnet=$(docker network inspect dokploy-network --format '{{(index .IPAM.Config 0).Subnet}}')
+          sed -e "s#^TRUSTED_PROXIES=.*#TRUSTED_PROXIES=$subnet#" -e 's#^BACKUP_STORE=.*#BACKUP_STORE=posix#' \
+            -e 's#=<ask .*#=not-used-here#' .env.staging > .env
+      - name: Build
+        run: docker compose -p kit build
+      - name: Start
+        # backup-files needs a store on the internet.
+        run: |
+          docker compose -p kit up -d --scale backup-files=0
+          for _ in $(seq 60); do
+            docker compose -p kit ps --format '{{.Status}}' | grep -qE 'starting|unhealthy' || break
+            sleep 3
+          done
+          docker compose -p kit ps -a
+          ! docker compose -p kit ps --format '{{.Status}}' | grep -vq '(healthy)'
+      - name: Restore drill
+        run: ./drill.sh
+      - name: Put the newest backup back
+        run: |
+          echo staging | ./restore.sh
+          docker compose -p kit exec -T postgres psql -U postgres -d dip_ledger -Atc 'select count(*) from tenants'
+      - name: Logs
+        if: failure()
+        run: docker compose -p kit logs --tail 60

@@ -5,7 +5,14 @@ import { useCallback, useState } from 'react';
 import type { PlatformTenant, PlatformTenantList, TenantListFilters } from '@dip-ledger/contracts';
 import { VERIFICATION_NAMES, VERIFICATION_STATUSES } from '@dip-ledger/domain';
 import { api } from '../lib/api';
-import { dayText, lastDayText, STATUSES, statusOf, verificationOf } from '../lib/text';
+import {
+  dayText,
+  lastDayText,
+  trialsBefore,
+  STATUSES,
+  statusOf,
+  verificationOf,
+} from '../lib/text';
 import { Chip, Field, Problem, Table, useLoad } from './ui';
 
 /** ADM-02. */
@@ -124,7 +131,17 @@ export function TenantList({
           { label: 'Last activity', cell: (row) => dayText(row.lastActivityAt) },
           {
             label: 'Trial ends',
-            cell: (row) => (row.status === 'trialing' ? lastDayText(row.trialEndsAt) : '–'),
+            cell: (row) =>
+              row.status === 'trialing' ? (
+                <>
+                  {lastDayText(row.trialEndsAt)}
+                  {row.trialsBefore > 0 ? (
+                    <div className="muted">{trialsBefore(row.trialsBefore)}</div>
+                  ) : null}
+                </>
+              ) : (
+                '–'
+              ),
           },
           { label: 'Verification', cell: (row) => <Chip {...verificationOf(row.verification)} /> },
         ]}

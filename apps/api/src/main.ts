@@ -1,11 +1,13 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
+import { configureHttp, HTTP_OPTIONS } from './common/http-app.js';
+import { assertReadyToStart } from './common/start-check.js';
 
-const app = await NestFactory.create(AppModule, {
-  // BIL-04: a webhook's signature covers the exact bytes Paystack sent.
-  rawBody: true,
-});
+assertReadyToStart();
+const app = await NestFactory.create<NestExpressApplication>(AppModule, HTTP_OPTIONS);
+configureHttp(app);
 // The web app and admin console call the API with the session cookie.
 const origins = [process.env.APP_URL, process.env.ADMIN_URL].filter((url): url is string => !!url);
 app.enableCors({ origin: origins, credentials: true });

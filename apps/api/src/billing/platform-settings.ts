@@ -1,6 +1,6 @@
 import { desc, lte, platformSettings, vatRates, type TenantTx } from '@dip-ledger/db';
 import type { InvoiceParty } from '@dip-ledger/db';
-import { TRIAL_DAYS } from '@dip-ledger/domain';
+import { SIGN_UP_EMAILS_PER_HOUR, TRIAL_DAYS } from '@dip-ledger/domain';
 
 // ADM-09: Dip Ledger's own details, entered by the platform admin. None has a default: an invoice never shows a
 // made-up name, address or TIN.
@@ -79,3 +79,10 @@ export const trialDaysOf = (rows: readonly { key: string; value: string }[]): nu
   Number(rows.find((row) => row.key === TRIAL_DAYS_KEY)?.value ?? TRIAL_DAYS);
 export const trialDays = async (tx: TenantTx): Promise<number> =>
   trialDaysOf(await tx.select().from(platformSettings));
+
+export const SIGN_UP_EMAILS_KEY = 'sign_up_emails_per_hour';
+/** ONB-01: the sign-up codes that may go out in an hour, over all sign-ups. */
+export const signUpEmailsOf = (rows: readonly { key: string; value: string }[]): number =>
+  Number(rows.find((row) => row.key === SIGN_UP_EMAILS_KEY)?.value ?? SIGN_UP_EMAILS_PER_HOUR);
+export const signUpEmailsPerHour = async (tx: TenantTx): Promise<number> =>
+  signUpEmailsOf(await tx.select().from(platformSettings));

@@ -42,32 +42,37 @@ export class AnnouncementsService {
   ) {}
 
   /** What the caller's business sees now, newest first. */
-  shown(auth: TenantAuth, now = new Date()): Promise<Announcement[]> {
-    return this.db.withTenant({ tenantId: auth.tenantId, userId: auth.userId }, async (tx) => {
-      const [on] = await tx
-        .select({ planId: planVersions.planId })
-        .from(subscriptions)
-        .innerJoin(planVersions, eq(planVersions.id, subscriptions.planVersionId));
-      return tx
-        .select({
-          id: announcements.id,
-          kind: announcements.kind,
-          title: announcements.title,
-          body: announcements.body,
-        })
-        .from(announcements)
-        .where(
-          and(
-            isNull(announcements.stoppedAt),
-            lte(announcements.startsAt, now),
-            gt(announcements.endsAt, now),
-            on
-              ? or(isNull(announcements.planId), eq(announcements.planId, on.planId))
-              : isNull(announcements.planId),
-          ),
-        )
-        .orderBy(desc(announcements.startsAt), desc(announcements.createdAt));
-    });
+  async shown(auth: TenantAuth, now = new Date()): Promise<Announcement[]> {
+    const rows = await this.db.withTenant(
+      { tenantId: auth.tenantId, userId: auth.userId },
+      async (tx) => {
+        const [on] = await tx
+          .select({ planId: planVersions.planId })
+          .from(subscriptions)
+          .innerJoin(planVersions, eq(planVersions.id, subscriptions.planVersionId));
+        return tx
+          .select({
+            id: announcements.id,
+            kind: announcements.kind,
+            title: announcements.title,
+            body: announcements.body,
+            endsAt: announcements.endsAt,
+          })
+          .from(announcements)
+          .where(
+            and(
+              isNull(announcements.stoppedAt),
+              lte(announcements.startsAt, now),
+              gt(announcements.endsAt, now),
+              on
+                ? or(isNull(announcements.planId), eq(announcements.planId, on.planId))
+                : isNull(announcements.planId),
+            ),
+          )
+          .orderBy(desc(announcements.startsAt), desc(announcements.createdAt));
+      },
+    );
+    return rows.map((row) => ({ ...row, endsAt: row.endsAt.toISOString() }));
   }
 
   read(now = new Date()): Promise<PlatformAnnouncements> {

@@ -35,6 +35,11 @@ export interface AuthSettings {
   trustedOrigins: string[];
   /** e.g. ".dipledger.com" in staging and production so app. and api. share the session cookie. */
   cookieDomain: string | undefined;
+  /**
+   * Staging and production share dipledger.com, so a browser sends each the other's cookies. Under one name,
+   * signing in to staging would sign the person out of production, and hand staging the production session.
+   */
+  cookiePrefix: string | undefined;
 }
 
 /** The start of the BETTER_AUTH_SECRET placeholder in .env.example, which is public. */
@@ -58,6 +63,7 @@ export function authSettingsFromEnv(env: NodeJS.ProcessEnv = process.env): AuthS
     apiUrl: required('API_URL'),
     trustedOrigins: [required('APP_URL')],
     cookieDomain: env.AUTH_COOKIE_DOMAIN || undefined,
+    cookiePrefix: env.APP_ENVIRONMENT === 'staging' ? 'dl-staging' : undefined,
   };
 }
 
@@ -98,6 +104,9 @@ export function createAuth(settings: AuthSettings, database: TenantDatabase, mai
     secret: settings.secret,
     trustedOrigins: settings.trustedOrigins,
     telemetry: { enabled: false },
+    // RateLimiter counts instead. Better Auth's own is on in production only, allows 3 sign-ins in 10 seconds, and
+    // without an address it is sure of puts every caller in one count.
+    rateLimit: { enabled: false },
     database: drizzleAdapter(db, {
       provider: 'pg',
       schema: {
@@ -112,6 +121,7 @@ export function createAuth(settings: AuthSettings, database: TenantDatabase, mai
     }),
     advanced: {
       database: { generateId: 'uuid' },
+      ...(settings.cookiePrefix ? { cookiePrefix: settings.cookiePrefix } : {}),
       ...(settings.cookieDomain
         ? { crossSubDomainCookies: { enabled: true, domain: settings.cookieDomain } }
         : {}),

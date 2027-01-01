@@ -74,6 +74,8 @@ jobs:
           timeout 60 sh -c 'until curl -fs http://127.0.0.1:9000/minio/health/live; do sleep 1; done'
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
+      - name: Check the Compose files for staging and production (ADR 0013, no open port)
+        run: node infra/dokploy/check.mjs
       - run: pnpm lint
       - run: pnpm typecheck
       - name: Migrate a fresh database (creates app_owner and app_user)

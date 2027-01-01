@@ -1,6 +1,6 @@
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
-import pg from 'pg';
 import { CONSOLE_ROLE, KEYS_ROLE } from './migrate.js';
+import { openPool } from './pool.js';
 import * as schema from './schema/index.js';
 import { roleProblems, type Schema } from './tenant.js';
 
@@ -26,7 +26,7 @@ export const createConsoleDatabase = (url: string): ConsoleDatabase =>
 export const createKeysDatabase = (url: string): ConsoleDatabase => databaseAs(KEYS_ROLE, url, 2);
 
 function databaseAs(role: string, url: string, max: number): ConsoleDatabase {
-  const pool = new pg.Pool({ connectionString: url, max });
+  const pool = openPool(url, max);
   const db = drizzle(pool, { schema });
   return {
     tx: (fn) => db.transaction(fn),

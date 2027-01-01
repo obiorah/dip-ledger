@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import type { ConsoleDatabase, TenantDatabase } from '@dip-ledger/db';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
+import { RateLimiter } from '../common/rate-limiter.js';
 import { MailService } from '../mail/mail.service.js';
 import { AuthController } from './auth.controller.js';
 import { authSettingsFromEnv, createAuth } from './auth.config.js';
@@ -29,6 +30,7 @@ import { EntitlementGuard, PermissionGuard } from './permission.guard.js';
   providers: [
     MailService,
     AuditService,
+    RateLimiter,
     EntitlementService,
     {
       provide: AUTH,
@@ -54,6 +56,14 @@ import { EntitlementGuard, PermissionGuard } from './permission.guard.js';
     { provide: APP_GUARD, useClass: EntitlementGuard },
     { provide: APP_GUARD, useClass: ReadOnlyGuard },
   ],
-  exports: [AUTH, CONSOLE_DATABASE, PLATFORM_AUTH, MailService, AuditService, EntitlementService],
+  exports: [
+    AUTH,
+    CONSOLE_DATABASE,
+    PLATFORM_AUTH,
+    MailService,
+    AuditService,
+    EntitlementService,
+    RateLimiter,
+  ],
 })
 export class AuthModule {}

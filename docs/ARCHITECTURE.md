@@ -40,8 +40,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    request path. The API refuses to start if its role could bypass RLS.
    **Role bootstrap in production:** Postgres is self-hosted on the VPS, so a superuser exists. Creating and
    updating `app_owner`, `app_user`, `app_console` (the platform console's, ADR 0031) and `app_keys` (ADR 0032) is a one-off migration job: a container that
-   runs `pnpm db:migrate` with `DATABASE_ADMIN_URL` (superuser), `DATABASE_OWNER_URL` and `DATABASE_URL` set,
-   before each release. The bootstrap is idempotent and takes an advisory lock. `DATABASE_ADMIN_URL` is given
+   runs `pnpm db:migrate` (the `migrate` service in `infra/dokploy/docker-compose.yml`) with `DATABASE_ADMIN_URL` (superuser), `DATABASE_OWNER_URL` and `DATABASE_URL` set,
+   before each release. The bootstrap is idempotent, and an advisory lock lets one run wait for another.
+   Staging and production refuse to start with a value of `.env.example` (`apps/api/src/common/start-check.ts`, NFR-05). `DATABASE_ADMIN_URL` is given
    only to that job, never to the api or worker at runtime; they get `DATABASE_URL` (app_user) only.
 3. Every request runs in a transaction that starts with
    `select set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)`.
@@ -61,9 +62,10 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    payments record test or live mode, and the two never mix.
 9. Object storage: the API speaks plain S3 (`S3_*` settings) and keeps every object under the tenant's id as a key
    prefix (`<tenant_id>/<path>`), reachable only through short-lived presigned URLs. MinIO is the S3 server for
-   local development and CI only. Staging and production point the same settings at a self-provisioned
-   S3-compatible service on the VPS (product still to be chosen; not Backblaze B2). Code uses the S3 API only, with
-   no vendor SDK. Database backups are separate (pgBackRest, CLAUDE.md).
+   local development and CI, and in the kit for staging and production (`infra/dokploy`, CTO 1 Jan 2027). It gets no
+   security fixes any more, so a replacement is to be chosen before customers' files are on it. Code uses the S3 API
+   only, with no vendor SDK, so that is a change of settings. Backups: `infra/postgres` (pgBackRest) and the
+   `backup-files` service, both to Backblaze B2.
 
 ## Authentication, sessions and roles (PLT-03 to PLT-10, ROLE-01 to ROLE-07; ADR 0002)
 
@@ -78,6 +80,15 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   `POST /sign-up/verify` makes anything: tenant, owner, trial and audit entry in one `withTenant` transaction; the
   presets come from the `tenants` triggers. Before the code is right, no answer tells whether the address has an
   account. Someone who has one gets the business added to it and keeps their password (PLT-08).
+- **Limits on public endpoints (ONB-01):** `RateLimiter` counts per internet address and hour in Redis, before any
+  password is hashed: 20 sign-ups, 30 codes asked for, 100 wrong passwords, codes or invitations (20 in the console). A
+  right one is taken off again. Codes to one email address (5 an hour) count the same with and without an account. The
+  limit over all sign-ups is a platform setting (200 emails an hour), counted in Postgres; the admins get one email when
+  it is used up. While Redis is away each process counts for itself. `clientAddress` reads `X-Forwarded-For` only when
+  the call comes from `TRUSTED_PROXIES`, and from the right, so what a caller types never counts. Better Auth's own
+  limiter stays off. A new public route that emails or checks a secret goes through `RateLimiter`. Without one, for a
+  reason: the Paystack webhook (signed, and a refused event would be lost), device sign-in and sync (a 32-byte device
+  secret first, then the PIN lock), and the sign-up code (5 tries for each code).
 - **Phone numbers (ONB-01, ONB-03):** the number for calls and the WhatsApp number belong to the person (`users`), in the
   form `+2348031234567`, read by `readPhone` in `packages/domain` (never guessed; an unread one stays as typed and is asked
   for again). Nothing proves them and the system messages nobody, so the console says "not checked". In a business only
@@ -267,6 +278,8 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   that calls Paystack. `subscriptionState` (packages/domain) decides trial, grace and read-only from the dates. A new write
   endpoint or synced table needs an entry in `apps/api/src/billing/read-only-access.ts` (BR-SUB-03); without one it is
   refused while a business is read-only, and a test fails.
+  The station app says `understands: ['read_only']` with each token request, keeps the answer in its local database
+  (`sync/from-dip-ledger.ts`) and refuses a new shift or till itself. Say a new word there only when the app obeys it.
 - Devices receive effective entitlements at sync. Uploads for a feature removed while the device was offline are
   accepted and flagged, never dropped (BR-SUB-09). Removed features become read-only, never deleted.
 - What the device has been shown (BR-SUB-09, ADR 0004): `POST /sync/token` returns the tenant's `features`, and

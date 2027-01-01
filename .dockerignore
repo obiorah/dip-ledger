@@ -1,0 +1,19 @@
+# What the images in infra/docker never need. Secrets first: nothing of .env goes into an image.
+**/.env
+**/.env.*
+.git
+.github
+.turbo
+.demo
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/.expo
+**/coverage
+**/*.tsbuildinfo
+**/*.log
+**/*.rdb
+docs
+infra
+apps/station

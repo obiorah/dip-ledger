@@ -154,6 +154,8 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
     settings: () => get<PlatformSettings>('/settings'),
     saveCompany: (body: CompanySettings) => call<void>('PUT', '/settings/company', body),
     setTrialDays: (days: number) => call<void>('PUT', '/settings/trial', { days }),
+    setSignUpEmails: (perHour: number) =>
+      call<void>('PUT', '/settings/sign-up-emails', { perHour }),
     providers: () => get<ProviderSettings>('/settings/providers'),
     savePaystack: (body: PaystackSettingsInput) =>
       call<void>('PUT', '/settings/providers/paystack', body),

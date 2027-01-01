@@ -449,6 +449,17 @@ describe('uploads from a registered device (DEV-05, DEV-09)', () => {
     ]);
   });
 
+  it('DEV-05 takes a full batch of 100 shop sales of ten lines each in one upload', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-full' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const changes = Array.from({ length: 100 }, () =>
+      entry(world, { data: { lines: 'x'.repeat(3_000) } }),
+    );
+    expect(JSON.stringify(changes).length).toBeGreaterThan(300_000);
+    const { body } = await upload(device, changes);
+    expect(body.results).toEqual(changes.map(({ opId }) => ({ opId, status: 'applied' })));
+  });
+
   it('DEV-02 refuses an upload that is not a list of changes', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-invalid' });
     const device = await deviceClient(baseUrl, world, world.attendant);

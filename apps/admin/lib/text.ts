@@ -108,3 +108,7 @@ export function changeText({ after }: Pick<PlatformLogEntry, 'after'>): string {
     })
     .join('; ');
 }
+
+/** ONB-02: shown on a trial, for a person to judge. */
+export const trialsBefore = (count: number): string =>
+  `This owner had ${count} ${count === 1 ? 'trial' : 'trials'} before`;

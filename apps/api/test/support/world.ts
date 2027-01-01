@@ -1,5 +1,7 @@
 // Test support: a whole tenant (owner, station manager, attendant with a PIN, a device, a pending
 // invitation, an audit entry) made by the superuser, and HTTP clients signed in as its people.
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { configureHttp, HTTP_OPTIONS } from '../../src/common/http-app.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
@@ -51,7 +53,11 @@ export async function bootApp(): Promise<{
   mail: MailMessage[];
 }> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = moduleRef.createNestApplication({ logger: false, rawBody: true });
+  const app = moduleRef.createNestApplication<NestExpressApplication>({
+    logger: false,
+    ...HTTP_OPTIONS,
+  });
+  configureHttp(app);
   await app.listen(0, '127.0.0.1');
   return { app, baseUrl: await app.getUrl(), mail: app.get(MailService).sent };
 }
@@ -209,6 +215,7 @@ export function client(
   auth: { bearer?: string } = {},
 ): ApiClient & { cookies: Map<string, string> } {
   const cookies = new Map<string, string>();
+  const address = `10.${randomBytes(3).join('.')}`;
   const request = async (
     method: string,
     path: string,
@@ -219,6 +226,7 @@ export function client(
       origin: process.env.APP_URL ?? 'http://localhost:3000',
       // DEV-12: a current app build, whatever minimum another test file sets in the shared database.
       'x-app-version': '99.0.0',
+      'x-forwarded-for': address,
       ...headers,
     };
     if (cookies.size > 0) all.cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');

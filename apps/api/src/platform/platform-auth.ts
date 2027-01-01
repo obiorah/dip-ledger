@@ -50,6 +50,9 @@ export function createPlatformAuth(
     secret: settings.secret,
     trustedOrigins: [settings.adminUrl],
     telemetry: { enabled: false },
+    // RateLimiter counts instead. Better Auth's own is on in production only, allows 3 sign-ins in 10 seconds, and
+    // without an address it is sure of puts every caller in one count.
+    rateLimit: { enabled: false },
     database: drizzleAdapter(db, {
       provider: 'pg',
       schema: {
