@@ -2,6 +2,7 @@
 import type {
   BillingOverview,
   BillingQuote,
+  BuyAddonInput,
   ChoosePlanInput,
   PayOutcome,
   QuotePlanInput,
@@ -30,6 +31,11 @@ export function billingApi(json: Json, call: Call) {
     overview: () => json<BillingOverview>('GET', '/billing'),
     quote: (input: QuotePlanInput) => json<BillingQuote>('POST', '/billing/quote', input),
     choose: (input: ChoosePlanInput) => json<PayOutcome>('POST', '/billing/plan', input),
+    quoteAddon: (addonId: string) =>
+      json<BillingQuote>('POST', '/billing/addons/quote', { addonId }),
+    buyAddon: (input: BuyAddonInput) => json<PayOutcome>('POST', '/billing/addons', input),
+    setAddonCancelled: (addonId: string, cancelled: boolean) =>
+      json<BillingOverview>('POST', '/billing/addons/cancel', { addonId, cancelled }),
     pay: (method: PayMethod) => json<PayOutcome>('POST', '/billing/pay', { method }),
     /** Back from Paystack's page: the API asks Paystack what became of it. */
     returned: () => json<{ paid: boolean }>('POST', '/billing/returned', {}),

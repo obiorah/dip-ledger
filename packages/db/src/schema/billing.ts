@@ -42,6 +42,8 @@ export interface BillTerms {
   periodEndsAt: string;
   /** BIL-09: the business's coupon and how many of its months this period uses up once paid. */
   coupon?: { id: string; months: number };
+  /** BIL-13: the add-ons it pays for. */
+  addons?: { addonId: string; versionId: string; name: string }[];
 }
 
 /** One line of a bill or an invoice. Kobo as digits, as JSON numbers are floating point (BR-NUM-01). */

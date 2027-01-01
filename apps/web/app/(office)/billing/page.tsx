@@ -6,6 +6,9 @@ import { useState } from 'react';
 import type { BillingOverview, PayOutcome, PlanOffer } from '@dip-ledger/contracts';
 import { api } from '../../../components/api-client';
 import {
+  AddAddon,
+  Addons,
+  type AddonOffer,
   ChoosePlan,
   ComparePlans,
   Included,
@@ -35,6 +38,7 @@ export default function BillingPage() {
     api.billing.overview,
   );
   const [choosing, setChoosing] = useState<PlanOffer | null>(null);
+  const [adding, setAdding] = useState<AddonOffer | null>(null);
   const [busy, setBusy] = useState(false);
   const [ask, dialog] = useConfirm();
 
@@ -52,6 +56,7 @@ export default function BillingPage() {
       }
       await act(() => Promise.resolve(), doneText(outcome));
       setChoosing(null);
+      setAdding(null);
       window.scrollTo({ top: 0 });
     } catch (error) {
       fail(error);
@@ -70,6 +75,21 @@ export default function BillingPage() {
       })
     )
       await act(() => api.billing.setCancelled(true), `Your plan ends on ${until}.`);
+  };
+  const stopAddon = async (view: BillingOverview, id: string, name: string, stop: boolean) => {
+    const until = view.periodEndsAt ? formatLagosDay(new Date(view.periodEndsAt)) : 'its end';
+    if (
+      !stop ||
+      (await ask({
+        text: `Stop ${name}? It works until ${until} and is not charged after that. Nothing you recorded is deleted.`,
+        yes: `Stop ${name}`,
+        no: 'Keep it',
+      }))
+    )
+      await act(
+        () => api.billing.setAddonCancelled(id, stop),
+        stop ? `${name} stops on ${until}.` : `${name} goes on.`,
+      );
   };
   const forget = async () => {
     if (
@@ -131,7 +151,7 @@ export default function BillingPage() {
         >
           <PlanNow view={data} />
         </Card>
-        {data.toPay.length > 0 && !choosing && !data.suspended ? (
+        {data.toPay.length > 0 && !choosing && !adding && !data.suspended ? (
           <Card title="To pay">
             {data.toPay.map((bill) => (
               <OpenBill
@@ -160,9 +180,43 @@ export default function BillingPage() {
             title="Plans"
             sub="Prices are for one station for one month, plus VAT. 10% off from 10 stations, 15% from 20."
           >
-            <ComparePlans view={data} onChoose={setChoosing} />
+            <ComparePlans
+              view={data}
+              onChoose={(plan) => {
+                setAdding(null);
+                setChoosing(plan);
+              }}
+            />
           </Card>
         )}
+        {data.suspended || data.addons.length + data.addonOffers.length === 0 ? null : (
+          <Card
+            title="Add-ons"
+            sub="On top of your plan, for one station for one month, plus VAT. Your plan’s discounts count for them too."
+          >
+            <Addons
+              view={data}
+              onAdd={(addon) => {
+                setChoosing(null);
+                setAdding(addon);
+              }}
+              onStop={(addon, stop) => void stopAddon(data, addon.id, addon.name, stop)}
+            />
+          </Card>
+        )}
+        {adding ? (
+          <Card title={`Add ${adding.name}`} focus key={adding.id}>
+            <AddAddon
+              addon={adding}
+              view={data}
+              busy={busy}
+              onPay={(method) =>
+                void pay(() => api.billing.buyAddon({ addonId: adding.id, method }))
+              }
+              onClose={() => setAdding(null)}
+            />
+          </Card>
+        ) : null}
         <Card title="What you can use now">
           <Included view={data} />
         </Card>

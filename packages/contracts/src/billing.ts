@@ -31,6 +31,12 @@ export const cancelPlanInput = z.object({ cancelled: z.boolean() });
 /** The code a refused write answers with while a business is read-only (BR-SUB-03). */
 export const SUBSCRIPTION_READ_ONLY = 'SUBSCRIPTION_READ_ONLY';
 
+/** BIL-13, BR-SUB-05: an add-on, added now or stopped at the next renewal. */
+export const quoteAddonInput = z.object({ addonId: z.uuid() });
+export const buyAddonInput = quoteAddonInput.extend({ method: payMethod.default('card') });
+export const cancelAddonInput = quoteAddonInput.extend({ cancelled: z.boolean() });
+export type BuyAddonInput = z.input<typeof buyAddonInput>;
+
 export interface BillAmounts {
   lines: { label: string; amountKobo: string }[];
   netKobo: string;
@@ -128,7 +134,20 @@ export interface BillingOverview {
   limits: { key: string; allowed: string | null; used: string | null }[];
   /** ADM-11: what Dip Ledger gave on top of the plan. */
   overrides: { text: string; reason: string; expiresAt: string | null }[];
-  addons: { name: string; version: number; endsAt: string | null }[];
+  addons: {
+    id: string;
+    name: string;
+    version: number;
+    pricePerStationKobo: string;
+    /** What it gives on the plan the business is on. */
+    gives: string[];
+    /** The owner stopped it: it works until then. */
+    endsAt: string | null;
+    /** BR-SUB-08, ADM-12: what Dip Ledger changes at a renewal; the owner had at least 30 days' notice. */
+    change: { at: string; gains: string[]; losses: string[] } | null;
+  }[];
+  /** BIL-13: the others that go on this plan. */
+  addonOffers: { id: string; name: string; pricePerStationKobo: string; gives: string[] }[];
   /** The plans that can be chosen. */
   plans: PlanOffer[];
   invoices: {

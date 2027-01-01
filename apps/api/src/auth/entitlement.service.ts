@@ -6,7 +6,6 @@ import {
   count,
   inArray,
   or,
-  platformAiCapVersions,
   subscriptionAddons,
   devices,
   eq,
@@ -36,6 +35,8 @@ import {
   type EntitlementSource,
   type LimitKey,
 } from '@dip-ledger/domain';
+
+import { addonInUse, aiCapVersions } from '../billing/addons.service.js';
 
 /** ADM-11: not ended and not expired. */
 export const overrideInForce = (now: Date) =>
@@ -82,6 +83,7 @@ export class EntitlementService {
         billingInterval: subscriptions.billingInterval,
         suspendedAt: subscriptions.suspendedAt,
         planVersionId: subscriptions.planVersionId,
+        planId: planVersions.planId,
         version: planVersions.version,
         key: plans.key,
         name: plans.name,
@@ -129,7 +131,7 @@ export class EntitlementService {
 
     const effective = effectiveEntitlements([
       source,
-      ...(await this.addonSources(tx)),
+      ...(await this.addonSources(tx, subscription.planId)),
       ...(await this.overrideSources(tx)),
     ]);
     const stationCount = await this.usage(tx, 'stations');
@@ -150,11 +152,11 @@ export class EntitlementService {
   }
 
   /**
-   * BIL-13 / BR-SUB-11: one source per add-on the tenant has. A cancelled add-on keeps giving until
+   * BIL-13 / BR-SUB-11: one source per add-on the tenant has, with what it lists for the tenant's plan. A cancelled add-on keeps giving until
    * its period ends (BR-SUB-05). ADM-12: an AI cap that follows the platform takes the platform-wide
    * value that applies to this subscription (platformAiCapFor, BR-SUB-07/08).
    */
-  private async addonSources(tx: TenantTx): Promise<EntitlementSource[]> {
+  private async addonSources(tx: TenantTx, planId: string): Promise<EntitlementSource[]> {
     const now = new Date();
     const owned = await tx
       .select({
@@ -163,25 +165,28 @@ export class EntitlementService {
         currentPeriodStartedAt: subscriptionAddons.currentPeriodStartedAt,
       })
       .from(subscriptionAddons)
-      .where(
-        or(
-          and(eq(subscriptionAddons.status, 'active'), isNull(subscriptionAddons.endsAt)),
-          gt(subscriptionAddons.endsAt, now),
-        ),
-      );
+      .where(addonInUse(now));
     if (owned.length === 0) return [];
     const versionIds = [...new Set(owned.map((row) => row.addonVersionId))];
     const features = await tx
       .select()
       .from(addonVersionFeatures)
-      .where(inArray(addonVersionFeatures.addonVersionId, versionIds));
+      .where(
+        and(
+          inArray(addonVersionFeatures.addonVersionId, versionIds),
+          eq(addonVersionFeatures.planId, planId),
+        ),
+      );
     const limits = await tx
       .select()
       .from(addonVersionLimits)
-      .where(inArray(addonVersionLimits.addonVersionId, versionIds));
-    const platformCaps = limits.some((row) => row.followsPlatform)
-      ? await tx.select().from(platformAiCapVersions)
-      : [];
+      .where(
+        and(
+          inArray(addonVersionLimits.addonVersionId, versionIds),
+          eq(addonVersionLimits.planId, planId),
+        ),
+      );
+    const platformCaps = limits.some((row) => row.followsPlatform) ? await aiCapVersions(tx) : [];
 
     return owned.map((addon) => {
       const source: EntitlementSource = { features: {}, limits: {} };

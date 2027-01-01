@@ -21,6 +21,7 @@ import {
   rolloutFor,
   type PlanVersionRef,
   type RolloutDecision,
+  type TermsChange,
 } from '@dip-ledger/domain';
 import { AuditService } from '../audit/audit.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -29,7 +30,7 @@ type Subscription = typeof subscriptions.$inferSelect;
 type Scheduled = typeof scheduledPlanChanges.$inferSelect;
 export type PlanVersionNamed = PlanVersionRef & { planName: string };
 
-const day = new Intl.DateTimeFormat('en-GB', {
+export const noticeDay = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Africa/Lagos',
   day: 'numeric',
   month: 'long',
@@ -238,7 +239,8 @@ export class PlanChangesService {
       },
     );
     if (outcome === 'stays') return;
-    const onDay = outcome === 'renewal' ? day.format(renewalToTell(subscription, from30)) : null;
+    const onDay =
+      outcome === 'renewal' ? noticeDay.format(renewalToTell(subscription, from30)) : null;
     await this.notifications.raise(tx, {
       tenantId,
       stationId: null,
@@ -257,7 +259,12 @@ export class PlanChangesService {
         noticeKey: `rollout:${rolloutSeq}`,
         message: {
           subject: `Your Dip Ledger plan changes on ${onDay}`,
-          text: changeEmail(from, to, change, onDay),
+          text: changeEmail(
+            from.planId === to.planId
+              ? `Your ${from.planName} plan on Dip Ledger changes on ${onDay}, when it renews.`
+              : `Your business moves from the ${from.planName} plan to the ${to.planName} plan on ${onDay}, when it renews.`,
+            change,
+          ),
         },
       });
   }
@@ -270,18 +277,11 @@ export class PlanChangesService {
   }
 }
 
-function changeEmail(
-  from: PlanVersionNamed,
-  to: PlanVersionNamed,
-  { gains, losses }: { gains: string[]; losses: string[] },
-  onDay: string,
-): string {
+export function changeEmail(what: string, { gains, losses }: TermsChange): string {
   const list = (title: string, items: string[]) =>
     items.length === 0 ? [] : ['', title, ...items.map((item) => `- ${item}`)];
   return [
-    from.planId === to.planId
-      ? `Your ${from.planName} plan on Dip Ledger changes on ${onDay}, when it renews.`
-      : `Your business moves from the ${from.planName} plan to the ${to.planName} plan on ${onDay}, when it renews.`,
+    what,
     ...list('What you get less of, or pay more for:', losses),
     ...list('What you get more of, or pay less for:', gains),
     '',

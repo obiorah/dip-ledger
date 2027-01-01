@@ -11,8 +11,20 @@ export function billingNotificationText(
     | 'plan_read_only'
     | 'plan_extra_ending'
     | 'plan_changed',
-  { onDay, daysLeft, failure, extra, plan = 'Dip Ledger' }: NotificationParams,
+  { onDay, daysLeft, failure, extra, plan = 'Dip Ledger', addon }: NotificationParams,
 ): NotificationText {
+  if (type === 'plan_changed' && addon)
+    return onDay
+      ? {
+          title: `Your ${addon} add-on changes on ${onDay}`,
+          body: `Your ${addon} add-on changes on ${onDay}. Until then it stays as it is.`,
+          detail: 'See what changes under Plan and billing.',
+        }
+      : {
+          title: `Your ${addon} add-on now gives more`,
+          body: `We improved your ${addon} add-on. It counts from now and costs you nothing extra.`,
+          detail: 'See what it includes under Plan and billing.',
+        };
   if (type === 'plan_changed')
     return onDay
       ? {

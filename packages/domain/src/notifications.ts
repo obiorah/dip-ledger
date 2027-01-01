@@ -233,8 +233,9 @@ export interface NotificationParams {
   failure?: string;
   /** ADM-11: what the override gives. */
   extra?: string;
-  /** BR-SUB-07, BR-SUB-08: the plan that changes. */
+  /** BR-SUB-07, BR-SUB-08: the plan that changes, or the add-on. */
   plan?: string;
+  addon?: string;
   station?: string;
   /** Whose shift it is. */
   person?: string;

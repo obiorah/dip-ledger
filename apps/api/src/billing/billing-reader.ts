@@ -1,7 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  addons,
-  addonVersions,
   and,
   asc,
   billingAuthorizations,
@@ -11,15 +9,12 @@ import {
   billingPayments,
   desc,
   eq,
-  gt,
-  isNull,
   or,
   planVersionFeatures,
   planVersionLimits,
   planVersions,
   plans,
   sql,
-  subscriptionAddons,
   tenantOverrides,
   type TenantDatabase,
   type TenantTx,
@@ -41,6 +36,7 @@ import {
   transferDetails,
   type Caller,
 } from './billing.service.js';
+import { AddonsService } from './addons.service.js';
 import { invoiceNumber } from './invoice-pdf.js';
 import { Paystack } from './paystack.js';
 import { planVersionsById, PlanChangesService, renewalToTell } from './plan-changes.service.js';
@@ -57,6 +53,7 @@ export class BillingReader {
     private readonly paystack: Paystack,
     private readonly entitlements: EntitlementService,
     private readonly planChanges: PlanChangesService,
+    private readonly addons: AddonsService,
   ) {}
 
   overview(caller: Caller, now = new Date()): Promise<BillingOverview> {
@@ -109,21 +106,10 @@ export class BillingReader {
       .where(sql`${billingCoupons.monthsLeft} > 0`);
     const next = await this.billing.nextRenewal(tx, now);
     const { entitlements } = await this.entitlements.load(tx);
-    const addonRows = await tx
-      .select({
-        name: addons.name,
-        version: addonVersions.version,
-        endsAt: subscriptionAddons.endsAt,
-      })
-      .from(subscriptionAddons)
-      .innerJoin(addonVersions, eq(addonVersions.id, subscriptionAddons.addonVersionId))
-      .innerJoin(addons, eq(addons.id, addonVersions.addonId))
-      .where(
-        or(
-          and(eq(subscriptionAddons.status, 'active'), isNull(subscriptionAddons.endsAt)),
-          gt(subscriptionAddons.endsAt, now),
-        ),
-      );
+    const [{ planId }] = (await tx
+      .select({ planId: planVersions.planId })
+      .from(planVersions)
+      .where(eq(planVersions.id, subscription.planVersionId))) as [{ planId: string }];
     const overrides = await tx
       .select()
       .from(tenantOverrides)
@@ -164,7 +150,7 @@ export class BillingReader {
           : null,
       features: entitlements.features,
       limits,
-      addons: addonRows.map((row) => ({ ...row, endsAt: iso(row.endsAt) })),
+      ...(await this.addons.view(tx, subscription, planId, now)),
       plans: await this.offers(
         tx,
         ['active', 'past_due'].includes(state.status) && subscription.billingInterval
