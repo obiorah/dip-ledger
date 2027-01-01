@@ -4,7 +4,8 @@ NFR-04, NFR-06, NFR-07, NFR-09. Made on 1 January 2027, as somebody who wants in
 server can show says so, and is looked at again when there is one.
 
 **This file is public. A fault that is not yet put right is never written here**, nor in a pull request or a commit: the product
-owner hears of it directly. So "met" below speaks of what was looked at, and is not a promise that nothing is left.
+owner hears of it directly. So "met" below speaks of what was looked at, and is not a promise that nothing is left: a few
+questions wait for a decision of the product owner, who has the list, and the table does not show which points they touch.
 
 ## What was tried for real
 
