@@ -28,6 +28,7 @@
     "db:migrate": "pnpm --filter @dip-ledger/db db:migrate",
     "db:seed": "pnpm --filter @dip-ledger/db db:seed",
     "db:check-rls": "pnpm --filter @dip-ledger/db db:check-rls",
+    "platform:admin": "pnpm --filter api platform:admin",
     "db:min-app-version": "pnpm --filter @dip-ledger/db db:min-app-version"
   },
   "devDependencies": {

@@ -20,3 +20,6 @@ export * from './mart-stock.js';
 export * from './expenses.js';
 export * from './signups.js';
 export * from './onboarding.js';
+export * from './billing.js';
+export * from './platform.js';
+export * from './provider-settings.js';

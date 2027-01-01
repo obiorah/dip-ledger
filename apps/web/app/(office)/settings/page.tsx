@@ -3,6 +3,7 @@
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { BusinessDetails } from '../../../components/BusinessForm';
+import { MyNumbers } from '../../../components/numbers';
 import { PageHead } from '../../../components/PageHead';
 import {
   choicesFor,
@@ -10,13 +11,14 @@ import {
   PreferenceTable,
   PushSwitch,
 } from '../../../components/settings';
+import { SupportAccessCard } from '../../../components/support';
 import { Card, Loading, LoadError } from '../../../components/ui';
 import { Outcome, useData } from '../../../components/useData';
 import { can, roleText } from '../../../lib/session';
 
 /**
  * NOT-02, NOT-07: the person's own settings, for everyone signed in, so it needs no permission.
- * For now one card, How to tell me; choicesFor still limits it to what this person can be told about.
+ * How to tell me: choicesFor limits it to what this person can be told about.
  */
 export default function SettingsPage() {
   const { me, push, turnPush } = useOffice();
@@ -69,7 +71,9 @@ export default function SettingsPage() {
           <Loading lines={6} label="Loading your notification choices" />
         )}
       </Card>
+      {me.support ? null : <MyNumbers />}
       {can(me, 'company.settings.manage') ? <BusinessDetails /> : null}
+      {can(me, 'company.settings.manage') && !me.support ? <SupportAccessCard /> : null}
     </>
   );
 }

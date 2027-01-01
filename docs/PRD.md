@@ -572,9 +572,9 @@ A new business signs up, sets up its first station and runs a first shift withou
 
 **Acceptance criteria**
 
-1. **ONB-01** Sign-up asks for owner name, email, phone (stored, not messaged), password, business name and number of stations; the email is verified by a 6-digit code before the tenant is created.
+1. **ONB-01** Sign-up asks for owner name, email, phone number for calls and WhatsApp number (stored for support, and for marketing only with the person's separate consent; the system sends no SMS or WhatsApp messages), password, business name and number of stations; the email is verified by a 6-digit code before the tenant is created.
 2. **ONB-02** After verification, the tenant is created on a 30-day trial (BR-SUB-01) and the owner lands in the setup wizard.
-3. **ONB-03** The wizard steps, each savable and resumable: business details (RC number, TIN, address, logo); stations; tanks with calibration chart import; pumps and nozzles with starting meters; fuel products and prices; mart catalogue import (optional); staff invites with roles; device registration; first shift checklist.
+3. **ONB-03** The wizard steps, each savable and resumable: business details (RC number, TIN, address, logo); stations; tanks with calibration chart import; pumps and nozzles with starting meters; fuel products and prices; mart catalogue import (optional); staff invites with roles (a station manager's phone number for calls is required, the WhatsApp number optional); device registration; first shift checklist.
 4. **ONB-04** A progress checklist shows on the dashboard until every step is done or dismissed; each step links to a short guide (text and a video link).
 5. **ONB-05** "Load sample data" creates a sample station with a week of shifts, dips and mart sales, clearly labelled; "remove sample data" deletes it completely and is the only bulk delete in the product.
 6. **ONB-06** Business verification: the owner uploads the NMDPRA retail outlet licence (PDF or image, max 10 MB) per station; status is unverified, pending, verified or rejected (with reason). Verification never blocks the trial or paid use.
@@ -600,7 +600,7 @@ Tenants pay by card or direct debit through Paystack, per station per month, and
 4. **BIL-04** Paystack webhooks are verified by signature, processed idempotently, and drive subscription state: trialing, active, past due, read-only, cancelled.
 5. **BIL-05** On failed renewal, the owner gets email and in-app notices on day 0, 3 and 6; on day 7 the tenant becomes read-only (BR-SUB-02 and 03); a successful payment restores full access within 1 minute of the webhook.
 6. **BIL-06** Adding a station charges a prorated amount for the rest of the period; archiving a station reduces the quantity at next renewal. Upgrades and downgrades follow BR-SUB-05.
-7. **BIL-07** Each payment produces an invoice PDF with tenant details, Dip Ledger's details, VAT at 7.5% and a unique invoice number, emailed to the owner and listed in billing history.
+7. **BIL-07** Each payment produces an invoice PDF with tenant details, Dip Ledger's details, VAT at 7.5% and a unique invoice number, emailed to the owner and listed in billing history. Plan prices are without VAT; VAT is added on top as its own line.
 8. **BIL-08** Entitlements and limits are checked on the server on every request through one entitlement guard, and in the web and station app, which hide features the tenant isn't entitled to. Devices receive the tenant's effective entitlements at sync. Hitting a limit or a missing feature shows what the tenant's plan includes and an upgrade prompt. Records created offline before a device learned of a removal are accepted and flagged (BR-SUB-09).
 9. **BIL-09** Coupons (percentage or fixed, duration in months, max redemptions) are applied at checkout; the pilot offer is a 50% coupon for 6 months.
 10. **BIL-10** Volume discounts (10% from 10 stations, 15% from 20) are applied automatically to the station quantity.
@@ -630,7 +630,7 @@ The Dip Ledger team runs the business from one console without touching tenant d
 6. **ADM-06** Support access: the owner grants access from their settings for 1, 4 or 24 hours; the admin then sees the tenant's back office read-only; every page viewed is logged in the tenant's audit log, which the owner can see. Write access needs a separate grant.
 7. **ADM-07** Metrics page: MRR, active tenants, active stations, trial conversion rate, churn (logo and revenue) per month.
 8. **ADM-08** Announcements: admins publish an in-app banner or release note to all tenants or a chosen plan, with start and end dates.
-9. **ADM-09** Platform-maintained settings: VAT rate, statutory payroll rates (Phase 2) and minimum app version, each with effective dates.
+9. **ADM-09** Platform-maintained settings: VAT rate, statutory payroll rates (Phase 2) and minimum app version, each with effective dates. Platform admins also set the Paystack and ZeptoMail keys and details here; secrets are write-only, encrypted, and changed only with password and TOTP.
 10. **ADM-10** Bulk plan moves: the admin can move all subscribers of one plan version to another plan or version, with a preview of who gains or loses what, a notice email per BR-SUB-08, and a scheduled effective date per subscriber at renewal.
 11. **ADM-11** Tenant overrides: the admin can grant one tenant extra entitlements or higher limits (for pilots, negotiated Enterprise deals or support), with a reason and an optional expiry date. Overrides are audited, visible to the owner, and an expiring override triggers a notice 14 days before.
 12. **ADM-12** AI monthly cap settings: the admin edits the AI monthly cap per plan and per add-on (ADM-05), and can also set one platform-wide AI cap that applies to all AI add-ons at once. Each add-on either follows the platform-wide value (the default) or overrides it with its own. Changes to the platform-wide value are versioned and audited, and follow BR-SUB-07 (a higher cap applies at once) and BR-SUB-08 (a lower cap applies at renewal after notice, or is grandfathered). *(Added 18 Dec 2026, CTO decision on PR #5.)*
@@ -1148,7 +1148,7 @@ These apply to every module in every phase; a feature is not done until it meets
 ### Security and privacy
 
 1. **NFR-04** Tenant isolation by RLS (PLT-01, PLT-02) with an automated cross-tenant test suite that runs on every pull request.
-2. **NFR-05** All traffic over TLS 1.2+; HSTS on web apps; secrets only in Dokploy environment settings, never in the repository.
+2. **NFR-05** All traffic over TLS 1.2+; HSTS on web apps; secrets only in Dokploy environment settings, except the Paystack and ZeptoMail keys set in the admin console (ADM-09), which are stored encrypted; never in the repository.
 3. **NFR-06** Passwords hashed with Better Auth defaults (scrypt or argon2); PINs hashed; sensitive staff fields (bank, RSA PIN, TIN) encrypted at application level.
 4. **NFR-07** OWASP ASVS level 1 controls; dependency scanning on every pull request; a security review before each phase's go-live.
 5. **NFR-08** NDPA 2023 compliance: privacy notice, data processing terms, staff and customer personal data minimised, data subject requests handled within 30 days, tenant export on request, deletion 12 months after account closure.

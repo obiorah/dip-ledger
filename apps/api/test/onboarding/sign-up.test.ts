@@ -68,7 +68,7 @@ describe('the emailed code', () => {
     expect((await web.post('/sign-up/verify', { signUpId, code })).status).toBe(201);
     expect(
       await query('SELECT name, phone, email_verified FROM users WHERE email = $1', [email]),
-    ).toEqual([{ name: 'Amaka Obi', phone: '+234 803 123 4567', email_verified: true }]);
+    ).toEqual([{ name: 'Amaka Obi', phone: '+2348031234567', email_verified: true }]);
   });
 
   it('ONB-01 stores the code and the password only as hashes, and forgets the password once used', async () => {
@@ -195,7 +195,10 @@ describe('the new business', () => {
       { code: 'PLAN_LIMIT_REACHED', message: expect.stringContaining('trial') as string },
     ]);
     // On the paid plan itself the stations are unlimited.
-    await query(`UPDATE subscriptions SET status = 'active' WHERE tenant_id = $1`, [tenantId]);
+    await query(
+      `UPDATE subscriptions SET status = 'active', billing_interval = 'monthly' WHERE tenant_id = $1`,
+      [tenantId],
+    );
     expect((await station(4)).status).toBe(201);
   });
 

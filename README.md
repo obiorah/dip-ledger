@@ -133,10 +133,11 @@ local image from the last official binary. It gets no security fixes, so it is f
 
 ## Tenant isolation (PLT-01, PLT-02)
 
-- Three database logins, all in `.env`: `DATABASE_ADMIN_URL` (superuser, used only by `pnpm db:migrate` to create
+- Five database logins, all in `.env`: `DATABASE_ADMIN_URL` (superuser, used only by `pnpm db:migrate` to create
   the roles), `DATABASE_OWNER_URL` (`app_owner`, owns the schema and runs migrations) and `DATABASE_URL`
   (`app_user`, what the API and worker use: no superuser, no `BYPASSRLS`, owns nothing). The API refuses to start
-  if `DATABASE_URL` is any other kind of role.
+  if `DATABASE_URL` is any other kind of role. `DATABASE_CONSOLE_URL` (`app_console`) and `DATABASE_KEYS_URL`
+  (`app_keys`) are for the platform console below.
 - Query tenant data only inside `withTenant({ tenantId, userId }, tx => …)` from `@dip-ledger/db`. It sets
   `app.tenant_id` for that transaction; without it, every tenant table returns nothing.
 - A new tenant table needs `tenant_id uuid not null`, `SELECT app_private.enable_tenant_rls('<table>');` in its
@@ -144,6 +145,21 @@ local image from the last official binary. It gets no security fixes, so it is f
   needs an entry in [apps/api/test/tenancy/routes.ts](apps/api/test/tenancy/routes.ts). CI fails without them.
 - Tests create a throwaway database per run on the local stack (`pnpm infra:up` first), named `dl_test_…`, and drop
   it at the end.
+
+## Platform console (ADM-01, ADR 0031)
+
+`apps/admin` is for the people who run Dip Ledger, not for a business's people. To use it locally:
+
+1. Add `DATABASE_CONSOLE_URL` to `.env`, as in `.env.example`, and run `pnpm db:migrate`, which makes its database role.
+2. Run `pnpm build`, then `pnpm platform:admin add you@example.com "Your Name"`. It prints a password once.
+3. Open http://localhost:3001, sign in, and set up a code app on your phone. The console asks for its code every time.
+
+To set the Paystack and ZeptoMail settings in the console (ADR 0032), `.env` also needs `DATABASE_KEYS_URL` and
+`PROVIDER_KEYS_ENCRYPTION_KEY` from `.env.example`, and `pnpm db:migrate` once more. Without them only the settings in `.env`
+count. Trying it with real keys: [docs/PAYSTACK-TESTING.md](docs/PAYSTACK-TESTING.md) and
+[docs/ZEPTOMAIL-TESTING.md](docs/ZEPTOMAIL-TESTING.md).
+
+`pnpm platform:admin reset <email>` is for a lost phone; `remove <email>` ends somebody's access.
 
 ## Object storage
 

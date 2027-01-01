@@ -8,6 +8,11 @@
  */
 export const FEATURE_KEYS = ['forecourt.shifts', 'mart.pos'] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
+/** BIL-14: what people read for each key. */
+export const FEATURE_NAMES: Readonly<Record<FeatureKey, string>> = {
+  'forecourt.shifts': 'Fuel shifts',
+  'mart.pos': 'Mart till',
+};
 
 /** Numeric limit keys (BIL-12). A null value means unlimited. */
 export const LIMIT_KEYS = [
@@ -19,6 +24,14 @@ export const LIMIT_KEYS = [
   'api_calls_per_day',
 ] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
+export const LIMIT_NAMES: Readonly<Record<LimitKey, string>> = {
+  stations: 'Stations',
+  users: 'Users',
+  devices: 'Devices',
+  ai_monthly_cap_kobo: 'AI use a month',
+  storage_gb: 'Storage',
+  api_calls_per_day: 'API calls a day',
+};
 
 export function isFeatureKey(value: string): value is FeatureKey {
   return (FEATURE_KEYS as readonly string[]).includes(value);

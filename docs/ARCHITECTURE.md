@@ -36,10 +36,10 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    Extra policies are allowed only where `packages/db/src/rls-check.ts` lists them by name with a reason (for
    example a user reading their own memberships to pick a tenant); the RLS check fails on any other.
 2. The API connects as role `app_user` (NOSUPERUSER, NOBYPASSRLS, NOINHERIT, member of no role). Migrations run
-   as `app_owner`. Only the platform-admin metadata service may use `platform_reader`, and never on a tenant
+   as `app_owner`. Only the platform console's reads use `app_console` (ADR 0031), and never on a tenant
    request path. The API refuses to start if its role could bypass RLS.
    **Role bootstrap in production:** Postgres is self-hosted on the VPS, so a superuser exists. Creating and
-   updating `app_owner` and `app_user` (and later `platform_reader`) is a one-off migration job: a container that
+   updating `app_owner`, `app_user`, `app_console` (the platform console's, ADR 0031) and `app_keys` (ADR 0032) is a one-off migration job: a container that
    runs `pnpm db:migrate` with `DATABASE_ADMIN_URL` (superuser), `DATABASE_OWNER_URL` and `DATABASE_URL` set,
    before each release. The bootstrap is idempotent and takes an advisory lock. `DATABASE_ADMIN_URL` is given
    only to that job, never to the api or worker at runtime; they get `DATABASE_URL` (app_user) only.
@@ -56,6 +56,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 7. The cross-tenant test suite (`apps/api/test/tenancy`) must cover every new table and endpoint. CI fails if a
    tenant table lacks an RLS policy (`packages/db/scripts/check-rls.ts`).
 8. Secrets live only in environment settings (Dokploy once the VPS exists; local `.env` files are git-ignored). Never commit `.env` files.
+   One exception (ADR 0032): the Paystack and ZeptoMail settings set in the platform console. They are encrypted, only
+   `ProviderKeys` reads them (as the role `app_keys`), and the environment is the fallback. Saved cards, mandates and
+   payments record test or live mode, and the two never mix.
 9. Object storage: the API speaks plain S3 (`S3_*` settings) and keeps every object under the tenant's id as a key
    prefix (`<tenant_id>/<path>`), reachable only through short-lived presigned URLs. MinIO is the S3 server for
    local development and CI only. Staging and production point the same settings at a self-provisioned
@@ -75,6 +78,12 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   `POST /sign-up/verify` makes anything: tenant, owner, trial and audit entry in one `withTenant` transaction; the
   presets come from the `tenants` triggers. Before the code is right, no answer tells whether the address has an
   account. Someone who has one gets the business added to it and keeps their password (PLT-08).
+- **Phone numbers (ONB-01, ONB-03):** the number for calls and the WhatsApp number belong to the person (`users`), in the
+  form `+2348031234567`, read by `readPhone` in `packages/domain` (never guessed; an unread one stays as typed and is asked
+  for again). Nothing proves them and the system messages nobody, so the console says "not checked". In a business only
+  an owner sees them, and only their station managers' (`GET /staff`); they never go to a device session, a push, a log or an audit
+  entry. `marketing_answers` keeps each answer about offers with the words shown, append-only; the newest counts, none is a
+  no, and only the person answers. A contacts file made for marketing holds only those who said yes, and is logged.
 - **Setup progress (ONB-03, ONB-04):** `setupProgress` in `packages/domain` works out which steps are done from the
   records that exist (`GET /setup/progress`). Only a step the owner put away is stored (`setup_dismissals`). The
   wizard (`/setup`) uses the same forms and endpoints as the pages. Guide videos: `SETUP_GUIDE_VIDEOS`.
@@ -253,6 +262,10 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   creates), taking the platform-wide value from append-only `platform_ai_cap_versions`. Which version applies to a
   subscription follows BR-SUB-07/08 and is resolved by `platformAiCapFor` in `packages/domain`; with no version set
   the cap is 0.
+- **Billing (ADR 0030):** `BillingService` keeps the dates, bills and tries; `src/billing/paystack.ts` is the only code
+  that calls Paystack. `subscriptionState` (packages/domain) decides trial, grace and read-only from the dates. A new write
+  endpoint or synced table needs an entry in `apps/api/src/billing/read-only-access.ts` (BR-SUB-03); without one it is
+  refused while a business is read-only, and a test fails.
 - Devices receive effective entitlements at sync. Uploads for a feature removed while the device was offline are
   accepted and flagged, never dropped (BR-SUB-09). Removed features become read-only, never deleted.
 - What the device has been shown (BR-SUB-09, ADR 0004): `POST /sync/token` returns the tenant's `features`, and

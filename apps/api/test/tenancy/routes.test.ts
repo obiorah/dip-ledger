@@ -101,6 +101,13 @@ it('ROLE-01 only holders of price.station.end, pump.service.set and sync.attenti
 });
 
 for (const [route, entry] of Object.entries(ROUTES)) {
+  if (entry.access !== 'admin') continue;
+  it(`ADM-01 ${route} is for platform admins alone`, async () => {
+    expect(await entry.refusals(env)).toEqual([]);
+  });
+}
+
+for (const [route, entry] of Object.entries(ROUTES)) {
   if (entry.access !== 'tenant') continue;
   it(`PLT-01 ${route} returns no other tenant's data`, async () => {
     expect(await entry.crossTenant(env)).toEqual([]);

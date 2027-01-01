@@ -344,6 +344,48 @@
       "when": 1798792949982,
       "tag": "0048_setup_dismissals",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798794339933,
+      "tag": "0049_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798794868795,
+      "tag": "0050_coupons",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798795608519,
+      "tag": "0051_platform_console",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798798229467,
+      "tag": "0052_support_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798799426352,
+      "tag": "0053_contact_numbers",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798800451233,
+      "tag": "0054_provider_settings",
+      "breakpoints": true
     }
   ]
 }

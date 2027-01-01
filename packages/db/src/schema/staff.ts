@@ -127,6 +127,9 @@ export const invitations = pgTable(
     tenantId: tenantId(),
     email: text('email'),
     name: text('name'),
+    /** ONB-03: for the person once they join; cleared when the invitation is used or revoked. */
+    phone: text('phone'),
+    whatsapp: text('whatsapp'),
     /** Better Auth field; always 'member'. The roles granted on acceptance are in `roles`. */
     role: text('role').notNull().default('member'),
     // Defaulted only because Better Auth checks it can insert; our invitations always set roles and a

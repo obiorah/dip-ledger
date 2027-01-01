@@ -1520,10 +1520,29 @@ a:not([class]):visited {
 }
 
 .tick input {
+  flex: none;
   width: 20px;
   height: 20px;
   margin: 0;
   accent-color: var(--dl-ink);
+}
+
+/* ONB-03: one line on Home that asks for a number. */
+.ask-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--dl-line-soft);
+  border-radius: 10px;
+  background: var(--dl-surface);
+}
+
+.ask-line span {
+  flex: 1 1 260px;
 }
 
 .pref-block {
@@ -2280,4 +2299,27 @@ main.auth {
 .report-notes {
   margin: 12px 0 0;
   padding-left: 18px;
+}
+
+/* BR-SUB-02, BR-SUB-03: the line above every page while the plan needs the owner. */
+.plan-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--dl-line-strong);
+  border-left: 4px solid var(--dl-status-short);
+  border-radius: 10px;
+  background: var(--dl-surface);
+}
+
+.plan-banner.bad {
+  border-left-color: var(--dl-status-over);
+}
+
+.plan-hint {
+  margin: 6px 0 0;
 }

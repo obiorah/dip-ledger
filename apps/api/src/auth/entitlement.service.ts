@@ -19,6 +19,7 @@ import {
   plans,
   stations,
   subscriptions,
+  tenantOverrides,
   gt,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -27,6 +28,7 @@ import {
   isFeatureKey,
   isLimitKey,
   platformAiCapFor,
+  subscriptionState,
   TRIAL_CAPS,
   tenantLimits,
   withinLimit,
@@ -35,10 +37,23 @@ import {
   type LimitKey,
 } from '@dip-ledger/domain';
 
+/** ADM-11: not ended and not expired. */
+export const overrideInForce = (now: Date) =>
+  and(
+    isNull(tenantOverrides.endedAt),
+    or(isNull(tenantOverrides.expiresAt), gt(tenantOverrides.expiresAt, now)),
+  );
+
 export interface TenantEntitlements {
   plan: { key: string; name: string; version: number } | null;
-  /** BIL-04 status; null when the tenant has no subscription row. */
+  /** BIL-04 status now (subscriptionState); null when the tenant has no subscription row. */
   status: string | null;
+  /** BR-SUB-03: nothing new can be started. ReadOnlyGuard and SyncUploadService enforce it. */
+  readOnly: boolean;
+  /** ADM-04: read-only because the platform suspended it, whatever it has paid. */
+  suspended: boolean;
+  /** When it becomes read-only if nothing is paid. */
+  readOnlyAt: Date | null;
   /**
    * Limits are the tenant-wide allowance: per-station limits (users, devices, AI cap) are already
    * multiplied by the tenant's non-archived stations (BIL-12, CTO decision 17 Dec 2026).
@@ -54,9 +69,7 @@ export interface TenantEntitlements {
  * BIL-08 / BIL-12 / BR-SUB-11: what the tenant's plan and active add-ons give it. Read inside the
  * caller's withTenant transaction, so subscription rows are the tenant's own; plan and add-on rows
  * are the global catalogue.
- *
- * TODO(P1.8): add unexpired tenant overrides (ADM-11) as a further source, and apply the
- * subscription status (read_only blocks writes, BIL-04) once billing defines it.
+ * A tenant's unexpired overrides (ADM-11) are a source each.
  */
 @Injectable()
 export class EntitlementService {
@@ -64,6 +77,10 @@ export class EntitlementService {
     const [subscription] = await tx
       .select({
         status: subscriptions.status,
+        trialEndsAt: subscriptions.trialEndsAt,
+        currentPeriodEndsAt: subscriptions.currentPeriodEndsAt,
+        billingInterval: subscriptions.billingInterval,
+        suspendedAt: subscriptions.suspendedAt,
         planVersionId: subscriptions.planVersionId,
         version: planVersions.version,
         key: plans.key,
@@ -78,6 +95,9 @@ export class EntitlementService {
       return {
         plan: null,
         status: null,
+        readOnly: false,
+        suspended: false,
+        readOnlyAt: null,
         entitlements: none,
         planLimits: none.limits,
         stationCount: await this.usage(tx, 'stations'),
@@ -97,17 +117,29 @@ export class EntitlementService {
       features: {},
       limits: {},
       // BR-SUB-01: a trial gives up to 3 stations, though Growth's are unlimited.
-      ...(subscription.status === 'trialing' ? { caps: TRIAL_CAPS } : {}),
+      // It stays so once the trial has ended, until a plan is paid for.
+      ...(subscription.status === 'trialing' ||
+      (subscription.trialEndsAt && !subscription.billingInterval)
+        ? { caps: TRIAL_CAPS }
+        : {}),
     };
     for (const row of features)
       if (isFeatureKey(row.featureKey)) source.features[row.featureKey] = row.enabled;
     for (const row of limits) if (isLimitKey(row.limitKey)) source.limits[row.limitKey] = row.value;
 
-    const effective = effectiveEntitlements([source, ...(await this.addonSources(tx))]);
+    const effective = effectiveEntitlements([
+      source,
+      ...(await this.addonSources(tx)),
+      ...(await this.overrideSources(tx)),
+    ]);
     const stationCount = await this.usage(tx, 'stations');
+    const state = subscriptionState(subscription, new Date());
     return {
       plan: { key: subscription.key, name: subscription.name, version: subscription.version },
-      status: subscription.status,
+      status: state.status,
+      readOnly: state.readOnly,
+      suspended: state.suspended,
+      readOnlyAt: state.readOnlyAt,
       entitlements: {
         features: effective.features,
         limits: tenantLimits(effective.limits, stationCount),
@@ -164,6 +196,15 @@ export class EntitlementService {
       }
       return source;
     });
+  }
+
+  /** ADM-11, BR-SUB-11: one source per override in force. */
+  private async overrideSources(tx: TenantTx): Promise<EntitlementSource[]> {
+    const rows = await tx.select().from(tenantOverrides).where(overrideInForce(new Date()));
+    return rows.map(({ kind, key, value }) => ({
+      features: kind === 'feature' && isFeatureKey(key) ? { [key]: true } : {},
+      limits: kind === 'limit' && isLimitKey(key) ? { [key]: value } : {},
+    }));
   }
 
   /** Current usage of a counted limit in the tenant. */

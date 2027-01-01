@@ -13,6 +13,8 @@ import { createForecourt } from './fixtures.js';
 import { WET_STOCK_ROUTES } from './wet-stock-routes.js';
 import { DOCUMENT_ROUTES } from './documents-routes.js';
 import { EXPENSE_ROUTES } from './expenses-routes.js';
+import { billingRoutes } from './billing-routes.js';
+import { licenceRoutes, supportRoutes, PLATFORM_ROUTES } from './platform-routes.js';
 import { martRoutes } from './mart-routes.js';
 import { martStockRoutes } from './mart-stock-routes.js';
 import { reportRoutes } from './reports-routes.js';
@@ -34,6 +36,8 @@ export interface TwoTenants {
 export type RouteEntry =
   /** Serves no tenant data at all. Say why. */
   | { access: 'public'; reason: string }
+  /** The platform console's (ADR 0031): `refusals` lists who got in that should not. */
+  | { access: 'admin'; refusals: (env: TwoTenants) => Promise<string[]> }
   /**
    * Serves or changes tenant data. `crossTenant` must show that tenant A's caller gets none of
    * tenant B's data through this route; it returns the failures it finds.
@@ -412,6 +416,47 @@ export const ROUTES: Record<string, RouteEntry> = {
     access: 'tenant',
     crossTenant: async (env) =>
       clean(await env.ownerA.get('/entitlements'), env.b, 'GET /entitlements'),
+  },
+
+  // A person's own numbers belong to no business; the answer and the change are the caller's alone.
+  ...Object.fromEntries(
+    (
+      [
+        ['GET', '/me/contact', undefined],
+        ['PUT', '/me/contact', { phone: '0803 123 4567', whatsapp: null }],
+        ['POST', '/me/contact/put-away', undefined],
+      ] as const
+    ).map(([method, path, body]) => [
+      `${method} ${path}`,
+      {
+        access: 'tenant',
+        crossTenant: (env: TwoTenants) =>
+          unchanged(
+            env,
+            'SELECT row_to_json(u)::text AS value FROM users u WHERE id = $1',
+            [env.b.owner.userId],
+            async () => clean(await env.ownerA.request(method, path, body), env.b, path),
+          ),
+      } satisfies RouteEntry,
+    ]),
+  ),
+  'PUT /staff/:membershipId/contact': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT phone AS value FROM users WHERE id = $1',
+        [env.b.manager.userId],
+        async () =>
+          refused(
+            await env.ownerA.request('PUT', `/staff/${env.b.manager.membershipId}/contact`, {
+              phone: '0803 123 4567',
+              whatsapp: null,
+            }),
+            env.b,
+            "correct B's manager's number",
+          ),
+      ),
   },
 
   'GET /staff': {
@@ -1642,6 +1687,10 @@ export const ROUTES: Record<string, RouteEntry> = {
   ...WET_STOCK_ROUTES,
   ...DOCUMENT_ROUTES,
   ...EXPENSE_ROUTES,
+  ...billingRoutes({ clean, refused, unchanged }),
+  ...PLATFORM_ROUTES,
+  ...licenceRoutes({ clean, refused, unchanged }),
+  ...supportRoutes({ clean, refused, unchanged }),
   ...martRoutes({ clean, refused, unchanged }),
   ...martStockRoutes({ clean, refused, unchanged }),
   ...reportRoutes({ clean, refused }, pendingShiftOfB),

@@ -10,8 +10,8 @@ export function choicesFor(me: Me, preferences: NotificationPreference[]) {
   return preferences.filter(
     ({ type }) =>
       !isNotificationType(type) ||
-      !NOTIFICATION_RULES[type].forApprovers ||
-      can(me, SHIFT_ALERTS_TO),
+      ((!NOTIFICATION_RULES[type].forApprovers || can(me, SHIFT_ALERTS_TO)) &&
+        (!NOTIFICATION_RULES[type].needs || can(me, NOTIFICATION_RULES[type].needs))),
   );
 }
 
