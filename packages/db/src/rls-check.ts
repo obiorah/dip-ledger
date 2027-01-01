@@ -87,6 +87,10 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'ONB-08: a random id for a business that signed up, and the names of the steps told to PostHog under it; no business data. The worker has to find what is due before it can set a tenant.',
   ],
   [
+    'sample_removals',
+    'ONB-05, ADR 0034: the ids of samples that wait to be erased, and who asked; no business data. The worker has to find them before it can set a tenant, and their files outlive the business by a moment.',
+  ],
+  [
     'sample_tenants',
     'ONB-05, ADR 0034: which businesses are made of sample data, ids only. The policies and the append-only trigger ask it for any role. app_user may add a row, in the transaction that makes the business, and nothing else.',
   ],
@@ -267,6 +271,8 @@ const CONSOLE_USER_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   marketing_answers: ['seq', 'user_id', 'agreed', 'answered_at'],
 };
 export const CONSOLE_POLICY = 'console_read';
+/** ONB-05 (ADR 0034): the console sees no sample. */
+export const NO_SAMPLES_POLICY = 'console_no_samples';
 
 /** Platform tables app_user may read but never change. */
 export const READ_ONLY_TABLES = [
@@ -527,6 +533,19 @@ export async function checkRls(
       problems.push(
         `${label}: the ${ERASER_POLICY} policy is missing or changed (make the table with enable_tenant_rls)`,
       );
+    if (table.name in CONSOLE_READS) {
+      const hidden = tablePolicies.find((p) => p.policyname === NO_SAMPLES_POLICY);
+      if (
+        hidden?.permissive !== 'RESTRICTIVE' ||
+        hidden.cmd !== 'SELECT' ||
+        hidden.roles.join() !== CONSOLE_ROLE ||
+        !hidden.qual?.includes(`${column} IN ( SELECT s.tenant_id`) ||
+        !hidden.qual.startsWith('(NOT ')
+      )
+        problems.push(
+          `${label}: the ${NO_SAMPLES_POLICY} policy is missing or changed (open the table with console_may_read)`,
+        );
+    }
     // Permissive policies are OR-ed together, so any other one could widen access. Only the
     // reviewed ones in ALLOWED_POLICIES may exist, exactly as written there.
     // Restrictive policies only narrow it and are allowed.

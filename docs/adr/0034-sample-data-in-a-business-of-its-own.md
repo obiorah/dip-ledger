@@ -122,5 +122,41 @@ For 1 week of 1 station that is little; it is to be measured before this is buil
 - The lock against a real row is double on the append-only tables (policy and trigger). On a table that may be changed there is no
   trigger; there it is the policy, and the eraser has no right to insert or update anywhere.
 
+## As built: loading, the bar and removing (second PR)
+
+- `apps/api/src/onboarding/sample/`. The week is a list of the records a phone would have sent, applied by the same handlers that
+  take real uploads; lodgements and the bank statement go through the services of the bank pages. So the figures and the stock
+  positions made from those records are there too, by themselves. Loading takes about two seconds.
+- In the week: 14 fuel shifts (one short and accepted, one that waits for the owner), a delivery, a tank that loses 260 litres
+  on one day, 63 shop sales, a day whose cash was lodged ₦10,000 short, and two days still to lodge.
+- The made-up staff cannot sign in and the phone of the sample is removed from the start, so nothing can come in through them.
+- `SampleGuard` refuses what would reach outside: the plan and its bills, invitations, phones, a second station, licences,
+  support access, a person's own numbers and push. The list is `NOT_IN_SAMPLE`.
+- Notices stay in the app. Emails and push are stopped where they are chosen and once more where they are sent. An emailed receipt
+  or order is marked as not sent, with the reason.
+- A sample opens on its last day of work, as its "today" is empty. Platform announcements are not shown in it.
+- Loading first writes the order to remove the sample, due in ten minutes, and withdraws it when the week is whole. So a server that
+  stops half way leaves nothing behind, and nobody sees a half-made sample.
+- PDFs carry SAMPLE across each page, and Excel files say it in the first line.
+- The console has a restrictive policy on every table it reads that leaves samples out. `console_may_read` makes it and `check-rls`
+  asks for it. A business's own page there says since when its owner has sample data.
+- A station used to put its business in the schedule of the bills; for a sample it does not.
+- Removing: the business is gone for its owner at once. The worker erases the rows within seconds and then the files. If the file
+  store or the database is away, it tries again after 1, 4, 16, 64 minutes and so on, then daily, and each failure is an
+  error in GlitchTip.
+
+### What it does to PowerSync's storage (measured 1 Jan 2027, PowerSync 1.31.1)
+
+|                             | Entries | Storage                  |
+| --------------------------- | ------- | ------------------------ |
+| No sample                   | 230     | 0.4 MB                   |
+| 1 sample                    | 979     | 2.0 MB                   |
+| 10 samples                  | 7,720   | 15.3 MB                  |
+| The 10 erased               | 13,470  | 18.2 MB                  |
+| After PowerSync's `compact` | 1,270   | nothing of a sample left |
+
+So one sample is about 1.5 MB in storage, and none of it is ever sent, as no phone can ask for it. Erasing adds entries and frees
+nothing until `compact` runs, which nothing did so far. The server kit now runs it each day (`powersync-compact`).
+
 Erasing a closed business after 12 months (NFR-08) is another matter and is not opened by this: it concerns real records
 and needs its own decision.

@@ -45,6 +45,7 @@ import type {
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { isDeliverable } from '../mail/mail.service.js';
+import { isSample } from '../onboarding/sample/is-sample.js';
 import { tenantContext } from '../staff/staff-access.js';
 import { JobQueue } from './job-queue.js';
 import { LiveBus } from './live-bus.js';
@@ -158,6 +159,8 @@ export class NotificationsService {
           people.map(({ userId }) => userId),
         ),
       );
+    // ONB-05: sample data shows its notices in the app and sends none.
+    const sample = await isSample(tx);
     const onPush = new Set(reachable.map(({ userId }) => userId));
     return people
       .map(({ userId, email }) => ({
@@ -166,6 +169,7 @@ export class NotificationsService {
           type,
           choices.filter((choice) => choice.userId === userId),
         ).filter((channel) => {
+          if (sample && channel !== 'in_app') return false;
           if (channel === 'email') return isDeliverable(email);
           return channel !== 'push' || onPush.has(userId);
         }),

@@ -20,6 +20,7 @@ export function BusinessChooser({
             <li key={business.id}>
               <button type="button" className="btn alt" onClick={() => onChoose(business.id)}>
                 {business.name}
+                {business.sampleOf ? ' (not real)' : null}
               </button>
             </li>
           ))}

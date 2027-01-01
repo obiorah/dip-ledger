@@ -9,6 +9,7 @@ import {
   type ReportSection,
 } from '@dip-ledger/contracts';
 import { color } from '@dip-ledger/ui';
+import { stampSample } from '../common/sample-stamp.js';
 import { logoSize, type ReportLogo } from './report-logo.js';
 
 // RPT-12, NFR-15, NFR-25 (P1.7): any report as a PDF, drawn from the same description as the screen and the
@@ -299,6 +300,7 @@ export function reportPdf(report: ReportDocument, logo: ReportLogo | null = null
     const bottom = doc.page.height - doc.page.margins.bottom + 12;
     // The foot is in the bottom margin, where pdfkit would begin a new page instead.
     doc.page.margins.bottom = 0;
+    if (report.sample) stampSample(doc, 'display');
     doc.font('body').fontSize(7).fillColor(color['line-strong']);
     doc.text(`${report.title} · page ${page + 1} of ${range.count}`, left, bottom, {
       width: width / 2,

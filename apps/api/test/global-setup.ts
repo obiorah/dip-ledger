@@ -11,6 +11,7 @@ export default async function setup(project: TestProject) {
     appUrl: database.appUrl,
     consoleUrl: database.consoleUrl,
     keysUrl: database.keysUrl,
+    eraserUrl: database.eraserUrl,
   });
   return () => database.drop();
 }
