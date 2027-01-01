@@ -71,8 +71,8 @@ function columnWidths(
   report: ReportDocument,
   width: number,
 ): { size: number; widths: number[] } {
-  const widest = (font: string, size: number, texts: Iterable<string>) => {
-    doc.font(font).fontSize(size);
+  const widest = (face: string, size: number, texts: Iterable<string>) => {
+    doc.font(face).fontSize(size);
     let most = 0;
     // Long files repeat many texts; each is measured once.
     for (const text of new Set(texts)) most = Math.max(most, doc.widthOfString(text));
