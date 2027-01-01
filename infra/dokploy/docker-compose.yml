@@ -13,6 +13,7 @@ x-server-env: &server-env
   DATABASE_URL: postgresql://app_user:${DB_APP_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
   DATABASE_CONSOLE_URL: postgresql://app_console:${DB_CONSOLE_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
   DATABASE_KEYS_URL: postgresql://app_keys:${DB_KEYS_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+  DATABASE_ERASER_URL: postgresql://app_sample_eraser:${DB_ERASER_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
   REDIS_URL: redis://${APP_ENVIRONMENT}-redis:6379
   API_URL: https://${API_HOST:?}
   APP_URL: https://${APP_HOST:?}
@@ -101,6 +102,7 @@ services:
       DATABASE_URL: postgresql://app_user:${DB_APP_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
       DATABASE_CONSOLE_URL: postgresql://app_console:${DB_CONSOLE_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
       DATABASE_KEYS_URL: postgresql://app_keys:${DB_KEYS_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+      DATABASE_ERASER_URL: postgresql://app_sample_eraser:${DB_ERASER_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
       DATABASE_REPLICATION_URL: postgresql://powersync_replicator:${DB_REPLICATION_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
       SYNC_STORAGE_DATABASE_URL: postgresql://powersync_storage:${DB_SYNC_STORAGE_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/powersync_storage
     depends_on: { postgres: { condition: service_healthy } }

@@ -40,7 +40,14 @@ const names = () => batches().flatMap(({ batch }) => batch.map(({ event }) => ev
 /** A business with nothing but what it signed up with: the world's records are moved out of sight. */
 async function business(counted = true): Promise<World> {
   const made = await createWorld(database.adminUrl);
-  await rows('UPDATE tenants SET created_at = $2 WHERE id = $1', [made.tenantId, SIGNED_UP]);
+  await withClient(database.adminUrl, async (admin) => {
+    // The moment a business was made never changes (ADR 0034), so the trigger is away for this one line.
+    await admin.query('SET session_replication_role = replica');
+    await admin.query('UPDATE tenants SET created_at = $2 WHERE id = $1', [
+      made.tenantId,
+      SIGNED_UP,
+    ]);
+  });
   await rows('UPDATE devices SET created_at = $2 WHERE tenant_id = $1', [made.tenantId, after(40)]);
   if (counted) await rows('INSERT INTO first_steps (tenant_id) VALUES ($1)', [made.tenantId]);
   return made;
