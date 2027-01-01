@@ -41,6 +41,7 @@ import { MailService, NO_EMAIL_DOMAIN } from '../mail/mail.service.js';
 import type { TenantAuth } from '../common/http.js';
 import { RateLimiter } from '../common/rate-limiter.js';
 import { fillNumbers, readNumbers } from '../contact/contact-numbers.js';
+import { assertUncommonPassword } from '../auth/common-passwords.js';
 import { hashInviteCode, hashPin, randomInviteCode, randomToken, sha256 } from '../auth/tokens.js';
 import {
   DeviceService,
@@ -221,6 +222,7 @@ export class InvitationService {
             message: 'Choose a password',
           });
         }
+        assertUncommonPassword(input.password);
         userId = randomUUID();
         await tx.insert(users).values({
           id: userId,

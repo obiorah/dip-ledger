@@ -175,6 +175,45 @@ describe('PLT-03 email sign-in', () => {
     expect(await sees()).toEqual([401, 401, 200]);
   });
 
+  it('NFR-06 refuses a password that everybody tries first, wherever one is chosen', async () => {
+    const own = await createWorld(adminUrl, { label: 'common' });
+    const { manager } = own;
+    const refused = async (answer: Response) => {
+      expect(answer.status).toBe(400);
+      expect(await answer.json()).toMatchObject({ code: 'PASSWORD_COMMON' });
+    };
+    const here = await signIn(baseUrl, manager.email, own.tenantId);
+    const newPassword = 'Password1';
+    await refused(
+      await here.post('/auth/change-password', { currentPassword: PASSWORD, newPassword }),
+    );
+    const api = client(baseUrl);
+    await api.post('/auth/forget-password/email-otp', { email: manager.email });
+    const otp = /\b(\d{6})\b/.exec(mailTo(manager.email).at(-1)!.text)![1];
+    const reset = (password: string) =>
+      api.post('/auth/email-otp/reset-password', { email: manager.email, otp, password });
+    await refused(await reset('iloveyou'));
+    await refused(
+      await api.post('/invitations/accept', {
+        tenantId: own.tenantId,
+        token: own.invitation.token,
+        password: '12345678',
+      }),
+    );
+    await refused(
+      await api.post('/sign-up', {
+        name: 'Ada Obi',
+        email: `common-${own.tenantId.slice(0, 8)}@example.com`,
+        password: 'qwertyuiop',
+        phone: '08030000000',
+        businessName: 'Common',
+        stationCount: 1,
+      }),
+    );
+    // The code still works: nothing of it was used up.
+    expect((await reset('a-rare-one-of-mine')).status).toBe(200);
+  });
+
   it('PLT-03 NFR-04 takes ten tries an hour at the present password', async () => {
     const own = await createWorld(adminUrl, { label: 'password-tries' });
     const person = await signIn(baseUrl, own.manager.email, own.tenantId);

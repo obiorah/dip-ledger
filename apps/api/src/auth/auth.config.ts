@@ -22,6 +22,7 @@ import {
   SIGN_IN_LOCK_SECONDS,
 } from '@dip-ledger/domain';
 import type { MailService } from '../mail/mail.service.js';
+import { COMMON_PASSWORD, isCommonPassword } from './common-passwords.js';
 
 // Better Auth with the organization plugin, organization = tenant (locked decision; ADR 0002).
 // Its Drizzle adapter gets the database's contextDb, so every query it makes runs inside the
@@ -82,6 +83,12 @@ export const AUTH_ROUTES = new Set([
   'GET /organization/list',
   'POST /organization/set-active',
 ]);
+
+/** Where a person chooses a password, and the field it is in. */
+const NEW_PASSWORDS: Record<string, string> = {
+  '/change-password': 'newPassword',
+  '/email-otp/reset-password': 'password',
+};
 
 const LOCKOUT_PATHS = new Set(['/sign-in/email', '/sign-in/email-otp']);
 
@@ -168,6 +175,11 @@ export function createAuth(settings: AuthSettings, database: TenantDatabase, mai
     hooks: {
       // PLT-03: a locked account can't sign in, with either password or code.
       before: createAuthMiddleware(async (ctx) => {
+        const chosen = (ctx.body as Record<string, unknown> | undefined)?.[
+          NEW_PASSWORDS[ctx.path] ?? ''
+        ];
+        if (typeof chosen === 'string' && isCommonPassword(chosen))
+          throw new APIError('BAD_REQUEST', COMMON_PASSWORD);
         if (!LOCKOUT_PATHS.has(ctx.path)) return;
         const email = (ctx.body as { email?: unknown } | undefined)?.email;
         if (typeof email !== 'string') return;
