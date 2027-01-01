@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { signUpInput, signUpResendInput, signUpVerifyInput } from '@dip-ledger/contracts';
 import { Public } from '../auth/decorators.js';
 import { parse } from '../common/http.js';
@@ -8,6 +8,12 @@ import { SignUpService } from './sign-up.service.js';
 @Controller('sign-up')
 export class SignUpController {
   constructor(private readonly signUps: SignUpService) {}
+
+  @Get()
+  @Public()
+  terms() {
+    return this.signUps.terms();
+  }
 
   @Post()
   @HttpCode(202)

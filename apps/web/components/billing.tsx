@@ -1,15 +1,25 @@
 'use client';
 
 // BIL-03, BIL-09, BIL-14: the parts of the billing page. Prices are shown without VAT and say so (Obiorah, 1 Jan 2027).
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type {
   BillAmounts,
   BillingOverview,
   BillingQuote,
   PlanOffer,
+  QuotePlanInput,
   TransferDetails,
 } from '@dip-ledger/contracts';
-import { FEATURE_KEYS, FEATURE_NAMES, LIMIT_KEYS, LIMIT_NAMES } from '@dip-ledger/domain';
+import {
+  callLink,
+  FEATURE_KEYS,
+  FEATURE_NAMES,
+  LIMIT_KEYS,
+  LIMIT_NAMES,
+  showPhone,
+  whatsAppLink,
+} from '@dip-ledger/domain';
 import type { PayMethod } from '../lib/billing-api';
 import { naira } from '../lib/setup';
 import { formatLagosDay } from '../lib/time';
@@ -129,15 +139,6 @@ export function PlanNow({ view }: { view: BillingOverview }) {
             </dd>
           </div>
         ) : null}
-        {view.addons.map((addon) => (
-          <div key={addon.name}>
-            <dt className="muted">Add-on</dt>
-            <dd>
-              {addon.name}, version {addon.version}
-              {addon.endsAt ? `, until ${day(addon.endsAt)}` : ''}
-            </dd>
-          </div>
-        ))}
         {view.overrides.map((extra) => (
           <div key={extra.text + extra.expiresAt}>
             <dt className="muted">Extra from Dip Ledger</dt>
@@ -147,6 +148,18 @@ export function PlanNow({ view }: { view: BillingOverview }) {
             </dd>
           </div>
         ))}
+        {view.change ? (
+          <div>
+            <dt className="muted">
+              Your plan changes on {day(view.change.at)}, to {view.change.plan.name}
+            </dt>
+            <dd>
+              {[...view.change.losses, ...view.change.gains].map((item) => (
+                <div key={item}>{item}</div>
+              ))}
+            </dd>
+          </div>
+        ) : null}
         {view.next && view.periodEndsAt ? (
           <div>
             <dt className="muted">Changes on {day(view.periodEndsAt)}</dt>
@@ -294,13 +307,64 @@ export function OpenBill({
       ) : (
         <NotOpen />
       )}
+      {!view.ready && methods.length > 0 ? <NotOpen /> : null}
     </div>
   );
 }
 
-const NotOpen = () => (
-  <p className="muted">Payments are not open yet. You will find them here as soon as they are.</p>
-);
+const NotOpen = () => <p className="muted">Online payment is not set up yet.</p>;
+
+const MAKE_ROOM: Record<string, { href: string; what: string }> = {
+  stations: { href: '/stations', what: 'Archive a station' },
+  users: { href: '/staff', what: 'Deactivate people who have left' },
+  devices: { href: '/devices', what: 'Remove a device' },
+};
+
+/** BR-SUB-09: what is above the plan, and what was taken out of it. Empty when everything fits. */
+export function overPlan(view: Pick<BillingOverview, 'limits' | 'viewOnly'>) {
+  return {
+    limits: view.limits.filter(
+      ({ allowed, used }) => allowed !== null && used !== null && BigInt(used) > BigInt(allowed),
+    ),
+    features: view.viewOnly,
+  };
+}
+
+/** BR-SUB-09: nothing is deleted or switched off; the owner sees what is over and how to solve it. */
+export function OverPlan({ view }: { view: BillingOverview }) {
+  const { limits, features } = overPlan(view);
+  return (
+    <ul className="over-plan">
+      {limits.map(({ key, used, allowed }) => {
+        const name = LIMIT_NAMES[key as keyof typeof LIMIT_NAMES] ?? key;
+        const room = MAKE_ROOM[key];
+        return (
+          <li key={key}>
+            <strong>
+              {name}: {used} now, {allowed} in your plan
+            </strong>
+            <p>
+              All of them go on working, but you can’t add more until you are within the plan.{' '}
+              {room ? <Link href={room.href}>{room.what}</Link> : null}
+              {room ? ', or choose a plan with more below.' : 'Choose a plan with more below.'}
+            </p>
+          </li>
+        );
+      })}
+      {features.map((key) => (
+        <li key={key}>
+          <strong>
+            {FEATURE_NAMES[key as keyof typeof FEATURE_NAMES] ?? key}: not in your plan any more
+          </strong>
+          <p>
+            Everything you recorded is kept, and you can look at it and export it. Nothing new can
+            be recorded until you choose a plan or an add-on that has it.
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** BIL-14: every feature and limit, with what is used now. */
 export function Included({ view }: { view: BillingOverview }) {
@@ -404,6 +468,35 @@ export function ComparePlans({
   );
 }
 
+const PaystackNote = ({ method }: { method: PayMethod }) =>
+  method === 'transfer' || method === 'saved' ? null : (
+    <p className="muted sm">
+      You pay on Paystack’s page; we never see your card number. Your card or account is saved for
+      the next payments, and you can remove it here at any time.
+    </p>
+  );
+
+/** What a choice costs; nothing while the answer is for another choice. */
+function useQuote(choice: QuotePlanInput | { addonId: string }): {
+  quote?: BillingQuote;
+  error?: string;
+} {
+  const [answer, setAnswer] = useState<{ key: string; quote?: BillingQuote; error?: string }>();
+  const key = JSON.stringify(choice);
+  useEffect(() => {
+    let live = true;
+    const asked = JSON.parse(key) as typeof choice;
+    ('addonId' in asked ? api.billing.quoteAddon(asked.addonId) : api.billing.quote(asked)).then(
+      (quote) => live && setAnswer({ key, quote }),
+      (error: unknown) => live && setAnswer({ key, error: errorText(error) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return answer?.key === key ? answer : {};
+}
+
 /** BIL-02, BIL-09, BR-SUB-05: how often, with which coupon, what it costs, then pay. */
 export function ChoosePlan({
   plan,
@@ -426,22 +519,12 @@ export function ChoosePlan({
   const [interval, setInterval] = useState<Interval>(view.interval ?? 'monthly');
   const [typed, setTyped] = useState('');
   const [coupon, setCoupon] = useState('');
-  const [answer, setAnswer] = useState<{ key: string; quote?: BillingQuote; error?: string }>();
   const [chosen, setMethod] = useState<PayMethod | null>(null);
-  const key = JSON.stringify([plan.key, interval, coupon]);
-  useEffect(() => {
-    let live = true;
-    api.billing.quote({ planKey: plan.key, interval, ...(coupon ? { coupon } : {}) }).then(
-      (quote) => live && setAnswer({ key, quote }),
-      (error: unknown) => live && setAnswer({ key, error: errorText(error) }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [key, plan.key, interval, coupon]);
-
-  // The last answer is for another choice until the new one comes.
-  const { quote, error } = answer?.key === key ? answer : {};
+  const { quote, error } = useQuote({
+    planKey: plan.key,
+    interval,
+    ...(coupon ? { coupon } : {}),
+  });
   const methods = methodsFor(view, interval);
   const method = chosen && methods.includes(chosen) ? chosen : (methods[0] ?? 'card');
   const now = quote?.when === 'now';
@@ -503,7 +586,7 @@ export function ChoosePlan({
       ) : (
         <Loading lines={4} label="Working out the price" />
       )}
-      {now && methods.length === 0 ? <NotOpen /> : null}
+      {now && !view.ready ? <NotOpen /> : null}
       <div className="form-row">
         {now && methods.length > 0 ? (
           <MethodField methods={methods} value={method} onChange={setMethod} />
@@ -522,13 +605,36 @@ export function ChoosePlan({
           Not now
         </button>
       </div>
-      {now && method !== 'transfer' && method !== 'saved' ? (
-        <p className="muted sm">
-          You pay on Paystack’s page; we never see your card number. Your card or account is saved
-          for the next payments, and you can remove it here at any time.
-        </p>
-      ) : null}
+      {now ? <PaystackNote method={method} /> : null}
     </div>
+  );
+}
+
+/** ADM-09: where to reach Dip Ledger; nothing while none of it is set. */
+export function Support({ to: { phone, whatsapp, email } }: { to: BillingOverview['support'] }) {
+  if (!phone && !whatsapp && !email) return null;
+  return (
+    <p className="muted">
+      Questions about your plan?
+      {phone ? (
+        <>
+          {' '}
+          Call <a href={callLink(phone)}>{showPhone(phone)}</a>.
+        </>
+      ) : null}
+      {whatsapp ? (
+        <>
+          {' '}
+          WhatsApp <a href={whatsAppLink(whatsapp)}>{showPhone(whatsapp)}</a>.
+        </>
+      ) : null}
+      {email ? (
+        <>
+          {' '}
+          Write to <a href={`mailto:${email}`}>{email}</a>.
+        </>
+      ) : null}
+    </p>
   );
 }
 
@@ -568,5 +674,147 @@ export function Invoices({
       rowKey={(row) => row.id}
       empty="Every payment’s invoice will be here."
     />
+  );
+}
+
+type Held = BillingOverview['addons'][number];
+export type AddonOffer = BillingOverview['addonOffers'][number];
+
+/** BIL-13, BIL-14: what the business has on top of its plan, and what it can add. */
+export function Addons({
+  view,
+  onAdd,
+  onStop,
+}: {
+  view: BillingOverview;
+  onAdd: (addon: AddonOffer) => void;
+  onStop: (addon: Held, stop: boolean) => void;
+}) {
+  const held = new Map(view.addons.map((addon) => [addon.id, addon]));
+  const paysForPlan = view.status === 'active' && !!view.interval;
+  return (
+    <DataTable
+      caption="Add-ons"
+      columns={[
+        {
+          label: 'Add-on',
+          title: true,
+          cell: (row) => (
+            <>
+              <span className="strong">{row.name}</span>{' '}
+              {held.has(row.id) ? <Chip tone="closed">Added</Chip> : null}
+            </>
+          ),
+        },
+        {
+          label: 'A station a month',
+          figure: true,
+          cell: (row) => (
+            <>
+              {naira(row.pricePerStationKobo)} <span className="muted sm">plus VAT</span>
+            </>
+          ),
+        },
+        {
+          label: 'Gives',
+          cell: (row) => {
+            const mine = held.get(row.id);
+            return (
+              <>
+                {row.gives.map((item) => (
+                  <div key={item}>{item}</div>
+                ))}
+                {mine?.endsAt ? <div>Stops on {day(mine.endsAt)}</div> : null}
+                {mine?.change ? (
+                  <div>
+                    Changes on {day(mine.change.at)}:{' '}
+                    {[...mine.change.losses, ...mine.change.gains].join(', ')}
+                  </div>
+                ) : null}
+              </>
+            );
+          },
+        },
+        {
+          label: 'Change',
+          action: true,
+          cell: (row) => {
+            const mine = held.get(row.id);
+            return mine ? (
+              <button type="button" className="btn alt" onClick={() => onStop(mine, !mine.endsAt)}>
+                {mine.endsAt ? `Keep ${row.name}` : `Stop ${row.name}`}
+              </button>
+            ) : paysForPlan ? (
+              <button type="button" className="btn alt" onClick={() => onAdd(row)}>
+                Add {row.name}
+              </button>
+            ) : (
+              <span className="muted">Pay for a plan first</span>
+            );
+          },
+        },
+      ]}
+      rows={[...view.addons, ...view.addonOffers]}
+      rowKey={(row) => row.id}
+      empty="Nothing can be added to your plan yet."
+    />
+  );
+}
+
+/** BR-SUB-05: what it costs for the rest of the period, then pay. */
+export function AddAddon({
+  addon,
+  view,
+  busy,
+  onPay,
+  onClose,
+}: {
+  addon: AddonOffer;
+  view: BillingOverview;
+  busy: boolean;
+  onPay: (method: PayMethod) => void;
+  onClose: () => void;
+}) {
+  const { quote, error } = useQuote({ addonId: addon.id });
+  const methods = methodsFor(view, view.interval ?? 'monthly');
+  const [chosen, setMethod] = useState<PayMethod | null>(null);
+  const method = chosen && methods.includes(chosen) ? chosen : (methods[0] ?? 'card');
+  return (
+    <div className="choose-plan">
+      {error ? (
+        <ErrorNote>
+          <p>{error}</p>
+        </ErrorNote>
+      ) : quote ? (
+        <>
+          <p>
+            It works as soon as it is paid, and this price is for the time to{' '}
+            {day(before(quote.periodEndsAt))}. From then on it is paid with your plan, until you
+            stop it.
+          </p>
+          <Amounts of={quote} />
+        </>
+      ) : (
+        <Loading lines={3} label="Working out the price" />
+      )}
+      {view.ready ? null : <NotOpen />}
+      <div className="form-row">
+        {methods.length > 0 ? (
+          <MethodField methods={methods} value={method} onChange={setMethod} />
+        ) : null}
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !quote || methods.length === 0}
+          onClick={() => onPay(method)}
+        >
+          {quote ? `Pay ${naira(quote.totalKobo)}` : 'Pay'}
+        </button>
+        <button type="button" className="btn alt" onClick={onClose}>
+          Not now
+        </button>
+      </div>
+      <PaystackNote method={method} />
+    </div>
   );
 }

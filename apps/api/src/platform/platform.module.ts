@@ -1,39 +1,57 @@
 import { Module } from '@nestjs/common';
-import type { ConsoleDatabase } from '@dip-ledger/db';
-import { authSettingsFromEnv } from '../auth/auth.config.js';
 import { BillingModule } from '../billing/billing.module.js';
-import { MailService } from '../mail/mail.service.js';
+import { PlatformAddonsController } from './addons.controller.js';
+import { PlatformAddonsService } from './addons.service.js';
 import {
-  CONSOLE_DATABASE,
-  ConsoleDatabaseLifecycle,
-  consoleDatabaseFromEnv,
-} from './console-database.js';
-import { createPlatformAuth, PLATFORM_AUTH } from './platform-auth.js';
+  AnnouncementsController,
+  PlatformAnnouncementsController,
+} from './announcements.controller.js';
+import { AnnouncementsService } from './announcements.service.js';
+import { MetricsService } from './metrics.service.js';
+import { PlansController } from './plans.controller.js';
+import { PlansService } from './plans.service.js';
 import { PlatformAuthController } from './platform-auth.controller.js';
+import { ContactExportService } from './contact-export.service.js';
 import { PlatformReader } from './platform-reader.js';
 import { PlatformSettingsService } from './platform-settings.service.js';
-import { PlatformSettingsController, PlatformTenantsController } from './platform.controller.js';
+import {
+  PlatformSettingsController,
+  PlatformTenantsController,
+  ProviderSettingsController,
+} from './platform.controller.js';
+import { ProviderSettingsService } from './provider-settings.service.js';
+import { StepUp } from './step-up.js';
+import { PlatformSupportController, SupportController } from './support.controller.js';
+import { SupportService } from './support.service.js';
 import { TenantActionsService } from './tenant-actions.service.js';
 
-/** ADM: the platform console's API, for apps/admin (ADR 0031). */
+/** ADM: the platform console's API, for apps/admin (ADR 0031). Its connection and sign-in are in AuthModule. */
 @Module({
   imports: [BillingModule],
-  controllers: [PlatformAuthController, PlatformTenantsController, PlatformSettingsController],
+  controllers: [
+    PlatformAuthController,
+    PlatformTenantsController,
+    PlatformSettingsController,
+    ProviderSettingsController,
+    PlansController,
+    PlatformAddonsController,
+    AnnouncementsController,
+    PlatformAnnouncementsController,
+    PlatformSupportController,
+    SupportController,
+  ],
   providers: [
-    { provide: CONSOLE_DATABASE, useFactory: consoleDatabaseFromEnv },
-    ConsoleDatabaseLifecycle,
-    {
-      provide: PLATFORM_AUTH,
-      inject: [CONSOLE_DATABASE, MailService],
-      useFactory: (database: ConsoleDatabase | null, mail: MailService) => {
-        const adminUrl = process.env.ADMIN_URL;
-        if (!database || !adminUrl) return null;
-        return createPlatformAuth({ ...authSettingsFromEnv(), adminUrl }, database, mail);
-      },
-    },
     PlatformReader,
+    ContactExportService,
     PlatformSettingsService,
+    ProviderSettingsService,
+    StepUp,
+    PlansService,
+    PlatformAddonsService,
+    AnnouncementsService,
+    MetricsService,
     TenantActionsService,
+    SupportService,
   ],
 })
 export class PlatformModule {}

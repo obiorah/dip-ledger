@@ -14,7 +14,7 @@ import { WET_STOCK_ROUTES } from './wet-stock-routes.js';
 import { DOCUMENT_ROUTES } from './documents-routes.js';
 import { EXPENSE_ROUTES } from './expenses-routes.js';
 import { billingRoutes } from './billing-routes.js';
-import { licenceRoutes, PLATFORM_ROUTES } from './platform-routes.js';
+import { licenceRoutes, supportRoutes, PLATFORM_ROUTES } from './platform-routes.js';
 import { martRoutes } from './mart-routes.js';
 import { martStockRoutes } from './mart-stock-routes.js';
 
@@ -372,6 +372,10 @@ const csvFile = (text: string) => new TextEncoder().encode(text);
 export const ROUTES: Record<string, RouteEntry> = {
   'GET /': { access: 'public', reason: 'Greeting for uptime checks; reads no data.' },
 
+  'GET /sign-up': {
+    access: 'public',
+    reason: 'ADM-05: the length of the trial, which the sign-up page promises to everybody.',
+  },
   'POST /sign-up': {
     access: 'public',
     reason: 'ONB-01: before any account or business exists; answers only an id and a time.',
@@ -411,10 +415,57 @@ export const ROUTES: Record<string, RouteEntry> = {
     crossTenant: async (env) => clean(await env.ownerA.get('/me'), env.b, 'GET /me'),
   },
 
+  // ADM-08: Dip Ledger's own words, the same for every business on a plan.
+  'GET /announcements': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/announcements'), env.b, 'GET /announcements'),
+  },
   'GET /entitlements': {
     access: 'tenant',
     crossTenant: async (env) =>
       clean(await env.ownerA.get('/entitlements'), env.b, 'GET /entitlements'),
+  },
+
+  // A person's own numbers belong to no business; the answer and the change are the caller's alone.
+  ...Object.fromEntries(
+    (
+      [
+        ['GET', '/me/contact', undefined],
+        ['PUT', '/me/contact', { phone: '0803 123 4567', whatsapp: null }],
+        ['POST', '/me/contact/put-away', undefined],
+      ] as const
+    ).map(([method, path, body]) => [
+      `${method} ${path}`,
+      {
+        access: 'tenant',
+        crossTenant: (env: TwoTenants) =>
+          unchanged(
+            env,
+            'SELECT row_to_json(u)::text AS value FROM users u WHERE id = $1',
+            [env.b.owner.userId],
+            async () => clean(await env.ownerA.request(method, path, body), env.b, path),
+          ),
+      } satisfies RouteEntry,
+    ]),
+  ),
+  'PUT /staff/:membershipId/contact': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT phone AS value FROM users WHERE id = $1',
+        [env.b.manager.userId],
+        async () =>
+          refused(
+            await env.ownerA.request('PUT', `/staff/${env.b.manager.membershipId}/contact`, {
+              phone: '0803 123 4567',
+              whatsapp: null,
+            }),
+            env.b,
+            "correct B's manager's number",
+          ),
+      ),
   },
 
   'GET /staff': {
@@ -1648,6 +1699,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   ...billingRoutes({ clean, refused, unchanged }),
   ...PLATFORM_ROUTES,
   ...licenceRoutes({ clean, refused, unchanged }),
+  ...supportRoutes({ clean, refused, unchanged }),
   ...martRoutes({ clean, refused, unchanged }),
   ...martStockRoutes({ clean, refused, unchanged }),
 };

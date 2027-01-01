@@ -1,5 +1,5 @@
 {
-  "id": "6aaf3b0c-cc94-49f2-b41e-0554a9a74b3a",
+  "id": "a945f24a-b333-4e39-8540-ae6ebca3e772",
   "prevId": "4531d18f-0644-41fa-9221-3e3fb37c790f",
   "version": "7",
   "dialect": "postgresql",
@@ -13649,115 +13649,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.stock_transfer_take_backs": {
-      "name": "stock_transfer_take_backs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "station_id": {
-          "name": "station_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "transfer_id": {
-          "name": "transfer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "taken_back_at": {
-          "name": "taken_back_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "taken_back_by": {
-          "name": "taken_back_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "trading_day": {
-          "name": "trading_day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "stock_transfer_take_backs_tenant_id_tenants_id_fk": {
-          "name": "stock_transfer_take_backs_tenant_id_tenants_id_fk",
-          "tableFrom": "stock_transfer_take_backs",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "stock_transfer_take_backs_transfer_fk": {
-          "name": "stock_transfer_take_backs_transfer_fk",
-          "tableFrom": "stock_transfer_take_backs",
-          "tableTo": "stock_transfers",
-          "columnsFrom": [
-            "tenant_id",
-            "station_id",
-            "transfer_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "station_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "stock_transfer_take_backs_transfer_key": {
-          "name": "stock_transfer_take_backs_transfer_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "transfer_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.stock_transfers": {
       "name": "stock_transfers",
       "schema": "",
@@ -18124,6 +18015,123 @@
         "station_licences_rejected_why": {
           "name": "station_licences_rejected_why",
           "value": "status <> 'rejected' OR reason IS NOT NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.support_grants": {
+      "name": "support_grants",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "granted_by": {
+          "name": "granted_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "granted_at": {
+          "name": "granted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended_by": {
+          "name": "ended_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "support_grants_tenant_idx": {
+          "name": "support_grants_tenant_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "support_grants_tenant_id_tenants_id_fk": {
+          "name": "support_grants_tenant_id_tenants_id_fk",
+          "tableFrom": "support_grants",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "support_grants_tenant_id_id_key": {
+          "name": "support_grants_tenant_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "support_grants_access": {
+          "name": "support_grants_access",
+          "value": "access IN ('read', 'write')"
+        },
+        "support_grants_hours": {
+          "name": "support_grants_hours",
+          "value": "expires_at <= granted_at + interval '24 hours'"
         }
       },
       "isRLSEnabled": false

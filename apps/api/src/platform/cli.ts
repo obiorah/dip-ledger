@@ -1,5 +1,7 @@
 // ADM-01: pnpm platform:admin add <email> "<name>" | reset <email> | remove <email>
+// ADR 0032: pnpm platform:admin reseal-keys
 import { addAdmin, removeAdmin, resetAdmin } from './admin-accounts.js';
+import { keysDatabaseFromEnv, resealKeys } from '../providers/provider-keys.js';
 import { consoleDatabaseFromEnv } from './console-database.js';
 
 const [command, email, name] = process.argv.slice(2);
@@ -19,9 +21,13 @@ try {
   else if (command === 'remove' && email) {
     await removeAdmin(database, email);
     console.log(`${email} can no longer use the console.`);
+  } else if (command === 'reseal-keys') {
+    const keys = keysDatabaseFromEnv();
+    if (!keys) throw new Error('DATABASE_KEYS_URL is not set. Add it to .env (see .env.example).');
+    console.log(`${await resealKeys(keys).finally(() => keys.close())} secrets written again.`);
   } else {
     console.error(
-      'Usage: pnpm platform:admin add <email> "<name>" | reset <email> | remove <email>',
+      'Usage: pnpm platform:admin add <email> "<name>" | reset <email> | remove <email> | reseal-keys',
     );
     process.exitCode = 1;
   }

@@ -15,8 +15,6 @@ import {
   ne,
   platformAdmins,
   platformAdminSessions,
-  sha256,
-  sql,
   type ConsoleDatabase,
 } from '@dip-ledger/db';
 import type { PlatformMe } from '@dip-ledger/contracts';
@@ -31,6 +29,7 @@ import {
   type PlatformAuth,
 } from './platform-auth.js';
 import { adminSession, assertFromConsole } from './platform.guard.js';
+import { CODE_USED, useCode } from './step-up.js';
 
 /** The fields each route takes. Anything else is dropped, above all `trustDevice`: the code is asked every time. */
 const FIELDS: Record<string, readonly string[]> = {
@@ -132,22 +131,9 @@ export class PlatformAuthController {
   ): Promise<void> {
     const fresh = await database.tx(async (tx) => {
       // RFC 6238: a code signs in once. Somebody who watched it being typed cannot use it again.
-      if (by.code) {
-        const hash = sha256(`${by.adminId}:${by.code}`);
-        const used = await tx
-          .update(platformAdmins)
-          .set({ lastCodeHash: hash })
-          .where(
-            and(
-              eq(platformAdmins.id, by.adminId),
-              sql`${platformAdmins.lastCodeHash} IS DISTINCT FROM ${hash}`,
-            ),
-          )
-          .returning({ id: platformAdmins.id });
-        if (used.length === 0) {
-          await tx.delete(platformAdminSessions).where(eq(platformAdminSessions.token, by.token));
-          return false;
-        }
+      if (by.code && !(await useCode(tx, by.adminId, by.code))) {
+        await tx.delete(platformAdminSessions).where(eq(platformAdminSessions.token, by.token));
+        return false;
       }
       // Sessions opened with the password alone, before there was a code, end here.
       if (by.firstTime) {
@@ -162,11 +148,7 @@ export class PlatformAuthController {
       }
       return true;
     });
-    if (!fresh)
-      throw new UnauthorizedException({
-        code: 'CODE_USED',
-        message: 'This code was already used. Wait for the next one.',
-      });
+    if (!fresh) throw new UnauthorizedException(CODE_USED);
   }
 
   private log(database: ConsoleDatabase, adminId: string, action: string): Promise<void> {

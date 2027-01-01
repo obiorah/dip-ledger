@@ -3,15 +3,19 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import type { SignUpInput } from '@dip-ledger/contracts';
-import { TRIAL_DAYS } from '@dip-ledger/domain';
+import { NO_NUMBERS, NumberFields, OffersTick, type TypedNumbers } from './numbers';
 
-/** The form as typed; the page turns the number of stations into a number. */
-export type SignUpValues = Omit<SignUpInput, 'stationCount'> & { stationCount: string };
+type Texts = Omit<SignUpInput, 'stationCount' | 'phone' | 'whatsapp' | 'marketing'> & {
+  stationCount: string;
+};
+/** The form as typed; the page turns it into what the API takes. */
+export type SignUpValues = Texts & { numbers: TypedNumbers; offers: boolean };
 
 const EMPTY: SignUpValues = {
   name: '',
   email: '',
-  phone: '',
+  numbers: NO_NUMBERS,
+  offers: false,
   password: '',
   businessName: '',
   stationCount: '1',
@@ -46,14 +50,17 @@ function Problem({ message }: { message: string | null }) {
 /** ONB-01: who is signing up, and for which business. */
 export function SignUpForm({
   initial,
+  trialDays,
   onSubmit,
 }: {
   initial: SignUpValues | null;
+  /** ADM-05; null until the server has said it. */
+  trialDays: number | null;
   onSubmit: (values: SignUpValues) => Promise<void>;
 }) {
   const [values, setValues] = useState(initial ?? EMPTY);
   const { busy, message, run } = useAction();
-  const input = (key: keyof SignUpValues) => ({
+  const input = (key: keyof Texts) => ({
     className: 'field',
     required: true,
     value: values[key],
@@ -63,7 +70,9 @@ export function SignUpForm({
   return (
     <>
       <h1>Start your free trial</h1>
-      <p className="muted">{TRIAL_DAYS} days, up to 3 stations. No card needed.</p>
+      <p className="muted">
+        {trialDays === null ? 'Up' : `${trialDays} days, up`} to 3 stations. No card needed.
+      </p>
       <form
         className="setup-form"
         onSubmit={(event: FormEvent) => {
@@ -79,10 +88,11 @@ export function SignUpForm({
           Email
           <input {...input('email')} type="email" autoComplete="email" />
         </label>
-        <label className="form-field">
-          Phone number
-          <input {...input('phone')} type="tel" autoComplete="tel" />
-        </label>
+        <NumberFields
+          needed
+          value={values.numbers}
+          onChange={(numbers) => setValues((now) => ({ ...now, numbers }))}
+        />
         <label className="form-field">
           Password (at least 8 characters)
           <input
@@ -101,6 +111,10 @@ export function SignUpForm({
           Number of stations
           <input {...input('stationCount')} type="number" inputMode="numeric" min={1} max={1000} />
         </label>
+        <OffersTick
+          agreed={values.offers}
+          onChange={(offers) => setValues((now) => ({ ...now, offers }))}
+        />
         <Problem message={message} />
         <button type="submit" className="btn" disabled={busy}>
           Email me a code

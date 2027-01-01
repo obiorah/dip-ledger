@@ -1,7 +1,9 @@
 // BIL-02 to BIL-14: the back office's calls for the business's own plan. createApi (api.ts) gives them its `json`.
 import type {
+  Announcement,
   BillingOverview,
   BillingQuote,
+  BuyAddonInput,
   ChoosePlanInput,
   PayOutcome,
   QuotePlanInput,
@@ -20,16 +22,25 @@ export interface Entitlements {
   readOnlyAt: string | null;
   features: Record<string, boolean>;
   limits: Record<string, string | null>;
+  /** BR-SUB-09: what is above a lowered limit, and features whose records can only be looked at. */
+  over?: { key: string; used: string; allowed: string }[];
+  viewOnly?: string[];
 }
 
 export type PayMethod = NonNullable<ChoosePlanInput['method']>;
 
 export function billingApi(json: Json, call: Call) {
   return {
+    announcements: () => json<Announcement[]>('GET', '/announcements'),
     entitlements: () => json<Entitlements>('GET', '/entitlements'),
     overview: () => json<BillingOverview>('GET', '/billing'),
     quote: (input: QuotePlanInput) => json<BillingQuote>('POST', '/billing/quote', input),
     choose: (input: ChoosePlanInput) => json<PayOutcome>('POST', '/billing/plan', input),
+    quoteAddon: (addonId: string) =>
+      json<BillingQuote>('POST', '/billing/addons/quote', { addonId }),
+    buyAddon: (input: BuyAddonInput) => json<PayOutcome>('POST', '/billing/addons', input),
+    setAddonCancelled: (addonId: string, cancelled: boolean) =>
+      json<BillingOverview>('POST', '/billing/addons/cancel', { addonId, cancelled }),
     pay: (method: PayMethod) => json<PayOutcome>('POST', '/billing/pay', { method }),
     /** Back from Paystack's page: the API asks Paystack what became of it. */
     returned: () => json<{ paid: boolean }>('POST', '/billing/returned', {}),

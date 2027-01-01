@@ -42,11 +42,17 @@ import {
   MAX_SIGN_UP_CODES_PER_HOUR,
   MAX_SIGN_UP_CODE_TRIES,
   SIGN_UP_RESEND_SECONDS,
-  TRIAL_DAYS,
   TRIAL_PLAN_KEY,
 } from '@dip-ledger/domain';
+import { trialDays } from '../billing/platform-settings.js';
 import { AuditService } from '../audit/audit.service.js';
 import { sameDigest } from '../auth/tokens.js';
+import {
+  assertWording,
+  fillNumbers,
+  readNumbers,
+  recordMarketing,
+} from '../contact/contact-numbers.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { MailService } from '../mail/mail.service.js';
 
@@ -67,6 +73,8 @@ export class SignUpService {
   ) {}
 
   async start(input: SignUpInput): Promise<SignUpStarted> {
+    const numbers = readNumbers(input, { phoneNeeded: true });
+    if (input.marketing) assertWording(input.marketing);
     const signUpId = randomUUID();
     const code = newCode();
     const passwordHash = await hashPassword(input.password);
@@ -80,7 +88,10 @@ export class SignUpService {
         id: signUpId,
         email: input.email,
         name: input.name,
-        phone: input.phone,
+        phone: numbers.phone!,
+        whatsapp: numbers.whatsapp,
+        marketingAgreed: input.marketing?.agreed ?? false,
+        marketingWording: input.marketing?.wording ?? null,
         passwordHash,
         businessName: input.businessName,
         stationCount: input.stationCount,
@@ -180,6 +191,12 @@ export class SignUpService {
       plannedStations: signUp.stationCount,
     });
     const { userId, existingAccount } = await this.owner(tx, signUp);
+    // NFR-08: kept only now, when the code has proved whose answer it is.
+    if (signUp.marketingWording)
+      await recordMarketing(tx, userId, {
+        agreed: signUp.marketingAgreed,
+        wording: signUp.marketingWording,
+      });
     const [membership] = await tx
       .insert(memberships)
       .values({ tenantId, userId, staffNumber: '0001' })
@@ -198,7 +215,7 @@ export class SignUpService {
       .orderBy(desc(planVersions.version))
       .limit(1);
     if (!growth) throw new Error('The trial plan is missing');
-    const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * DAY_MS);
+    const trialEndsAt = new Date(Date.now() + (await trialDays(tx)) * DAY_MS);
     await tx
       .insert(subscriptions)
       .values({ tenantId, planVersionId: growth.id, status: 'trialing', trialEndsAt });
@@ -222,7 +239,7 @@ export class SignUpService {
   /** PLT-08: one login per person. Someone who already has one keeps it, password included. */
   private async owner(
     tx: TenantTx,
-    signUp: { email: string; name: string; phone: string; passwordHash: string },
+    signUp: typeof signups.$inferSelect & { passwordHash: string },
   ): Promise<{ userId: string; existingAccount: boolean }> {
     const [made] = await tx
       .insert(users)
@@ -231,6 +248,7 @@ export class SignUpService {
         email: signUp.email,
         emailVerified: true,
         phone: signUp.phone,
+        whatsapp: signUp.whatsapp,
       })
       .onConflictDoNothing({ target: users.email })
       .returning({ id: users.id });
@@ -244,12 +262,17 @@ export class SignUpService {
       return { userId: made.id, existingAccount: false };
     }
     const [existing] = await tx
-      .update(users)
-      .set({ phone: sql`coalesce(${users.phone}, ${signUp.phone})` })
-      .where(eq(users.email, signUp.email))
-      .returning({ id: users.id });
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, signUp.email));
     if (!existing) throw new Error('The account was not found');
+    await fillNumbers(tx, existing.id, signUp);
     return { userId: existing.id, existingAccount: true };
+  }
+
+  /** What the sign-up page promises. */
+  terms(): Promise<{ trialDays: number }> {
+    return this.db.withUser(null, async (tx) => ({ trialDays: await trialDays(tx) }));
   }
 
   /** ONB-01: a minute between two codes and a few an hour to one address, over all its sign-ups. */

@@ -10,12 +10,13 @@ import {
   vatRates,
   type ConsoleDatabase,
 } from '@dip-ledger/db';
-import { DAY_MS, lagosDate, lagosMidnight } from '@dip-ledger/domain';
+import { DAY_MS, lagosDate, lagosMidnight, readPhone } from '@dip-ledger/domain';
 import {
   companySettingsInput,
   type CompanySettings,
   type PlatformSettings,
 } from '@dip-ledger/contracts';
+import { TRIAL_DAYS_KEY, trialDaysOf } from '../billing/platform-settings.js';
 import { logAdmin, type PlatformAdmin } from './admin-log.js';
 import { CONSOLE_DATABASE } from './console-database.js';
 
@@ -38,6 +39,7 @@ export class PlatformSettingsService {
       const rate = rates.find((row) => row.effectiveAt <= now);
       const version = versions.find((row) => row.effectiveAt <= now);
       return {
+        trialDays: trialDaysOf(rows),
         company: Object.fromEntries(
           KEYS.map((key) => [key, value.get(key) ?? '']),
         ) as CompanySettings,
@@ -59,6 +61,16 @@ export class PlatformSettingsService {
 
   async setCompany(admin: PlatformAdmin, input: CompanySettings): Promise<void> {
     const { company: before } = await this.read();
+    input = { ...input };
+    for (const key of ['support_phone', 'support_whatsapp'] as const) {
+      const number = input[key] && readPhone(input[key]);
+      if (number === null)
+        throw new BadRequestException({
+          code: 'INVALID_PHONE',
+          message: 'Enter the support numbers like 0803 123 4567, or with a + and the country.',
+        });
+      input[key] = number;
+    }
     const changed = KEYS.filter((key) => before[key] !== input[key]);
     if (changed.length === 0) return;
     await this.database!.tx(async (tx) => {
@@ -75,6 +87,27 @@ export class PlatformSettingsService {
         entityType: 'platform_settings',
         before: Object.fromEntries(changed.map((key) => [key, before[key]])),
         after: Object.fromEntries(changed.map((key) => [key, input[key]])),
+      });
+    });
+  }
+
+  /** ADM-05: for businesses that sign up from now on; a trial that runs keeps its end (ADM-04 extends one). */
+  async setTrialDays(admin: PlatformAdmin, days: number): Promise<void> {
+    const { trialDays: before } = await this.read();
+    if (before === days) return;
+    await this.database!.tx(async (tx) => {
+      await tx
+        .insert(platformSettings)
+        .values({ key: TRIAL_DAYS_KEY, value: String(days) })
+        .onConflictDoUpdate({
+          target: platformSettings.key,
+          set: { value: String(days), updatedAt: new Date() },
+        });
+      await logAdmin(tx, admin, {
+        action: 'settings.trial_days',
+        entityType: 'platform_settings',
+        before: { days: before },
+        after: { days },
       });
     });
   }

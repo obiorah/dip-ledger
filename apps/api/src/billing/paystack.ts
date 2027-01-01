@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { ProviderKeys, type Mode, type PaystackKeys } from '../providers/provider-keys.js';
 
 // BIL-02, BIL-04: the one place that talks to Paystack, with the platform's own account and for Dip Ledger's
 // subscriptions only (hard rule 7). Nothing here logs a request or an answer: they hold authorisation codes.
@@ -27,6 +28,8 @@ export interface SavedAuthorization {
 
 export interface Charge {
   reference: string;
+  /** Paystack's `domain`: whether it is real money. Null where it does not say. */
+  mode: Mode | null;
   status: ChargeStatus;
   amountKobo: bigint;
   currency: string;
@@ -81,6 +84,7 @@ export function chargeOf(value: unknown): Charge | null {
     : 'processing';
   return {
     reference,
+    mode: data.domain === 'test' || data.domain === 'live' ? data.domain : null,
     status,
     amountKobo: BigInt(amount),
     currency: text(data.currency) ?? '',
@@ -93,19 +97,30 @@ export function chargeOf(value: unknown): Charge | null {
 
 @Injectable()
 export class Paystack {
-  /** False until the platform's key is set: nothing can be paid, and nobody is charged. */
-  get ready(): boolean {
-    return !!process.env.PAYSTACK_SECRET_KEY;
+  constructor(private readonly keys: ProviderKeys) {}
+
+  /**
+   * ADR 0032: the mode of the key in use. Null until there is one: nothing can be paid, and nobody is charged.
+   * Everything below says which mode it is for, and is asked with the key of that mode.
+   */
+  async mode(options?: { fresh: boolean }): Promise<Mode | null> {
+    return (await this.keys.paystack(options))?.mode ?? null;
+  }
+
+  /** ADM-09: whether Paystack knows a key. It reads one line of our own transactions, and changes nothing. */
+  async check(secretKey: string): Promise<void> {
+    await this.ask(secretKey, 'GET', '/transaction?perPage=1');
   }
 
   /** Starts a payment on Paystack's page, where the customer types the card: it never reaches our server. */
   async checkout(input: {
+    mode: Mode;
     email: string;
     amountKobo: bigint;
     reference: string;
     callbackUrl: string;
   }): Promise<string> {
-    const { body } = await this.call('POST', '/transaction/initialize', {
+    const { body } = await this.call(input.mode, 'POST', '/transaction/initialize', {
       email: input.email,
       amount: whole(input.amountKobo),
       currency: 'NGN',
@@ -120,12 +135,13 @@ export class Paystack {
 
   /** Charges a saved card or bank account. A direct debit answers "processing" first. */
   async charge(input: {
+    mode: Mode;
     email: string;
     amountKobo: bigint;
     reference: string;
     code: string;
   }): Promise<Charge> {
-    const { body } = await this.call('POST', '/transaction/charge_authorization', {
+    const { body } = await this.call(input.mode, 'POST', '/transaction/charge_authorization', {
       email: input.email,
       amount: whole(input.amountKobo),
       currency: 'NGN',
@@ -138,8 +154,9 @@ export class Paystack {
   }
 
   /** What became of a payment. Null when Paystack never got it. */
-  async verify(reference: string): Promise<Charge | null> {
+  async verify(mode: Mode, reference: string): Promise<Charge | null> {
     const { body, missing } = await this.call(
+      mode,
       'GET',
       `/transaction/verify/${encodeURIComponent(reference)}`,
     );
@@ -151,10 +168,11 @@ export class Paystack {
 
   /** Starts a direct debit mandate, which the customer approves at their bank. */
   async startMandate(input: {
+    mode: Mode;
     email: string;
     callbackUrl: string;
   }): Promise<{ url: string; reference: string }> {
-    const { body } = await this.call('POST', '/customer/authorization/initialize', {
+    const { body } = await this.call(input.mode, 'POST', '/customer/authorization/initialize', {
       email: input.email,
       channel: 'direct_debit',
       callback_url: input.callbackUrl,
@@ -166,8 +184,9 @@ export class Paystack {
     return { url, reference };
   }
 
-  async mandate(reference: string): Promise<Mandate> {
+  async mandate(mode: Mode, reference: string): Promise<Mandate> {
     const { body, missing } = await this.call(
+      mode,
       'GET',
       `/customer/authorization/verify/${encodeURIComponent(reference)}`,
     );
@@ -180,17 +199,30 @@ export class Paystack {
     return { status: data.status === 'failed' ? 'failed' : 'pending' };
   }
 
-  async deactivate(code: string): Promise<void> {
-    await this.call('POST', '/customer/authorization/deactivate', { authorization_code: code });
+  async deactivate(mode: Mode, code: string): Promise<void> {
+    await this.call(mode, 'POST', '/customer/authorization/deactivate', {
+      authorization_code: code,
+    });
   }
 
   private async call(
+    mode: Mode,
     method: 'GET' | 'POST',
     path: string,
     payload?: Json,
   ): Promise<{ body: Json; missing: boolean }> {
-    const key = process.env.PAYSTACK_SECRET_KEY;
-    if (!key) throw new PaystackRefused('PAYSTACK_SECRET_KEY is not set');
+    const keys = await this.keys.paystackOf(mode);
+    // Not a refusal by Paystack: what is under way stays so until there is a key to ask with.
+    if (!keys) throw new PaystackUnclear(`There is no ${mode} key to ask Paystack with`);
+    return this.ask(keys.secretKey, method, path, payload);
+  }
+
+  private async ask(
+    key: string,
+    method: 'GET' | 'POST',
+    path: string,
+    payload?: Json,
+  ): Promise<{ body: Json; missing: boolean }> {
     const base = process.env.PAYSTACK_URL || 'https://api.paystack.co';
     let response: Response;
     let body: Json;
@@ -227,30 +259,31 @@ function whole(amount: bigint): number {
 const MAX_AGE_SECONDS = 300;
 
 /**
- * BIL-04: whether Paystack sent this, checked on the raw bytes. `Paystack-Signature` is `t=<seconds>` and one or
- * more `v1=<key id>:<HMAC-SHA512 of "t.body">`, keyed with a webhook signing secret (two while it is rotated).
- * `X-Paystack-Signature`, keyed with the secret key and without a time, is the old one: it only counts when the
- * new header is absent and no signing secret is set here.
+ * BIL-04: whether Paystack sent this, checked on the raw bytes, and with the keys of which mode; null when it did not.
+ * `Paystack-Signature` is `t=<seconds>` and one or more `v1=<key id>:<HMAC-SHA512 of "t.body">`, keyed with a webhook
+ * signing secret. `X-Paystack-Signature`, keyed with the secret key and without a time, is the old one: it counts only
+ * for a key that was set without a signing secret. `accepted` holds former keys too while they still count (ADR 0032).
  */
 export function signedByPaystack(
   raw: Buffer,
   headers: { signature?: string; legacy?: string },
   now: Date,
-): boolean {
-  const secrets = (process.env.PAYSTACK_WEBHOOK_SECRETS ?? '').split(/[\s,]+/).filter(Boolean);
-  if (secrets.length > 0) {
-    const parts = (headers.signature ?? '').split(',').map((part) => part.trim());
-    const t = parts.find((part) => part.startsWith('t='))?.slice(2) ?? '';
-    if (!/^\d{1,12}$/.test(t)) return false;
-    if (Math.abs(now.getTime() / 1000 - Number(t)) > MAX_AGE_SECONDS) return false;
-    const signed = Buffer.concat([Buffer.from(`${t}.`), raw]);
-    const given = parts
-      .filter((part) => part.startsWith('v1='))
-      .map((part) => part.slice(part.lastIndexOf(':') + 1));
-    return secrets.some((secret) => given.some((each) => matches(signed, secret, each)));
-  }
-  const key = process.env.PAYSTACK_SECRET_KEY;
-  return !!key && !headers.signature && !!headers.legacy && matches(raw, key, headers.legacy);
+  accepted: readonly PaystackKeys[],
+): Mode | null {
+  const parts = (headers.signature ?? '').split(',').map((part) => part.trim());
+  const t = parts.find((part) => part.startsWith('t='))?.slice(2) ?? '';
+  const timely =
+    /^\d{1,12}$/.test(t) && Math.abs(now.getTime() / 1000 - Number(t)) <= MAX_AGE_SECONDS;
+  const signed = Buffer.concat([Buffer.from(`${t}.`), raw]);
+  const given = parts
+    .filter((part) => part.startsWith('v1='))
+    .map((part) => part.slice(part.lastIndexOf(':') + 1));
+  const right = ({ signingSecrets, secretKey }: PaystackKeys) =>
+    signingSecrets.length > 0
+      ? timely &&
+        signingSecrets.some((secret) => given.some((each) => matches(signed, secret, each)))
+      : !!headers.legacy && matches(raw, secretKey, headers.legacy);
+  return accepted.find(right)?.mode ?? null;
 }
 
 function matches(body: Buffer, secret: string, hex: string): boolean {

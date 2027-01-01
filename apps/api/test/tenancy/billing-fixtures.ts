@@ -32,6 +32,7 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
     appendOnly: true,
     values: (tenantId) => ({
       tenant_id: tenantId,
+      mode: 'test',
       code_encrypted: 'v1.sealed',
       email: 'battery@example.com',
       channel: 'card',
@@ -42,6 +43,7 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
     appendOnly: true,
     values: (tenantId, refs) => ({
       tenant_id: tenantId,
+      mode: 'test',
       reference: randomUUID(),
       bill_id: sub(refs),
       email: 'battery@example.com',
@@ -56,6 +58,7 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
       bill_id: sub(refs),
       reference: randomUUID(),
       method: 'checkout',
+      mode: 'test',
       amount_kobo: '4300000',
     }),
   },
@@ -97,6 +100,28 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
     appendOnly: true,
     values: (tenantId) => ({ tenant_id: tenantId, event_key: `charge.success:${randomUUID()}` }),
   },
+  // ADR 0033: what a business was told is kept, only how it ended can be written.
+  scheduled_plan_changes: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      rollout_seq: refs!.rollout.seq,
+      from_version_id: refs!.rollout.versionId,
+      to_version_id: refs!.rollout.versionId,
+      status: 'kept',
+    }),
+  },
+  // BR-SUB-08: the 30 days are counted from it, so it never changes.
+  addon_change_notices: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      addon_version_id: refs!.addonVersionId,
+      outcome: 'stays',
+    }),
+  },
   billing_notices: {
     column: 'tenant_id',
     appendOnly: true,
@@ -119,6 +144,16 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
       content_type: 'application/pdf',
       size_bytes: '100',
       uploaded_by: refs!.userId,
+    }),
+  },
+  support_grants: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      access: 'read',
+      granted_by: refs!.userId,
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
     }),
   },
   tenant_overrides: {

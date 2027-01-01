@@ -10,6 +10,7 @@ import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { useConfirm } from '../../../components/Confirm';
 import { InviteForm } from '../../../components/InviteForm';
+import { ManagerNumbers } from '../../../components/numbers';
 import {
   deactivatePersonQuestion,
   InvitationTable,
@@ -257,6 +258,18 @@ function ManagePerson({
             </form>
           ) : null}
         </>
+      ) : null}
+      {person.numbers && !inactive ? (
+        <ManagerNumbers
+          name={person.name}
+          numbers={person.numbers}
+          onSave={(numbers) =>
+            void run(
+              () => api.saveManagerNumbers(person.membershipId, numbers),
+              `The numbers of ${person.name} are saved.`,
+            )
+          }
+        />
       ) : null}
       <StatusForm
         inactive={inactive}

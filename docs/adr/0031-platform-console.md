@@ -14,16 +14,17 @@ see what ADM-03 names and no transaction of a business.
 `db:migrate` makes it when `DATABASE_CONSOLE_URL` is set. It is no superuser, has no BYPASSRLS, owns nothing and belongs to
 no other role. The API refuses to start on a console URL of another kind of role.
 
-| It can                                                      | On                                                                                                                                                                                                                                                                             |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| read named columns                                          | `tenants`, `subscriptions`, `subscription_addons`, `stations`, `memberships`, `role_assignments`, `devices`, `billing_bills`, `billing_payments`, `billing_invoices`, `billing_coupons`, `station_licences`, `tenant_overrides`, and `id`, `name`, `email`, `phone` of `users` |
-| count rows, and nothing else (only `tenant_id` is readable) | `shifts`, `fuel_sales`, `mart_sales`                                                                                                                                                                                                                                           |
-| see when something last happened, not what                  | `audit_log` (`tenant_id`, `server_at`)                                                                                                                                                                                                                                         |
-| read and write                                              | the console's own accounts and sessions                                                                                                                                                                                                                                        |
-| read and add                                                | `platform_admin_log`, `vat_rates`, `min_app_versions`; it can also change `platform_settings`                                                                                                                                                                                  |
-| read                                                        | the plan, add-on and coupon tables                                                                                                                                                                                                                                             |
+| It can                                                      | On                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| read named columns                                          | `tenants`, `subscriptions`, `subscription_addons`, `stations`, `memberships`, `role_assignments`, `devices`, `billing_bills`, `billing_payments`, `billing_invoices`, `billing_coupons`, `station_licences`, `tenant_overrides`, and `id`, `name`, `email`, `phone`, `whatsapp` of `users`, and who said yes to offers and when from `marketing_answers` |
+| count rows, and nothing else (only `tenant_id` is readable) | `shifts`, `fuel_sales`, `mart_sales`                                                                                                                                                                                                                                                                                                                     |
+| see when something last happened, not what                  | `audit_log` (`tenant_id`, `server_at`)                                                                                                                                                                                                                                                                                                                   |
+| read and write                                              | the console's own accounts and sessions                                                                                                                                                                                                                                                                                                                  |
+| read and add                                                | `platform_admin_log`, `vat_rates`, `min_app_versions`; it can also change `platform_settings`                                                                                                                                                                                                                                                            |
+| read                                                        | the plan, add-on and coupon tables                                                                                                                                                                                                                                                                                                                       |
 
-It writes nothing in any table of a business. Row-level security stays forced: each readable table has a `console_read`
+It writes nothing in any table of a business, but for the time the worker looks at it next (`billing_schedule.next_at`).
+ADR 0033 lets it add plans, versions and coupons, rename, order and retire plans, and end a coupon. Row-level security stays forced: each readable table has a `console_read`
 policy for this role alone, and column grants decide what of a row it sees. So `SELECT *` on a business's table fails.
 
 The list is `CONSOLE_READS` in `packages/db/src/rls-check.ts`. CI compares it with what the database grants, in both
@@ -65,6 +66,21 @@ lasts five minutes, and each opening is logged. The latest file of a station dec
 - An override is one more source for the one entitlement function. It only adds, and it stops counting at its end with no job.
   It is ended, never changed. The owners are told 14 days before.
 
+## Support access (ADM-06)
+
+- The owner opens it under Settings for 1, 4 or 24 hours (`support_grants`; the database refuses more than 24). Looking and
+  changing are separate grants, and ending the first ends the second.
+- **The console's role does not get a way in.** The admin uses the ordinary back office and API. Opening it from the console
+  sets a cookie that only names the business. On every request `AuthGuard` asks again for the admin's own console session and
+  for a grant in force, so access ends with the next request when the owner takes it back, the time is up, or the admin signs
+  out. An open page asks every 30 seconds and then closes.
+- While that cookie is there, the browser never falls back to another session: it would show another business unnoticed.
+- Every method but GET is refused. A grant to change opens the list `SUPPORT_WRITES`: business details, stations, tanks and
+  pumps. The PRD does not say what it covers, so money, stock, prices, people, devices and billing stay out.
+- **Logged in the business's audit log before the answer is given:** going in, each page opened, and each address read. The
+  same address within a minute is one entry, and the three reads of the page's frame (who am I, plan, notifications) are none.
+  The records name "Dip Ledger support" and the admin's email.
+
 ## Left open
 
-Support access (ADM-06) and the plan editor (ADM-05) come in the next PRs. The admin log has no export yet.
+The plan editor (ADM-05) comes in the next PR. The admin log has no export yet.

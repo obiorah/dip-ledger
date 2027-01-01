@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   foreignKey,
   index,
   integer,
@@ -13,6 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { planVersions } from './plans.js';
 import { subscriptions } from './subscriptions.js';
 import { tenants } from './tenants.js';
 
@@ -27,6 +29,8 @@ const tenantId = () =>
     .references(() => tenants.id);
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const kobo = (name: string) => bigint(name, { mode: 'bigint' });
+/** ADR 0032: whether Paystack's test or its live key made it. The two never mix. */
+const mode = () => text('mode').$type<'test' | 'live'>();
 
 /** What a paid bill changes on the subscription. Instants are ISO strings. */
 export interface BillTerms {
@@ -38,6 +42,8 @@ export interface BillTerms {
   periodEndsAt: string;
   /** BIL-09: the business's coupon and how many of its months this period uses up once paid. */
   coupon?: { id: string; months: number };
+  /** BIL-13: the add-ons it pays for. */
+  addons?: { addonId: string; versionId: string; name: string }[];
 }
 
 /** One line of a bill or an invoice. Kobo as digits, as JSON numbers are floating point (BR-NUM-01). */
@@ -88,6 +94,7 @@ export const billingAuthorizations = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     tenantId: tenantId(),
+    mode: mode().notNull(),
     /** AES-256-GCM, bound to the tenant. Never logged and never sent to a browser. */
     codeEncrypted: text('code_encrypted').notNull(),
     /** Paystack charges an authorisation only with the email it was made with. */
@@ -106,8 +113,9 @@ export const billingAuthorizations = pgTable(
   (table) => [
     unique('billing_authorizations_tenant_id_id_key').on(table.tenantId, table.id),
     uniqueIndex('billing_authorizations_one_active')
-      .on(table.tenantId)
+      .on(table.tenantId, table.mode)
       .where(sql`active`),
+    check('billing_authorizations_mode', sql`mode IN ('test', 'live')`),
   ],
 );
 
@@ -117,6 +125,7 @@ export const billingMandates = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     tenantId: tenantId(),
+    mode: mode().notNull(),
     /** Paystack's, from starting the mandate. */
     reference: text('reference').notNull(),
     /** The bill it was set up to pay: charged as soon as the bank has approved. */
@@ -137,6 +146,7 @@ export const billingMandates = pgTable(
     uniqueIndex('billing_mandates_one_pending')
       .on(table.tenantId)
       .where(sql`status = 'pending'`),
+    check('billing_mandates_mode', sql`mode IN ('test', 'live')`),
   ],
 );
 
@@ -150,6 +160,8 @@ export const billingPayments = pgTable(
     reference: text('reference').notNull().unique(),
     /** checkout (Paystack's page), authorization (charged by us) or transfer (BIL-03). */
     method: text('method').notNull(),
+    /** null for a bank transfer, which is never a test. */
+    mode: mode(),
     /**
      * started, processing (Paystack is still working on it), succeeded, failed, or mismatch (money came in that
      * is not what was asked for: never counted as paid).
@@ -183,6 +195,10 @@ export const billingPayments = pgTable(
     uniqueIndex('billing_payments_one_under_way')
       .on(table.tenantId, table.billId)
       .where(sql`status IN ('started', 'processing')`),
+    check(
+      'billing_payments_mode',
+      sql`CASE WHEN method = 'transfer' THEN mode IS NULL ELSE mode IS NOT NULL AND mode IN ('test', 'live') END`,
+    ),
   ],
 );
 
@@ -193,6 +209,7 @@ export interface InvoiceParty {
   tin: string | null;
   rcNumber?: string | null;
   email?: string | null;
+  phone?: string | null;
 }
 
 /** BIL-07: append-only. */
@@ -346,3 +363,50 @@ export const billingInvoiceCounter = pgTable('billing_invoice_counter', {
   id: integer('id').primaryKey(),
   lastNumber: bigint('last_number', { mode: 'bigint' }).notNull(),
 });
+
+// ---- ADM-05, ADM-10 (ADR 0033): new terms reaching the businesses that are on older ones
+
+/** One new version, or one move. Platform data; the worker carries it out business by business. Append-only. */
+export const planRollouts = pgTable('plan_rollouts', {
+  /** Carried out in this order. */
+  seq: bigint('seq', { mode: 'bigint' }).primaryKey().generatedAlwaysAsIdentity(),
+  mode: text('mode').$type<'renewal' | 'grandfather' | 'move'>().notNull(),
+  /** ADM-10: only businesses on this version; null = every older version of the new one's plan. */
+  fromVersionId: uuid('from_version_id').references(() => planVersions.id),
+  toVersionId: uuid('to_version_id')
+    .notNull()
+    .references(() => planVersions.id),
+  reason: text('reason').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** What a rollout means for one business: applied, waiting for its renewal, or nothing. One row for each. */
+export const scheduledPlanChanges = pgTable(
+  'scheduled_plan_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    rolloutSeq: bigint('rollout_seq', { mode: 'bigint' })
+      .notNull()
+      .references(() => planRollouts.seq),
+    fromVersionId: uuid('from_version_id')
+      .notNull()
+      .references(() => planVersions.id),
+    toVersionId: uuid('to_version_id')
+      .notNull()
+      .references(() => planVersions.id),
+    /** replaced: a later change came before it, or the owner chose another plan. */
+    status: text('status').$type<'pending' | 'applied' | 'kept' | 'replaced'>().notNull(),
+    /** BR-SUB-08: when the owner was told; 30 days later the next renewal may apply it. */
+    noticeAt: at('notice_at').notNull().defaultNow(),
+    appliesFrom: at('applies_from'),
+    settledAt: at('settled_at'),
+  },
+  (table) => [
+    unique('scheduled_plan_changes_once').on(table.tenantId, table.rolloutSeq),
+    uniqueIndex('scheduled_plan_changes_one_pending')
+      .on(table.tenantId)
+      .where(sql`status = 'pending'`),
+  ],
+);

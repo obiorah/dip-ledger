@@ -2,6 +2,8 @@
 // (CORS with credentials; in staging and production the cookie is shared across *.dipledger.com).
 // Every check here is for the user's convenience only: the API checks permissions on every call.
 import type {
+  ContactNumbersInput,
+  CreateInvitationInput,
   DocumentInput,
   DocumentList,
   DocumentUpload,
@@ -12,6 +14,8 @@ import type {
   NotificationPreferenceInput,
   Overview,
   OverviewShiftDetail,
+  OwnNumbers,
+  OwnNumbersInput,
   PushSettings,
   PushTokenInput,
   ShiftApproval,
@@ -20,6 +24,8 @@ import type {
   ShiftSales,
   SignUpDone,
   StationLicence,
+  SupportGrantInput,
+  SupportOverview,
   SignUpInput,
   SignUpStarted,
   TerminalTotalInput,
@@ -75,6 +81,8 @@ export interface Me {
   businesses: Business[];
   roles: RoleAssignment[];
   permissions: Partial<Record<Permission, 'all' | string[]>>;
+  /** ADM-06: a platform admin looking in with the owner's consent. */
+  support?: { until: string; mayWrite: boolean };
 }
 
 export interface Station {
@@ -90,6 +98,8 @@ export interface StaffMember {
   staffNumber: string | null;
   deactivatedAt: string | null;
   roles: { id: string; role: RoleKey; stationId: string | null }[];
+  /** ONB-03: a manager's numbers, only when an owner looks. */
+  numbers?: ContactNumbersInput;
 }
 
 export interface Invitation {
@@ -304,6 +314,7 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
 
   return {
     // ONB-01, ONB-02.
+    signUpTerms: () => json<{ trialDays: number }>('GET', '/sign-up'),
     signUp: (input: SignUpInput) => json<SignUpStarted>('POST', '/sign-up', input),
     resendSignUpCode: (signUpId: string) =>
       json<SignUpStarted>('POST', '/sign-up/resend', { signUpId }),
@@ -329,7 +340,12 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     // PLT-04 to PLT-10, ROLE-01 to ROLE-04.
     staff: () => json<StaffMember[]>('GET', '/staff'),
     invitations: () => json<Invitation[]>('GET', '/staff/invitations'),
-    invite: (input: { name: string; email?: string; roles: RoleAssignment[] }) =>
+    ownNumbers: () => json<OwnNumbers>('GET', '/me/contact'),
+    saveOwnNumbers: (input: OwnNumbersInput) => json<OwnNumbers>('PUT', '/me/contact', input),
+    putNumbersAway: () => json<void>('POST', '/me/contact/put-away'),
+    saveManagerNumbers: (membershipId: string, input: ContactNumbersInput) =>
+      json<void>('PUT', `/staff/${membershipId}/contact`, input),
+    invite: (input: CreateInvitationInput) =>
       json<CreatedInvitation>('POST', '/staff/invitations', input),
     revokeInvitation: (id: string) => json<void>('POST', `/staff/invitations/${id}/revoke`),
     deactivate: (membershipId: string, reason: string) =>
@@ -407,6 +423,12 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       }
       await json<void>('POST', '/documents/stored', input);
     },
+    // ADM-06.
+    supportAccess: () => json<SupportOverview>('GET', '/support/grants'),
+    openSupport: (input: SupportGrantInput) => json<void>('POST', '/support/grants', input),
+    endSupport: (id: string) => json<void>('POST', `/support/grants/${id}/end`, {}),
+    supportPage: (page: string) => json<void>('POST', '/support/page-views', { page }),
+    leaveSupport: () => json<void>('POST', '/support/leave', {}),
     // ONB-06.
     stationLicence: (stationId: string) =>
       json<StationLicence>('GET', `/stations/${stationId}/licence`),

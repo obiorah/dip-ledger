@@ -13,6 +13,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { plans } from './plans.js';
 import { stations } from './staff.js';
 import { tenants } from './tenants.js';
 
@@ -177,5 +178,58 @@ export const tenantOverrides = pgTable(
   (table) => [
     unique('tenant_overrides_tenant_id_id_key').on(table.tenantId, table.id),
     index('tenant_overrides_tenant_idx').on(table.tenantId, table.createdAt),
+  ],
+);
+
+/**
+ * ADM-08: what Dip Ledger tells the businesses in the back office: a banner or a release note, to all or to those on
+ * one plan, between two days. The words never change; one with a mistake is stopped and written again.
+ */
+export const announcements = pgTable(
+  'announcements',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind').$type<'banner' | 'release_note'>().notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    /** null = every business. */
+    planId: uuid('plan_id').references(() => plans.id),
+    startsAt: at('starts_at').notNull(),
+    endsAt: at('ends_at').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+    stoppedBy: uuid('stopped_by'),
+    stoppedAt: at('stopped_at'),
+  },
+  () => [
+    check('announcements_kind', sql`kind IN ('banner', 'release_note')`),
+    check('announcements_dates', sql`ends_at > starts_at`),
+  ],
+);
+
+/**
+ * ADM-06: what the owner opened to Dip Ledger's support, and until when. Looking ('read') and changing ('write') are
+ * separate grants. Nothing runs when one ends: it is asked on every request. Only its end can be written.
+ */
+export const supportGrants = pgTable(
+  'support_grants',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    access: text('access').$type<'read' | 'write'>().notNull(),
+    grantedBy: uuid('granted_by').notNull(),
+    grantedAt: at('granted_at').notNull().defaultNow(),
+    expiresAt: at('expires_at').notNull(),
+    endedBy: uuid('ended_by'),
+    endedAt: at('ended_at'),
+  },
+  (table) => [
+    unique('support_grants_tenant_id_id_key').on(table.tenantId, table.id),
+    index('support_grants_tenant_idx').on(table.tenantId, table.expiresAt),
+    check('support_grants_access', sql`access IN ('read', 'write')`),
+    // ADM-06: 24 hours at most, whatever the code above it says.
+    check('support_grants_hours', sql`expires_at <= granted_at + interval '24 hours'`),
   ],
 );

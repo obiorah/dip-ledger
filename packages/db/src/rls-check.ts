@@ -1,5 +1,11 @@
 import type pg from 'pg';
-import { APP_ROLE, CONSOLE_ROLE, REPLICATION_ROLE, SYNC_PUBLICATION } from './migrate.js';
+import {
+  APP_ROLE,
+  CONSOLE_ROLE,
+  KEYS_ROLE,
+  REPLICATION_ROLE,
+  SYNC_PUBLICATION,
+} from './migrate.js';
 
 // Rules enforced here are docs/ARCHITECTURE.md "Tenancy and security rules" 1, 2 and 4 (PLT-01, PLT-02).
 // CI runs this against a freshly migrated database and fails on any finding.
@@ -21,6 +27,10 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'Identity (Better Auth). A session names its active tenant; it belongs to no tenant.',
   ],
   ['accounts', 'Identity (Better Auth): password hashes and provider links of a user.'],
+  [
+    'marketing_answers',
+    "NFR-08: a person's answers about offers, with the words shown. It goes with the person, whatever business they are in.",
+  ],
   ['verifications', 'Identity (Better Auth): short-lived sign-in codes and reset tokens.'],
   [
     'signups',
@@ -31,6 +41,14 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'When a sign-up code went to which address (ONB-01), to limit sending. No tenant exists yet.',
   ],
   ['plans', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
+  [
+    'plan_rollouts',
+    'New plan versions and moves by the platform admin (ADM-05, ADM-10), which the worker carries out for each business. app_user may only read it.',
+  ],
+  [
+    'announcements',
+    'What Dip Ledger tells the businesses (ADM-08): written in the console. app_user may only read it.',
+  ],
   ['plan_versions', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
   ['plan_version_features', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
   ['plan_version_limits', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
@@ -79,6 +97,14 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     "Platform admins' second factor, encrypted (ADM-01). app_user has no access.",
   ],
   [
+    'provider_settings',
+    "ADM-09, ADR 0032: the platform's own Paystack and ZeptoMail settings, the secrets encrypted. app_user has no access, and app_console cannot read a secret.",
+  ],
+  [
+    'provider_status',
+    'ADM-09: when Paystack and the mail server were last heard from. app_user has no access.',
+  ],
+  [
     'platform_admin_log',
     "The console's audit log (ADR 0031). app_user may add to it, in the transaction of what an admin does to a tenant, and not read it.",
   ],
@@ -91,6 +117,8 @@ export const ADMIN_ONLY_TABLES = [
   'platform_admin_accounts',
   'platform_admin_verifications',
   'platform_admin_two_factors',
+  'provider_settings',
+  'provider_status',
 ];
 
 const COUNT = ['tenant_id'];
@@ -110,6 +138,7 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'current_period_ends_at',
     'billing_interval',
     'paid_stations',
+    'anchor_day',
     'next_plan_version_id',
     'next_interval',
     'cancel_at_period_end',
@@ -117,7 +146,16 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'suspended_reason',
     'created_at',
   ],
-  subscription_addons: ['tenant_id', 'addon_version_id', 'status', 'started_at', 'ends_at'],
+  subscription_addons: [
+    'tenant_id',
+    'addon_version_id',
+    'status',
+    'started_at',
+    'current_period_started_at',
+    'ends_at',
+  ],
+  // ADM-12: which AI cap counts for a business hangs on the day it was told.
+  addon_change_notices: ['tenant_id', 'ai_cap_version_id', 'noticed_at'],
   stations: [
     'id',
     'tenant_id',
@@ -130,9 +168,9 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'archived_at',
     'created_at',
   ],
-  // Who the owners are, to reach them, and how many people there are.
+  // Who the owners and the managers are, to reach them, and how many people there are.
   memberships: ['id', 'tenant_id', 'user_id', 'deactivated_at'],
-  role_assignments: ['tenant_id', 'membership_id', 'role', 'revoked_at'],
+  role_assignments: ['tenant_id', 'membership_id', 'role', 'station_id', 'revoked_at'],
   devices: ['tenant_id', 'revoked_at'],
   // How much it is used: rows counted, no value.
   shifts: COUNT,
@@ -197,6 +235,10 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'uploaded_at',
     'decided_at',
   ],
+  // ADM-05, ADM-10: who is waiting for which change.
+  scheduled_plan_changes: ['tenant_id', 'rollout_seq', 'to_version_id', 'status', 'applies_from'],
+  // ADM-06: whether support may look, and until when.
+  support_grants: ['id', 'tenant_id', 'access', 'expires_at', 'ended_at'],
   tenant_overrides: [
     'id',
     'tenant_id',
@@ -209,14 +251,19 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'ended_at',
   ],
 };
-/** Identity, not a tenant's table: the owners' names and how to reach them. No password, session or device. */
-const CONSOLE_USER_COLUMNS = ['id', 'name', 'email', 'phone'];
+/** Identity, not a tenant's table: names and how to reach people. No password, session or device. */
+const CONSOLE_USER_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  users: ['id', 'name', 'email', 'phone', 'whatsapp'],
+  // ADM-02: who said yes to offers, and when. The words shown stay with the answer.
+  marketing_answers: ['seq', 'user_id', 'agreed', 'answered_at'],
+};
 export const CONSOLE_POLICY = 'console_read';
 
 /** Platform tables app_user may read but never change. */
 export const READ_ONLY_TABLES = [
   'plans',
   'plan_versions',
+  'plan_rollouts',
   'plan_version_features',
   'plan_version_limits',
   'addons',
@@ -228,10 +275,12 @@ export const READ_ONLY_TABLES = [
   'min_app_versions',
   'vat_rates',
   'platform_settings',
+  'announcements',
 ];
 
 /** Append-only tables (ARCHITECTURE rule 6, PLT-12): no UPDATE, DELETE or TRUNCATE for app_user. */
 export const APPEND_ONLY_TABLES = [
+  'plan_rollouts',
   'audit_log',
   'platform_ai_cap_versions',
   'min_app_versions',
@@ -263,6 +312,7 @@ export const APPEND_ONLY_TABLES = [
   'billing_invoices',
   'billing_events',
   'platform_admin_log',
+  'marketing_answers',
 ];
 
 /**
@@ -521,6 +571,7 @@ export async function checkRls(
   problems.push(...(await privilegeProblems(client, appRole)));
   problems.push(...(await replicationRoleProblems(client)));
   problems.push(...(await consoleRoleProblems(client, [...tenantScoped])));
+  problems.push(...(await keysRoleProblems(client)));
   return problems;
 }
 
@@ -585,15 +636,14 @@ async function consoleRoleProblems(
   for (const row of rows) {
     const scoped = tenantTables.includes(row.table_name);
     const allowed =
-      row.table_name === 'users'
-        ? CONSOLE_USER_COLUMNS
-        : scoped
-          ? (CONSOLE_READS[row.table_name] ?? [])
-          : ['accounts', 'sessions', 'verifications', 'signups', 'signup_codes'].includes(
-                row.table_name,
-              )
-            ? []
-            : null;
+      CONSOLE_USER_COLUMNS[row.table_name] ??
+      (scoped
+        ? (CONSOLE_READS[row.table_name] ?? [])
+        : ['accounts', 'sessions', 'verifications', 'signups', 'signup_codes'].includes(
+              row.table_name,
+            )
+          ? []
+          : null);
     if (!allowed) continue;
     const extra = row.readable.filter((column) => !allowed.includes(column));
     if (extra.length > 0)
@@ -604,6 +654,29 @@ async function consoleRoleProblems(
     if (row.writes.length > 0)
       problems.push(`${row.table_name}: ${CONSOLE_ROLE} has ${row.writes.join(', ')}`);
   }
+  return problems;
+}
+
+/** ADR 0032: app_keys reads the provider settings and nothing else; the console writes a secret it cannot read. */
+async function keysRoleProblems(client: pg.Pool | pg.Client): Promise<string[]> {
+  const problems = await appRoleAttributeProblems(client, KEYS_ROLE);
+  if (problems.length > 0) return problems;
+  const { rows } = await client.query<{ name: string }>(
+    `SELECT c.relname AS name
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+        AND c.relname NOT IN ('provider_settings', 'provider_status')
+        AND (has_any_column_privilege($1, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+             OR has_table_privilege($1, c.oid, 'DELETE, TRUNCATE'))`,
+    [KEYS_ROLE],
+  );
+  problems.push(...rows.map(({ name }) => `${name}: ${KEYS_ROLE} has access`));
+  const { rows: secret } = await client.query<{ readable: boolean | null }>(
+    `SELECT has_column_privilege($1, to_regclass('provider_settings'), 'secret_encrypted', 'SELECT') AS readable`,
+    [CONSOLE_ROLE],
+  );
+  if (secret[0]?.readable)
+    problems.push(`provider_settings: ${CONSOLE_ROLE} can read secret_encrypted`);
   return problems;
 }
 

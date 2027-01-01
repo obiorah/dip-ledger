@@ -44,9 +44,9 @@ import {
   changePrice,
   daysBetween,
   DUNNING_DAYS,
+  effectiveEntitlements,
   formatNaira,
   GRACE_DAYS,
-  isLimitKey,
   lagosDate,
   nextChargeAt,
   nextPeriodStart,
@@ -68,7 +68,16 @@ import { EntitlementService, overrideInForce } from '../auth/entitlement.service
 import { logAdmin, type PlatformAdmin } from '../platform/admin-log.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { Paystack, PaystackRefused, type Charge, type SavedAuthorization } from './paystack.js';
+import {
+  Paystack,
+  PaystackRefused,
+  type Charge,
+  type Mandate,
+  type SavedAuthorization,
+} from './paystack.js';
+import type { Mode } from '../providers/provider-keys.js';
+import { AddonsService, type AddonTerms } from './addons.service.js';
+import { PlanChangesService } from './plan-changes.service.js';
 import { invoiceSeller, transferAccount, vatRateNow } from './platform-settings.js';
 import { open, seal } from './secret-box.js';
 
@@ -95,7 +104,7 @@ const UNDER_WAY = ['started', 'processing'];
 type Bill = typeof billingBills.$inferSelect;
 type Payment = typeof billingPayments.$inferSelect;
 type Subscription = typeof subscriptions.$inferSelect;
-type BillKind = 'subscribe' | 'renewal' | 'stations' | 'upgrade';
+type BillKind = 'subscribe' | 'renewal' | 'stations' | 'upgrade' | 'addon';
 export type PayMethod = 'card' | 'direct_debit' | 'saved' | 'transfer';
 
 export interface Caller {
@@ -110,8 +119,10 @@ export interface PlanChoice {
 }
 
 interface Terms {
-  plan: { versionId: string; name: string; priceKobo: bigint };
+  plan: { id: string; versionId: string; key: string; name: string; priceKobo: bigint };
   interval: BillingInterval;
+  /** BIL-13: each a price for a station on top of the plan's. */
+  addons: AddonTerms[];
 }
 
 const REFERENCE = /^DL-([0-9a-f]{32})-[0-9a-f]{20}$/;
@@ -146,6 +157,8 @@ export class BillingService {
     private readonly entitlements: EntitlementService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly planChanges: PlanChangesService,
+    private readonly addons: AddonsService,
   ) {}
 
   // ---- What the owner does
@@ -165,7 +178,49 @@ export class BillingService {
   }
 
   /** BIL-14: the same work as choosing the plan, taken back at the end, so the two can never differ. */
-  async quote(caller: Caller, input: PlanChoice, now = new Date()): Promise<BillingQuote> {
+  quote(caller: Caller, input: PlanChoice, now = new Date()): Promise<BillingQuote> {
+    return this.quoted(caller, (tx) => this.planChange(tx, caller, input, now), now);
+  }
+
+  /** BIL-13, BR-SUB-05: an add-on counts as soon as the rest of the period is paid. */
+  async buyAddon(
+    caller: Caller,
+    { addonId, method }: { addonId: string; method: PayMethod },
+    now = new Date(),
+  ): Promise<PayOutcome> {
+    await this.clearWay(caller.tenantId, method, now);
+    const bill = await this.change(caller, async (tx) => {
+      const { billingInterval } = await this.subscription(tx);
+      if (method === 'transfer' && billingInterval) assertYearly(billingInterval);
+      return this.addonBill(tx, caller, addonId, now);
+    });
+    return bill.status === 'paid' ? { next: 'paid' } : this.pay(caller, bill, method, now);
+  }
+
+  quoteAddon(caller: Caller, addonId: string, now = new Date()): Promise<BillingQuote> {
+    return this.quoted(caller, (tx) => this.addonBill(tx, caller, addonId, now), now);
+  }
+
+  /** BR-SUB-05: an add-on is stopped at the next renewal, or goes on after all. */
+  async setAddonCancelled(
+    caller: Caller,
+    input: { addonId: string; cancelled: boolean },
+    now = new Date(),
+  ): Promise<void> {
+    await this.change(caller, async (tx) => {
+      const subscription = await this.subscription(tx);
+      await this.addons.setCancelled(tx, caller, subscription, input, now);
+      // A renewal that is open has the add-on's price in it, so it is made again.
+      if (!(await this.voidOpen(tx, caller.tenantId, ['renewal'], now))) throw underWay();
+      await this.lookAgain(tx, caller.tenantId, now);
+    });
+  }
+
+  private async quoted(
+    caller: Caller,
+    make: (tx: TenantTx) => Promise<Bill | { renewsAt: Date }>,
+    now: Date,
+  ): Promise<BillingQuote> {
     class Quoted extends Error {
       constructor(readonly quote: BillingQuote) {
         super('quoted');
@@ -173,7 +228,7 @@ export class BillingService {
     }
     try {
       return await this.change(caller, async (tx) => {
-        const made = await this.planChange(tx, caller, input, now);
+        const made = await make(tx);
         if (!('renewsAt' in made))
           throw new Quoted({
             when: 'now',
@@ -205,23 +260,47 @@ export class BillingService {
     const subscription = await this.subscription(tx);
     const state = subscriptionState(subscription, now);
     if (state.suspended) throw suspended();
+    const current = await this.versionById(tx, subscription.planVersionId);
+    // BR-SUB-08: who stays on a plan keeps the version they are on, also when it is an older or a retired one.
+    const stays =
+      current.key === input.planKey &&
+      !!subscription.billingInterval &&
+      (state.status === 'active' || state.status === 'past_due');
+    const plan = !stays
+      ? await this.latestVersion(tx, input.planKey)
+      : state.status === 'active'
+        ? current
+        : await this.versionById(
+            tx,
+            await this.planChanges.versionAt(
+              tx,
+              { ...subscription, nextPlanVersionId: null },
+              subscription.currentPeriodEndsAt ?? now,
+            ),
+          );
     const wanted: Terms = {
-      plan: await this.latestVersion(tx, input.planKey),
+      plan,
       interval: input.interval,
+      // BIL-13: what the business has stays, as far as it goes on the plan it chose.
+      addons:
+        state.status === 'active'
+          ? await this.addons.running(tx, plan.id, now)
+          : state.status === 'past_due'
+            ? await this.addons.atRenewal(tx, plan.id, subscription.currentPeriodEndsAt ?? now)
+            : await this.addons.afterBreak(tx, plan.id),
     };
     const stations = await this.stationCount(tx);
     if (input.coupon) await this.takeCoupon(tx, actor(caller), input.coupon, now);
     if (state.status !== 'active' || !subscription.billingInterval)
       return this.subscribeBill(tx, caller, subscription, wanted, stations, now);
 
-    const current = await this.versionById(tx, subscription.planVersionId);
     const sameInterval = input.interval === subscription.billingInterval;
     const samePlan = wanted.plan.versionId === current.versionId;
     if (!samePlan && wanted.plan.priceKobo > current.priceKobo)
       return this.upgradeBill(tx, caller, subscription, current, wanted, now);
 
     // A lower plan, or another interval: at the next renewal. Choosing the current one again undoes that.
-    if (!samePlan) await this.assertFits(tx, wanted.plan.versionId, stations);
+    if (!samePlan) await this.assertFits(tx, wanted, stations);
     await tx
       .update(subscriptions)
       .set({
@@ -355,11 +434,11 @@ export class BillingService {
 
   /** Forgets the saved card or bank account, here and at Paystack. */
   async removeAuthorization(caller: Caller, now = new Date()): Promise<void> {
-    const code = await this.change(caller, async (tx) => {
+    const gone = await this.change(caller, async (tx) => {
       const [removed] = await tx
         .update(billingAuthorizations)
         .set({ active: false, removedAt: now })
-        .where(eq(billingAuthorizations.active, true))
+        .where(await this.savedNow())
         .returning();
       if (!removed) return null;
       await this.audit.record(tx, actor(caller), {
@@ -368,12 +447,12 @@ export class BillingService {
         entityId: removed.id,
         before: { channel: removed.channel, last4: removed.last4 },
       });
-      return open(removed.codeEncrypted, caller.tenantId);
+      return { mode: removed.mode, code: open(removed.codeEncrypted, caller.tenantId) };
     });
-    if (!code) return;
+    if (!gone) return;
     // We never charge it again whatever Paystack answers; a refusal there is for us to look at.
     await this.paystack
-      .deactivate(code)
+      .deactivate(gone.mode, gone.code)
       .catch((error: Error) => this.logger.error(`Deactivating at Paystack: ${error.message}`));
   }
 
@@ -391,22 +470,33 @@ export class BillingService {
     });
   }
 
+  /** The saved card or account in use. ADR 0032: only one made in the mode of the key in use. */
+  async savedNow() {
+    const mode = await this.paystack.mode();
+    return and(
+      eq(billingAuthorizations.active, true),
+      mode ? eq(billingAuthorizations.mode, mode) : sql`false`,
+    );
+  }
+
   // ---- Collecting a bill
 
   private async pay(caller: Caller, bill: Bill, method: PayMethod, now: Date): Promise<PayOutcome> {
     if (method === 'transfer') return this.payByTransfer(caller, bill);
-    if (!this.paystack.ready) throw notSetUp();
+    const mode = await this.paystack.mode();
+    if (!mode) throw notSetUp();
     if (method === 'saved') return this.chargeSaved(caller.tenantId, bill.id, now);
     const email = await this.emailOf(caller);
     const callbackUrl = `${process.env.APP_URL ?? ''}/billing/return`;
     if (method === 'direct_debit') {
-      const mandate = await this.paystack.startMandate({ email, callbackUrl });
+      const mandate = await this.paystack.startMandate({ mode, email, callbackUrl });
       await this.change(caller, async (tx) => {
         await tx
           .update(billingMandates)
           .set({ status: 'failed', settledAt: now })
           .where(eq(billingMandates.status, 'pending'));
         await tx.insert(billingMandates).values({
+          mode,
           tenantId: caller.tenantId,
           reference: mandate.reference,
           billId: bill.id,
@@ -418,11 +508,12 @@ export class BillingService {
       return { next: 'redirect', url: mandate.url };
     }
 
-    const payment = await this.start(caller.tenantId, bill.id, 'checkout', null, now);
+    const payment = await this.start(caller.tenantId, bill.id, 'checkout', mode, null, now);
     if (!payment) return { next: 'processing' };
     if (payment.checkoutUrl) return { next: 'redirect', url: payment.checkoutUrl };
     try {
       const url = await this.paystack.checkout({
+        mode,
         email,
         amountKobo: payment.amountKobo,
         reference: payment.reference,
@@ -594,6 +685,7 @@ export class BillingService {
     tenantId: string,
     billId: string,
     method: 'checkout' | 'authorization',
+    mode: Mode,
     authorizationId: string | null,
     now: Date,
   ): Promise<Payment | null> {
@@ -605,7 +697,10 @@ export class BillingService {
         .from(billingPayments)
         .where(and(eq(billingPayments.billId, billId), inArray(billingPayments.status, UNDER_WAY)));
       if (current)
-        return method === 'checkout' && current.status === 'started' && current.checkoutUrl
+        return method === 'checkout' &&
+          current.mode === mode &&
+          current.status === 'started' &&
+          current.checkoutUrl
           ? current
           : null;
       const [payment] = await tx
@@ -614,6 +709,7 @@ export class BillingService {
           tenantId,
           billId,
           method,
+          mode,
           authorizationId,
           reference: newReference(tenantId),
           amountKobo: bill.totalKobo,
@@ -630,7 +726,7 @@ export class BillingService {
       const [row] = await tx
         .select()
         .from(billingAuthorizations)
-        .where(eq(billingAuthorizations.active, true));
+        .where(await this.savedNow());
       return row;
     });
     if (!saved)
@@ -638,11 +734,12 @@ export class BillingService {
         code: 'NO_SAVED_CARD',
         message: 'There is no saved card or bank account. Pay with a card instead.',
       });
-    const payment = await this.start(tenantId, billId, 'authorization', saved.id, now);
+    const payment = await this.start(tenantId, billId, 'authorization', saved.mode, saved.id, now);
     if (!payment) return { next: 'processing' };
     let charge: Charge;
     try {
       charge = await this.paystack.charge({
+        mode: saved.mode,
         email: saved.email,
         amountKobo: payment.amountKobo,
         reference: payment.reference,
@@ -667,12 +764,24 @@ export class BillingService {
   }
 
   /** BIL-04: a signed event. Handled once; the record of it and what it changes are one transaction. */
-  async handleEvent(event: { name: string; id: string; charge: Charge }, now = new Date()) {
+  async handleEvent(
+    event: { name: string; id: string; charge: Charge; mode: Mode },
+    now = new Date(),
+  ) {
     const tenantId = tenantOfReference(event.charge.reference);
     if (!tenantId) return;
     await this.change({ tenantId, userId: null }, async (tx) => {
       const [known] = await tx.select({ id: tenants.id }).from(tenants);
       if (!known) return;
+      // ADR 0032: a test key says nothing about real money, nor a live one about a test.
+      const [payment] = await tx
+        .select({ mode: billingPayments.mode })
+        .from(billingPayments)
+        .where(eq(billingPayments.reference, event.charge.reference));
+      if (payment && payment.mode !== event.mode) {
+        this.logger.error(`An event for ${event.charge.reference} came from the other mode.`);
+        return;
+      }
       const [fresh] = await tx
         .insert(billingEvents)
         .values({
@@ -717,6 +826,15 @@ export class BillingService {
       return { next: 'failed', reason: 'This payment is not known.' };
     if (payment.status === 'succeeded') return { next: 'paid' };
     if (payment.status === 'mismatch') return { next: 'failed', reason: MISMATCH };
+    if (charge.mode && charge.mode !== payment.mode) {
+      this.logger.error(`Paystack says ${reference} is a ${charge.mode} payment; ours is not.`);
+      return { next: 'failed', reason: 'This payment is not known.' };
+    }
+    // ADR 0032: once payments are real, a test one that was still open pays for nothing.
+    if (payment.mode === 'test' && (await this.paystack.mode({ fresh: true })) === 'live') {
+      await this.endTry(tx, payment.id, TEST_PAYMENT, now);
+      return { next: 'failed', reason: TEST_PAYMENT };
+    }
     const update = (set: Partial<Payment>) =>
       tx
         .update(billingPayments)
@@ -782,7 +900,14 @@ export class BillingService {
       after: { reference, amountKobo: String(payment.amountKobo), channel: charge.channel },
     });
     if (charge.authorization?.reusable && charge.email)
-      await this.keepAuthorization(tx, tenantId, charge.authorization, charge.email, now);
+      await this.keepAuthorization(
+        tx,
+        tenantId,
+        payment.mode!,
+        charge.authorization,
+        charge.email,
+        now,
+      );
     if (surplus) {
       // TODO(PRD-GAP): a second payment for something already paid or no longer wanted. It is kept and shown to
       // the platform admin, who gives it back; nothing is refunded by itself.
@@ -796,6 +921,7 @@ export class BillingService {
   private async keepAuthorization(
     tx: TenantTx,
     tenantId: string,
+    mode: Mode,
     authorization: SavedAuthorization,
     email: string,
     now: Date,
@@ -803,7 +929,7 @@ export class BillingService {
     const [current] = await tx
       .select()
       .from(billingAuthorizations)
-      .where(eq(billingAuthorizations.active, true));
+      .where(and(eq(billingAuthorizations.active, true), eq(billingAuthorizations.mode, mode)));
     if (current && open(current.codeEncrypted, tenantId) === authorization.code) return;
     if (current)
       await tx
@@ -811,6 +937,7 @@ export class BillingService {
         .set({ active: false, removedAt: now })
         .where(eq(billingAuthorizations.id, current.id));
     await tx.insert(billingAuthorizations).values({
+      mode,
       tenantId,
       codeEncrypted: seal(authorization.code, tenantId),
       email,
@@ -912,9 +1039,16 @@ export class BillingService {
           nextInterval: terms.interval === before.billingInterval ? null : terms.interval,
           cancelAtPeriodEnd: false,
         });
+      if (kind === 'upgrade' || kind === 'addon') {
+        await this.addons.paid(tx, tenantId, before.id, kind, terms, now);
+        // Stations added and not paid for yet go on at the new price.
+        await this.voidOpen(tx, tenantId, ['stations'], now);
+      }
     }
     await tx.update(subscriptions).set(set).where(eq(subscriptions.id, before.id));
+    if (set.planVersionId) await this.planChanges.settled(tx, set.planVersionId, now);
     if (kind === 'subscribe' || kind === 'renewal') {
+      await this.addons.paid(tx, tenantId, before.id, 'period', terms, now);
       await tx
         .update(billingCoupons)
         .set({ monthsInPeriod: 0 })
@@ -941,18 +1075,31 @@ export class BillingService {
 
   /** BIL-04, BIL-05: everything that is due for one business now. Safe to run at any time, twice, or together. */
   async run(tenantId: string, now = new Date()): Promise<void> {
-    if (this.paystack.ready) {
+    const mode = await this.paystack.mode();
+    if (mode) {
       await this.lookUp(tenantId, now);
       await this.lookUpMandates(tenantId, now);
     }
     // ADM-04: while it is suspended nothing renews, nothing is charged and nobody is asked to pay.
     if (!(await this.isSuspended(tenantId))) {
-      await this.change({ tenantId, userId: null }, (tx) => this.advance(tx, tenantId, now));
-      if (this.paystack.ready) await this.chargeDue(tenantId, now);
+      await this.change({ tenantId, userId: null }, async (tx) => {
+        // ADM-05, ADM-10: new versions first, so that a renewal is made at the price that now counts.
+        const plan = await this.planChanges.takeUp(tx, tenantId, now);
+        if ((await this.takeUpAddons(tx, tenantId, now)) || plan)
+          await this.voidOpen(tx, tenantId, ['renewal', 'stations'], now);
+        await this.advance(tx, tenantId, now);
+      });
+      if (mode) await this.chargeDue(tenantId, now);
       await this.change({ tenantId, userId: null }, (tx) => this.tell(tx, tenantId, now));
     }
     await this.db.withTenant({ tenantId, userId: null }, (tx) => this.plan(tx, tenantId, now));
     this.notifications.announce(tenantId);
+  }
+
+  private async takeUpAddons(tx: TenantTx, tenantId: string, now: Date): Promise<boolean> {
+    const { planVersionId } = await this.subscription(tx);
+    const { id } = await this.versionById(tx, planVersionId);
+    return this.addons.takeUp(tx, tenantId, id, now);
   }
 
   private async isSuspended(tenantId: string): Promise<boolean> {
@@ -1040,10 +1187,18 @@ export class BillingService {
     const underWay = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
       tx.select().from(billingPayments).where(inArray(billingPayments.status, UNDER_WAY)),
     );
+    const current = await this.paystack.mode();
     for (const payment of underWay) {
+      if (!payment.mode) continue;
+      if (payment.mode === 'test' && current === 'live') {
+        await this.change({ tenantId, userId: null }, (tx) =>
+          this.endTry(tx, payment.id, TEST_PAYMENT, now),
+        );
+        continue;
+      }
       let charge: Charge | null;
       try {
-        charge = await this.paystack.verify(payment.reference);
+        charge = await this.paystack.verify(payment.mode, payment.reference);
       } catch (error) {
         this.logger.warn(`Paystack verify ${payment.reference}: ${(error as Error).message}`);
         continue;
@@ -1073,11 +1228,16 @@ export class BillingService {
     const pending = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
       tx.select().from(billingMandates).where(eq(billingMandates.status, 'pending')),
     );
+    const current = await this.paystack.mode();
     for (const mandate of pending) {
-      const answer = await this.paystack.mandate(mandate.reference).catch((error: Error) => {
-        this.logger.warn(`Paystack mandate: ${error.message}`);
-        return { status: 'pending' } as const;
-      });
+      const answer: Mandate =
+        mandate.mode === current
+          ? await this.paystack.mandate(mandate.mode, mandate.reference).catch((error: Error) => {
+              this.logger.warn(`Paystack mandate: ${error.message}`);
+              return { status: 'pending' } as const;
+            })
+          : // ADR 0032: once payments are real, an account from test mode is of no use.
+            { status: current === 'live' ? 'failed' : 'pending' };
       const old = now.getTime() - mandate.startedAt.getTime() >= MANDATE_GIVEN_UP_AFTER;
       if (answer.status === 'pending' && !old) continue;
       await this.change({ tenantId, userId: null }, async (tx) => {
@@ -1086,7 +1246,14 @@ export class BillingService {
           .set({ status: answer.status === 'active' ? 'active' : 'failed', settledAt: now })
           .where(eq(billingMandates.id, mandate.id));
         if (answer.status === 'active')
-          await this.keepAuthorization(tx, tenantId, answer.authorization, mandate.email, now);
+          await this.keepAuthorization(
+            tx,
+            tenantId,
+            mandate.mode,
+            answer.authorization,
+            mandate.email,
+            now,
+          );
       });
       if (answer.status !== 'active') continue;
       await this.chargeSaved(tenantId, mandate.billId, now);
@@ -1141,7 +1308,7 @@ export class BillingService {
     const [saved] = await tx
       .select({ id: billingAuthorizations.id })
       .from(billingAuthorizations)
-      .where(eq(billingAuthorizations.active, true));
+      .where(await this.savedNow());
     const [subscription] = await tx.select().from(subscriptions);
     if (!saved || !subscription || ['read_only', 'cancelled'].includes(subscription.status))
       return [];
@@ -1257,10 +1424,10 @@ export class BillingService {
     stations: number,
     now: Date,
   ): Promise<Bill> {
-    await this.assertFits(tx, wanted.plan.versionId, stations);
+    await this.assertFits(tx, wanted, stations);
     const startsAt = nextPeriodStart(subscription, now);
     const extras = await this.unpaidStations(tx);
-    const all: BillKind[] = ['subscribe', 'renewal', 'stations', 'upgrade'];
+    const all: BillKind[] = ['subscribe', 'renewal', 'stations', 'upgrade', 'addon'];
     if (!(await this.voidOpen(tx, caller.tenantId, all, now))) throw underWay();
     return this.makeBill(tx, caller.tenantId, subscription, {
       kind: 'subscribe',
@@ -1289,7 +1456,7 @@ export class BillingService {
     const { terms, startsAt, endsAt } = await this.renewalTerms(tx, subscription);
     const extras = await this.unpaidStations(tx);
     // One of them is being paid right now: the renewal waits for the next look, a minute later.
-    if (!(await this.voidOpen(tx, tenantId, ['stations', 'upgrade'], now))) return;
+    if (!(await this.voidOpen(tx, tenantId, ['stations', 'upgrade', 'addon'], now))) return;
     await this.makeBill(tx, tenantId, subscription, {
       kind: 'renewal',
       terms,
@@ -1303,14 +1470,16 @@ export class BillingService {
   }
 
   private async renewalTerms(tx: TenantTx, subscription: PaidSubscription) {
-    const terms: Terms = {
-      plan: await this.versionById(
-        tx,
-        subscription.nextPlanVersionId ?? subscription.planVersionId,
-      ),
-      interval: subscription.nextInterval ?? subscription.billingInterval,
-    };
     const startsAt = subscription.currentPeriodEndsAt;
+    const plan = await this.versionById(
+      tx,
+      await this.planChanges.versionAt(tx, subscription, startsAt),
+    );
+    const terms: Terms = {
+      plan,
+      interval: subscription.nextInterval ?? subscription.billingInterval,
+      addons: await this.addons.atRenewal(tx, plan.id, startsAt),
+    };
     const endsAt = periodEnd(startsAt, terms.interval, subscription.anchorDay ?? 1);
     return { terms, startsAt, endsAt };
   }
@@ -1356,15 +1525,12 @@ export class BillingService {
       startsAt: subscription.currentPeriodStartedAt,
       endsAt: subscription.currentPeriodEndsAt,
     };
-    const terms: Terms = {
-      plan: await this.versionById(tx, subscription.planVersionId),
-      interval: subscription.billingInterval,
-    };
+    const terms = await this.termsNow(tx, subscription, now);
     const paid = subscription.paidStations;
     const coupon = await this.couponOfPeriod(tx);
     const priced = (count: number) => ({
       coupon,
-      pricePerStationKobo: terms.plan.priceKobo,
+      pricePerStationKobo: perStation(terms),
       stations: count,
       interval: terms.interval,
     });
@@ -1384,7 +1550,7 @@ export class BillingService {
       ...period,
       lines: [
         {
-          label: `${stationsText(stations - paid)} added to ${terms.plan.name}, ${periodText(from, period.endsAt)}`,
+          label: `${stationsText(stations - paid)} added to ${[terms.plan, ...terms.addons].map((each) => each.name).join(' and ')}, ${periodText(from, period.endsAt)}`,
           amountKobo: String(netKobo),
         },
       ],
@@ -1402,7 +1568,7 @@ export class BillingService {
     now: Date,
   ): Promise<Bill> {
     if (!isPaidPlan(subscription)) throw new Error('An upgrade needs a paid plan');
-    if (!(await this.voidOpen(tx, caller.tenantId, ['upgrade'], now))) throw underWay();
+    if (!(await this.voidOpen(tx, caller.tenantId, ['upgrade', 'addon'], now))) throw underWay();
     const period = {
       startsAt: subscription.currentPeriodStartedAt,
       endsAt: subscription.currentPeriodEndsAt,
@@ -1415,6 +1581,10 @@ export class BillingService {
       interval: subscription.billingInterval,
     });
     const from = now > period.startsAt ? now : period.startsAt;
+    const before = await this.termsNow(tx, subscription, now);
+    const ending = before.addons.filter(
+      (addon) => !wanted.addons.some((each) => each.addonId === addon.addonId),
+    );
     return this.makeBill(tx, caller.tenantId, subscription, {
       kind: 'upgrade',
       terms: wanted,
@@ -1422,14 +1592,73 @@ export class BillingService {
       ...period,
       lines: [
         {
-          label: `Upgrade from ${current.name} to ${wanted.plan.name}, ${stationsText(subscription.paidStations)}, ${periodText(from, period.endsAt)}`,
+          label: `Upgrade from ${current.name} to ${wanted.plan.name}, ${stationsText(subscription.paidStations)}, ${periodText(from, period.endsAt)}${ending.map((each) => `; the ${each.name} add-on ends`).join('')}`,
           amountKobo: String(
-            changePrice(priced(current.priceKobo), priced(wanted.plan.priceKobo), period, now),
+            changePrice(priced(perStation(before)), priced(perStation(wanted)), period, now),
           ),
         },
       ],
       now,
     });
+  }
+
+  /** BIL-13, BR-SUB-05: an add-on pays for the days left, for the stations the period is paid for. */
+  private async addonBill(tx: TenantTx, caller: Caller, addonId: string, now: Date): Promise<Bill> {
+    const subscription = await this.subscription(tx);
+    const { status, suspended: isSuspended } = subscriptionState(subscription, now);
+    if (isSuspended) throw suspended();
+    if (!isPaidPlan(subscription) || status !== 'active')
+      throw new ConflictException({
+        code: 'NO_PAID_PLAN',
+        message: 'Pay for a plan first. Then you can add to it.',
+      });
+    const before = await this.termsNow(tx, subscription, now);
+    const addon = await this.addons.wanted(tx, before.plan.id, addonId, now);
+    // An upgrade that is open would pay for the add-ons of before.
+    if (!(await this.voidOpen(tx, caller.tenantId, ['upgrade', 'addon'], now))) throw underWay();
+    const period = {
+      startsAt: subscription.currentPeriodStartedAt,
+      endsAt: subscription.currentPeriodEndsAt,
+    };
+    const stations = subscription.paidStations;
+    const coupon = await this.couponOfPeriod(tx);
+    const priced = (terms: Terms) => ({
+      coupon,
+      pricePerStationKobo: perStation(terms),
+      stations,
+      interval: terms.interval,
+    });
+    const from = now > period.startsAt ? now : period.startsAt;
+    return this.makeBill(tx, caller.tenantId, subscription, {
+      kind: 'addon',
+      terms: { ...before, addons: [addon] },
+      stations,
+      ...period,
+      lines: [
+        {
+          label: `${addon.name} add-on, ${stationsText(stations)}, ${periodText(from, period.endsAt)}`,
+          amountKobo: String(
+            changePrice(
+              priced(before),
+              priced({ ...before, addons: [...before.addons, addon] }),
+              period,
+              now,
+            ),
+          ),
+        },
+      ],
+      now,
+    });
+  }
+
+  /** What the running period is paid for. */
+  private async termsNow(tx: TenantTx, subscription: PaidSubscription, now: Date): Promise<Terms> {
+    const plan = await this.versionById(tx, subscription.planVersionId);
+    return {
+      plan,
+      interval: subscription.billingInterval,
+      addons: await this.addons.running(tx, plan.id, now),
+    };
   }
 
   /** The price of a whole period, with the business's coupon if it has months left (BIL-09). */
@@ -1439,7 +1668,7 @@ export class BillingService {
       .from(billingCoupons)
       .where(sql`${billingCoupons.monthsLeft} > 0`);
     const price = periodPrice({
-      pricePerStationKobo: terms.plan.priceKobo,
+      pricePerStationKobo: perStation(terms),
       stations,
       interval: terms.interval,
       coupon: coupon && { discount: discountOf(coupon), monthsLeft: coupon.monthsLeft },
@@ -1496,6 +1725,15 @@ export class BillingService {
       periodStartsAt: bill.startsAt.toISOString(),
       periodEndsAt: bill.endsAt.toISOString(),
       ...(bill.coupon ? { coupon: bill.coupon } : {}),
+      ...(bill.terms.addons.length > 0
+        ? {
+            addons: bill.terms.addons.map(({ addonId, versionId, name }) => ({
+              addonId,
+              versionId,
+              name,
+            })),
+          }
+        : {}),
     };
     const [made] = await tx
       .insert(billingBills)
@@ -1562,7 +1800,7 @@ export class BillingService {
 
   /** Before a button makes a new bill: whatever is under way is looked up, and a charge still going is waited for. */
   private async clearWay(tenantId: string, method: PayMethod, now: Date): Promise<void> {
-    if (this.paystack.ready) await this.lookUp(tenantId, now);
+    if (await this.paystack.mode()) await this.lookUp(tenantId, now);
     else if (method !== 'transfer') throw notSetUp();
     await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
       const tries = await tx
@@ -1589,7 +1827,9 @@ export class BillingService {
   private async versionById(tx: TenantTx, id: string): Promise<Terms['plan']> {
     const [row] = await tx
       .select({
+        id: plans.id,
         versionId: planVersions.id,
+        key: plans.key,
         name: plans.name,
         priceKobo: planVersions.pricePerStationKobo,
       })
@@ -1603,7 +1843,9 @@ export class BillingService {
   private async latestVersion(tx: TenantTx, planKey: string): Promise<Terms['plan']> {
     const [row] = await tx
       .select({
+        id: plans.id,
         versionId: planVersions.id,
+        key: plans.key,
         name: plans.name,
         priceKobo: planVersions.pricePerStationKobo,
       })
@@ -1620,17 +1862,20 @@ export class BillingService {
     return row;
   }
 
-  /** BR-SUB-04: a plan whose limits are below what is used now can't be chosen. */
-  private async assertFits(tx: TenantTx, planVersionId: string, stations: number): Promise<void> {
+  /** BR-SUB-04: a plan whose limits, with the add-ons that stay, are below what is used now can't be chosen. */
+  private async assertFits(tx: TenantTx, { plan, addons }: Terms, stations: number): Promise<void> {
     const limits = await tx
       .select()
       .from(planVersionLimits)
-      .where(eq(planVersionLimits.planVersionId, planVersionId));
+      .where(eq(planVersionLimits.planVersionId, plan.versionId));
+    const together = effectiveEntitlements([
+      { features: {}, limits: Object.fromEntries(limits.map((row) => [row.limitKey, row.value])) },
+      ...addons.map((addon) => ({ features: {}, limits: addon.limits })),
+    ]);
     const over: string[] = [];
-    for (const { limitKey, value } of limits) {
-      if (!isLimitKey(limitKey) || !['stations', 'users', 'devices'].includes(limitKey)) continue;
-      const allowed = tenantLimit(limitKey, value, BigInt(stations));
-      const used = await this.entitlements.usage(tx, limitKey as 'stations' | 'users' | 'devices');
+    for (const limitKey of ['stations', 'users', 'devices'] as const) {
+      const allowed = tenantLimit(limitKey, together.limits[limitKey], BigInt(stations));
+      const used = await this.entitlements.usage(tx, limitKey);
       if (allowed !== null && used > allowed)
         over.push(`${String(used)} ${limitKey} (this plan allows ${String(allowed)})`);
     }
@@ -1662,6 +1907,8 @@ export class BillingService {
   }
 }
 
+/** ADR 0032. */
+const TEST_PAYMENT = 'This was a test payment, which pays for nothing.';
 const MISMATCH =
   'The amount that was paid is not the amount that was asked. We are looking into it.';
 
@@ -1737,10 +1984,19 @@ const notSetUp = () =>
   new HttpException(
     {
       code: 'BILLING_NOT_SET_UP',
-      message: 'Payments are not open yet. Please try again later.',
+      message: 'Online payment is not set up yet. Please try again later.',
     },
     HttpStatus.CONFLICT,
   );
+
+/**
+ * BIL-13: the plan and its add-ons, for one station a month.
+ *
+ * TODO(PRD-GAP): the PRD does not say whether the discounts (yearly, volume, coupon) count for add-ons too. Default:
+ * they do, as an add-on is a price for a station on top of the plan's.
+ */
+const perStation = ({ plan, addons }: Terms) =>
+  addons.reduce((sum, addon) => sum + addon.priceKobo, plan.priceKobo);
 
 const INTERVAL_NAMES: Record<BillingInterval, string> = {
   monthly: 'monthly',
@@ -1749,17 +2005,23 @@ const INTERVAL_NAMES: Record<BillingInterval, string> = {
 };
 
 function priceLines(
-  { plan, interval }: Terms,
+  terms: Terms,
   stations: number,
   { startsAt, endsAt }: { startsAt: Date; endsAt: Date },
   price: PeriodPrice,
   couponCode?: string,
 ): BillLine[] {
+  const { plan, interval, addons } = terms;
+  const gross = (priceKobo: bigint) => (price.grossKobo * priceKobo) / (perStation(terms) || 1n);
   const lines = [
     {
       label: `${plan.name}, ${stationsText(stations)}, ${INTERVAL_NAMES[interval]}, ${periodText(startsAt, endsAt)}`,
-      amountKobo: price.grossKobo,
+      amountKobo: gross(plan.priceKobo),
     },
+    ...addons.map((addon) => ({
+      label: `${addon.name} add-on, ${stationsText(stations)}`,
+      amountKobo: gross(addon.priceKobo),
+    })),
     {
       label: interval === 'annual' ? 'Paid yearly: 2 months free' : 'Paid quarterly: 5% off',
       amountKobo: -price.intervalDiscountKobo,

@@ -1,6 +1,6 @@
 import { Controller, Get, Inject } from '@nestjs/common';
 import { and, eq, isNull, memberships, tenants, users, type TenantDatabase } from '@dip-ledger/db';
-import { PERMISSIONS, stationsWithPermission } from '@dip-ledger/domain';
+import { PERMISSIONS, stationsWithPermission, SUPPORT_NAME } from '@dip-ledger/domain';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import type { RequestAuth } from '../common/http.js';
 import { NO_EMAIL_DOMAIN } from '../mail/mail.service.js';
@@ -17,6 +17,7 @@ export class MeController {
   @Get()
   @UserScoped()
   async me(@CurrentAuth() auth: RequestAuth) {
+    if (auth.support && auth.tenantId) return this.support(auth, auth.tenantId, auth.support);
     // No tenant set: the policies show only this user's own active memberships and their tenants.
     const { user, businesses } = await this.db.withUser(auth.userId, async (tx) => {
       const [user] = await tx
@@ -30,11 +31,6 @@ export class MeController {
         .where(and(eq(memberships.userId, auth.userId), isNull(memberships.deactivatedAt)));
       return { user, businesses };
     });
-    const permissions = Object.fromEntries(
-      PERMISSIONS.map(
-        (permission) => [permission, stationsWithPermission(auth.assignments, permission)] as const,
-      ).filter(([, where]) => where === 'all' || where.length > 0),
-    );
     return {
       user: user && {
         ...user,
@@ -45,7 +41,35 @@ export class MeController {
       deviceId: auth.deviceId,
       businesses,
       roles: auth.assignments,
-      permissions,
+      permissions: permissionsOf(auth),
+    };
+  }
+
+  /** ADM-06: a platform admin in this one business. */
+  private async support(
+    auth: RequestAuth,
+    tenantId: string,
+    { email, until, mayWrite }: NonNullable<RequestAuth['support']>,
+  ) {
+    const businesses = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
+      tx.select({ id: tenants.id, name: tenants.name, logo: tenants.logo }).from(tenants),
+    );
+    return {
+      user: { id: auth.userId, name: SUPPORT_NAME, email },
+      activeTenantId: tenantId,
+      membershipId: auth.membershipId,
+      deviceId: null,
+      businesses,
+      roles: auth.assignments,
+      permissions: permissionsOf(auth),
+      support: { until: until.toISOString(), mayWrite },
     };
   }
 }
+
+const permissionsOf = (auth: RequestAuth) =>
+  Object.fromEntries(
+    PERMISSIONS.map(
+      (permission) => [permission, stationsWithPermission(auth.assignments, permission)] as const,
+    ).filter(([, where]) => where === 'all' || where.length > 0),
+  );

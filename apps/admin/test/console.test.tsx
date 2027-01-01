@@ -1,11 +1,25 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it, vi } from 'vitest';
-import type { PlatformTenant, PlatformTenantDetail, PlatformSettings } from '@dip-ledger/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import type {
+  PlatformAddons,
+  PlatformPlans,
+  PlatformTenant,
+  PlatformTenantDetail,
+  PlatformSettings,
+  ProviderSettings,
+} from '@dip-ledger/contracts';
 import { Scan, SignIn } from '../components/sign-in';
+import { AddonsView } from '../components/addons';
+import { AnnouncementsView } from '../components/announcements';
+import { MetricsView } from '../components/metrics';
+import { ContactList } from '../components/contacts';
+import { PlansView, Preview, termsOfCoupon } from '../components/plans';
+import { ProvidersView } from '../components/providers';
 import { PlatformSettingsView } from '../components/settings';
 import { TenantView } from '../components/tenant';
 import { TenantList } from '../components/tenants';
 import { ApiError, createApi, given } from '../lib/api';
+import { addonTermsFrom, termsFrom } from '../lib/plans';
 import { basisPoints, changeText, lastDayText, percent } from '../lib/text';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }) }));
@@ -37,7 +51,23 @@ const detail = (over: Partial<PlatformTenantDetail> = {}): PlatformTenantDetail 
   paidStations: null,
   periodEndsAt: null,
   cancelAtPeriodEnd: false,
-  owners: [{ name: 'Ada', email: 'ada@example.com', phone: null }],
+  contacts: [
+    {
+      tenantId: 't1',
+      tenantName: 'Sunrise Energy',
+      plan: 'Growth',
+      status: 'trialing',
+      userId: 'u1',
+      name: 'Ada',
+      email: 'ada@example.com',
+      roles: ['owner'],
+      stations: [],
+      phone: '+2348031234567',
+      whatsapp: null,
+      offers: 'unanswered',
+      offersAt: null,
+    },
+  ],
   usage: { shifts: 12, sales: 340, devices: 2 },
   stationList: [],
   licences: [],
@@ -45,6 +75,7 @@ const detail = (over: Partial<PlatformTenantDetail> = {}): PlatformTenantDetail 
   invoices: [],
   payments: [],
   coupon: null,
+  support: { read: null, write: null },
   overrides: [],
   log: [],
   ...over,
@@ -93,6 +124,39 @@ it('ADM-03 shows the owner, the use in counts and the billing of one business', 
     expect(page).toContain(part);
 });
 
+it('ADM-02 ADM-03 contacts show both numbers as links a person presses, and never as verified', () => {
+  const [owner] = detail().contacts;
+  const manager = {
+    ...owner!,
+    userId: 'u2',
+    name: 'Bola',
+    roles: ['station_manager' as const],
+    stations: ['Ikeja'],
+    phone: 'ask my son',
+    whatsapp: '+2348059876543',
+    offers: 'yes' as const,
+    offersAt: '2027-01-01T09:00:00Z',
+  };
+  const html = renderToStaticMarkup(
+    <ContactList
+      list={{ contacts: [owner!, manager], total: 2, page: 1, pageSize: 50, plans: [] }}
+      onPage={() => undefined}
+    />,
+  );
+  for (const part of [
+    'href="tel:+2348031234567"',
+    '0803 123 4567',
+    'href="https://wa.me/2348059876543"',
+    'ask my son (not a full number)',
+    'Station manager at Ikeja',
+    'Not answered, so no',
+    'Yes, 1 Jan 2027',
+    'not checked',
+  ])
+    expect(html).toContain(part);
+  expect(html).not.toMatch(/verified/i);
+});
+
 it('ADM-04 a suspended business shows why and can be taken back; a paying one has no trial to extend', () => {
   const suspended = detail({
     status: 'suspended',
@@ -106,6 +170,13 @@ it('ADM-04 a suspended business shows why and can be taken back; a paying one ha
   expect(text(<TenantView tenant={detail()} onChange={() => undefined} />)).toContain(
     'Extend the trial',
   );
+});
+
+it('ADM-06 the back office opens only while the owner lets support in', () => {
+  const page = (support: PlatformTenantDetail['support']) =>
+    text(<TenantView tenant={detail({ support })} onChange={() => undefined} />);
+  expect(page({ read: null, write: null })).not.toContain('Open the back office');
+  expect(page({ read: '2027-01-05T09:00:00Z', write: null })).toContain('Open the back office');
 });
 
 it('BIL-03 a transfer that is waited for shows its amount and reference', () => {
@@ -126,11 +197,15 @@ it('BIL-03 a transfer that is waited for shows its amount and reference', () => 
 
 it('ADM-09 says that nobody can pay while Dip Ledger’s own details are missing', () => {
   const settings: PlatformSettings = {
+    trialDays: 45,
     company: {
       legal_name: '',
       legal_address: '',
       tin: '',
       billing_email: '',
+      support_phone: '',
+      support_whatsapp: '',
+      support_email: '',
       bank_name: '',
       bank_account_name: '',
       bank_account_number: '',
@@ -141,6 +216,64 @@ it('ADM-09 says that nobody can pay while Dip Ledger’s own details are missing
   const page = text(<PlatformSettingsView settings={settings} onChange={() => undefined} />);
   expect(page).toContain('Nobody can pay until');
   expect(page).toContain('7.5%');
+  expect(page).toContain('Free trial');
+});
+
+describe('ADM-09 the payment and email settings', () => {
+  const none = { source: 'none' as const, set: null, before: null };
+  const settings = (over: Partial<ProviderSettings> = {}): ProviderSettings => ({
+    changeable: true,
+    paystack: {
+      ...none,
+      mode: null,
+      publicKey: null,
+      signingLast4: null,
+      webhookUrl: 'https://api.example.com/billing/paystack/webhook',
+      lastWebhookAt: null,
+    },
+    email: {
+      ...none,
+      host: null,
+      port: null,
+      user: null,
+      senderName: null,
+      senderAddress: null,
+      replyTo: null,
+      lastSentAt: null,
+      lastFailure: null,
+    },
+    ...over,
+  });
+  const page = (value: ProviderSettings) =>
+    text(<ProvidersView settings={value} onChange={() => undefined} />);
+
+  it('ADM-09 shows a secret by its last characters, who set it, and the way back', () => {
+    const shown = page(
+      settings({
+        paystack: {
+          ...settings().paystack,
+          source: 'console',
+          mode: 'test',
+          set: { at: '2027-01-01T10:00:00Z', by: 'ade@example.com', secretLast4: '4f2a' },
+          before: {
+            source: 'environment',
+            text: 'the settings on the server',
+            until: '2027-01-08T10:00:00Z',
+          },
+        },
+      }),
+    );
+    expect(shown).toContain('Set on 1 Jan 2027 by ade@example.com, ends in 4f2a');
+    expect(shown).toContain('Go back to the one before');
+    expect(shown).toContain('https://api.example.com/billing/paystack/webhook');
+  });
+
+  it('ADM-09 says what works without a key, and where nothing can be kept shows no form', () => {
+    expect(page(settings())).toContain('Bank transfer works');
+    const closed = page(settings({ changeable: false }));
+    expect(closed).toContain('cannot keep secrets yet');
+    expect(closed).not.toContain('Check and save');
+  });
 });
 
 it('ADM-09 reads and writes a rate in percent without a decimal number', () => {
@@ -177,4 +310,260 @@ it('ADM-01 sends the console’s cookie, leaves empty filters out and passes on 
     new ApiError(401, 'Wait for the next one.', 'CODE_USED'),
   );
   expect(given({ page: undefined, q: 'x' })).toEqual({ q: 'x' });
+});
+
+describe('ADM-05 ADM-10 the plans page', () => {
+  const limits = {
+    stations: null,
+    users: '15',
+    devices: '5',
+    ai_monthly_cap_kobo: '500000',
+    storage_gb: '5',
+    api_calls_per_day: '0',
+  };
+  const plan = (over: object) => ({
+    id: 'p1',
+    key: 'starter',
+    name: 'Starter',
+    status: 'active' as const,
+    versions: [
+      {
+        id: 'v1',
+        version: 1,
+        pricePerStationKobo: '4000000',
+        features: { 'forecourt.shifts': true, 'mart.pos': false },
+        limits,
+        createdAt: '2027-01-01T09:00:00Z',
+        paying: 3,
+        others: 1,
+      },
+    ],
+    ...over,
+  });
+  const data: PlatformPlans = {
+    plans: [plan({}), plan({ id: 'p2', name: 'Pro', status: 'draft' })],
+    changes: [],
+    coupons: [
+      {
+        id: 'c1',
+        code: 'PILOT50',
+        kind: 'percent',
+        percentBp: 5000,
+        amountKobo: null,
+        months: 6,
+        maxRedemptions: null,
+        redemptions: 2,
+        endsAt: null,
+        active: true,
+      },
+    ],
+  };
+  const fields = {
+    price: '40,000',
+    'feature:mart.pos': 'on',
+    ...Object.fromEntries(Object.keys(limits).map((key) => [`limit:${key}`, 'unlimited'])),
+  };
+
+  it('BIL-13 ADM-12 shows what each add-on gives on each plan, and the cap it follows', () => {
+    const addons: PlatformAddons = {
+      plans: [
+        { id: 'p1', name: 'Starter' },
+        { id: 'p2', name: 'Growth' },
+      ],
+      addons: [
+        {
+          id: 'a1',
+          name: 'AI',
+          status: 'draft',
+          versions: [
+            {
+              id: 'v1',
+              version: 1,
+              createdAt: '2027-01-01T09:00:00Z',
+              subscribers: 0,
+              terms: {
+                pricePerStationKobo: '2500000',
+                plans: [
+                  { planId: 'p1', features: [], limits: { ai_monthly_cap_kobo: 'platform' } },
+                  { planId: 'p2', features: ['mart.pos'], limits: { users: '5' } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      aiCaps: [
+        {
+          id: 'c1',
+          valueKobo: '1000000',
+          grandfather: false,
+          reason: 'First',
+          createdAt: '2027-01-01T09:00:00Z',
+        },
+      ],
+    };
+    const page = text(<AddonsView data={addons} onChange={() => undefined} />);
+    for (const part of [
+      'Starter AI use a month: the platform’s cap',
+      'Growth Mart till · Users: 5 a station',
+      '₦10,000.00 a station a month.',
+      'Offer this add-on',
+    ])
+      expect(page).toContain(part);
+    expect(page).not.toMatch(/Publish version/);
+  });
+
+  it('ADM-07 shows each month with what its rates are counted from, and nothing where there is nothing', () => {
+    const month = {
+      month: '2027-02',
+      running: true,
+      mrrKobo: '14000000',
+      payingBusinesses: 2,
+      activeBusinesses: 5,
+      activeStations: 7,
+      trialsEnded: 4,
+      trialsConverted: 1,
+      conversionBp: 2500,
+      lostBusinesses: 1,
+      logoChurnBp: 3333,
+      lostKobo: '7000000',
+      revenueChurnBp: 3333,
+    };
+    const january = { ...month, month: '2027-01', running: false, conversionBp: null };
+    const page = text(<MetricsView data={{ months: [month, january] }} />);
+    for (const part of [
+      '₦140,000.00',
+      'February 2027, so far',
+      '25% (1 of 4)',
+      '33.33% (1)',
+      '33.33% (₦70,000.00)',
+      'January 2027 ',
+    ])
+      expect(page).toContain(part);
+  });
+
+  it('ADM-08 lists the announcements with their days; only one that is not over can be stopped', () => {
+    const row = {
+      id: '1',
+      kind: 'banner' as const,
+      title: 'Offices closed',
+      body: 'On Monday.',
+      plan: null,
+      startsAt: '2027-01-31T23:00:00.000Z',
+      endsAt: '2027-02-03T23:00:00.000Z',
+      state: 'shown' as const,
+    };
+    const shown = (state: 'shown' | 'ended') =>
+      text(
+        <AnnouncementsView
+          data={{ plans: [{ id: 'p1', name: 'Growth' }], announcements: [{ ...row, state }] }}
+          onChange={() => undefined}
+        />,
+      );
+    for (const part of ['Every business', '1 Feb 2027 to 3 Feb 2027', 'Stop it', 'on Growth'])
+      expect(shown('shown')).toContain(part);
+    expect(shown('ended')).not.toContain('Stop it');
+  });
+
+  it('BIL-13 reads the form of an add-on: what is empty gives nothing, and a plan must be ticked', () => {
+    const plans = [{ id: 'p1' }, { id: 'p2' }];
+    const typed = {
+      price: '25,000',
+      'on:p2': 'on',
+      'p1:limit:users': '9',
+      'p2:feature:mart.pos': 'on',
+      'p2:limit:users': '5',
+      'p2:limit:ai_monthly_cap_kobo': 'Platform',
+      'p2:limit:devices': '',
+    };
+    expect(addonTermsFrom(typed, plans)).toEqual({
+      pricePerStationKobo: '2500000',
+      plans: [
+        {
+          planId: 'p2',
+          features: ['mart.pos'],
+          limits: { users: '5', ai_monthly_cap_kobo: 'platform' },
+        },
+      ],
+    });
+    expect(() => addonTermsFrom({ price: '1' }, plans)).toThrow('at least one plan');
+  });
+
+  it('ADM-05 BIL-09 shows each plan with its versions, who is on it, and the coupons', () => {
+    const page = text(<PlansView data={data} onChange={() => undefined} />);
+    for (const part of [
+      'Starter',
+      'Offered',
+      'Retire this plan',
+      'Draft',
+      'Offer this plan',
+      '₦40,000.00',
+      'Stations: unlimited',
+      'Users: 15 a station',
+      'PILOT50',
+      '50%',
+      '2 of any number',
+    ])
+      expect(page).toContain(part);
+  });
+
+  it('ADM-05 nothing can be published before the page has shown who it reaches', () => {
+    const page = text(<PlansView data={data} onChange={() => undefined} />);
+    expect(page).toContain('See who it reaches');
+    expect(page).not.toMatch(/Publish version|Move them/);
+  });
+
+  it('ADM-05 BR-SUB-08 the preview names each business, when, and what it loses', () => {
+    const page = text(
+      <Preview
+        result={{
+          gains: [],
+          losses: ['Users: 15 a station to 10 a station'],
+          now: 0,
+          renewal: 1,
+          stays: 0,
+          businesses: [
+            {
+              tenantId: 't1',
+              name: 'Sunrise Energy',
+              plan: 'Starter',
+              version: 1,
+              outcome: 'renewal',
+              at: '2027-03-01T00:00:00Z',
+              gains: [],
+              losses: ['Users: 15 a station to 10 a station'],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(page).toContain('0 within a minute, 1 at a renewal after 30 days’ notice, 0 not at all');
+    expect(page).toContain('At the renewal on 1 Mar 2027');
+  });
+
+  it('BIL-12 BR-NUM the form becomes kobo and whole numbers, and an unread limit is refused', () => {
+    expect(
+      termsFrom({ ...fields, 'limit:users': '20', 'limit:ai_monthly_cap_kobo': '5,000' }),
+    ).toEqual({
+      pricePerStationKobo: '4000000',
+      features: ['mart.pos'],
+      limits: {
+        stations: null,
+        users: '20',
+        devices: null,
+        ai_monthly_cap_kobo: '500000',
+        storage_gb: null,
+        api_calls_per_day: null,
+      },
+    });
+    for (const wrong of ['', '-1', '1.5', 'many'])
+      expect(() => termsFrom({ ...fields, 'limit:users': wrong })).toThrow('Users');
+    expect(() => termsFrom({ ...fields, price: 'x' })).toThrow('price');
+  });
+
+  it('BIL-09 a coupon is a percentage or an amount', () => {
+    expect(termsOfCoupon({ kind: 'percent', value: '12.5' })).toEqual({ percentBp: 1250 });
+    expect(termsOfCoupon({ kind: 'fixed', value: '5,000' })).toEqual({ amountKobo: '500000' });
+    expect(() => termsOfCoupon({ kind: 'percent', value: '0' })).toThrow('percentage');
+  });
 });

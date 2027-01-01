@@ -106,7 +106,8 @@ Never hard-code a host: every URL comes from environment variables (`APP_URL`, `
 6. **One formula, one place:** business maths lives in `packages/domain` and is imported by app, web and API.
 7. **Customer money never touches the platform Paystack account.** No subaccounts, no split payments.
 8. **AI is advisory, server-side and online only.** It writes `ai_suggestions`, never business records.
-9. **Secrets** live in environment settings only. Never commit `.env` files, keys or real customer data.
+9. **Secrets** live in environment settings only, except the Paystack and ZeptoMail settings that a platform admin sets in
+   the console, stored encrypted and read through one service (ADR 0032). Never commit `.env` files, keys or real customer data.
 
 ## Testing
 

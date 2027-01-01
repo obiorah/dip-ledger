@@ -5,8 +5,12 @@ import {
   and,
   count,
   inArray,
+  deliveries,
   or,
-  platformAiCapVersions,
+  purchaseOrders,
+  shifts,
+  stockLedger,
+  tillSessions,
   subscriptionAddons,
   devices,
   eq,
@@ -25,6 +29,8 @@ import {
 } from '@dip-ledger/db';
 import {
   effectiveEntitlements,
+  FEATURE_KEYS,
+  overLimits,
   isFeatureKey,
   isLimitKey,
   platformAiCapFor,
@@ -34,8 +40,18 @@ import {
   withinLimit,
   type EffectiveEntitlements,
   type EntitlementSource,
+  type FeatureKey,
   type LimitKey,
+  type OverLimit,
 } from '@dip-ledger/domain';
+
+import { addonInUse, aiCapVersions } from '../billing/addons.service.js';
+
+/** BR-SUB-09: where a feature leaves its records. A new feature has to say. */
+const RECORDS_OF = {
+  'forecourt.shifts': [shifts, deliveries],
+  'mart.pos': [tillSessions, stockLedger, purchaseOrders],
+} as const satisfies Record<FeatureKey, readonly object[]>;
 
 /** ADM-11: not ended and not expired. */
 export const overrideInForce = (now: Date) =>
@@ -82,6 +98,7 @@ export class EntitlementService {
         billingInterval: subscriptions.billingInterval,
         suspendedAt: subscriptions.suspendedAt,
         planVersionId: subscriptions.planVersionId,
+        planId: planVersions.planId,
         version: planVersions.version,
         key: plans.key,
         name: plans.name,
@@ -129,7 +146,7 @@ export class EntitlementService {
 
     const effective = effectiveEntitlements([
       source,
-      ...(await this.addonSources(tx)),
+      ...(await this.addonSources(tx, subscription.planId)),
       ...(await this.overrideSources(tx)),
     ]);
     const stationCount = await this.usage(tx, 'stations');
@@ -150,11 +167,11 @@ export class EntitlementService {
   }
 
   /**
-   * BIL-13 / BR-SUB-11: one source per add-on the tenant has. A cancelled add-on keeps giving until
+   * BIL-13 / BR-SUB-11: one source per add-on the tenant has, with what it lists for the tenant's plan. A cancelled add-on keeps giving until
    * its period ends (BR-SUB-05). ADM-12: an AI cap that follows the platform takes the platform-wide
    * value that applies to this subscription (platformAiCapFor, BR-SUB-07/08).
    */
-  private async addonSources(tx: TenantTx): Promise<EntitlementSource[]> {
+  private async addonSources(tx: TenantTx, planId: string): Promise<EntitlementSource[]> {
     const now = new Date();
     const owned = await tx
       .select({
@@ -163,25 +180,28 @@ export class EntitlementService {
         currentPeriodStartedAt: subscriptionAddons.currentPeriodStartedAt,
       })
       .from(subscriptionAddons)
-      .where(
-        or(
-          and(eq(subscriptionAddons.status, 'active'), isNull(subscriptionAddons.endsAt)),
-          gt(subscriptionAddons.endsAt, now),
-        ),
-      );
+      .where(addonInUse(now));
     if (owned.length === 0) return [];
     const versionIds = [...new Set(owned.map((row) => row.addonVersionId))];
     const features = await tx
       .select()
       .from(addonVersionFeatures)
-      .where(inArray(addonVersionFeatures.addonVersionId, versionIds));
+      .where(
+        and(
+          inArray(addonVersionFeatures.addonVersionId, versionIds),
+          eq(addonVersionFeatures.planId, planId),
+        ),
+      );
     const limits = await tx
       .select()
       .from(addonVersionLimits)
-      .where(inArray(addonVersionLimits.addonVersionId, versionIds));
-    const platformCaps = limits.some((row) => row.followsPlatform)
-      ? await tx.select().from(platformAiCapVersions)
-      : [];
+      .where(
+        and(
+          inArray(addonVersionLimits.addonVersionId, versionIds),
+          eq(addonVersionLimits.planId, planId),
+        ),
+      );
+    const platformCaps = limits.some((row) => row.followsPlatform) ? await aiCapVersions(tx) : [];
 
     return owned.map((addon) => {
       const source: EntitlementSource = { features: {}, limits: {} };
@@ -233,6 +253,29 @@ export class EntitlementService {
     }
     const [row] = await tx.select({ n: count() }).from(devices).where(isNull(devices.revokedAt));
     return BigInt(row?.n ?? 0);
+  }
+
+  /** BR-SUB-09: whether the business ever recorded anything with a feature, so that there is a history to see. */
+  async hasRecords(tx: TenantTx, feature: FeatureKey): Promise<boolean> {
+    for (const table of RECORDS_OF[feature]) {
+      const [row] = await tx.select({ id: table.id }).from(table).limit(1);
+      if (row) return true;
+    }
+    return false;
+  }
+
+  /** BR-SUB-09: what came down below what the business has: limits it is over, and features it can only look back at. */
+  async reduced(
+    tx: TenantTx,
+    { features, limits }: EffectiveEntitlements,
+  ): Promise<{ over: OverLimit[]; viewOnly: FeatureKey[] }> {
+    const usage: Partial<Record<LimitKey, bigint>> = {};
+    for (const key of ['stations', 'users', 'devices'] as const)
+      usage[key] = await this.usage(tx, key);
+    const viewOnly: FeatureKey[] = [];
+    for (const key of FEATURE_KEYS)
+      if (!features[key] && (await this.hasRecords(tx, key))) viewOnly.push(key);
+    return { over: overLimits(limits, usage), viewOnly };
   }
 
   /**

@@ -2,14 +2,20 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { BillingOverview } from '@dip-ledger/contracts';
 import {
+  AddAddon,
+  Addons,
   Amounts,
   ComparePlans,
   Included,
   Invoices,
   methodsFor,
   OpenBill,
+  OverPlan,
+  overPlan,
   PlanNow,
+  Support,
 } from '../components/billing';
+import { AnnouncementLine } from '../components/announcements';
 import { bannerFor, planText } from '../components/plan-hint';
 import { pageFor } from '../components/notifications';
 import { PAGES } from '../lib/session';
@@ -24,6 +30,7 @@ const plan = (key: string, name: string, kobo: string, users: string | null) => 
   limits: { stations: null, users, devices: '4' },
 });
 const view = (over: Partial<BillingOverview> = {}): BillingOverview => ({
+  support: { phone: '+2348031234567', whatsapp: null, email: 'help@example.com' },
   ready: true,
   transferReady: true,
   status: 'active',
@@ -39,6 +46,7 @@ const view = (over: Partial<BillingOverview> = {}): BillingOverview => ({
   periodEndsAt: '2027-01-31T23:00:00.000Z',
   cancelAtPeriodEnd: false,
   next: null,
+  change: null,
   vatRateBp: 750,
   paymentMethod: { channel: 'card', brand: 'visa', last4: '4081', bank: null, expires: '12/2030' },
   coupon: null,
@@ -51,11 +59,13 @@ const view = (over: Partial<BillingOverview> = {}): BillingOverview => ({
     totalKobo: '8600000',
   },
   features: { 'forecourt.shifts': true, 'mart.pos': false },
+  viewOnly: [],
   limits: [
     { key: 'stations', allowed: null, used: '2' },
     { key: 'users', allowed: '30', used: '7' },
   ],
   addons: [],
+  addonOffers: [],
   suspended: null,
   overrides: [],
   plans: [plan('starter', 'Starter', '4000000', '15'), plan('growth', 'Growth', '7000000', '40')],
@@ -78,6 +88,56 @@ describe('the billing page', () => {
       '₦86,000.00 with VAT, on 1 Feb 2027',
     ])
       expect(text).toContain(part);
+  });
+
+  it('BIL-13 BIL-14 lists the add-ons: what each gives and costs, what is coming, and what can be added', () => {
+    const offer = { id: 'a1', name: 'AI', pricePerStationKobo: '2500000', gives: ['Reads papers'] };
+    const held = {
+      id: 'a2',
+      name: 'Dispatch',
+      version: 1,
+      pricePerStationKobo: '1000000',
+      gives: ['Trucks'],
+      endsAt: null,
+      change: {
+        at: '2027-02-28T23:00:00.000Z',
+        gains: [],
+        losses: ['Price: ₦10,000.00 to ₦12,000.00 a station a month'],
+      },
+    };
+    const shown = (over: Partial<BillingOverview>) =>
+      html(
+        <Addons
+          view={view({ addons: [held], addonOffers: [offer], ...over })}
+          onAdd={() => undefined}
+          onStop={() => undefined}
+        />,
+      );
+    for (const part of [
+      'Dispatch Added',
+      'Stop Dispatch',
+      'Changes on 1 Mar 2027: Price: ₦10,000.00 to ₦12,000.00',
+      'Reads papers',
+      '₦25,000.00 plus VAT',
+      'Add AI',
+    ])
+      expect(shown({})).toContain(part);
+    expect(shown({ addons: [{ ...held, endsAt: '2027-01-31T23:00:00.000Z' }] })).toContain(
+      'Keep Dispatch',
+    );
+    expect(shown({ status: 'trialing', interval: null })).toContain('Pay for a plan first');
+    const adding = (ready: boolean) =>
+      html(
+        <AddAddon
+          addon={offer}
+          view={view({ ready })}
+          busy={false}
+          onPay={() => undefined}
+          onClose={() => undefined}
+        />,
+      );
+    expect(adding(true)).toContain('Saved card or account');
+    expect(adding(false)).toContain('Online payment is not set up yet');
   });
 
   it('BIL-14 BR-SUB-05 shows a scheduled change with its date', () => {
@@ -125,6 +185,32 @@ describe('the billing page', () => {
     expect(methodsFor(view(), 'monthly')).toEqual(['saved', 'card', 'direct_debit']);
     expect(methodsFor(view(), 'annual')).toContain('transfer');
     expect(methodsFor(view({ ready: false, transferReady: false }), 'annual')).toEqual([]);
+  });
+
+  it('ADM-09 says that online payment is not set up yet, and a transfer still works', () => {
+    const closed = view({ ready: false });
+    expect(methodsFor(closed, 'annual')).toEqual(['transfer']);
+    const bill = {
+      id: 'b',
+      kind: 'subscribe',
+      interval: 'annual' as const,
+      dueAt: '2027-01-31T23:00:00.000Z',
+      lines: [],
+      netKobo: '0',
+      vatKobo: '0',
+      totalKobo: '0',
+      processing: false,
+      lastFailure: null,
+      transfer: null,
+    };
+    const text = html(<OpenBill bill={bill} view={closed} busy={false} onPay={() => undefined} />);
+    expect(text).toContain('Bank transfer');
+    expect(text).toContain('Online payment is not set up yet.');
+  });
+
+  it('ADM-09 shows the support details that are set, and nothing without them', () => {
+    expect(html(<Support to={view().support} />)).toContain('Call 0803 123 4567');
+    expect(html(<Support to={{ phone: null, whatsapp: null, email: null }} />)).toBe('');
   });
 
   it('BIL-05 a bill says why the last try failed, and a bill by transfer where to send the money', () => {
@@ -186,6 +272,44 @@ describe('the plan outside the billing page', () => {
     const text = html(<PlanNow view={view({ overrides })} />);
     expect(text).toContain('Users: 60 a station, until 31 Mar 2027 (Agreed)');
     expect(text).toContain('Mart till (Pilot)');
+  });
+
+  it('BR-SUB-09 the owner sees what is over the plan and how to solve it, and what can only be looked at', () => {
+    const over = view({
+      viewOnly: ['mart.pos'],
+      limits: [
+        { key: 'users', allowed: '15', used: '18' },
+        { key: 'devices', allowed: '3', used: '3' },
+        { key: 'stations', allowed: null, used: '4' },
+      ],
+    });
+    expect(overPlan(over).limits.map(({ key }) => key)).toEqual(['users']);
+    const text = html(<OverPlan view={over} />);
+    for (const part of [
+      'Users: 18 now, 15 in your plan',
+      'All of them go on working',
+      'Deactivate people who have left',
+      'Mart till: not in your plan any more',
+      'you can look at it and export it',
+    ])
+      expect(text).toContain(part);
+    const plan = { ...at('active'), over: [{ key: 'users', used: '18', allowed: '15' }] };
+    expect(bannerFor(plan, true, now)?.text).toContain('includes less than your business has');
+    expect(bannerFor(plan, false, now)).toBeNull();
+  });
+
+  it('ADM-08 a banner stays and a release note can be put away; both are plain text', () => {
+    const line = (kind: 'banner' | 'release_note') =>
+      html(
+        <AnnouncementLine
+          item={{ id: '1', kind, title: 'Offices closed', body: 'On <b>Monday</b>.' }}
+          onPutAway={() => undefined}
+        />,
+      );
+    expect(line('banner')).toContain('Offices closed');
+    expect(line('banner')).not.toContain('Put away');
+    expect(line('release_note')).toContain('New in Dip Ledger: Offices closed');
+    expect(line('release_note')).toContain('Put away');
   });
 
   it('BIL-05 the trial line comes in its last 7 days', () => {

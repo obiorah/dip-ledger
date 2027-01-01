@@ -6,6 +6,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
+import { KEYS_DATABASE, keysDatabaseFromEnv, ProviderKeys } from '../providers/provider-keys.js';
 import { createTenantDatabase, type TenantDatabase } from '@dip-ledger/db';
 
 /** Inject with `@Inject(TENANT_DATABASE)`. It offers withTenant only: no query runs without a tenant. */
@@ -37,7 +38,9 @@ class DatabaseLifecycle implements OnModuleInit, OnApplicationShutdown {
       },
     },
     DatabaseLifecycle,
+    { provide: KEYS_DATABASE, useFactory: keysDatabaseFromEnv },
+    ProviderKeys,
   ],
-  exports: [TENANT_DATABASE],
+  exports: [TENANT_DATABASE, ProviderKeys],
 })
 export class DatabaseModule {}

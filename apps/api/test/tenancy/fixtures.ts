@@ -26,6 +26,8 @@ export interface TenantRefs {
   addonVersionId: string;
   /** A platform coupon (BIL-09) for billing_coupons. */
   couponId: string;
+  /** A move (ADM-10) from a plan version nobody is on, for scheduled_plan_changes. */
+  rollout: { seq: string; versionId: string };
   /** Station setup at `stationId` (SET-01 to SET-07). */
   fuelProductId: string;
   itemId: string;
@@ -631,6 +633,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     subscriptionId: randomUUID(),
     addonVersionId: randomUUID(),
     couponId: randomUUID(),
+    rollout: await createRollout(admin),
     attendantId: randomUUID(),
     shiftId: randomUUID(),
     saleId: randomUUID(),
@@ -699,6 +702,22 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
   refs.wetStock = await createWetStockRefs(admin, tenantId, refs);
   refs.expenses = await createExpenseRefs(admin, tenantId, refs);
   return refs;
+}
+
+/** From a version of Starter far below the real one, which no business is on, so that no other test is concerned. */
+async function createRollout(admin: AdminClient): Promise<TenantRefs['rollout']> {
+  const versionId = randomUUID();
+  await admin.query(
+    `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
+     VALUES ($1, '00000000-0000-4000-8000-000000000001', $2, 0)`,
+    [versionId, -1000 - Math.floor(Math.random() * 1_000_000_000)],
+  );
+  const { rows } = await admin.query<{ seq: string }>(
+    `INSERT INTO plan_rollouts (mode, from_version_id, to_version_id, reason, created_by)
+     VALUES ('move', $1, $1, 'Battery', $2) RETURNING seq`,
+    [versionId, randomUUID()],
+  );
+  return { seq: rows[0]!.seq, versionId };
 }
 
 /** A tank with a pump and nozzle at the station, and a mart item. Also used by the route suite. */

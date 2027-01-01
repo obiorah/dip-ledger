@@ -58,6 +58,8 @@ from the types in its npm SDK 1.2.2.
 **Still to be confirmed in test mode** (docs/PAYSTACK-TESTING.md): the answer for an unknown reference, the
 `redirect_url` name in the mandate's answer, and how often a webhook is sent again.
 
+ADR 0032 adds the mode, test or live, to authorisations, mandates and payments, and lets the keys be set in the console.
+
 ## Consequences
 
 - We own the retry days (0, 3 and 6) and the charge for changes in a period.

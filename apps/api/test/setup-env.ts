@@ -8,6 +8,7 @@ const envFile = new URL('../../../.env', import.meta.url);
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 process.env.DATABASE_URL = inject('testDatabase').appUrl;
 process.env.DATABASE_CONSOLE_URL = inject('testDatabase').consoleUrl;
+process.env.DATABASE_KEYS_URL = inject('testDatabase').keysUrl;
 
 // Auth and mail defaults for tests, used only where the environment has none. Mail is captured in
 // memory (MailService.sent) rather than sent, so tests can read codes and links.
@@ -18,6 +19,8 @@ process.env.PUSH_CAPTURE = 'true';
 process.env.VAPID_PUBLIC_KEY = 'test-public-key';
 process.env.VAPID_PRIVATE_KEY = 'test-private-key';
 process.env.VAPID_SUBJECT = 'https://dipledger.com';
+// ADR 0032: a key for the tests alone.
+process.env.PROVIDER_KEYS_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString('base64');
 process.env.REDIS_URL ??= 'redis://127.0.0.1:6380';
 process.env.BETTER_AUTH_SECRET ??= 'test-only-secret-not-for-any-real-environment-000';
 process.env.API_URL ??= 'http://localhost:4000';

@@ -8,9 +8,11 @@ import {
   billingPayments,
   desc,
   eq,
+  gt,
   platformAdminLog,
   plans,
   sql,
+  supportGrants,
   tenantOverrides,
   type ConsoleDatabase,
   type ConsoleTx,
@@ -21,10 +23,14 @@ import {
   lagosDate,
   overrideText,
   subscriptionState,
+  supportAccess,
   type SubscriptionStatus,
   type VerificationStatus,
 } from '@dip-ledger/domain';
 import type {
+  ContactListQuery,
+  PlatformContact,
+  PlatformContactList,
   PlatformLicence,
   PlatformLogEntry,
   PlatformTenant,
@@ -38,6 +44,8 @@ import { invoiceNumber } from '../billing/invoice-pdf.js';
 import { CONSOLE_DATABASE } from './console-database.js';
 
 const PAGE_SIZE = 50;
+/** A missed payment is still a paying business; one that is read-only, cancelled or suspended is neither. */
+const PAYS = { trial: ['trialing'], paying: ['active', 'past_due'] };
 const iso = (at: Date | null) => at?.toISOString() ?? null;
 /** What raw SQL gives back for a timestamp. */
 type Stamp = Date | string | null;
@@ -148,17 +156,6 @@ export class PlatformReader {
       const row = rows[0];
       if (!row) throw noTenant();
       const tenant = tenantView(row, now);
-      const owners = await tx.execute<{
-        name: string;
-        email: string;
-        phone: string | null;
-      }>(sql`
-        SELECT DISTINCT u.name, u.email, u.phone
-          FROM role_assignments r
-          JOIN memberships m ON m.tenant_id = r.tenant_id AND m.id = r.membership_id AND m.deactivated_at IS NULL
-          JOIN users u ON u.id = m.user_id
-         WHERE r.tenant_id = ${id} AND r.role = 'owner' AND r.revoked_at IS NULL
-         ORDER BY u.name`);
       const usage = await tx.execute<{ shifts: number; sales: number; devices: number }>(sql`
         SELECT (SELECT count(*)::int FROM shifts WHERE tenant_id = ${id}) AS shifts,
                ((SELECT count(*) FROM fuel_sales WHERE tenant_id = ${id})
@@ -229,8 +226,18 @@ export class PlatformReader {
         .from(tenantOverrides)
         .where(and(eq(tenantOverrides.tenantId, id), overrideInForce(now)))
         .orderBy(asc(tenantOverrides.createdAt));
+      const grants = await tx
+        .select({
+          access: supportGrants.access,
+          expiresAt: supportGrants.expiresAt,
+          endedAt: supportGrants.endedAt,
+        })
+        .from(supportGrants)
+        .where(and(eq(supportGrants.tenantId, id), gt(supportGrants.expiresAt, now)));
+      const support = supportAccess(grants, now);
       return {
         ...tenant,
+        support: { read: iso(support.read), write: iso(support.write) },
         rcNumber: row.rc_number,
         plannedStations: row.planned_stations,
         suspended: row.suspended_at
@@ -240,10 +247,7 @@ export class PlatformReader {
         paidStations: row.paid_stations,
         periodEndsAt: iso(date(row.current_period_ends_at)),
         cancelAtPeriodEnd: row.cancel_at_period_end,
-        owners: owners.rows.map((owner) => ({
-          ...owner,
-          email: owner.email.endsWith('.invalid') ? null : owner.email,
-        })),
+        contacts: await this.contactsWhere(tx, sql`r.tenant_id = ${id}`, new Map([[id, tenant]])),
         usage: usage.rows[0]!,
         stationList: stationList.rows,
         licences: await this.licencesWhere(tx, sql`l.tenant_id = ${id}`),
@@ -276,6 +280,96 @@ export class PlatformReader {
         log: await this.logWhere(tx, id),
       };
     });
+  }
+
+  async contacts(query: ContactListQuery): Promise<PlatformContactList> {
+    const found = await this.contactsFor(query);
+    return {
+      contacts: found.slice((query.page - 1) * PAGE_SIZE, query.page * PAGE_SIZE),
+      total: found.length,
+      page: query.page,
+      pageSize: PAGE_SIZE,
+      plans: await this.tx((tx) =>
+        tx
+          .select({ key: plans.key, name: plans.name })
+          .from(plans)
+          .orderBy(asc(plans.displayOrder)),
+      ),
+    };
+  }
+
+  /** ADM-02: the owners and managers that fit, by business and then by name. */
+  contactsFor(query: Omit<ContactListQuery, 'page'>, now = new Date()): Promise<PlatformContact[]> {
+    return this.tx(async (tx) => {
+      const { rows } = await tx.execute<TenantRow>(tenantRows(sql`true`));
+      const tenants = new Map(
+        rows
+          .filter((row) => !query.plan || row.plan_key === query.plan)
+          .map((row) => [row.id, tenantView(row, now)] as const),
+      );
+      const words = query.q?.toLowerCase();
+      return (await this.contactsWhere(tx, sql`true`, tenants)).filter(
+        (contact) =>
+          (!words || `${contact.name} ${contact.tenantName}`.toLowerCase().includes(words)) &&
+          (!query.role || contact.roles.includes(query.role)) &&
+          (!query.pays || PAYS[query.pays].includes(contact.status)) &&
+          (!query.offers || contact.offers === query.offers),
+      );
+    });
+  }
+
+  /** Who left the business, or is no owner or manager any more, is not among them. */
+  private async contactsWhere(
+    tx: ConsoleTx,
+    where: SQL,
+    tenants: ReadonlyMap<string, PlatformTenant>,
+  ): Promise<PlatformContact[]> {
+    const { rows } = await tx.execute<{
+      tenant_id: string;
+      user_id: string;
+      name: string;
+      email: string;
+      phone: string | null;
+      whatsapp: string | null;
+      roles: PlatformContact['roles'];
+      stations: string[];
+      agreed: boolean | null;
+      answered_at: Stamp;
+    }>(sql`
+      SELECT r.tenant_id, u.id AS user_id, u.name, u.email, u.phone, u.whatsapp, a.agreed, a.answered_at,
+             array_agg(DISTINCT r.role) AS roles,
+             coalesce(array_agg(DISTINCT st.name) FILTER (WHERE r.role = 'station_manager' AND st.id IS NOT NULL),
+                      '{}') AS stations
+        FROM role_assignments r
+        JOIN memberships m ON m.tenant_id = r.tenant_id AND m.id = r.membership_id AND m.deactivated_at IS NULL
+        JOIN users u ON u.id = m.user_id
+        LEFT JOIN stations st ON st.tenant_id = r.tenant_id AND st.id = r.station_id
+        LEFT JOIN LATERAL (SELECT x.agreed, x.answered_at FROM marketing_answers x
+                            WHERE x.user_id = u.id ORDER BY x.seq DESC LIMIT 1) a ON true
+       WHERE r.revoked_at IS NULL AND r.role IN ('owner', 'station_manager') AND ${where}
+       GROUP BY r.tenant_id, u.id, u.name, u.email, u.phone, u.whatsapp, a.agreed, a.answered_at
+       ORDER BY 'owner' = ANY (array_agg(r.role)) DESC, u.name, u.id`);
+    return rows
+      .flatMap((row) => {
+        const tenant = tenants.get(row.tenant_id);
+        if (!tenant) return [];
+        return {
+          tenantId: tenant.id,
+          tenantName: tenant.name,
+          plan: tenant.plan,
+          status: tenant.status,
+          userId: row.user_id,
+          name: row.name,
+          email: row.email.endsWith('.invalid') ? null : row.email,
+          roles: row.roles,
+          stations: row.stations,
+          phone: row.phone,
+          whatsapp: row.whatsapp,
+          offers: row.agreed === null ? ('unanswered' as const) : row.agreed ? 'yes' : 'no',
+          offersAt: iso(date(row.answered_at)),
+        } satisfies PlatformContact;
+      })
+      .sort((a, b) => a.tenantName.localeCompare(b.tenantName));
   }
 
   /** ADM-04: the licences waiting for a decision, oldest first. */
