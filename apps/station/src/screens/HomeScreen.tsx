@@ -187,7 +187,9 @@ export function HomeScreen({
       key: 'receive',
       title:
         ordersToReceive > 0
-          ? t('stock.receive.homeOrders', { count: ordersToReceive })
+          ? t(ordersToReceive === 1 ? 'stock.receive.homeOneOrder' : 'stock.receive.homeOrders', {
+              count: ordersToReceive,
+            })
           : t('stock.receive.home'),
       icon: 'package-variant-closed',
       onPress: onReceive,

@@ -19,6 +19,7 @@ import {
   styles,
 } from '../ui';
 import type { StockItem, StockSnapshot, WriteOffState } from './stock-store';
+import { itemMatches, itemTitle } from './stock-store';
 
 /** INV-07: the reasons, as in contracts WRITE_OFF_REASONS. */
 export const WRITE_OFF_REASONS = ['damaged', 'expired', 'internal_use', 'theft', 'other'] as const;
@@ -190,9 +191,7 @@ function WriteOffForm({
   };
 
   const query = search.trim().toLowerCase();
-  const matches = items
-    .filter((each) => query === '' || each.name.toLowerCase().includes(query))
-    .slice(0, SHOWN);
+  const matches = items.filter((each) => itemMatches(each, query)).slice(0, SHOWN);
 
   return (
     <Screen
@@ -236,7 +235,7 @@ function WriteOffForm({
           {matches.map((each) => (
             <Button
               key={each.id}
-              title={each.name}
+              title={itemTitle(each)}
               variant="secondary"
               slim
               onPress={() => {

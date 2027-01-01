@@ -24,6 +24,31 @@ export interface StockItem {
   trackExpiry: boolean;
   /** The base unit first, then its packs. */
   units: StockUnit[];
+  /** Searched and shown as on the till: many items can share a name. */
+  sku: string | null;
+  barcodes: string[];
+}
+
+/**
+ * INV-07, INV-11, INV-03: a stock picker finds an item as the till does, by part of its name or SKU, or by a
+ * whole barcode.
+ */
+export function itemMatches(
+  item: Pick<StockItem, 'name' | 'sku' | 'barcodes'>,
+  search: string,
+): boolean {
+  const query = search.trim().toLowerCase();
+  if (query === '') return true;
+  return (
+    item.name.toLowerCase().includes(query) ||
+    (item.sku?.toLowerCase().includes(query) ?? false) ||
+    item.barcodes.includes(search.trim())
+  );
+}
+
+/** A picker's choice: the name, then the SKU that tells items of one name apart. */
+export function itemTitle(item: Pick<StockItem, 'name' | 'sku'>): string {
+  return item.sku ? `${item.name} · ${item.sku}` : item.name;
 }
 
 export interface OrderLineState {
@@ -248,8 +273,14 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
       db.getAll<{ id: string; name: string }>(
         'SELECT id, name FROM mart_suppliers WHERE archived_at IS NULL ORDER BY lower(name)',
       ),
-      db.getAll<{ id: string; name: string; unit: string; track_expiry: number | null }>(
-        `SELECT id, name, unit, track_expiry FROM products
+      db.getAll<{
+        id: string;
+        name: string;
+        unit: string;
+        sku: string | null;
+        track_expiry: number | null;
+      }>(
+        `SELECT id, name, unit, sku, track_expiry FROM products
         WHERE kind = 'mart' AND archived_at IS NULL ORDER BY lower(name)`,
       ),
       db.getAll<{ id: string; product_id: string; name: string; factor_milli: string }>(
@@ -305,6 +336,11 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
         'SELECT receipt_id, order_line_id, base_quantity_milli FROM goods_receipt_lines',
       ),
     ]);
+  const codesOf = new Map<string, string[]>();
+  for (const { product_id, code } of await db.getAll<{ product_id: string; code: string }>(
+    'SELECT product_id, code FROM barcodes',
+  ))
+    codesOf.set(product_id, [...(codesOf.get(product_id) ?? []), code]);
 
   const factorOf = new Map(units.map((unit) => [unit.id, big(unit.factor_milli)]));
   const transfers = await readTransfers(db, here?.id ?? null);
@@ -351,6 +387,8 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
       id: product.id,
       name: product.name,
       unit: product.unit,
+      sku: product.sku ?? null,
+      barcodes: codesOf.get(product.id) ?? [],
       trackExpiry: Boolean(product.track_expiry),
       units: [
         { id: null, name: product.unit, factorMilli: 1000n },

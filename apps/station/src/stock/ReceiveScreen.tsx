@@ -24,6 +24,7 @@ import {
   type NewReceiptLine,
 } from './receive-saves';
 import type { OrderLineState, OrderState, StockItem, StockSnapshot } from './stock-store';
+import { itemMatches, itemTitle } from './stock-store';
 
 /** A line as typed on the form. */
 interface DraftLine {
@@ -162,7 +163,11 @@ export function ReceiveScreen({
               {t('stock.receive.expected', { date: order.expectedOn })}
             </Text>
           ) : null}
-          <Text style={styles.note}>{t('stock.receive.lines', { count: order.lines.length })}</Text>
+          <Text style={styles.note}>
+            {t(order.lines.length === 1 ? 'stock.receive.oneLine' : 'stock.receive.lines', {
+              count: order.lines.length,
+            })}
+          </Text>
           <Button
             title={t('stock.receive.againstOrder')}
             hint={order.number}
@@ -194,7 +199,7 @@ export function ReceiveScreen({
             )}
           </View>
           <Text style={styles.note}>
-            {t('stock.receive.at', {
+            {t(receipt.lineCount === 1 ? 'stock.receive.atOne' : 'stock.receive.at', {
               time: receipt.receivedAt ? formatLagosTime(new Date(receipt.receivedAt)) : '',
               count: receipt.lineCount,
             })}
@@ -271,9 +276,7 @@ function ReceiveForm({
 
   const query = search.trim().toLowerCase();
   const matches =
-    query.length === 0
-      ? []
-      : snapshot.items.filter((item) => item.name.toLowerCase().includes(query)).slice(0, 6);
+    query.length === 0 ? [] : snapshot.items.filter((item) => itemMatches(item, query)).slice(0, 6);
 
   const save = async () => {
     if (!canSave || supplierId === null) return;
@@ -455,7 +458,7 @@ function ReceiveForm({
           {matches.map((item) => (
             <Button
               key={item.id}
-              title={t('stock.receive.add', { item: item.name })}
+              title={t('stock.receive.add', { item: itemTitle(item) })}
               variant="secondary"
               slim
               onPress={() => {

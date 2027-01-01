@@ -28,6 +28,8 @@ const snapshot = (more: Partial<StockSnapshot> = {}): StockSnapshot => ({
       name: 'Agege bread',
       unit: 'loaf',
       trackExpiry: false,
+      sku: null,
+      barcodes: [],
       units: [{ id: null, name: 'loaf', factorMilli: 1000n }],
     },
     {
@@ -35,6 +37,8 @@ const snapshot = (more: Partial<StockSnapshot> = {}): StockSnapshot => ({
       name: 'Eva water 75cl',
       unit: 'bottle',
       trackExpiry: false,
+      sku: null,
+      barcodes: [],
       units: [{ id: null, name: 'bottle', factorMilli: 1000n }],
     },
   ],
@@ -208,5 +212,68 @@ describe('writing off shop stock on the phone', () => {
       }),
     ]);
     expect(STOCK_WATCHED).toContain('stock_write_offs');
+  });
+
+  // Many items can share a name, as in the demo shop: the till finds them by SKU, so the write-off does too.
+  const twins = (): StockSnapshot['items'] =>
+    [uuid(20), uuid(21)].map((id, at) => ({
+      id,
+      name: 'Biscuits size 1',
+      unit: 'piece',
+      trackExpiry: false,
+      units: [{ id: null, name: 'piece', factorMilli: 1000n }],
+      sku: `DEMO-000${at + 4}`,
+      barcodes: [`20000000000${at + 4}`],
+    }));
+
+  it('INV-07 finds one of several items of one name by its SKU or barcode, and shows the SKU', async () => {
+    const saved = await writeOffScreen(snapshot({ items: twins() }));
+    await press('Write off stock');
+    await fireEvent.changeText(screen.getByLabelText('Find the item'), 'Biscuits');
+    expect(screen.getByRole('button', { name: 'Biscuits size 1 · DEMO-0004' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Biscuits size 1 · DEMO-0005' })).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Find the item'), 'demo-0005');
+    expect(screen.queryByRole('button', { name: 'Biscuits size 1 · DEMO-0004' })).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText('Find the item'), '200000000005');
+    expect(screen.queryByRole('button', { name: 'Biscuits size 1 · DEMO-0004' })).toBeNull();
+    await press('Biscuits size 1 · DEMO-0005');
+    await fireEvent.changeText(screen.getByLabelText('How many piece?'), '1');
+    await fireEvent.press(screen.getByText('Damaged'));
+    await press('Save the write-off');
+    expect(saved).toEqual([
+      { productId: uuid(21), quantityMilli: 1_000n, reason: 'damaged', note: '', photo: null },
+    ]);
+  });
+
+  it('INV-07 reads each item’s SKU and barcodes on the phone', async () => {
+    const db: StockDb = {
+      getAll: async <T,>(sql: string) => {
+        const from = [...sql.matchAll(/FROM (\w+)/g)]
+          .map((match) => match[1]!)
+          .find((name) => name !== 'ps_crud')!;
+        const tables: Record<string, unknown[]> = {
+          stations: [{ id: STATION }],
+          products: [
+            { id: BREAD, name: 'Agege bread', unit: 'loaf', sku: null, track_expiry: 0 },
+            { id: WATER, name: 'Eva water 75cl', unit: 'bottle', sku: 'EVA-75', track_expiry: 0 },
+          ],
+          barcodes: [
+            { product_id: WATER, code: '6151100000011' },
+            { product_id: WATER, code: '6151100000028' },
+          ],
+        };
+        return (tables[from] ?? []) as T[];
+      },
+      onChangeWithCallback: () => undefined,
+    };
+    const read = await readStock(db);
+    expect(read.items).toEqual([
+      expect.objectContaining({ id: BREAD, sku: null, barcodes: [] }),
+      expect.objectContaining({
+        id: WATER,
+        sku: 'EVA-75',
+        barcodes: ['6151100000011', '6151100000028'],
+      }),
+    ]);
   });
 });
