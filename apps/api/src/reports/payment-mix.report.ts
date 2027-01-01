@@ -1,7 +1,18 @@
-import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { addPayments, paymentMix, reportDays, type PaymentAmounts } from '@dip-ledger/domain';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import type { TenantDatabase } from '@dip-ledger/db';
+import {
+  addDayFigures,
+  addPayments,
+  dayPaid,
+  hasFigures,
+  notFinalParts,
+  paymentMix,
+  type PaymentAmounts,
+} from '@dip-ledger/domain';
 import type { ReportColumn, ReportRow } from '@dip-ledger/contracts';
-import { OverviewService } from './overview.service.js';
+import { TENANT_DATABASE } from '../database/database.module.js';
+import { tenantContext } from '../staff/staff-access.js';
+import { dailyFigures } from './daily-figures.js';
 import { ReportRegistry, type ReportBody, type ReportContext } from './report-registry.js';
 
 const COLUMNS: ReportColumn[] = [
@@ -35,16 +46,15 @@ function line(paid: PaymentAmounts): Omit<ReportRow, 'day' | 'station'> {
 }
 
 /**
- * RPT-07: how customers paid, by station and day. It reads the day's figures as Home does (OverviewService), so
- * the two agree to the kobo. A station and day without a shift is "Not recorded", never ₦0.00.
- *
- * TODO(P1.7 PR 2): read RPT-13's daily figures, which bring the mart and shop tills in too.
+ * RPT-07: how customers paid, by station and day: the day's fuel and its mart and forecourt tills, from the daily
+ * figures (RPT-13), so it agrees with every other report to the kobo. A station and day without a shift or a till
+ * is "Not recorded", never ₦0.00.
  */
 @Injectable()
 export class PaymentMixReport implements OnModuleInit {
   constructor(
     private readonly registry: ReportRegistry,
-    private readonly overview: OverviewService,
+    @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
   ) {}
 
   onModuleInit(): void {
@@ -59,54 +69,34 @@ export class PaymentMixReport implements OnModuleInit {
     });
   }
 
-  async build({ auth, stations, from, to, today, now }: ReportContext): Promise<ReportBody> {
-    const chosen = new Set(stations.map((station) => station.id));
-    const rows: ReportRow[] = [];
+  async build({ auth, stations, from, to, today }: ReportContext): Promise<ReportBody> {
+    const read = await this.db.withTenant(tenantContext(auth), (tx) =>
+      dailyFigures(tx, { stationIds: stations.map((station) => station.id), from, to }),
+    );
+    const name = new Map(stations.map((station) => [station.id, station.name]));
+    // By day, then by station as they are listed.
+    const ordered = [...read].sort((a, b) => a.tradingDay.localeCompare(b.tradingDay));
     const recorded: PaymentAmounts[] = [];
-    let open = 0;
-    let waiting = 0;
-    for (const day of reportDays(from, to)) {
-      const overview = await this.overview.day(auth, day, now);
-      for (const station of overview.stations) {
-        if (!chosen.has(station.stationId)) continue;
-        const { totals } = station;
-        open += totals.openShifts;
-        waiting += totals.waitingShifts;
-        const hasFigures =
-          totals.countedShifts + totals.waitingShifts + totals.openShifts - totals.reportAtClose >
-          0;
-        if (!hasFigures) {
-          rows.push({
-            day,
-            station: station.name,
-            ...Object.fromEntries(COLUMNS.slice(2).map((column) => [column.key, null])),
-          });
-          continue;
-        }
-        const paid = {
-          cashKobo: BigInt(totals.paid.cashKobo),
-          cardKobo: BigInt(totals.paid.cardKobo),
-          transferKobo: BigInt(totals.paid.transferKobo),
+    const rows = ordered.map(({ stationId, tradingDay, figures }): ReportRow => {
+      const about = { day: tradingDay, station: name.get(stationId)! };
+      if (!hasFigures(figures))
+        return {
+          ...about,
+          ...Object.fromEntries(COLUMNS.slice(2).map((column) => [column.key, null])),
         };
-        recorded.push(paid);
-        rows.push({ day, station: station.name, ...line(paid) });
-      }
-    }
+      const { cash, card, transfer } = dayPaid(figures);
+      const paid = { cashKobo: cash, cardKobo: card, transferKobo: transfer };
+      recorded.push(paid);
+      return { ...about, ...line(paid) };
+    });
     const notes = [
-      'Forecourt shifts only for now: mart and shop sales join this report with the daily figures.',
+      'Fuel and shop sales together; what the shop gave back is taken off.',
       'Account sales come with customer accounts; until then they are not recorded.',
     ];
-    if (open + waiting > 0 || to === today) {
-      const parts = [
-        open > 0 ? `${open} shift${open === 1 ? '' : 's'} open` : null,
-        waiting > 0 ? `${waiting} waiting for approval` : null,
-      ].filter(Boolean);
-      notes.unshift(
-        parts.length > 0
-          ? `Not final: ${parts.join(', ')}.`
-          : 'Not final: today is not over, and a late upload can still add to it.',
-      );
-    }
+    const parts = notFinalParts(addDayFigures(read.map(({ figures }) => figures)));
+    if (parts.length > 0) notes.unshift(`Not final: ${parts.join(', ')}.`);
+    else if (to === today)
+      notes.unshift('Not final: today is not over, and a late upload can still add to it.');
     return {
       columns: COLUMNS,
       rows,
