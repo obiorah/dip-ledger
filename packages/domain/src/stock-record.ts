@@ -102,9 +102,9 @@ export interface RecordTankDay {
 export interface ProductDay {
   /** Null when a tank has no dip: a part of the stock is no stock, and an estimate is never shown as measured. */
   openingMilli: bigint | null;
-  receivedMilli: bigint;
-  movedMilli: bigint;
-  soldMilli: bigint;
+  receivedMilli: bigint | null;
+  movedMilli: bigint | null;
+  soldMilli: bigint | null;
   closingMilli: bigint | null;
   varianceMilli: bigint | null;
   /** "Complete", or which dip is missing. */
@@ -137,14 +137,25 @@ export function tankCounts(tank: RecordTankDay, day: string, archivedDay: string
   return recorded || (day === archivedDay && tank.openingMilli !== null);
 }
 
+/** Nothing was dipped, received, moved or sold: then the day has no figure, which is not 0. */
+const nothingRecorded = (tanks: readonly RecordTankDay[]) =>
+  tanks.every(
+    (tank) =>
+      tank.openingMilli === null &&
+      tank.closingMilli === null &&
+      [tank.receivedMilli, tank.transfersInMilli, tank.transfersOutMilli, tank.soldMilli].every(
+        (each) => each === 0n,
+      ),
+  );
+
 /** RPT-10: a product's day over its tanks at a station. */
 export function productDay(tanks: readonly RecordTankDay[]): ProductDay {
   if (tanks.length === 0)
     return {
       openingMilli: null,
-      receivedMilli: 0n,
-      movedMilli: 0n,
-      soldMilli: 0n,
+      receivedMilli: null,
+      movedMilli: null,
+      soldMilli: null,
       closingMilli: null,
       varianceMilli: null,
       dips: 'No tank',
@@ -162,11 +173,14 @@ export function productDay(tanks: readonly RecordTankDay[]): ProductDay {
           ...(noOpening.length > 0 ? [`No opening dip${where(noOpening)}`] : []),
           ...(noClosing.length > 0 ? [`No closing dip${where(noClosing)}`] : []),
         ].join(', ') || 'Complete';
+  const nothing = nothingRecorded(tanks);
   return {
     openingMilli: sumOrNull(tanks, (tank) => tank.openingMilli),
-    receivedMilli: sumOf(tanks, (tank) => tank.receivedMilli),
-    movedMilli: sumOf(tanks, (tank) => tank.transfersInMilli - tank.transfersOutMilli),
-    soldMilli: sumOf(tanks, (tank) => tank.soldMilli),
+    receivedMilli: nothing ? null : sumOf(tanks, (tank) => tank.receivedMilli),
+    movedMilli: nothing
+      ? null
+      : sumOf(tanks, (tank) => tank.transfersInMilli - tank.transfersOutMilli),
+    soldMilli: nothing ? null : sumOf(tanks, (tank) => tank.soldMilli),
     closingMilli: sumOrNull(tanks, (tank) => tank.closingMilli),
     varianceMilli: sumOrNull(tanks, (tank) => tank.varianceMilli),
     dips,
@@ -185,12 +199,16 @@ export interface ProductMonth extends Omit<ProductDay, 'dips'> {
  */
 export function productMonth(days: readonly (readonly RecordTankDay[])[]): ProductMonth {
   const each = days.map(productDay);
+  const added = (of: (day: ProductDay) => bigint | null) => {
+    const recorded = each.flatMap((day) => of(day) ?? []);
+    return recorded.length === 0 ? null : sumOf(recorded, (value) => value);
+  };
   const counted = days.flat().flatMap(({ varianceMilli }) => varianceMilli ?? []);
   return {
     openingMilli: each[0]?.openingMilli ?? null,
-    receivedMilli: sumOf(each, (day) => day.receivedMilli),
-    movedMilli: sumOf(each, (day) => day.movedMilli),
-    soldMilli: sumOf(each, (day) => day.soldMilli),
+    receivedMilli: added((day) => day.receivedMilli),
+    movedMilli: added((day) => day.movedMilli),
+    soldMilli: added((day) => day.soldMilli),
     closingMilli: each.at(-1)?.closingMilli ?? null,
     varianceMilli: counted.length === 0 ? null : sumOf(counted, (value) => value),
     daysWithoutDip: each.filter((day, at) => days[at]!.length > 0 && day.varianceMilli === null)

@@ -91,7 +91,11 @@ export class AttendantsReport implements OnModuleInit {
           };
         })
         .sort((a, b) => a.attendant!.localeCompare(b.attendant!));
-      const total = (pick: (line: (typeof figures)[number]) => bigint) => sum(figures.map(pick));
+      type Line = (typeof figures)[number];
+      const total = (lines: readonly Line[], pick: (line: Line) => bigint) =>
+        lines.length === 0 ? null : sum(lines.map(pick)).toString();
+      const reported = figures.filter((line) => line.reportAtClose < line.shifts);
+      const counted = figures.filter((line) => line.countedShifts > 0);
       const notes = [
         'Short and over are the differences of counted shifts, with the expenses approved since. Every shortage counts, also within the limit.',
       ];
@@ -110,12 +114,12 @@ export class AttendantsReport implements OnModuleInit {
             : {
                 attendant: 'Total',
                 shifts: String(shifts.length),
-                litres: total((line) => litresOf(line.fuels)).toString(),
-                sales: total((line) => line.salesKobo).toString(),
-                shortages: total((line) => BigInt(line.shortages)).toString(),
-                short: total((line) => line.shortKobo).toString(),
-                over: total((line) => line.overKobo).toString(),
-                net: total((line) => line.netKobo).toString(),
+                litres: total(reported, (line) => litresOf(line.fuels)),
+                sales: total(reported, (line) => line.salesKobo),
+                shortages: total(counted, (line) => BigInt(line.shortages)),
+                short: total(counted, (line) => line.shortKobo),
+                over: total(counted, (line) => line.overKobo),
+                net: total(counted, (line) => line.netKobo),
               },
         notes,
       };
