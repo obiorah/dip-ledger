@@ -354,6 +354,25 @@ describe('needs attention (DEV-09)', () => {
     expect(html).toContain('18 Dec 2026, 10:00 am');
   });
 
+  it('INV-10 an arrival that uploads after its transfer was taken back says so, with the reason', () => {
+    const html = renderToStaticMarkup(
+      <AttentionTable
+        items={[
+          {
+            ...base,
+            table: 'stock_transfer_arrivals',
+            code: 'TRANSFER_TAKEN_BACK',
+            reason: 'The sending station took this transfer back before its arrival was recorded.',
+          },
+        ]}
+        mayDecide={() => true}
+        onDecide={nothing}
+      />,
+    );
+    expect(html).toContain('Arrived after it was taken back');
+    expect(html).toContain('took this transfer back before its arrival was recorded');
+  });
+
   it('DEV-09 offers approve and refuse on held records only, and shows what the record says', () => {
     const html = (item: AttentionItem, mayDecide = true) =>
       renderToStaticMarkup(

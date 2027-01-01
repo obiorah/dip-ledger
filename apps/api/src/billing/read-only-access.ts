@@ -182,6 +182,8 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /mart/write-offs/:id/decide': 'allowed',
   'POST /mart/transfers': 'blocked',
   'POST /mart/transfers/:id/arrival': 'allowed',
+  // INV-10: taking back a transfer sent by mistake closes what is open and puts the goods where they are.
+  'POST /mart/transfers/:id/take-back': 'allowed',
   'PUT /mart/adjustment-limit': 'blocked',
   'PATCH /mart/stock-alert-settings': 'blocked',
   'POST /mart/suppliers/:id/invoices': 'allowed',

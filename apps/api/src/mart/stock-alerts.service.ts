@@ -29,7 +29,6 @@ import {
   isLowStock,
   nearExpiry,
   nextStockDigest,
-  positionAt,
   quantityWithUnit,
   reorderPacks,
   replayBatches,
@@ -50,7 +49,8 @@ import { TENANT_DATABASE } from '../database/database.module.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { assertInScope } from '../setup/setup-access.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
-import { goodsOnTheWay, stationEvents } from './stock-levels.service.js';
+import { goodsOnTheWay } from './stock-levels.service.js';
+import { positionOf, positionsAt } from './stock-positions.js';
 
 /** INV-08: who hears that items are low: whoever receives goods at the station. */
 const LOW_STOCK_TO: Permission = 'goods.receive';
@@ -269,11 +269,11 @@ async function lowStock(tx: TenantTx, stationId: string): Promise<ReorderRow[]> 
     );
   if (levels.length === 0) return [];
   const ids = levels.map((row) => row.productId);
-  const events = await stationEvents(tx, stationId, ids);
+  const positions = await positionsAt(tx, stationId, { productIds: ids });
   const low = levels
     .map((row) => ({
       ...row,
-      onHandMilli: positionAt(events.get(row.productId) ?? [], stationId).onHandMilli,
+      onHandMilli: positionOf(positions, row.productId).onHandMilli,
     }))
     .filter((row) => isLowStock(row.onHandMilli, row.levelMilli));
   if (low.length === 0) return [];
@@ -383,6 +383,39 @@ async function batchRows(tx: TenantTx, where: SQL | undefined): Promise<BatchRow
     .where(where);
 }
 
+/**
+ * INV-09, INV-10: stock that comes back from a sending (an arrival at the other station, or a take back
+ * at the sender) carries the batches that sending took, in that order, up to its quantity; anything over
+ * is unbatched.
+ */
+function splitAsTaken(
+  row: BatchRow,
+  sendingId: string | null,
+  replay: ReturnType<typeof replayBatches> | undefined,
+): BatchEvent[] {
+  const took = sendingId && replay ? (replay.taken.get(sendingId) ?? []) : [];
+  const expiry = new Map(replay?.batches.map((batch) => [batch.key, batch.expiresOn]) ?? []);
+  let left = row.quantityMilli;
+  const split: BatchEvent[] = [];
+  for (const [index, part] of took.entries()) {
+    if (left <= 0n) break;
+    const expiresOn = expiry.get(part.key);
+    if (!expiresOn) continue;
+    const quantityMilli = part.quantityMilli < left ? part.quantityMilli : left;
+    split.push({
+      id: `${row.id}:${index}`,
+      at: row.at,
+      quantityMilli,
+      batch: { key: part.key, expiresOn },
+    });
+    left -= quantityMilli;
+  }
+  // A negative arrival (none is posted today) or what came over the batches sent is unbatched.
+  if (left !== 0n || split.length === 0)
+    split.push({ id: `${row.id}:rest`, at: row.at, quantityMilli: left });
+  return split;
+}
+
 const keyOf = (batchNo: string | null, expiresOn: string) => `${batchNo ?? ''}\u0000${expiresOn}`;
 
 /**
@@ -474,27 +507,20 @@ async function batchesNearExpiry(
     for (const row of arrivals) {
       const sending = sendings.find((one) => one.sourceId === row.transferLineId);
       const replay = sending ? replays.get(`${sending.stationId}:${row.productId}`) : undefined;
-      const took = sending && replay ? (replay.taken.get(sending.id) ?? []) : [];
-      const expiry = new Map(replay?.batches.map((batch) => [batch.key, batch.expiresOn]) ?? []);
-      let left = row.quantityMilli;
-      const split: BatchEvent[] = [];
-      for (const [index, part] of took.entries()) {
-        if (left <= 0n) break;
-        const expiresOn = expiry.get(part.key);
-        if (!expiresOn) continue;
-        const quantityMilli = part.quantityMilli < left ? part.quantityMilli : left;
-        split.push({
-          id: `${row.id}:${index}`,
-          at: row.at,
-          quantityMilli,
-          batch: { key: part.key, expiresOn },
-        });
-        left -= quantityMilli;
-      }
-      // A negative arrival (none is posted today) or what came over the batches sent is unbatched.
-      if (left !== 0n || split.length === 0)
-        split.push({ id: `${row.id}:rest`, at: row.at, quantityMilli: left });
-      arrived.set(row.id, split);
+      arrived.set(row.id, splitAsTaken(row, sending && replay ? sending.id : null, replay));
+    }
+  }
+  // INV-10 (CTO, 1 Jan 2027): a transfer taken back brings home the batches its sending took.
+  const takenBack = rows.filter((row) => row.type === 'transfer_back');
+  if (takenBack.length > 0) {
+    const replays = new Map<string, ReturnType<typeof replayBatches>>();
+    for (const [productId, events] of batchEvents(rows, arrived))
+      replays.set(productId, replayBatches(events));
+    for (const row of takenBack) {
+      const sending = rows.find(
+        (one) => one.type === 'transfer_out' && one.sourceId === row.sourceId,
+      );
+      arrived.set(row.id, splitAsTaken(row, sending?.id ?? null, replays.get(row.productId)));
     }
   }
   const names = new Map(tracked.map((item) => [item.id, item]));

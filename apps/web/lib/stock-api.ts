@@ -17,6 +17,7 @@ import type {
   StockCountStartInput,
   StockAdjustmentLimitRow,
   StockTransferArrivalInput,
+  StockTransferTakeBackInput,
   StockTransferInput,
   StockTransferRow,
   StockTransferStatus,
@@ -154,6 +155,9 @@ export function stockApi(json: Json, call: Call) {
       json<StockTransferRow>('POST', '/mart/transfers', input),
     recordArrival: (id: string, input: StockTransferArrivalInput) =>
       json<StockTransferRow>('POST', `/mart/transfers/${id}/arrival`, input),
+    // INV-10 (CTO, 1 Jan 2027): a transfer sent by mistake, taken back by its sender while on the way.
+    takeBackTransfer: (id: string, input: StockTransferTakeBackInput) =>
+      json<StockTransferRow>('POST', `/mart/transfers/${id}/take-back`, input),
     // INV-08, INV-09: what to reorder, batches near expiry, and the near-expiry window.
     reorder: (stationId: string) =>
       json<ReorderList>('GET', `/mart/reorder?${new URLSearchParams({ stationId }).toString()}`),
