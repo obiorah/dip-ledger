@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import { formatNaira, formatQuantity, unitNameFor } from '@dip-ledger/domain';
 import { color } from '@dip-ledger/ui';
+import { stampSample } from '../common/sample-stamp.js';
 
 // INV-02, NFR-25: a purchase order as the PDF the supplier receives. It is the tenant's document: headed by
 // the business's name, in the brand's colours and faces, with Dip Ledger only as a small "Powered by" mark.
@@ -17,6 +18,8 @@ const FACE = {
 
 export interface PurchaseOrderDocument {
   businessName: string;
+  /** ONB-05: made from sample data. */
+  sample: boolean;
   businessAddress: string | null;
   businessTin: string | null;
   stationName: string;
@@ -229,6 +232,7 @@ export function purchaseOrderPdf(order: PurchaseOrderDocument): Promise<Buffer> 
   const range = doc.bufferedPageRange();
   for (let page = range.start; page < range.start + range.count; page += 1) {
     doc.switchToPage(page);
+    if (order.sample) stampSample(doc, 'display');
     const bottom = doc.page.height - doc.page.margins.bottom + 16;
     doc.font('body').fontSize(7).fillColor(color['line-strong']);
     doc.text(`${order.number} · page ${page + 1} of ${range.count}`, left, bottom, {
