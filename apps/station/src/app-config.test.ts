@@ -22,6 +22,10 @@ const options = (config: ExpoConfig, name: string) =>
     ]
   )[1];
 
+it('NFR-04 Android copies nothing of a station’s records to a Google account', () => {
+  expect(resolve().android!.allowBackup).toBe(false);
+});
+
 describe('NFR-16 the colours Android draws outside the app', () => {
   it('NFR-16 the icon background, splash and notification colour are the ink token', () => {
     const config = resolve();

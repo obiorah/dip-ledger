@@ -68,6 +68,10 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    only, with no vendor SDK, so another one is a change of settings. Backups: `infra/postgres` (pgBackRest) and the
    `backup-files` service, both to Backblaze B2.
 
+- **Who may call what (NFR-04, NFR-06):** `docs/SECURITY-REVIEW.md` has every endpoint, upload table, job and WebSocket message,
+  made from the code. After adding one, run `pnpm --filter api security:table` and commit the table; CI fails while it differs.
+  A route without a permission needs its reason in `apps/api/test/tenancy/no-permission.ts`.
+
 ## Authentication, sessions and roles (PLT-03 to PLT-10, ROLE-01 to ROLE-07; ADR 0002)
 
 - **Better Auth with the organization plugin; organization = tenant.** The plugin's tables are mapped onto ours:

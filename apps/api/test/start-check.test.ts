@@ -38,6 +38,13 @@ describe('NFR-05 a server on the internet does not start with a local setting', 
     expect(startProblems({ ...good, APP_ENVIRONMENT: 'staging' })).toEqual([]);
   });
 
+  it('NFR-05 NOT-07 takes no key for push messages, or its own, but not that of the template', () => {
+    expect(startProblems({ ...good, VAPID_PRIVATE_KEY: long })).toEqual([]);
+    expect(startProblems({ ...good, VAPID_PRIVATE_KEY: example.VAPID_PRIVATE_KEY })).toHaveLength(
+      1,
+    );
+  });
+
   it.each(['staging', 'production'])(
     'NFR-05 refuses each value of .env.example in %s',
     (APP_ENVIRONMENT) => {

@@ -60,6 +60,8 @@ export function startProblems(env: Env): string[] {
   secret('S3_ACCESS_KEY_ID', env.S3_ACCESS_KEY_ID, 3);
   secret('S3_SECRET_ACCESS_KEY', env.S3_SECRET_ACCESS_KEY);
   secret('SYNC_JWT_PRIVATE_KEY', env.SYNC_JWT_PRIVATE_KEY);
+  // Without one the back office offers no push; with one it is our own.
+  if (env.VAPID_PRIVATE_KEY) secret('VAPID_PRIVATE_KEY', env.VAPID_PRIVATE_KEY);
 
   const keys = new Set<string>();
   for (const variable of ENCRYPTION_KEYS) {

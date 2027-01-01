@@ -9,39 +9,8 @@ import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
 import { REQUIRED_PERMISSION } from '../../src/auth/decorators.js';
 import { createWorld, deviceClient, leaks, signIn } from '../support/world.js';
+import { NO_PERMISSION } from './no-permission.js';
 import { ROUTES, type TwoTenants } from './routes.js';
-
-/** ROLE-02: the tenant routes that name no permission, and why. Any other must carry @RequirePermission. */
-const NO_PERMISSION: Record<string, string> = {
-  'ALL /auth/*path': 'signing in, by Better Auth; a session gives no permission by itself',
-  'GET /announcements': 'for everyone signed in to the business (ADM-08)',
-  'GET /entitlements': 'every member: the app shows what the plan has (BIL-08)',
-  'GET /mart/settings':
-    'every member may read them, as /settings; changing them needs a permission',
-  'GET /mart/stock-alert-settings': 'every member may read them, as /settings',
-  'GET /me': 'the caller’s own account',
-  'GET /me/contact': 'the caller’s own number',
-  'PUT /me/contact': 'the caller’s own number',
-  'POST /me/contact/put-away': 'the caller’s own reminder',
-  'GET /notifications': 'the caller’s own inbox (NOT-01)',
-  'POST /notifications/read': 'the caller’s own inbox',
-  'GET /notifications/preferences': 'the caller’s own choices',
-  'PUT /notifications/preferences': 'the caller’s own choices',
-  'GET /notifications/push': 'the caller’s own browser',
-  'POST /notifications/push': 'the caller’s own browser',
-  'POST /notifications/push/off': 'the caller’s own browser',
-  'GET /settings': 'every member may read them (PLT-14); changing them needs a permission',
-  'GET /stations': 'names only, of the stations of the caller’s own roles',
-  'POST /device/change-pin': 'the caller’s own PIN (PLT-06)',
-  'POST /device/register': 'the one-time code is the proof (DEV-01)',
-  'POST /device/sign-in': 'the device credential and the PIN are the proof (PLT-05)',
-  'POST /invitations/accept': 'the emailed token is the proof (PLT-04)',
-  'POST /invitations/redeem-code': 'the device credential and the code are the proof (PLT-04)',
-  'POST /support/page-views': 'support access alone; the route refuses everyone else (ADM-06)',
-  'POST /sync/token': 'any device session; the token holds its own station alone (DEV-08)',
-  'POST /sync/upload': 'each record’s handler names the permission, checked per record (DEV-03)',
-  'POST /sync/decisions': 'what managers decided about this device’s own changes (DEV-09)',
-};
 
 let app: INestApplication;
 let env: TwoTenants;
