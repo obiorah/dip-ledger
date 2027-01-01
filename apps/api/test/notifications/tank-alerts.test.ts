@@ -429,6 +429,15 @@ describe('NOT-03 tank alerts', () => {
     );
   });
 
+  it('WET-10 a dip from a device has the worker look at the tanks', async () => {
+    const { captured } = app.get(JobQueue);
+    captured.length = 0;
+    await dip('check', 500, new Date(testNow() - MINUTE));
+    expect(captured).toContainEqual(
+      expect.objectContaining({ name: 'tanks', tenantId: world.tenantId }),
+    );
+  });
+
   it('NOT-03 the job looks only at its own business, and one no longer there is no error', async () => {
     const { from } = dayAgo(2);
     await dip('check', 500, after(from, 2 * HOUR));

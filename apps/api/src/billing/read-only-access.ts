@@ -103,6 +103,9 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /settings/logo-upload': 'allowed',
   'POST /settings/logo': 'allowed',
   'POST /setup/dismiss': 'allowed',
+  // ONB-05: looking at what the product does is no work in the business.
+  'POST /sample': 'allowed',
+  'POST /sample/removal': 'allowed',
   // Devices keep syncing. What is in an upload has its own table below.
   'POST /sync/token': 'allowed',
   'POST /sync/upload': 'allowed',
@@ -161,11 +164,13 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'PATCH /bank/accounts/:id': 'allowed',
   'POST /bank/lodgements': 'allowed',
   'POST /bank/lodgements/:id/reversal': 'allowed',
+  'PUT /bank/lodgements/start': 'allowed',
   'POST /bank/statements/preview': 'allowed',
   'POST /bank/statements': 'allowed',
   'POST /bank/statements/:id/reversal': 'allowed',
   'POST /bank/matches': 'allowed',
   'POST /bank/matches/:id/undo': 'allowed',
+  'PUT /stock-record-layout': 'allowed',
   'POST /reports/:key/exports': 'allowed', // RPT-12: a business can always take its figures out
   'POST /expenses/categories': 'blocked',
   'PATCH /expenses/categories/:categoryId': 'blocked',

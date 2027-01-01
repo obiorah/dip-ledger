@@ -449,6 +449,41 @@
       "when": 1798830126757,
       "tag": "0063_bank_statements",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798830260872,
+      "tag": "0064_stock_record_layout",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798833892565,
+      "tag": "0065_lodgements_start",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798835003357,
+      "tag": "0066_first_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798835099985,
+      "tag": "0067_sample_tenants",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798835109087,
+      "tag": "0068_sample_removals",
+      "breakpoints": true
     }
   ]
 }

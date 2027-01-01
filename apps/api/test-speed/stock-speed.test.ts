@@ -139,6 +139,15 @@ it('ADR 0023 times the stock pages with 3,000 items and 100,000 rows', async () 
   await timed('Reorder list', null, RUNS, async () =>
     good(await t.owner.get(`/mart/reorder?stationId=${station}`)),
   );
+  const today = tradingDayOf(new Date(), '06:00');
+  for (const key of ['shop-stock', 'slow-movers'])
+    await timed(`Report ${key}, 30 days`, null, RUNS, async () =>
+      good(
+        await t.owner.get(
+          `/reports/${key}?from=${addDays(today, -29)}&to=${today}&stationId=${station}`,
+        ),
+      ),
+    );
 
   const till = await openTill();
   let seq = 0;

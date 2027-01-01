@@ -77,6 +77,27 @@ describe('PLT-03 email sign-in', () => {
     expect(mailTo(email)).toHaveLength(5);
   });
 
+  it('PLT-03 a code sent by email is refused after 10 minutes', async () => {
+    const api = client(baseUrl);
+    const email = world.attendant.email;
+    await api.post('/auth/email-otp/send-verification-otp', { email, type: 'sign-in' });
+    const code = /\b(\d{6})\b/.exec(mailTo(email).at(-1)!.text)![1];
+    const [kept] = await withClient(adminUrl, async (admin) => {
+      const result = await admin.query<{ seconds: number }>(
+        `UPDATE verifications v SET expires_at = now() - interval '1 second'
+           FROM verifications old WHERE old.id = v.id AND v.identifier LIKE '%' || $1
+         RETURNING extract(epoch FROM old.expires_at - now())::int AS seconds`,
+        [email],
+      );
+      return result.rows;
+    });
+    expect(kept!.seconds).toBeGreaterThan(9 * 60);
+    expect(kept!.seconds).toBeLessThanOrEqual(10 * 60);
+    const late = await api.post('/auth/sign-in/email-otp', { email, otp: code });
+    expect([late.status, (await late.json()).code]).toEqual([400, 'OTP_EXPIRED']);
+    expect((await api.get('/me')).status).toBe(401);
+  });
+
   it('PLT-03 locks the account for 15 minutes after 5 failed attempts and emails the person', async () => {
     const target = (await createWorld(adminUrl, { label: 'lockout' })).manager;
     const api = client(baseUrl);

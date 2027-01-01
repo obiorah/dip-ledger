@@ -10,11 +10,12 @@ import type {
   ReportExportStatus,
 } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
-import { EXPORT_ROW_LIMIT, tradingDayOf } from '@dip-ledger/domain';
+import { documentPath, EXPORT_ROW_LIMIT, tradingDayOf } from '@dip-ledger/domain';
 import { MailService } from '../../src/mail/mail.service.js';
 import { ReportExportQueue } from '../../src/reports/report-export-queue.js';
 import { ReportExporter } from '../../src/reports/report-exporter.js';
 import { ReportRegistry, type ReportDefinition } from '../../src/reports/report-registry.js';
+import { StorageService } from '../../src/storage/storage.service.js';
 import { JobsModule } from '../../src/worker.module.js';
 import { bootApp, createWorld, signIn, type ApiClient, type World } from '../support/world.js';
 
@@ -193,6 +194,17 @@ describe('RPT-12 an export of more than 10,000 rows', () => {
       expect((await fetch(url)).status).toBe(404);
       expect((await state(owner, id)).status).toBe('expired');
       expect((await owner.get(`/reports/exports/${id}/file`)).status).toBe(410);
+    });
+
+    it('NFR-22 the job that deletes old exports leaves the photos of records, also after 24 months', async () => {
+      const storage = worker.get(StorageService);
+      const photo = documentPath('terminal_summary', randomUUID(), randomUUID());
+      await storage.put(world.tenantId, photo, new Uint8Array([0xff, 0xd8, 0xff]), 'image/jpeg');
+      const id = await asked(owner);
+      await make(id);
+      await exporter.sweep(world.tenantId, new Date(Date.now() + 730 * DAY_MS));
+      expect((await state(owner, id)).status).toBe('expired');
+      expect(await storage.size(world.tenantId, photo)).toBe(3);
     });
 
     it('RPT-12 bad days and an unknown export are refused', async () => {

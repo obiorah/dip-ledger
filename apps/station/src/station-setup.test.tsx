@@ -5,6 +5,13 @@ import { PumpsScreen } from './screens/PumpsScreen';
 import { SecureRandomUnavailableError } from './sync/ids';
 import type { FuelPrices, PumpState } from './sync/local-sync';
 import { fuelPrices, pumpStates, syncedTime } from './sync/station-setup';
+import { expectTouchTargets } from './testing/touch';
+
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const tap = (control: Parameters<typeof fireEvent.press>[0]) => {
+  expectTouchTargets();
+  return fireEvent.press(control);
+};
 
 const NOW = Date.parse('2026-12-19T09:00:00.000Z');
 const HOUR = 3_600_000;
@@ -73,11 +80,11 @@ describe('SET-S4 pumps on the device', () => {
   it('SET-S4 a manager takes a pump out of service, only with a reason', async () => {
     const onChange = jest.fn(async () => undefined);
     await render(<PumpsScreen pumps={[pump]} mayChange onChange={onChange} onBack={jest.fn()} />);
-    await fireEvent.press(screen.getByRole('button', { name: 'Take Pump 1 out of service' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Take out of service' }));
+    await tap(screen.getByRole('button', { name: 'Take Pump 1 out of service' }));
+    await tap(screen.getByRole('button', { name: 'Take out of service' }));
     expect(onChange).not.toHaveBeenCalled();
     await fireEvent.changeText(screen.getByLabelText('Reason'), ' Leaking hose ');
-    await fireEvent.press(screen.getByRole('button', { name: 'Take out of service' }));
+    await tap(screen.getByRole('button', { name: 'Take out of service' }));
     expect(onChange).toHaveBeenCalledWith(pump, true, 'Leaking hose');
   });
 
@@ -89,7 +96,7 @@ describe('SET-S4 pumps on the device', () => {
     });
     await render(<PumpsScreen pumps={[out]} mayChange onChange={onChange} onBack={jest.fn()} />);
     expect(screen.getByText('Out of service: Leaking hose')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Put Pump 1 back in service' }));
+    await tap(screen.getByRole('button', { name: 'Put Pump 1 back in service' }));
     expect(onChange).toHaveBeenCalledWith(out, false, null);
     expect(await screen.findByText(failure.message)).toBeTruthy();
   });

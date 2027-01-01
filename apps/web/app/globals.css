@@ -728,6 +728,19 @@ fieldset {
   background: var(--dl-amber-tint);
 }
 
+.warn-box > p {
+  margin: 0;
+}
+
+.warn-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
 .report-none {
   margin: 12px 0 0;
 }
@@ -2500,6 +2513,28 @@ main.auth {
   border-left-color: var(--dl-status-over);
 }
 
+/* ONB-05: the line above every page of sample data. */
+.plan-banner.sample {
+  border-color: var(--dl-amber);
+  border-left-color: var(--dl-amber);
+}
+
+.sample-actions,
+.sample-sure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan-tag {
+  padding: 0 7px;
+  border: 1px solid currentcolor;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .news-list {
   display: grid;
   gap: 10px;
@@ -2559,6 +2594,31 @@ main.auth {
   min-width: 0;
 }
 
+/* RPT-10: the columns of the NMDPRA records, one line each: shown, name, up, down. */
+.record-columns {
+  margin: 14px 0;
+}
+.record-columns summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.record-columns ol {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.record-columns li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.record-columns li .field {
+  flex: 1;
+  min-width: 0;
+  max-width: 320px;
+}
+
 /* NOT-04: the time of the daily summary: the field and its button on one line, its words under them. */
 .summary-time {
   display: flex;
@@ -2570,4 +2630,28 @@ main.auth {
 .summary-time > p {
   flex: 1 1 100%;
   margin: 0;
+}
+
+/* RPT-09: where each station's running total starts: the day, and the owner's field on the same line. */
+.running-starts {
+  margin-top: 14px;
+}
+.running-starts summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.running-starts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.running-starts li,
+.running-starts form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.running-starts li {
+  padding: 6px 0;
 }

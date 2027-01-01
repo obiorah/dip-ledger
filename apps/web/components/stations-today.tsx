@@ -3,9 +3,8 @@
 import Link from 'next/link';
 import type { Overview, OverviewStation, OverviewTotals } from '@dip-ledger/contracts';
 import { alertsText, formatQuantity, formatVolume, litresSplit } from '@dip-ledger/domain';
-import { naira } from '../lib/setup';
 import { whenText } from './needs';
-import { CardDay, ExpensesDay, WetStockDay } from './dashboard';
+import { Amount, CardDay, ExpensesDay, NotRecorded, WetStockDay } from './dashboard';
 import { Card, Chip, DataTable, Difference, differenceOf, Mark, type Column } from './ui';
 
 /**
@@ -67,7 +66,7 @@ function fuelColumns(overview: Overview): Column<OverviewStation>[] {
   // RPT-01: a fuel sold by the kg (LPG) is never added to litres: it has a column of its own.
   const units = new Map<string, string>();
   for (const split of splits) for (const fuel of split.otherUnits) units.set(fuel.name, fuel.unit);
-  return [
+  const columns: Column<OverviewStation>[] = [
     {
       label: 'PMS',
       figure: true,
@@ -95,6 +94,11 @@ function fuelColumns(overview: Overview): Column<OverviewStation>[] {
         `${formatQuantity(fuelsOf(row.totals).otherUnits.find((fuel) => fuel.name === name)?.soldMilli ?? 0n)} ${unit}`,
     })),
   ];
+  // RPT-13: a station without a shift sold an unknown number of litres, not none.
+  return columns.map((column) => ({
+    ...column,
+    cell: (row) => (row.figures.fuelRecorded ? column.cell(row) : <NotRecorded />),
+  }));
 }
 
 /**
@@ -122,8 +126,12 @@ export function StationsToday({
       ),
     },
     ...fuels,
-    { label: 'Fuel sales', figure: true, cell: (row) => naira(row.totals.salesKobo) },
-    { label: 'Shop sales', figure: true, cell: (row) => naira(row.figures.shopKobo) },
+    {
+      label: 'Fuel sales',
+      figure: true,
+      cell: (row) => <Amount kobo={row.figures.fuelRecorded ? row.totals.salesKobo : null} />,
+    },
+    { label: 'Shop sales', figure: true, cell: (row) => <Amount kobo={row.figures.shopKobo} /> },
     {
       label: 'Cash difference',
       cell: (row) => <Difference varianceKobo={row.figures.cashDifferenceKobo} />,
@@ -161,8 +169,10 @@ export function StationsToday({
     },
   ];
   const split = fuelsOf(overview.totals);
+  const recorded = overview.figures.fuelRecorded;
   const title = overview.today ? 'Stations today' : 'Stations';
   const totalFuel = (label: string): string => {
+    if (!recorded) return 'Not recorded';
     if (label === 'PMS') return `${formatVolume(split.pmsMilli)} L`;
     if (label === 'AGO') return `${formatVolume(split.agoMilli)} L`;
     if (label === 'Other fuels')
@@ -175,8 +185,12 @@ export function StationsToday({
   const footer = [
     <strong key="name">Total</strong>,
     ...fuels.map((column) => <strong key={column.label}>{totalFuel(column.label)}</strong>),
-    <strong key="sales">{naira(overview.totals.salesKobo)}</strong>,
-    <strong key="shop">{naira(overview.figures.shopKobo)}</strong>,
+    <strong key="sales">
+      <Amount kobo={recorded ? overview.totals.salesKobo : null} />
+    </strong>,
+    <strong key="shop">
+      <Amount kobo={overview.figures.shopKobo} />
+    </strong>,
     <span key="cash" className={`diff ${cash.tone}`}>
       {cash.mark ? <Mark>{cash.mark}</Mark> : null}
       <strong>{cash.words}</strong>

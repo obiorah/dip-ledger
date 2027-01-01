@@ -34,6 +34,38 @@ describe('check-rls', () => {
     });
   });
 
+  it('BR-NUM-01 no column of any table is floating point, and every amount, volume and quantity is a bigint', async () => {
+    const columns = await withClient(database.ownerUrl, async (c) => {
+      const result = await c.query<{ name: string; type: string }>(
+        `SELECT format('%I.%I.%I', table_schema, table_name, column_name) AS name, data_type AS type
+           FROM information_schema.columns
+          WHERE table_schema NOT IN ('pg_catalog', 'information_schema')`,
+      );
+      return result.rows;
+    });
+    const inUnits = columns.filter(({ name }) => /_(kobo|ml|milli)$/.test(name));
+    expect(inUnits.length).toBeGreaterThan(50);
+    expect(inUnits.filter(({ type }) => type !== 'bigint')).toEqual([]);
+    expect(
+      columns.filter(({ type }) => ['real', 'double precision', 'money'].includes(type)),
+    ).toEqual([]);
+  });
+
+  it('BR-NUM-04 every moment in any table is kept in UTC: no time without its zone', async () => {
+    // drizzle: the migration tool's own list, which counts milliseconds.
+    const times = await withClient(database.ownerUrl, async (c) => {
+      const result = await c.query<{ name: string; type: string }>(
+        `SELECT format('%I.%I.%I', table_schema, table_name, column_name) AS name, data_type AS type
+           FROM information_schema.columns
+          WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'drizzle')
+            AND (data_type LIKE 'timestamp%' OR column_name LIKE '%\\_at')`,
+      );
+      return result.rows;
+    });
+    expect(times.length).toBeGreaterThan(50);
+    expect(times.filter(({ type }) => type !== 'timestamp with time zone')).toEqual([]);
+  });
+
   describe('fails CI on', () => {
     // Each case builds its bad table in a scratch schema that is dropped afterwards.
     beforeAll(() => asOwner('CREATE SCHEMA IF NOT EXISTS probe'));
@@ -209,6 +241,34 @@ describe('check-rls: auth tables (PLT-08, PLT-12)', () => {
 });
 
 const AUDIT_TENANT = '6a1f0000-0000-4000-8000-00000000a0d1';
+
+describe('check-rls: the role that erases samples (ONB-05, ADR 0034)', () => {
+  it('ONB-05 fails on a table it is not held to samples on, and on any other right of it', async () => {
+    await asOwner(`
+      DROP POLICY samples_only ON stock_ledger;
+      ALTER POLICY samples_only ON tanks USING (true);
+      GRANT UPDATE ON tanks TO app_sample_eraser;
+      GRANT SELECT ON users TO app_sample_eraser;
+      REVOKE SELECT ON first_steps FROM app_sample_eraser;
+      REVOKE SELECT (tenant_id) ON first_steps FROM app_sample_eraser`);
+    try {
+      const problems = (await check()).join('\n');
+      for (const table of ['stock_ledger', 'tanks'])
+        expect(problems).toContain(`${table}: the samples_only policy is missing or changed`);
+      expect(problems).toMatch(/tanks: app_sample_eraser has .*UPDATE/);
+      expect(problems).toMatch(/users: app_sample_eraser can read .*email/);
+      expect(problems).toContain('first_steps: app_sample_eraser can read no tenant_id');
+    } finally {
+      await asOwner(`
+        DROP POLICY samples_only ON tanks;
+        REVOKE UPDATE ON tanks FROM app_sample_eraser;
+        REVOKE SELECT ON users FROM app_sample_eraser;
+        GRANT SELECT (tenant_id) ON first_steps TO app_sample_eraser;
+        SELECT app_private.let_samples_be_erased('stock_ledger'), app_private.let_samples_be_erased('tanks')`);
+    }
+    expect(await check()).toEqual([]);
+  });
+});
 
 describe('check-rls: the PowerSync replication role (DEV-02, ADR 0003)', () => {
   // The role is cluster-wide: reuse the local stack's password if there is one, so it keeps working.

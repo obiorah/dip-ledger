@@ -2,7 +2,7 @@
 
 // RPT-09 (P1.7): the parts of the Bank page about cash: each day's cash to lodge, the lodgements, the form and the
 // business's bank accounts.
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import type {
   BankAccount,
   BankAccountInput,
@@ -10,6 +10,7 @@ import type {
   Lodgement,
   LodgementDay,
   LodgementInput,
+  LodgementStart,
 } from '@dip-ledger/contracts';
 import { formatNaira } from '@dip-ledger/domain';
 import { daysToLodge, lodgementInputOf, stillToLodge, type LodgementForm } from '../lib/banking';
@@ -23,52 +24,139 @@ import { Card, Chip, DataTable, Difference, ErrorNote, Loading, type Column } fr
 export const accountName = (account: BankAccount) =>
   `${account.bankName}, ${account.name}${account.lastDigits ? ` (${account.lastDigits})` : ''}`;
 
-/** RPT-09: per station and day: to lodge, lodged, the difference and the running total. Empty days are left out. */
+/** What came before the period, shown as a station's first line. */
+type Line = LodgementDay | { stationId: string; broughtForwardKobo: string };
+
+/**
+ * RPT-09: per station and day: to lodge, lodged, the difference and the running total, after what was brought forward.
+ * Empty days are left out.
+ */
 export function LodgementDaysTable({
   days,
+  starts,
   stations,
 }: {
   days: readonly LodgementDay[];
+  starts: readonly LodgementStart[];
   stations: ReadonlyMap<string, string>;
 }) {
-  const columns: Column<LodgementDay>[] = [
+  const only = (cell: (row: LodgementDay) => ReactNode) => (row: Line) =>
+    'tradingDay' in row ? cell(row) : '';
+  const shown = days.filter((day) => day.toLodgeKobo !== null || day.lodgedKobo !== '0');
+  const rows = [...new Set(days.map((day) => day.stationId))].flatMap((stationId): Line[] => {
+    const before = starts.find((each) => each.stationId === stationId)?.broughtForwardKobo;
+    return [
+      ...(before ? [{ stationId, broughtForwardKobo: before }] : []),
+      ...shown.filter((day) => day.stationId === stationId),
+    ];
+  });
+  const columns: Column<Line>[] = [
     {
       label: 'Day',
       title: true,
-      cell: (row) => (
-        <>
-          <strong>{formatDay(row.tradingDay)}</strong>{' '}
-          {row.final ? null : <Chip tone="wait">Not final</Chip>}
-        </>
-      ),
+      cell: (row) =>
+        'broughtForwardKobo' in row ? (
+          <strong>Brought forward</strong>
+        ) : (
+          <>
+            <strong>{formatDay(row.tradingDay)}</strong>{' '}
+            {row.final ? null : <Chip tone="wait">Not final</Chip>}
+          </>
+        ),
     },
     ...(new Set(days.map((day) => day.stationId)).size > 1
-      ? [{ label: 'Station', cell: (row: LodgementDay) => stations.get(row.stationId) ?? '' }]
+      ? [{ label: 'Station', cell: (row: Line) => stations.get(row.stationId) ?? '' }]
       : []),
     {
       label: 'To lodge',
       figure: true,
-      cell: (row) => (row.toLodgeKobo === null ? 'Nothing counted' : naira(row.toLodgeKobo)),
+      cell: only((row) => (row.toLodgeKobo === null ? 'Nothing counted' : naira(row.toLodgeKobo))),
     },
-    { label: 'Lodged', figure: true, cell: (row) => naira(row.lodgedKobo) },
+    {
+      label: 'Lodged',
+      figure: true,
+      cell: only((row) => (row.lodgedKobo === '0' ? 'Nothing lodged' : naira(row.lodgedKobo))),
+    },
     {
       label: 'Difference',
       figure: true,
-      cell: (row) => <Difference varianceKobo={row.differenceKobo} />,
+      cell: only((row) => <Difference varianceKobo={row.differenceKobo} />),
     },
     {
       label: 'Running total',
       figure: true,
-      cell: (row) => <Difference varianceKobo={row.runningKobo} />,
+      cell: (row) => {
+        const kobo = 'broughtForwardKobo' in row ? row.broughtForwardKobo : row.runningKobo;
+        return kobo === null ? 'Before the start' : <Difference varianceKobo={kobo} />;
+      },
     },
   ];
   return (
     <DataTable
       columns={columns}
-      rows={days.filter((day) => day.toLodgeKobo !== null || day.lodgedKobo !== '0')}
-      rowKey={(row) => `${row.stationId} ${row.tradingDay}`}
+      rows={rows}
+      rowKey={(row) => `${row.stationId} ${'tradingDay' in row ? row.tradingDay : 'before'}`}
       empty="No cash was counted or lodged in this period."
     />
+  );
+}
+
+/** RPT-09: where each station's running total starts. Only the owner moves it. */
+export function LodgementStarts({
+  starts,
+  stations,
+  today,
+  onSet,
+}: {
+  starts: readonly LodgementStart[];
+  stations: ReadonlyMap<string, string>;
+  today: string;
+  onSet?: (stationId: string, startDay: string | null) => void;
+}) {
+  return (
+    <details className="running-starts">
+      <summary>Where the running total starts</summary>
+      <p className="muted">
+        At the first day any lodgement is for, so cash from before you recorded lodgements is not in
+        it. The owner can choose a later day.
+      </p>
+      <ul>
+        {starts.map((start) => (
+          <li key={start.stationId}>
+            <span>
+              <strong>{stations.get(start.stationId)}</strong>:{' '}
+              {start.startDay
+                ? formatDay(start.startDay)
+                : 'no lodgement yet, so there is no running total'}
+              {start.setDay ? ' (chosen)' : ''}
+            </span>
+            {onSet ? (
+              <form
+                key={start.setDay}
+                className="no-print"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const day = new FormData(event.currentTarget).get('day');
+                  onSet(start.stationId, day ? String(day) : null);
+                }}
+              >
+                <input
+                  className="field"
+                  type="date"
+                  name="day"
+                  max={today}
+                  defaultValue={start.setDay ?? ''}
+                  aria-label={`Start day of ${stations.get(start.stationId) ?? 'the station'}`}
+                />
+                <button type="submit" className="btn alt">
+                  Save
+                </button>
+              </form>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

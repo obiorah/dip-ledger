@@ -226,6 +226,28 @@ describe('RPT-01 Stations today', () => {
     expect(sum('cashDifferenceKobo')).toBe(BigInt(company.totals.cashDifferenceKobo));
   });
 
+  it('RPT-01 RPT-13 a station where nobody recorded anything is words in every column, never 0', () => {
+    const none = station({
+      stationId: 'epe',
+      name: 'Epe',
+      figures: dayFigures({
+        fuelRecorded: false,
+        shopKobo: null,
+        expenses: { approvedKobo: null, pendingKobo: '0' },
+      }),
+    });
+    const rendered = renderToStaticMarkup(
+      <StationsToday
+        overview={{ ...company, stations: [ikeja, none] }}
+        hrefOf={(id) => `/shifts?station=${id}`}
+        now={NOW}
+      />,
+    );
+    const row = cells(rendered).find((each) => each[0] === 'Epe')!;
+    expect(row.filter((cell) => cell === 'Not recorded').length).toBeGreaterThanOrEqual(5);
+    expect(row.join(' ')).not.toMatch(/₦|\d L|\d kg/);
+  });
+
   it('RPT-01 LPG, sold by the kg, is never added to the litres', () => {
     const table = cells(html());
     const litres = table.slice(1, -1).map((row) => row[1]! + row[2]!);

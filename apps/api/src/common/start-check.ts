@@ -16,6 +16,7 @@ const DATABASES = {
   DATABASE_URL: 'app_user',
   DATABASE_CONSOLE_URL: 'app_console',
   DATABASE_KEYS_URL: 'app_keys',
+  DATABASE_ERASER_URL: 'app_sample_eraser',
 } as const;
 const PUBLIC_ADDRESSES = ['API_URL', 'APP_URL', 'ADMIN_URL', 'SYNC_URL', 'S3_ENDPOINT'] as const;
 const ENCRYPTION_KEYS = ['BILLING_ENCRYPTION_KEY', 'PROVIDER_KEYS_ENCRYPTION_KEY'] as const;

@@ -41,8 +41,10 @@ export interface OverviewTotals {
 
 /** RPT-01: the rest of a day's figures, of a station or the company; from the daily figures (RPT-13). */
 export interface OverviewFigures {
-  /** Shop sales less what was given back. */
-  shopKobo: string;
+  /** Whether a shift of the day gave any fuel figure: without one, fuel sales are not recorded, never 0. */
+  fuelRecorded: boolean;
+  /** Shop sales less what was given back; null without a till. */
+  shopKobo: string | null;
   /** Counted shifts and mart tills together; null while nothing is counted, never 0. */
   cashDifferenceKobo: string | null;
   countedTills: number;
@@ -57,8 +59,10 @@ export interface OverviewFigures {
     /** LPG by the kilogram, never added to litres. */
     otherUnits: { unit: string; varianceMilli: string }[];
   };
-  expenses: { approvedKobo: string; pendingKobo: string };
-  toLodgeKobo: string;
+  /** `approvedKobo` is null when the day has no expense of any state: nothing recorded, never 0. */
+  expenses: { approvedKobo: string | null; pendingKobo: string };
+  /** Null while no drawer is counted. */
+  toLodgeKobo: string | null;
   alerts: { kind: 'waiting' | 'card' | 'tank' | 'expense' | 'sync'; count: number }[];
 }
 
@@ -142,6 +146,8 @@ export interface OverviewTrend {
     other: OverviewFuelAmount;
     total: OverviewFuelAmount;
     shopKobo: string;
+    /** False when no shift of the day is recorded: its zeros say "Not recorded", as in the daily sales report. */
+    recorded: boolean;
   }[];
   /** The last 7 of the days, every station the caller may read, largest shortage first. */
   week: { stationId: string; name: string; differenceKobo: string | null }[];

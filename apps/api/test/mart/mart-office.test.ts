@@ -120,6 +120,11 @@ describe('quick keys', () => {
 });
 
 describe('till settings', () => {
+  it('POS-01 a new business opens its tills with a float of ₦0', async () => {
+    const settings = await (await owner.get('/mart/settings')).json();
+    expect(settings).toMatchObject({ tillOpeningFloatKobo: '0' });
+  });
+
   it('POS-06 POS-09 BR-MRT-04 an owner sets the till limits apart from the shifts’; a manager may only read them', async () => {
     const before = await read<TillSettings>(await manager.get('/mart/settings'));
     expect(before).toMatchObject({ cashierDiscountLimitBp: 0, cashierReturnLimitKobo: '0' });

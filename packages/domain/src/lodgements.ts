@@ -24,23 +24,36 @@ export function splitLodgement(
 export interface LodgementLine {
   /** Lodged less what there was to lodge: below zero is still to lodge, above is over-lodged. */
   differenceKobo: bigint;
-  /** The differences so far, from the first day shown. */
-  runningKobo: bigint;
+  /** The differences from the station's start day on; null before it. */
+  runningKobo: bigint | null;
+}
+
+/**
+ * RPT-09: the day a station's running total starts: the first day any lodgement is for, or the later day the owner
+ * set. Before the first lodgement nobody recorded any, so all its cash would look missing. Null while neither is known.
+ */
+export function runningStart(firstLodged: string | null, set: string | null): string | null {
+  if (firstLodged === null || set === null) return firstLodged ?? set;
+  return set > firstLodged ? set : firstLodged;
 }
 
 /**
  * RPT-09: each day's difference and the running total, in the order given (one station, oldest day first). A day
- * with nothing counted (null) has nothing to lodge.
- * TODO(PRD-GAP): the running total starts at the first day shown, not at the business's first day, which may be
- * from before anybody recorded lodgements.
+ * with nothing counted (null) has nothing to lodge. The total goes on from `broughtForwardKobo`, and starts on
+ * `startDay`.
  */
-export function lodgementLines<T extends { toLodgeKobo: bigint | null; lodgedKobo: bigint }>(
+export function lodgementLines<
+  T extends { tradingDay: string; toLodgeKobo: bigint | null; lodgedKobo: bigint },
+>(
   days: readonly T[],
+  running: { startDay: string | null; broughtForwardKobo: bigint },
 ): (T & LodgementLine)[] {
-  let runningKobo = 0n;
+  let total = running.broughtForwardKobo;
   return days.map((day) => {
     const differenceKobo = day.lodgedKobo - (day.toLodgeKobo ?? 0n);
-    runningKobo += differenceKobo;
-    return { ...day, differenceKobo, runningKobo };
+    if (running.startDay === null || day.tradingDay < running.startDay)
+      return { ...day, differenceKobo, runningKobo: null };
+    total += differenceKobo;
+    return { ...day, differenceKobo, runningKobo: total };
   });
 }

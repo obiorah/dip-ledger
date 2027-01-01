@@ -222,10 +222,20 @@ function Today({ title }: { title: string }) {
             {allStations && trend.data ? (
               <ShortThisWeek trend={trend.data} />
             ) : allStations ? null : (
-              <PaidCard paid={overview.totals.paid} today={!day} />
+              <PaidCard
+                paid={overview.totals.paid}
+                today={!day}
+                recorded={overview.figures.fuelRecorded}
+              />
             )}
           </div>
-          {allStations ? <PaidCard paid={overview.totals.paid} today={!day} /> : null}
+          {allStations ? (
+            <PaidCard
+              paid={overview.totals.paid}
+              today={!day}
+              recorded={overview.figures.fuelRecorded}
+            />
+          ) : null}
           <Card
             title={shiftsTitle}
             actions={

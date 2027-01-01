@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { BankAccount, Lodgement, LodgementDay } from '@dip-ledger/contracts';
 import {
   LodgementDaysTable,
+  LodgementStarts,
   LodgementTable,
   RecordLodgementForm,
 } from '../components/bank-lodgements';
@@ -60,6 +61,7 @@ describe('RPT-09 the Bank page', () => {
     const html = renderToStaticMarkup(
       <LodgementDaysTable
         stations={stations}
+        starts={[]}
         days={[
           day('2026-12-27'),
           day('2026-12-28', { lodgedKobo: '5050000', differenceKobo: '50000', final: false }),
@@ -72,6 +74,8 @@ describe('RPT-09 the Bank page', () => {
     expect(html).toContain('Over ₦500.00');
     expect(html).toContain('Not final');
     expect(html).toContain('Nothing counted');
+    expect(html).toContain('Nothing lodged');
+    expect(html).not.toContain('₦0.00');
     expect(html).not.toContain('30 December');
     expect(html).not.toContain('Ikeja');
   });
@@ -80,11 +84,38 @@ describe('RPT-09 the Bank page', () => {
     const html = renderToStaticMarkup(
       <LodgementDaysTable
         stations={stations}
+        starts={[]}
         days={[day('2026-12-27'), day('2026-12-27', { stationId: LEKKI })]}
       />,
     );
     expect(html).toContain('Ikeja');
     expect(html).toContain('Lekki');
+  });
+
+  it('RPT-09 a station’s first line is what was brought forward, and only the owner moves the start', () => {
+    const start = {
+      stationId: IKEJA,
+      startDay: '2026-11-03',
+      setDay: null,
+      broughtForwardKobo: '-250000',
+    };
+    const html = renderToStaticMarkup(
+      <LodgementDaysTable
+        stations={stations}
+        starts={[start]}
+        days={[day('2026-12-27'), day('2026-12-28', { runningKobo: null })]}
+      />,
+    );
+    expect(html.indexOf('Brought forward')).toBeLessThan(html.indexOf('27 December'));
+    expect(html).toContain('Short ₦2,500.00');
+    expect(html).toContain('Before the start');
+    const starts = (onSet?: () => void) =>
+      renderToStaticMarkup(
+        <LodgementStarts starts={[start]} stations={stations} today="2026-12-30" onSet={onSet} />,
+      );
+    expect(starts()).toContain('3 November');
+    expect(starts()).not.toContain('<form');
+    expect(starts(() => undefined)).toContain('Start day of Ikeja');
   });
 
   it('RPT-09 a manager sees the lodgements without Reverse or Add photo', () => {

@@ -4,7 +4,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["API_URL"],
+      "env": ["API_URL", "GLITCHTIP_DSN", "RELEASE", "APP_ENVIRONMENT"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "dev": { "dependsOn": ["^build"], "cache": false, "persistent": true },

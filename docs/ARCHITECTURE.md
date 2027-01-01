@@ -52,7 +52,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    `@RequirePermission('shift.close')` lets the request in if the caller holds the permission anywhere; the
    service then limits the work to `stationsWithPermission(auth.assignments, 'shift.close')` (`'all'` for a
    company-wide role) from `packages/domain`.
-6. `audit_log` is append-only: `app_user` has INSERT and SELECT only. Write audit entries in the same transaction
+6. Every append-only table refuses through `app_private.refuse_change()`. Its one exception is a `DELETE` by `app_sample_eraser` of
+   a row whose business is in `sample_tenants` (ADR 0034). A new table gets the policy that holds the eraser to samples from
+   `enable_tenant_rls`. Never add a second exception. `audit_log` is append-only: `app_user` has INSERT and SELECT only. Write audit entries in the same transaction
    as the change.
 7. The cross-tenant test suite (`apps/api/test/tenancy`) must cover every new table and endpoint. CI fails if a
    tenant table lacks an RLS policy (`packages/db/scripts/check-rls.ts`).
@@ -142,6 +144,7 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   What goods sold cost is read at the moment of each sale, never at today's average (ADR 0024).
   A lodgement stores its share of each trading day; the cash to lodge is read from the daily figures (ADR 0025).
   A bank match is a row of its own and changes no sale, shift or till; statement lines never reach a log (ADR 0026).
+  The NMDPRA records lay the business's columns over the figures of the Tanks page (ADR 0027).
 
 Core entities (Phase 1): tenants, users, memberships, role_assignments, roles, permissions, devices, plans, plan_versions,
 features (catalogue), limits (catalogue), plan_version_entitlements, plan_version_limits, addons, addon_versions,
@@ -335,7 +338,8 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   arrive on a per-tenant URL and are verified with that tenant's key.
 - Customer money never flows through the platform Paystack account (BR-COL-01, INVC-11): payment links, virtual
   accounts and transfers always use the tenant's own credentials; never fall back to platform keys.
-- Errors: report to GlitchTip with tenant id and release tag, never with personal data in the message.
+- Errors: report to GlitchTip with tenant id and release tag, never with personal data in the message. What is logged as an error
+  is reported, by `packages/error-reports` only; it cleans the message, but a name in plain words could pass (ADR 0036).
 - Push payloads contain no amounts or names (NOT-05).
 - Push (NOT-01): `push_tokens` holds one row per person and app or browser. Only the API reads it; it is never synced.
   A row goes when its owner signs out, is deactivated, someone else signs in on the device or the device is removed,

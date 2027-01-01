@@ -83,6 +83,9 @@ export function TenantView({
               ['RC number', tenant.rcNumber ?? 'Not given'],
               ['Created', dayText(tenant.createdAt)],
               ['Last activity', dayText(tenant.lastActivityAt)],
+              ...(tenant.sampleSince
+                ? [['Sample data', `since ${dayText(tenant.sampleSince)}`] as const]
+                : []),
               ['Verification', <Chip key="v" {...verificationOf(tenant.verification)} />],
             ]}
           />

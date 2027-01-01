@@ -18,6 +18,8 @@ export const SYNC_STORAGE_ROLE = 'powersync_storage';
 export const CONSOLE_ROLE = 'app_console';
 /** ADR 0032: reads the Paystack and ZeptoMail settings, nothing else. */
 export const KEYS_ROLE = 'app_keys';
+/** ADR 0034: deletes the rows of sample businesses, and sees no other. */
+export const SAMPLE_ERASER_ROLE = 'app_sample_eraser';
 export const SYNC_PUBLICATION = 'powersync';
 
 export interface MigrateUrls {
@@ -31,6 +33,8 @@ export interface MigrateUrls {
   consoleUrl?: string | undefined;
   /** Optional: connects as app_keys, with the same rule. */
   keysUrl?: string | undefined;
+  /** Optional: connects as app_sample_eraser, with the same rule. */
+  eraserUrl?: string | undefined;
   /** Optional: connects as powersync_replicator. Set where PowerSync runs; only its password is read. */
   replicationUrl?: string | undefined;
   /** Optional: connects as powersync_storage to PowerSync's storage database, which is created if missing. */
@@ -78,6 +82,7 @@ async function bootstrapRoles({
   appUrl,
   consoleUrl,
   keysUrl,
+  eraserUrl,
   replicationUrl,
   syncStorageUrl,
 }: MigrateUrls & { adminUrl: string }): Promise<void> {
@@ -111,11 +116,12 @@ async function bootstrapRoles({
     await client.query(`ALTER SCHEMA public OWNER TO ${OWNER_ROLE}`);
     await client.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC`);
     await client.query(`GRANT USAGE ON SCHEMA public TO ${APP_ROLE}`);
-    // ADR 0031, ADR 0032. The migrations grant to these two, so they exist even where nothing connects as them.
+    // ADR 0031, ADR 0032, ADR 0034. The migrations grant to these, so they exist even where nothing connects as them.
     const attributes = 'NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOINHERIT';
     for (const [role, url] of [
       [CONSOLE_ROLE, consoleUrl],
       [KEYS_ROLE, keysUrl],
+      [SAMPLE_ERASER_ROLE, eraserUrl],
     ] as const) {
       if (url) await ensureRole(client, role, parseRoleUrl(url, role).password, attributes);
       else if (!(await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role])).rowCount)

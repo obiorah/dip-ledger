@@ -7,6 +7,7 @@ import type {
   BankStatement,
   LodgementInput,
   LodgementsPage,
+  LodgementStartInput,
   LodgementsQuery,
   StatementImportInput,
   StatementPreview,
@@ -30,6 +31,8 @@ export function bankingApi(json: Json) {
     lodge: (input: LodgementInput) => json<void>('POST', '/bank/lodgements', input),
     reverseLodgement: (id: string, reason: string) =>
       json<void>('POST', `/bank/lodgements/${id}/reversal`, { reason }),
+    setLodgementStart: (input: LodgementStartInput) =>
+      json<void>('PUT', '/bank/lodgements/start', input),
     statements: () => json<BankStatement[]>('GET', '/bank/statements'),
     previewStatement: (input: StatementPreviewInput) =>
       json<StatementPreview>('POST', '/bank/statements/preview', input),

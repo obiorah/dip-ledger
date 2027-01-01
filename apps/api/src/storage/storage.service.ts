@@ -2,6 +2,7 @@ import {
   CreateBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   HeadBucketCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -98,11 +99,43 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
     return result.Body.transformToByteArray();
   }
 
+  /** An object of at most `maxBytes`, or null when it is larger. Gives up after `timeoutMs`. */
+  async getSmall(
+    tenantId: string,
+    path: string,
+    maxBytes: number,
+    timeoutMs: number,
+  ): Promise<Uint8Array | null> {
+    const result = await this.client.send(
+      new GetObjectCommand({
+        Bucket: this.config.bucket,
+        Key: this.objectKey(tenantId, path),
+        Range: `bytes=0-${maxBytes}`,
+      }),
+      { abortSignal: AbortSignal.timeout(timeoutMs) },
+    );
+    const bytes = result.Body ? await result.Body.transformToByteArray() : new Uint8Array();
+    return bytes.length > maxBytes ? null : bytes;
+  }
+
   /** RPT-12: takes one object away for good. One that is not there is no error. Never for a record's own file. */
   async remove(tenantId: string, path: string): Promise<void> {
     await this.client.send(
       new DeleteObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),
     );
+  }
+
+  /** ONB-05 (ADR 0034): every file of a business made of sample data, once its rows are gone. Never for a real one. */
+  async removeAll(tenantId: string): Promise<void> {
+    const prefix = this.objectKey(tenantId, 'x').slice(0, -1);
+    for (;;) {
+      const { Contents: found = [] } = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.config.bucket, Prefix: prefix }),
+      );
+      if (found.length === 0) return;
+      for (const { Key } of found)
+        await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key }));
+    }
   }
 
   /**

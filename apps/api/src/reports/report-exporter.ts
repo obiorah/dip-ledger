@@ -94,7 +94,7 @@ export class ReportExporter {
         { stationId: row.stationId ?? undefined, from: row.fromDay, to: row.toDay },
         now,
       );
-      const file = await this.reports.draw(report, row.format as ReportFormat);
+      const file = await this.reports.draw(tenantId, report, row.format as ReportFormat);
       await this.storage.put(
         tenantId,
         exportPath(row.id, row.format),
@@ -118,6 +118,8 @@ export class ReportExporter {
           .where(and(eq(reportExports.id, row.id), eq(reportExports.status, 'pending')))
           .returning({ id: reportExports.id });
         if (done.length === 0) return;
+        // ONB-05: the page shows when it is ready; a sample sends no email.
+        if (report.sample) return;
         await this.mail.deliver({
           to: member.email,
           subject: `Your export is ready: ${report.title}`,

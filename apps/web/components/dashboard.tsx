@@ -16,6 +16,14 @@ import { formatClock, formatDay, formatShortDay } from '../lib/time';
 import { quantityText } from '../lib/wet-stock';
 import { Card, Difference, Mark, Switch } from './ui';
 
+/** RPT-13: what nobody recorded, in words; never ₦0.00. */
+export const NotRecorded = () => <span className="muted">Not recorded</span>;
+
+/** An amount, or "Not recorded". */
+export function Amount({ kobo }: { kobo: string | null }) {
+  return kobo === null ? <NotRecorded /> : <>{naira(kobo)}</>;
+}
+
 /** SHF-13: terminals less card sales; words, not ₦0.00, until a total is entered. */
 export function CardDay({ kobo }: { kobo: string | null }) {
   return kobo === null ? (
@@ -55,7 +63,9 @@ export function WetStockDay({ wetStock }: { wetStock: OverviewFigures['wetStock'
 export function ExpensesDay({ expenses }: { expenses: OverviewFigures['expenses'] }) {
   return (
     <>
-      <span className="nowrap">{naira(expenses.approvedKobo)}</span>
+      <span className="nowrap">
+        <Amount kobo={expenses.approvedKobo} />
+      </span>
       {expenses.pendingKobo === '0' ? null : (
         <small className="muted cell-more">{naira(expenses.pendingKobo)} waiting</small>
       )}
@@ -70,7 +80,9 @@ export function RestOfDay({ figures }: { figures: OverviewFigures }) {
       <dl className="facts">
         <div>
           <dt className="muted">Shop sales</dt>
-          <dd className="num">{naira(figures.shopKobo)}</dd>
+          <dd className="num">
+            <Amount kobo={figures.shopKobo} />
+          </dd>
         </div>
         <div>
           <dt className="muted">Card difference</dt>
@@ -92,7 +104,9 @@ export function RestOfDay({ figures }: { figures: OverviewFigures }) {
         </div>
         <div>
           <dt className="muted">Cash to lodge</dt>
-          <dd className="num">{naira(figures.toLodgeKobo)}</dd>
+          <dd className="num">
+            <Amount kobo={figures.toLodgeKobo} />
+          </dd>
         </div>
         <div>
           <dt className="muted">Open alerts</dt>
@@ -147,6 +161,9 @@ export function SalesByDay({
     BigInt(unit === 'naira' ? amount.valueKobo : amount.litresMilli);
   const text = (amount: OverviewFuelAmount) =>
     unit === 'naira' ? naira(amount.valueKobo) : `${formatVolume(of(amount))} L`;
+  // Nothing recorded is never ₦0.00.
+  const ofDay = (day: OverviewTrend['days'][number], key: 'pms' | 'ago' | 'other' | 'total') =>
+    day.recorded ? text(day[key]) : 'Not recorded';
   const fuels = FUELS.filter(
     ({ key }) =>
       key !== 'other' ||
@@ -216,7 +233,7 @@ export function SalesByDay({
                 className={`plot-day${day.tradingDay === today ? ' running' : ''}${index * 2 >= days.length ? ' late-half' : ''}`}
                 role="img"
                 tabIndex={0}
-                aria-label={`${nameOf(day.tradingDay)}: ${fuels.map(({ key, name }) => `${name} ${text(day[key])}`).join(', ')}, total ${text(day.total)}`}
+                aria-label={`${nameOf(day.tradingDay)}: ${day.recorded ? `${fuels.map(({ key, name }) => `${name} ${text(day[key])}`).join(', ')}, total ${text(day.total)}` : 'Not recorded'}`}
               >
                 <div className="plot-stack" style={{ height: shareOf(of(day.total), top) }}>
                   {[...fuels].reverse().map(({ key }) =>
@@ -243,12 +260,12 @@ export function SalesByDay({
                   {fuels.map(({ key, name }) => (
                     <div key={key}>
                       <span>{name}</span>
-                      <span className="num">{text(day[key])}</span>
+                      <span className="num">{ofDay(day, key)}</span>
                     </div>
                   ))}
                   <div>
                     <span>Total</span>
-                    <span className="num">{text(day.total)}</span>
+                    <span className="num">{ofDay(day, 'total')}</span>
                   </div>
                 </div>
               </div>
@@ -275,9 +292,9 @@ export function SalesByDay({
               <tr key={day.tradingDay}>
                 <th scope="row">{nameOf(day.tradingDay)}</th>
                 {fuels.map(({ key }) => (
-                  <td key={key}>{text(day[key])}</td>
+                  <td key={key}>{ofDay(day, key)}</td>
                 ))}
-                <td>{text(day.total)}</td>
+                <td>{ofDay(day, 'total')}</td>
               </tr>
             ))}
           </tbody>
@@ -362,5 +379,8 @@ export function DayPicker({
 
 /** The shop sales of several stations, under the four cards' fuel figures. */
 export function shopNote(overview: Overview): string {
-  return `Shop sales: ${naira(overview.figures.shopKobo)}, not in this figure.`;
+  const { shopKobo } = overview.figures;
+  return shopKobo === null
+    ? 'Shop sales: Not recorded.'
+    : `Shop sales: ${naira(shopKobo)}, not in this figure.`;
 }

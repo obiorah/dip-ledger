@@ -9,6 +9,7 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 process.env.DATABASE_URL = inject('testDatabase').appUrl;
 process.env.DATABASE_CONSOLE_URL = inject('testDatabase').consoleUrl;
 process.env.DATABASE_KEYS_URL = inject('testDatabase').keysUrl;
+process.env.DATABASE_ERASER_URL = inject('testDatabase').eraserUrl;
 
 // Auth and mail defaults for tests, used only where the environment has none. Mail is captured in
 // memory (MailService.sent) rather than sent, so tests can read codes and links.

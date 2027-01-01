@@ -9,6 +9,8 @@ import {
   type ReportSection,
 } from '@dip-ledger/contracts';
 import { color } from '@dip-ledger/ui';
+import { stampSample } from '../common/sample-stamp.js';
+import { logoSize, type ReportLogo } from './report-logo.js';
 
 // RPT-12, NFR-15, NFR-25 (P1.7): any report as a PDF, drawn from the same description as the screen and the
 // Excel file. It is the tenant's document: headed by the business, in the brand's colours and faces (ADR 0022),
@@ -55,6 +57,9 @@ export function reportPeriodText(report: Pick<ReportDocument, 'from' | 'to'>): s
 export function reportAsAtText(asAt: string): string {
   return LAGOS_TIME.format(new Date(asAt));
 }
+
+/** The whole address of a page of the back office, for a link in a file. */
+export const officeAddress = (path: string) => `${process.env.APP_URL ?? ''}${path}`;
 
 const NUMERIC: readonly ReportColumnType[] = ['count', 'naira', 'quantity', 'share'];
 
@@ -119,8 +124,10 @@ function columnWidths(
   };
 }
 
-/** The report as PDF bytes. */
-export function reportPdf(report: ReportDocument): Promise<Buffer> {
+const LOGO_BOX = { width: 130, height: 42 };
+
+/** The report as PDF bytes, with the business's logo at the top right of the first page. */
+export function reportPdf(report: ReportDocument, logo: ReportLogo | null = null): Promise<Buffer> {
   // Landscape when the columns would not fit on an upright page.
   const tables = reportTables(report);
   const layout = tables.some(({ columns }) => columns.length > 6) ? 'landscape' : 'portrait';
@@ -147,12 +154,16 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
   const bottomLimit = () => doc.page.height - doc.page.margins.bottom - 24;
 
   // Header: the business, the report, the station and period, and when the figures were read.
+  const top = doc.page.margins.top;
+  const drawn = logo ? logoSize(logo, LOGO_BOX) : null;
+  if (logo && drawn) doc.image(logo.png, left + width - drawn.width, top, drawn);
   doc
     .font('display')
     .fontSize(16)
     .fillColor(color.ink)
-    .text(report.businessName, left, doc.page.margins.top, { width });
+    .text(report.businessName, left, top, { width: width - (drawn ? drawn.width + 16 : 0) });
   doc.moveDown(0.5);
+  if (drawn) doc.y = Math.max(doc.y, top + drawn.height + 8);
   doc.rect(left, doc.y, width, 2).fill(color.amber);
   doc.moveDown(0.6);
   doc.font('display').fontSize(13).fillColor(color.ink).text(report.title, left, doc.y, { width });
@@ -163,9 +174,17 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
     .text(`${report.stationName} · ${reportPeriodText(report)}`, { width });
   doc.text(`As at ${reportAsAtText(report.asAt)}`, { width });
   doc.moveDown(0.8);
-  const { notFinal, notes } = reportNotes(report);
+  const { notFinal, warnings, notes } = reportNotes(report);
   if (notFinal) {
     doc.font('body-strong').fontSize(9).fillColor(color.ink).text(notFinal, left, doc.y, { width });
+    doc.moveDown(0.8);
+  }
+  for (const warning of warnings) {
+    doc.font('body-strong').fontSize(9).fillColor(color.ink);
+    doc.text(warning.text, left, doc.y, { width });
+    doc.font('body');
+    for (const { label, path } of warning.links)
+      doc.text(label, left, doc.y + 2, { width, link: officeAddress(path), underline: true });
     doc.moveDown(0.8);
   }
 
@@ -281,6 +300,7 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
     const bottom = doc.page.height - doc.page.margins.bottom + 12;
     // The foot is in the bottom margin, where pdfkit would begin a new page instead.
     doc.page.margins.bottom = 0;
+    if (report.sample) stampSample(doc, 'display');
     doc.font('body').fontSize(7).fillColor(color['line-strong']);
     doc.text(`${report.title} · page ${page + 1} of ${range.count}`, left, bottom, {
       width: width / 2,

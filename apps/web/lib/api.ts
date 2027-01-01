@@ -31,8 +31,11 @@ import type {
   SignUpInput,
   SignUpStarted,
   TerminalTotalInput,
+  StockRecordLayoutSettings,
   UpdateSettingsInput,
   VarianceDecisionInput,
+  OpenSample,
+  SampleState,
 } from '@dip-ledger/contracts';
 import type {
   Permission,
@@ -76,6 +79,8 @@ export interface Business {
   id: string;
   name: string;
   logo: string | null;
+  /** ONB-05: made of sample data, for this business of the same owner. */
+  sampleOf?: string | null;
 }
 
 export interface Me {
@@ -474,6 +479,10 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     setupProgress: () => json<SetupProgress>('GET', '/setup/progress'),
     dismissSetupStep: (step: SetupStepKey, dismissed: boolean) =>
       json<SetupProgress>('POST', '/setup/dismiss', { step, dismissed }),
+    // ONB-05: the owner's sample data. Both answers name the business to open next.
+    sample: () => json<SampleState>('GET', '/sample'),
+    loadSample: () => json<OpenSample>('POST', '/sample'),
+    removeSample: () => json<{ tenantId: string }>('POST', '/sample/removal'),
     companyDetails: () => json<CompanyDetails>('GET', '/settings'),
     /** PLT-14: uploads the image to storage, then makes it the logo. */
     uploadLogo: async (image: File): Promise<void> => {
@@ -490,6 +499,9 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       if (!stored.ok) throw new ApiError(stored.status, 'The logo could not be uploaded.');
       await json<void>('POST', '/settings/logo', { key });
     },
+    stockRecordLayout: () => json<StockRecordLayoutSettings>('GET', '/stock-record-layout'),
+    setStockRecordLayout: (input: StockRecordLayoutSettings) =>
+      json<StockRecordLayoutSettings>('PUT', '/stock-record-layout', input),
     // NOT-04: when the daily owner summary goes out.
     summaryTime: () => json<SummaryTime>('GET', '/settings/daily-summary'),
     setSummaryTime: (time: string) => json<SummaryTime>('PUT', '/settings/daily-summary', { time }),

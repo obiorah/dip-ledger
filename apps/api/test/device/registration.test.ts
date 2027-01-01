@@ -209,3 +209,36 @@ describe('DEV-S4 listing and revoking devices', () => {
     expect(row).toEqual({ revoked_by: world.manager.userId, audited: 1 });
   });
 });
+
+describe('BR-SUB-04 the plan’s device limit', () => {
+  it('BR-SUB-04 the last place takes one phone; the next code, and one made before, are refused', async () => {
+    const world = await createWorld(adminUrl, { label: 'sub04-devices' });
+    const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+    const { limits } = (await (await owner.get('/entitlements')).json()) as {
+      limits: { devices: string };
+    };
+    // Up to one below the limit. The business has one phone already.
+    await withClient(adminUrl, (admin) =>
+      admin.query(
+        `INSERT INTO devices (tenant_id, station_id, name, secret_hash)
+         SELECT $1::uuid, $2, 'D' || n, 'x' || n || $1::uuid FROM generate_series(1, $3::int) n`,
+        [world.tenantId, world.stationId, Number(limits.devices) - 2],
+      ),
+    );
+    const codes: string[] = [];
+    for (const name of ['Last', 'Too many']) {
+      const { response } = await makeCode(world, world.stationId, name);
+      expect(response.status).toBe(201);
+      codes.push(((await response.json()) as Code).code);
+    }
+    expect((await register(codes[0]!)).status).toBe(201);
+
+    const late = await register(codes[1]!);
+    expect([late.status, await late.json()]).toMatchObject([403, { code: 'PLAN_LIMIT_REACHED' }]);
+    const { response } = await makeCode(world);
+    expect([response.status, await response.json()]).toMatchObject([
+      403,
+      { code: 'PLAN_LIMIT_REACHED' },
+    ]);
+  });
+});

@@ -23,10 +23,17 @@ import {
 import { EntitlementService } from '../auth/entitlement.service.js';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
+import { isSample } from '../onboarding/sample/is-sample.js';
 import { tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import { tenantContext } from '../staff/staff-access.js';
 import { reportPdf } from './report-pdf.js';
-import { REPORT_GROUPS, ReportRegistry, type ReportDefinition } from './report-registry.js';
+import { ReportLogos } from './report-logo.js';
+import {
+  holdsPermission,
+  REPORT_GROUPS,
+  ReportRegistry,
+  type ReportDefinition,
+} from './report-registry.js';
 import { reportXlsx } from './report-xlsx.js';
 
 export const ALL_STATIONS = 'All stations';
@@ -53,6 +60,7 @@ export class ReportsService {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly registry: ReportRegistry,
     private readonly entitlements: EntitlementService,
+    private readonly logos: ReportLogos,
   ) {}
 
   /** The reports the person may open with the business's plan, by group. */
@@ -66,8 +74,7 @@ export class ReportsService {
       .all()
       .filter(
         (each) =>
-          each.features.some((feature) => features[feature]) &&
-          mayOpenReport(auth.assignments, each.kind, null),
+          each.features.some((feature) => features[feature]) && this.opens(auth, each, null),
       )
       .sort((a, b) => order(a.group) - order(b.group) || a.title.localeCompare(b.title))
       .map(({ key, title, description, group, kind, oneDay }) => ({
@@ -88,12 +95,7 @@ export class ReportsService {
   ): Promise<ReportDocument> {
     const definition = await this.definition(auth, key);
     const stationId = query.stationId ?? null;
-    if (!mayOpenReport(auth.assignments, definition.kind, stationId)) {
-      throw new ForbiddenException({
-        code: 'PERMISSION_DENIED',
-        message: 'Your role does not include this report for this station.',
-      });
-    }
+    if (!this.opens(auth, definition, stationId)) throw refused(definition, auth);
     if (definition.oneDay && (stationId === null || query.from !== query.to)) {
       throw new BadRequestException({
         code: 'ONE_STATION_ONE_DAY',
@@ -107,7 +109,7 @@ export class ReportsService {
         message: `Choose ${REPORT_MAX_DAYS} days or fewer.`,
       });
     }
-    const { businessName, listed, today } = await this.db.withTenant(
+    const { businessName, sample, listed, today } = await this.db.withTenant(
       tenantContext(auth),
       async (tx) => {
         const [tenant] = await tx.select({ name: tenants.name }).from(tenants);
@@ -116,7 +118,12 @@ export class ReportsService {
           .from(stations)
           .where(stationId === null ? isNull(stations.archivedAt) : eq(stations.id, stationId))
           .orderBy(asc(stations.name), asc(stations.id));
-        return { businessName: tenant!.name, listed, today: await tradingDayAt(tx, now) };
+        return {
+          businessName: tenant!.name,
+          sample: await isSample(tx),
+          listed,
+          today: await tradingDayAt(tx, now),
+        };
       },
     );
     if (stationId !== null && listed.length === 0) {
@@ -128,9 +135,7 @@ export class ReportsService {
         message: 'The last day cannot be after today.',
       });
     }
-    const mine = listed.filter((station) =>
-      mayOpenReport(auth.assignments, definition.kind, station.id),
-    );
+    const mine = listed.filter((station) => this.opens(auth, definition, station.id));
     if (mine.length === 0) {
       throw new ForbiddenException({
         code: 'PERMISSION_DENIED',
@@ -150,6 +155,7 @@ export class ReportsService {
       key: definition.key,
       title: definition.title,
       businessName,
+      ...(sample ? { sample } : {}),
       stationName: stationId === null ? ALL_STATIONS : mine[0]!.name,
       stationId,
       from: query.from,
@@ -179,7 +185,7 @@ export class ReportsService {
         message: `This report has ${size.toLocaleString('en-NG')} rows, more than ${EXPORT_ROW_LIMIT.toLocaleString('en-NG')}. It is made in the background and its link is emailed.`,
       });
     }
-    return this.draw(report, query.format);
+    return this.draw(auth.tenantId, report, query.format);
   }
 
   /** RPT-12: whether the person may export this report for this station, or for every station (null). Throws if not. */
@@ -189,6 +195,7 @@ export class ReportsService {
     stationId: string | null,
   ): Promise<ReportDefinition> {
     const definition = await this.definition(auth, key);
+    if (!this.opens(auth, definition, stationId)) throw refused(definition, auth);
     if (!mayExportReport(auth.assignments, definition.kind, stationId)) {
       throw new ForbiddenException({
         code: 'PERMISSION_DENIED',
@@ -201,13 +208,22 @@ export class ReportsService {
   }
 
   /** The report as a file, with the name it is saved under. */
-  async draw(report: ReportDocument, format: ReportFormat): Promise<ReportFile> {
-    const bytes = format === 'pdf' ? await reportPdf(report) : await reportXlsx(report);
+  async draw(tenantId: string, report: ReportDocument, format: ReportFormat): Promise<ReportFile> {
+    const logo = await this.logos.read(tenantId);
+    const bytes = format === 'pdf' ? await reportPdf(report, logo) : await reportXlsx(report, logo);
     return {
       filename: reportFilename(report, format),
       contentType: CONTENT_TYPE[format],
       bytes,
     };
+  }
+
+  /** Whether the person may open the report for a station, or, with null, for any. */
+  private opens(auth: TenantAuth, definition: ReportDefinition, stationId: string | null) {
+    return (
+      mayOpenReport(auth.assignments, definition.kind, stationId) &&
+      holdsPermission(definition, auth, stationId)
+    );
   }
 
   private async features(auth: TenantAuth) {
@@ -232,6 +248,17 @@ export class ReportsService {
     }
     return definition;
   }
+}
+
+/** In the report's own words for who lacks its permission, and not for who lacks the station. */
+function refused(definition: ReportDefinition, auth: TenantAuth): ForbiddenException {
+  return new ForbiddenException({
+    code: 'PERMISSION_DENIED',
+    message:
+      definition.permission && !holdsPermission(definition, auth, null)
+        ? definition.permission.refusal
+        : 'Your role does not include this report for this station.',
+  });
 }
 
 /** "payment-mix-lekki-road-2027-01-01-to-2027-01-31.xlsx": only letters, digits and hyphens. */

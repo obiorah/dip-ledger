@@ -1,0 +1,104 @@
+{
+  "what": "P1.7 session 2: every page of the group, built app with session 1's reports merged in, 1 January 2027",
+  "widths": [1440, 390],
+  "roles": {
+    "owner": {
+      "reportsListed": [
+        "card-check",
+        "cash-lodged",
+        "daily-sales",
+        "gross-margin",
+        "payment-mix",
+        "shop-sales-by-category",
+        "shop-sales-by-item",
+        "station-profit",
+        "count-differences-by-counter",
+        "count-differences-by-item",
+        "shop-stock",
+        "slow-movers",
+        "wet-stock",
+        "write-offs-by-reason",
+        "attendants",
+        "nmdpra-daily",
+        "price-log",
+        "nmdpra-monthly",
+        "pump-tests"
+      ],
+      "pageViews": 52,
+      "overflow": 0,
+      "bankTabs": ["Lodgements", "Transfers", "Statements", "Accounts"],
+      "refused": []
+    },
+    "accountant": {
+      "reportsListed": [
+        "card-check",
+        "cash-lodged",
+        "daily-sales",
+        "gross-margin",
+        "payment-mix",
+        "shop-sales-by-category",
+        "shop-sales-by-item",
+        "station-profit",
+        "count-differences-by-counter",
+        "count-differences-by-item",
+        "shop-stock",
+        "slow-movers",
+        "wet-stock",
+        "write-offs-by-reason",
+        "attendants",
+        "nmdpra-daily",
+        "price-log",
+        "nmdpra-monthly",
+        "pump-tests"
+      ],
+      "pageViews": 52,
+      "overflow": 0,
+      "bankTabs": ["Lodgements", "Transfers", "Statements", "Accounts"],
+      "refused": []
+    },
+    "manager": {
+      "reportsListed": [
+        "card-check",
+        "cash-lodged",
+        "daily-sales",
+        "gross-margin",
+        "payment-mix",
+        "shop-sales-by-category",
+        "shop-sales-by-item",
+        "station-profit",
+        "count-differences-by-counter",
+        "count-differences-by-item",
+        "shop-stock",
+        "slow-movers",
+        "wet-stock",
+        "write-offs-by-reason",
+        "attendants",
+        "nmdpra-daily",
+        "price-log",
+        "nmdpra-monthly",
+        "pump-tests"
+      ],
+      "pageViews": 52,
+      "overflow": 0,
+      "bankTabs": [],
+      "refused": ["403 /reports/gross-margin", "403 /reports/station-profit"]
+    },
+    "storekeeper": {
+      "reportsListed": [
+        "count-differences-by-counter",
+        "count-differences-by-item",
+        "shop-stock",
+        "slow-movers",
+        "wet-stock",
+        "write-offs-by-reason",
+        "nmdpra-daily",
+        "nmdpra-monthly",
+        "pump-tests"
+      ],
+      "pageViews": 36,
+      "overflow": 0,
+      "bankTabs": [],
+      "refused": ["403 /reports/gross-margin", "403 /reports/price-log"]
+    }
+  }
+}

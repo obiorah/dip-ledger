@@ -862,9 +862,62 @@ export const ROUTES: Record<string, RouteEntry> = {
       ),
   },
 
+  // ONB-05: only ever the caller's own sample; B's is not seen, not made and not removed by A.
+  'GET /sample': {
+    access: 'tenant',
+    crossTenant: async (env) => clean(await env.ownerA.get('/sample'), env.b, 'GET /sample'),
+  },
+
+  'POST /sample': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT count(*) AS value FROM sample_tenants WHERE real_tenant_id = $1 OR owner_user_id = $2',
+        [env.b.tenantId, env.b.owner.userId],
+        async () => clean(await env.ownerA.post('/sample'), env.b, 'POST /sample'),
+      ),
+  },
+
+  'POST /sample/removal': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT count(*) AS value FROM sample_removals WHERE owner_user_id = $1',
+        [env.b.owner.userId],
+        async () => clean(await env.ownerA.post('/sample/removal'), env.b, 'POST /sample/removal'),
+      ),
+  },
+
   'GET /settings': {
     access: 'tenant',
     crossTenant: async (env) => clean(await env.ownerA.get('/settings'), env.b, 'GET /settings'),
+  },
+
+  'GET /stock-record-layout': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/stock-record-layout'), env.b, 'GET /stock-record-layout'),
+  },
+
+  'PUT /stock-record-layout': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT row_to_json(t)::text AS value FROM tenants t WHERE id = $1',
+        [env.b.tenantId],
+        async () => {
+          const column = (key: string) => [{ key, label: key, shown: true }];
+          const body = { daily: column('day'), monthly: column('month'), monthStartDay: 1 };
+          return clean(
+            await env.ownerA.request('PUT', '/stock-record-layout', body),
+            env.b,
+            'PUT /stock-record-layout',
+          );
+        },
+      ),
   },
 
   'PATCH /settings': {

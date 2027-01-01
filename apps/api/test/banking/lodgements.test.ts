@@ -78,17 +78,64 @@ describe('RPT-09 cash to lodge and lodged', () => {
     expect(days.map((day) => [day.tradingDay, BigInt(day.toLodgeKobo ?? 0)])).toEqual(
       month.book.map((day) => [day.tradingDay, day.toLodgeKobo]),
     );
-    let running = 0n;
-    for (const [i, day] of days.entries()) {
-      running -= month.book[i]!.toLodgeKobo;
+    // Nobody recorded a lodgement yet, so there is no running total, and no shortage of cash from before.
+    for (const [i, day] of days.entries())
       expect([day.differenceKobo, day.runningKobo]).toEqual([
         (-month.book[i]!.toLodgeKobo).toString(),
-        running.toString(),
+        null,
       ]);
+  });
+
+  it('RPT-09 the running total is the same on a day whatever dates are picked, with what was brought forward', async () => {
+    const setStart = (startDay: string | null, client = owner) =>
+      client.request('PUT', '/bank/lodgements/start', {
+        stationId: month.world.stationId,
+        startDay,
+      });
+    await json(await setStart(month.from), 204);
+    const whole = await pageOf(month.from, month.to);
+    expect(whole.starts).toEqual([
+      {
+        stationId: month.world.stationId,
+        startDay: month.from,
+        setDay: month.from,
+        broughtForwardKobo: null,
+      },
+    ]);
+    // What the database adds up before the period is what the days show one by one, from every first day.
+    for (let first = 1; first < whole.days.length; first++) {
+      const page = await pageOf(whole.days[first]!.tradingDay, month.to);
+      expect(page.starts[0]!.broughtForwardKobo).toBe(whole.days[first - 1]!.runningKobo);
+      expect(page.days.map((day) => day.runningKobo)).toEqual(
+        whole.days.slice(first).map((day) => day.runningKobo),
+      );
     }
-    expect(days.at(-1)!.runningKobo).toBe(
-      (-month.book.reduce((sum, day) => sum + day.toLodgeKobo, 0n)).toString(),
-    );
+    const late = await report('cash-lodged', book(4).tradingDay, month.to);
+    expect(late.rows[0]).toEqual({
+      station: expect.stringMatching(/: brought forward$/),
+      running: whole.days[3]!.runningKobo,
+    });
+    expect(late.rows[1]!.running).toBe(whole.days[4]!.runningKobo);
+
+    // A later start leaves out what came before it.
+    await json(await setStart(book(3).tradingDay), 204);
+    const moved = await pageOf(month.from, month.to);
+    expect(moved.days.slice(0, 4).map((day) => day.runningKobo)).toEqual([
+      null,
+      null,
+      null,
+      whole.days[3]!.differenceKobo,
+    ]);
+    const tomorrow = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    expect((await setStart(tomorrow)).status).toBe(409);
+    expect((await setStart(month.from, manager)).status).toBe(403);
+    expect(
+      await rows(
+        `SELECT 1 FROM audit_log WHERE tenant_id = $1 AND action = 'settings.lodgements_start'`,
+      ),
+    ).toHaveLength(2);
+    await json(await setStart(null), 204);
+    expect((await pageOf(month.from, month.to)).starts[0]!.startDay).toBeNull();
   });
 
   it('RPT-09 one lodgement covers several days, several lodgements one day, and the running total follows', async () => {
@@ -135,7 +182,11 @@ describe('RPT-09 cash to lodge and lodged', () => {
     await json(await lodge(wrong), 204);
     expect(dayIn(await pageOf(day, day), day).lodgedKobo).toBe('700000');
     expect((await reverse(wrong.id, '  ')).status).toBe(400);
+    const brought = async () =>
+      BigInt((await pageOf(month.to, month.to)).starts[0]!.broughtForwardKobo!);
+    const before = await brought();
     await json(await reverse(wrong.id, 'Wrong station'), 204);
+    expect(before - (await brought())).toBe(700_000n);
     expect((await reverse(wrong.id)).status).toBe(409);
     const page = await pageOf(day, day);
     expect(dayIn(page, day).lodgedKobo).toBe('0');
@@ -271,7 +322,9 @@ describe('RPT-09 who records and who sees', () => {
       ),
     );
     for (const line of lines) {
-      expect(BigInt(line.sales!)).toBe(BigInt(line.checked!) + BigInt(line.unchecked!));
+      expect(BigInt(line.sales!)).toBe(BigInt(line.checked ?? 0) + BigInt(line.unchecked!));
+      // Nothing checked is not recorded, never ₦0.00.
+      expect(line.checked === null).toBe(line.difference === null);
       if (line.difference !== null)
         expect(BigInt(line.terminals!) - BigInt(line.checked!)).toBe(BigInt(line.difference!));
     }

@@ -12,10 +12,12 @@ import {
   PreferenceTable,
   PushSwitch,
 } from '../../../components/settings';
+import { StockRecordLayoutCard } from '../../../components/stock-record-layout';
+import { SampleCard } from '../../../components/sample';
 import { SupportAccessCard } from '../../../components/support';
 import { Card, Loading, LoadError } from '../../../components/ui';
 import { Outcome, useData } from '../../../components/useData';
-import { can, roleText } from '../../../lib/session';
+import { activeSample, can, roleText } from '../../../lib/session';
 
 /**
  * NOT-02, NOT-07: the person's own settings, for everyone signed in, so it needs no permission.
@@ -72,10 +74,14 @@ export default function SettingsPage() {
           <Loading lines={6} label="Loading your notification choices" />
         )}
       </Card>
-      {me.support ? null : <MyNumbers />}
+      {me.support || activeSample(me) ? null : <MyNumbers />}
       {can(me, 'company.settings.manage') ? <DailySummaryCard /> : null}
       {can(me, 'company.settings.manage') ? <BusinessDetails /> : null}
-      {can(me, 'company.settings.manage') && !me.support ? <SupportAccessCard /> : null}
+      {can(me, 'company.settings.manage') ? <StockRecordLayoutCard /> : null}
+      {can(me, 'company.settings.manage') && !me.support && !activeSample(me) ? (
+        <SupportAccessCard />
+      ) : null}
+      <SampleCard />
     </>
   );
 }
