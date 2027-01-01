@@ -21,6 +21,10 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'Identity (Better Auth). A session names its active tenant; it belongs to no tenant.',
   ],
   ['accounts', 'Identity (Better Auth): password hashes and provider links of a user.'],
+  [
+    'marketing_answers',
+    "NFR-08: a person's answers about offers, with the words shown. It goes with the person, whatever business they are in.",
+  ],
   ['verifications', 'Identity (Better Auth): short-lived sign-in codes and reset tokens.'],
   [
     'signups',
@@ -130,9 +134,9 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'archived_at',
     'created_at',
   ],
-  // Who the owners are, to reach them, and how many people there are.
+  // Who the owners and the managers are, to reach them, and how many people there are.
   memberships: ['id', 'tenant_id', 'user_id', 'deactivated_at'],
-  role_assignments: ['tenant_id', 'membership_id', 'role', 'revoked_at'],
+  role_assignments: ['tenant_id', 'membership_id', 'role', 'station_id', 'revoked_at'],
   devices: ['tenant_id', 'revoked_at'],
   // How much it is used: rows counted, no value.
   shifts: COUNT,
@@ -211,8 +215,12 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'ended_at',
   ],
 };
-/** Identity, not a tenant's table: the owners' names and how to reach them. No password, session or device. */
-const CONSOLE_USER_COLUMNS = ['id', 'name', 'email', 'phone'];
+/** Identity, not a tenant's table: names and how to reach people. No password, session or device. */
+const CONSOLE_USER_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  users: ['id', 'name', 'email', 'phone', 'whatsapp'],
+  // ADM-02: who said yes to offers, and when. The words shown stay with the answer.
+  marketing_answers: ['seq', 'user_id', 'agreed', 'answered_at'],
+};
 export const CONSOLE_POLICY = 'console_read';
 
 /** Platform tables app_user may read but never change. */
@@ -265,6 +273,7 @@ export const APPEND_ONLY_TABLES = [
   'billing_invoices',
   'billing_events',
   'platform_admin_log',
+  'marketing_answers',
 ];
 
 /**
@@ -587,15 +596,14 @@ async function consoleRoleProblems(
   for (const row of rows) {
     const scoped = tenantTables.includes(row.table_name);
     const allowed =
-      row.table_name === 'users'
-        ? CONSOLE_USER_COLUMNS
-        : scoped
-          ? (CONSOLE_READS[row.table_name] ?? [])
-          : ['accounts', 'sessions', 'verifications', 'signups', 'signup_codes'].includes(
-                row.table_name,
-              )
-            ? []
-            : null;
+      CONSOLE_USER_COLUMNS[row.table_name] ??
+      (scoped
+        ? (CONSOLE_READS[row.table_name] ?? [])
+        : ['accounts', 'sessions', 'verifications', 'signups', 'signup_codes'].includes(
+              row.table_name,
+            )
+          ? []
+          : null);
     if (!allowed) continue;
     const extra = row.readable.filter((column) => !allowed.includes(column));
     if (extra.length > 0)

@@ -75,6 +75,12 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   `POST /sign-up/verify` makes anything: tenant, owner, trial and audit entry in one `withTenant` transaction; the
   presets come from the `tenants` triggers. Before the code is right, no answer tells whether the address has an
   account. Someone who has one gets the business added to it and keeps their password (PLT-08).
+- **Phone numbers (ONB-01, ONB-03):** the number for calls and the WhatsApp number belong to the person (`users`), in the
+  form `+2348031234567`, read by `readPhone` in `packages/domain` (never guessed; an unread one stays as typed and is asked
+  for again). Nothing proves them and the system messages nobody, so the console says "not checked". In a business only
+  an owner sees them, and only their station managers' (`GET /staff`); they never go to a device session, a push, a log or an audit
+  entry. `marketing_answers` keeps each answer about offers with the words shown, append-only; the newest counts, none is a
+  no, and only the person answers. A contacts file made for marketing holds only those who said yes, and is logged.
 - **Setup progress (ONB-03, ONB-04):** `setupProgress` in `packages/domain` works out which steps are done from the
   records that exist (`GET /setup/progress`). Only a step the owner put away is stored (`setup_dismissals`). The
   wizard (`/setup`) uses the same forms and endpoints as the pages. Guide videos: `SETUP_GUIDE_VIDEOS`.

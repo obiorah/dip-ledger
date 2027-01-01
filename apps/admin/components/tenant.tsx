@@ -13,6 +13,7 @@ import {
 } from '@dip-ledger/domain';
 import { api } from '../lib/api';
 import { dayText, lastDayText, naira, statusOf, timeText, verificationOf } from '../lib/text';
+import { ContactTable } from './contacts';
 import { OpenLicence } from './licences';
 import { LogTable } from './log';
 import { ActionForm, Card, Chip, Facts, Field, Problem, Reason, Table, useLoad } from './ui';
@@ -70,13 +71,6 @@ export function TenantView({
               ['Created', dayText(tenant.createdAt)],
               ['Last activity', dayText(tenant.lastActivityAt)],
               ['Verification', <Chip key="v" {...verificationOf(tenant.verification)} />],
-              ...tenant.owners.map(
-                (owner) =>
-                  [
-                    `Owner ${owner.name}`,
-                    [owner.email, owner.phone].filter(Boolean).join(', ') || 'No contact',
-                  ] as const,
-              ),
             ]}
           />
         </Card>
@@ -104,6 +98,10 @@ export function TenantView({
           />
         </Card>
       </div>
+
+      <Card title="Owner and managers">
+        <ContactTable contacts={tenant.contacts} />
+      </Card>
 
       <Card title="Support access">
         {tenant.support.read ? (

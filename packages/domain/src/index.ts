@@ -11,6 +11,7 @@ export * from './money.js';
 export * from './trading-day.js';
 export * from './prices.js';
 export * from './csv.js';
+export * from './phone.js';
 export * from './setup-rules.js';
 export * from './catalogue-import.js';
 export * from './shifts.js';

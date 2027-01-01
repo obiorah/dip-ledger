@@ -334,6 +334,11 @@ legend {
   list-style: none;
 }
 
+/* Words that a narrow column must not break. */
+.whole {
+  overflow-wrap: normal;
+}
+
 .key {
   overflow-wrap: anywhere;
 }

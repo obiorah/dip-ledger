@@ -45,6 +45,8 @@ export const PLATFORM_ROUTES: Record<string, RouteEntry> = {
     write('/platform/tenants/:id/support'),
     write('/platform/tenants/:id/overrides'),
     write('/platform/tenants/:id/overrides/:overrideId/end'),
+    get('/platform/contacts'),
+    write('/platform/contacts/export'),
     get('/platform/licences'),
     get('/platform/licences/:id/file'),
     write('/platform/licences/:id/decision'),

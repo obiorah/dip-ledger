@@ -85,6 +85,55 @@ export interface PlatformTenantList {
   plans: { key: string; name: string }[];
 }
 
+/** ADM-02: the owners and station managers Dip Ledger may reach, one line for a person in a business. */
+const contactFilters = {
+  q: z.string().trim().max(120).optional(),
+  role: z.enum(['owner', 'station_manager']).optional(),
+  plan: z.string().max(40).optional(),
+  pays: z.enum(['trial', 'paying']).optional(),
+  offers: z.enum(['yes', 'no', 'unanswered']).optional(),
+};
+export const contactListQuery = z.object({
+  ...contactFilters,
+  page: z.coerce.number().int().min(1).default(1),
+});
+export type ContactListQuery = z.infer<typeof contactListQuery>;
+export type ContactFilters = Partial<Record<keyof typeof contactFilters, string>>;
+
+/** NFR-08: a file made for marketing holds only the people who said yes. */
+export const contactExportInput = z.object({
+  ...contactFilters,
+  purpose: z.enum(['support', 'marketing'], 'Say what the file is for'),
+  format: z.enum(['xlsx', 'csv']),
+});
+export type ContactExportInput = z.infer<typeof contactExportInput>;
+
+export interface PlatformContact {
+  tenantId: string;
+  tenantName: string;
+  plan: string;
+  /** As the business stands now. */
+  status: string;
+  userId: string;
+  name: string;
+  email: string | null;
+  roles: ('owner' | 'station_manager')[];
+  /** Where they manage. */
+  stations: string[];
+  /** As the person gave them; nobody has checked them. */
+  phone: string | null;
+  whatsapp: string | null;
+  offers: 'yes' | 'no' | 'unanswered';
+  offersAt: string | null;
+}
+export interface PlatformContactList {
+  contacts: PlatformContact[];
+  total: number;
+  page: number;
+  pageSize: number;
+  plans: { key: string; name: string }[];
+}
+
 export interface PlatformLicence {
   id: string;
   tenantId: string;
@@ -118,7 +167,8 @@ export interface PlatformTenantDetail extends PlatformTenant {
   paidStations: number | null;
   periodEndsAt: string | null;
   cancelAtPeriodEnd: boolean;
-  owners: { name: string; email: string | null; phone: string | null }[];
+  /** The owners, and the managers by station. */
+  contacts: PlatformContact[];
   usage: { shifts: number; sales: number; devices: number };
   stationList: {
     id: string;

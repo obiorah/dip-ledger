@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { BillingModule } from '../billing/billing.module.js';
 import { PlatformAuthController } from './platform-auth.controller.js';
+import { ContactExportService } from './contact-export.service.js';
 import { PlatformReader } from './platform-reader.js';
 import { PlatformSettingsService } from './platform-settings.service.js';
 import { PlatformSettingsController, PlatformTenantsController } from './platform.controller.js';
@@ -18,6 +19,12 @@ import { TenantActionsService } from './tenant-actions.service.js';
     PlatformSupportController,
     SupportController,
   ],
-  providers: [PlatformReader, PlatformSettingsService, TenantActionsService, SupportService],
+  providers: [
+    PlatformReader,
+    ContactExportService,
+    PlatformSettingsService,
+    TenantActionsService,
+    SupportService,
+  ],
 })
 export class PlatformModule {}

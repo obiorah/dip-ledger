@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '../../components/api-client';
+import { numbersToSend, offersAnswer } from '../../components/numbers';
 import { AccountExists, SignUpCode, SignUpForm, type SignUpValues } from '../../components/sign-up';
 
 /** ONB-01, ONB-02: a new business signs up, proves its email address and lands in the setup wizard. */
@@ -14,8 +15,15 @@ export default function SignUpPage() {
   const [exists, setExists] = useState(false);
 
   const start = async (next: SignUpValues) => {
-    const { stationCount, ...rest } = next;
-    const started = await api.signUp({ ...rest, stationCount: Number(stationCount) });
+    const { stationCount, numbers, offers, ...rest } = next;
+    const { phone, whatsapp } = numbersToSend(numbers);
+    const started = await api.signUp({
+      ...rest,
+      phone: phone ?? '',
+      whatsapp,
+      marketing: offersAnswer(offers),
+      stationCount: Number(stationCount),
+    });
     setValues(next);
     setSignUpId(started.signUpId);
   };

@@ -68,7 +68,7 @@ describe('the emailed code', () => {
     expect((await web.post('/sign-up/verify', { signUpId, code })).status).toBe(201);
     expect(
       await query('SELECT name, phone, email_verified FROM users WHERE email = $1', [email]),
-    ).toEqual([{ name: 'Amaka Obi', phone: '+234 803 123 4567', email_verified: true }]);
+    ).toEqual([{ name: 'Amaka Obi', phone: '+2348031234567', email_verified: true }]);
   });
 
   it('ONB-01 stores the code and the password only as hashes, and forgets the password once used', async () => {
