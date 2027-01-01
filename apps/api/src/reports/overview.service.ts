@@ -14,22 +14,37 @@ import {
   shiftNozzles,
   shifts,
   stations,
+  tenants,
   type TenantDatabase,
+  type TenantTx,
 } from '@dip-ledger/db';
 import {
+  addAlerts,
   addDayFigures,
   cardCheck,
+  changeInTenths,
+  dayCashDifference,
   dayCardFigures,
+  daysEndingOn,
   effectiveGrant,
-  isLateSync,
+  fuelParts,
+  isDayIncomplete,
   meterReadingToMl,
+  openAlerts,
   priceInForce,
   shiftCardKobo,
   shiftFuel,
   shiftRungUp,
+  shortThisWeek,
   stationsWithPermission,
+  tradingDayBounds,
+  tradingDayOf,
+  weekBefore,
+  wetStockTotal,
   type CardCheck,
+  type DayFigures,
   type DayTotals,
+  type FuelAmount,
   type TerminalTotal,
 } from '@dip-ledger/domain';
 import type {
@@ -38,15 +53,27 @@ import type {
   OpenShiftFigures,
   Overview,
   OverviewShift,
+  OverviewFigures,
   OverviewShiftDetail,
   OverviewTotals,
+  OverviewTrend,
 } from '@dip-ledger/contracts';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { ShiftReportsService } from '../forecourt/shifts/shift-reports.service.js';
-import { dailyFigures, figureNames, readShifts, type ReadShift } from './daily-figures.js';
-import { namesOf, pricesAt, tradingDayAt } from '../forecourt/shifts/shift-records.js';
+import {
+  dailyFigures,
+  enteredSalesUntil,
+  figureNames,
+  readShifts,
+  wetStockDays,
+  type ReadShift,
+} from './daily-figures.js';
+import { namesOf, pricesAt } from '../forecourt/shifts/shift-records.js';
 import { tenantContext } from '../staff/staff-access.js';
+
+/** README section 7, Sales by day: 7 or 14 days; the page shows either. */
+const SALES_DAYS = 14;
 
 /**
  * RPT-01, RPT-14 (web redesign part A, README section 10): a trading day across the stations whose cash reports
@@ -61,11 +88,109 @@ export class OverviewService {
   ) {}
 
   async day(auth: TenantAuth, tradingDay: string | undefined, now = new Date()): Promise<Overview> {
+    const { day, today, dayEnd, mine } = await this.scope(auth, tradingDay, now);
+    return this.db.withTenant(tenantContext(auth), (tx) =>
+      readOverview(tx, { day, today, dayEnd, mine }, now),
+    );
+  }
+
+  /**
+   * RPT-01 (web redesign part B): Sales by day, Which station is short this week, and the same weekday last week, from the
+   * daily figures, so each bar is the day's own total.
+   */
+  async trend(
+    auth: TenantAuth,
+    query: { tradingDay?: string; stationId?: string },
+    now = new Date(),
+  ): Promise<OverviewTrend> {
+    const { day, today, mine } = await this.scope(auth, query.tradingDay, now);
+    const chosen = query.stationId ? mine.filter(({ id }) => id === query.stationId) : mine;
+    if (chosen.length === 0)
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'No such station.' });
+    const tradingDays = daysEndingOn(day, SALES_DAYS);
+    const week = new Set(tradingDays.slice(-7));
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const read = await dailyFigures(tx, {
+        stationIds: mine.map(({ id }) => id),
+        from: tradingDays[0]!,
+        to: day,
+      });
+      const shown = new Set(chosen.map(({ id }) => id));
+      const byDay = new Map<string, DayFigures[]>(tradingDays.map((each) => [each, []]));
+      for (const each of read)
+        if (shown.has(each.stationId)) byDay.get(each.tradingDay)!.push(each.figures);
+      const figures = new Map([...byDay].map(([each, days]) => [each, addDayFigures(days)]));
+      const { products: about } = await figureNames(tx, {
+        productIds: [...figures.values()].flatMap(({ fuel }) =>
+          fuel.fuels.map(({ productId }) => productId),
+        ),
+      });
+      const before = weekBefore(day);
+      let change: bigint | null;
+      if (today) {
+        const stationIds = [...shown];
+        const sofar = await enteredSalesUntil(tx, { stationIds, tradingDay: day, until: now });
+        const then = await enteredSalesUntil(tx, {
+          stationIds,
+          tradingDay: before,
+          until: new Date(now.getTime() - 7 * 86_400_000),
+        });
+        change = sofar === null || then === null ? null : changeInTenths(sofar, then);
+      } else
+        change = changeInTenths(
+          figures.get(day)!.fuel.salesKobo,
+          figures.get(before)!.fuel.salesKobo,
+        );
+      const amount = (part: FuelAmount) => ({
+        litresMilli: part.litresMilli.toString(),
+        valueKobo: part.valueKobo.toString(),
+      });
+      const nameOf = new Map(mine.map(({ id, name }) => [id, name]));
+      return {
+        days: [...figures].map(([each, { fuel, shop }]) => {
+          const parts = fuelParts(
+            fuel.fuels.map((line) => ({ ...about.get(line.productId)!, ...line })),
+          );
+          return {
+            tradingDay: each,
+            pms: amount(parts.pms),
+            ago: amount(parts.ago),
+            other: amount(parts.other),
+            total: amount(parts.total),
+            shopKobo: shop.netKobo.toString(),
+          };
+        }),
+        week: shortThisWeek(
+          mine.map(({ id }) => ({
+            stationId: id,
+            days: read
+              .filter((each) => each.stationId === id && week.has(each.tradingDay))
+              .map((each) => each.figures),
+          })),
+        ).map((line) => ({
+          stationId: line.stationId,
+          name: nameOf.get(line.stationId)!,
+          differenceKobo: line.differenceKobo?.toString() ?? null,
+        })),
+        lastWeek:
+          change === null
+            ? null
+            : {
+                tradingDay: before,
+                changeTenths: change.toString(),
+                upTo: today ? now.toISOString() : null,
+              },
+      };
+    });
+  }
+
+  /** The trading day asked for, and the stations whose cash reports the caller may read; 403 without any. */
+  private async scope(auth: TenantAuth, tradingDay: string | undefined, now: Date) {
     const where = stationsWithPermission(auth.assignments, 'reports.station.view');
-    const { day, today, mine } = await this.db.withTenant(tenantContext(auth), async (tx) => {
-      const current = await tradingDayAt(tx, now);
+    const found = await this.db.withTenant(tenantContext(auth), async (tx) => {
+      const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
+      const current = tradingDayOf(now, tenant!.dayStart);
       const day = tradingDay ?? current;
-      const today = day === current;
       const listed = await tx
         .select({ id: stations.id, name: stations.name })
         .from(stations)
@@ -82,86 +207,16 @@ export class OverviewService {
           effectiveGrant(auth.assignments, 'reports.station.view', station.id)?.qualifier !==
           'stock_only',
       );
-      return { day, today, mine };
+      const dayEnd = tradingDayBounds(day, tenant!.dayStart).to;
+      return { day, today: day === current, dayEnd, mine };
     });
-    if (mine.length === 0) {
+    if (found.mine.length === 0) {
       throw new ForbiddenException({
         code: 'PERMISSION_DENIED',
         message: 'Your role does not include the cash reports of any station.',
       });
     }
-    return this.db.withTenant(tenantContext(auth), async (tx) => {
-      const ids = mine.map((station) => station.id);
-      const days = await dailyFigures(tx, { stationIds: ids, from: day, to: day });
-      const inDay = days.flatMap((each) => each.shifts);
-      // Today also lists every shift still open from an earlier day, and those reopened there and waiting for their
-      // correction. Their sales stay in their own day.
-      const carried = today
-        ? await readShifts(
-            tx,
-            and(
-              inArray(shifts.stationId, ids),
-              inArray(shifts.status, ['open', 'reopened']),
-              ne(shifts.tradingDay, day),
-            )!,
-          )
-        : [];
-      const synced = await tx
-        .select({ stationId: devices.stationId, at: max(devices.lastSyncedAt) })
-        .from(devices)
-        .where(and(inArray(devices.stationId, ids), isNull(devices.revokedAt)))
-        .groupBy(devices.stationId);
-      const name = await namesOf(
-        tx,
-        [...inDay, ...carried].map((shift) => shift.attendantId),
-      );
-      const names = await figureNames(tx, {
-        productIds: inDay.flatMap((shift) => shift.nozzles.map((nozzle) => nozzle.productId)),
-      });
-      const stationName = new Map(mine.map((station) => [station.id, station.name]));
-      const of = new Map(days.map((each) => [each.stationId, each]));
-      const totalsOf = (figures: DayTotals, openElsewhere: number): OverviewTotals =>
-        // "Open now" counts the open shifts carried over too; they add to no other figure.
-        wire({ ...figures, openShifts: figures.openShifts + openElsewhere }, names.products);
-      const carriedOpen = (stationId?: string) =>
-        carried.filter(
-          (shift) =>
-            shift.status === 'open' && (stationId === undefined || shift.stationId === stationId),
-        ).length;
-      const lastSync = new Map(synced.map((row) => [row.stationId, row.at]));
-      return {
-        tradingDay: day,
-        stations: mine.map((station) => {
-          const at = lastSync.get(station.id) ?? null;
-          const { figures, dayTerminals, shifts: own } = of.get(station.id)!;
-          const check = dayCardFigures(
-            dayTerminals,
-            own.filter((shift) => shift.status !== 'open').map(cardsOf),
-          ).day;
-          return {
-            stationId: station.id,
-            name: station.name,
-            lastSyncedAt: at?.toISOString() ?? null,
-            lateSync: isLateSync(at, now),
-            ...cardAlert(dayTerminals, check),
-            totals: totalsOf(figures.fuel, carriedOpen(station.id)),
-          };
-        }),
-        totals: totalsOf(addDayFigures(days.map((each) => each.figures)).fuel, carriedOpen()),
-        shifts: [...inDay, ...carried]
-          .map((shift) =>
-            listedShift(shift, {
-              stationName: stationName.get(shift.stationId)!,
-              attendantName: name(shift.attendantId),
-              // A card alert of an earlier day is that day's: Home shows today's only.
-              carried: shift.tradingDay !== day,
-            }),
-          )
-          .sort(
-            (a, b) => a.openedAt.localeCompare(b.openedAt) || a.shiftId.localeCompare(b.shiftId),
-          ),
-      };
-    });
+    return found;
   }
 
   /**
@@ -258,6 +313,150 @@ export class OverviewService {
       return { shift: listed, report: null, open, mismatches };
     });
   }
+}
+
+/** A trading day, its end, and the stations to read it at. */
+export interface DayScope {
+  day: string;
+  /** Whether the day runs now. */
+  today: boolean;
+  dayEnd: Date;
+  mine: readonly { id: string; name: string }[];
+}
+
+/** RPT-01, NOT-04: a trading day across stations, from the daily figures: Home's, and the daily summary's. */
+export async function readOverview(
+  tx: TenantTx,
+  { day, today, dayEnd, mine }: DayScope,
+  now: Date,
+): Promise<Overview> {
+  const ids = mine.map((station) => station.id);
+  const days = await dailyFigures(tx, { stationIds: ids, from: day, to: day });
+  const tanks = await wetStockDays(tx, { stationIds: ids, from: day, to: day });
+  const inDay = days.flatMap((each) => each.shifts);
+  // Today also lists every shift still open from an earlier day, and those reopened there and waiting for their
+  // correction. Their sales stay in their own day.
+  const carried = today
+    ? await readShifts(
+        tx,
+        and(
+          inArray(shifts.stationId, ids),
+          inArray(shifts.status, ['open', 'reopened']),
+          ne(shifts.tradingDay, day),
+        )!,
+      )
+    : [];
+  const synced = await tx
+    .select({ stationId: devices.stationId, at: max(devices.lastSyncedAt) })
+    .from(devices)
+    .where(and(inArray(devices.stationId, ids), isNull(devices.revokedAt)))
+    .groupBy(devices.stationId);
+  const name = await namesOf(
+    tx,
+    [...inDay, ...carried].map((shift) => shift.attendantId),
+  );
+  const names = await figureNames(tx, {
+    productIds: inDay.flatMap((shift) => shift.nozzles.map((nozzle) => nozzle.productId)),
+  });
+  const stationName = new Map(mine.map((station) => [station.id, station.name]));
+  const of = new Map(days.map((each) => [each.stationId, each]));
+  const totalsOf = (figures: DayTotals, openElsewhere: number): OverviewTotals =>
+    // "Open now" counts the open shifts carried over too; they add to no other figure.
+    wire({ ...figures, openShifts: figures.openShifts + openElsewhere }, names.products);
+  const carriedOpen = (stationId?: string) =>
+    carried.filter(
+      (shift) =>
+        shift.status === 'open' && (stationId === undefined || shift.stationId === stationId),
+    ).length;
+  const lastSync = new Map(synced.map((row) => [row.stationId, row.at]));
+  const listed = mine.map((station) => {
+    const at = lastSync.get(station.id) ?? null;
+    const { figures, dayTerminals, shifts: own } = of.get(station.id)!;
+    const closed = own.filter((shift) => shift.status !== 'open').map(cardsOf);
+    const check = dayCardFigures(dayTerminals, closed).day;
+    const lateSync = isDayIncomplete(at, dayEnd, now);
+    const tankDays = tanks.get(station.id)!.map((tank) => ({ ...tank.days[0]!, unit: tank.unit }));
+    const alerts = openAlerts({
+      figures,
+      cardAlerts:
+        (check.alert ? 1 : 0) +
+        closed.filter((shift) => cardCheck(shift.terminals, shift.cardKobo).alert).length,
+      tanksBeyondLimit: tankDays.filter(
+        (tank) => tank.final && (tank.status === 'gain' || tank.status === 'loss'),
+      ).length,
+      lateSync,
+    });
+    return {
+      tankDays,
+      alerts,
+      wire: {
+        stationId: station.id,
+        name: station.name,
+        lastSyncedAt: at?.toISOString() ?? null,
+        lateSync,
+        ...cardAlert(dayTerminals, check),
+        totals: totalsOf(figures.fuel, carriedOpen(station.id)),
+        figures: figuresOf(figures, tankDays, alerts),
+      },
+    };
+  });
+  const company = addDayFigures(days.map((each) => each.figures));
+  return {
+    tradingDay: day,
+    today,
+    stations: listed.map((station) => station.wire),
+    totals: totalsOf(company.fuel, carriedOpen()),
+    figures: figuresOf(
+      company,
+      listed.flatMap((station) => station.tankDays),
+      addAlerts(listed.map((station) => station.alerts)),
+    ),
+    shifts: [...inDay, ...carried]
+      .map((shift) =>
+        listedShift(shift, {
+          stationName: stationName.get(shift.stationId)!,
+          attendantName: name(shift.attendantId),
+          // A card alert of an earlier day is that day's: Home shows today's only.
+          carried: shift.tradingDay !== day,
+        }),
+      )
+      .sort((a, b) => a.openedAt.localeCompare(b.openedAt) || a.shiftId.localeCompare(b.shiftId)),
+  };
+}
+
+/** RPT-01: the rest of a day, of a station or the company. */
+function figuresOf(
+  figures: DayFigures,
+  tanks: readonly { unit: string; varianceMilli: string | null }[],
+  alerts: OverviewFigures['alerts'],
+): OverviewFigures {
+  const wet = wetStockTotal(
+    tanks.map(({ unit, varianceMilli }) => ({
+      unit,
+      varianceMilli: varianceMilli === null ? null : BigInt(varianceMilli),
+    })),
+  );
+  return {
+    shopKobo: figures.shop.netKobo.toString(),
+    cashDifferenceKobo: dayCashDifference(figures)?.toString() ?? null,
+    countedTills: figures.shop.countedTills,
+    waitingTills: figures.shop.waitingTills,
+    cardDifferenceKobo: figures.card.differenceKobo?.toString() ?? null,
+    wetStock: {
+      varianceMilli: wet.varianceMilli?.toString() ?? null,
+      missing: wet.missing,
+      otherUnits: wet.otherUnits.map(({ unit, varianceMilli }) => ({
+        unit,
+        varianceMilli: varianceMilli.toString(),
+      })),
+    },
+    expenses: {
+      approvedKobo: figures.expenses.approved.kobo.toString(),
+      pendingKobo: figures.expenses.pending.kobo.toString(),
+    },
+    toLodgeKobo: figures.lodge.toLodgeKobo.toString(),
+    alerts,
+  };
 }
 
 const cardsOf = (shift: ReadShift) => ({

@@ -99,6 +99,7 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /devices/:id/revoke': 'allowed',
   // Company details go on the invoice.
   'PATCH /settings': 'allowed',
+  'PUT /settings/daily-summary': 'allowed',
   'POST /settings/logo-upload': 'allowed',
   'POST /settings/logo': 'allowed',
   'POST /setup/dismiss': 'allowed',

@@ -3,6 +3,7 @@
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { BusinessDetails } from '../../../components/BusinessForm';
+import { DailySummaryCard } from '../../../components/daily-summary';
 import { MyNumbers } from '../../../components/numbers';
 import { PageHead } from '../../../components/PageHead';
 import {
@@ -72,6 +73,7 @@ export default function SettingsPage() {
         )}
       </Card>
       {me.support ? null : <MyNumbers />}
+      {can(me, 'company.settings.manage') ? <DailySummaryCard /> : null}
       {can(me, 'company.settings.manage') ? <BusinessDetails /> : null}
       {can(me, 'company.settings.manage') && !me.support ? <SupportAccessCard /> : null}
     </>

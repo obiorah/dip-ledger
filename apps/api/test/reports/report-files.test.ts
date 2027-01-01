@@ -178,6 +178,47 @@ describe('RPT-12 NFR-25 the PDF', () => {
     expect(bytes.toString('latin1').match(/\/Type \/Page\b/g)!.length).toBeGreaterThan(5);
   });
 
+  it('RPT-03 draws a report of several tables, each under its heading, with "Not final" on top', async () => {
+    const one = report([]);
+    const sections = [
+      {
+        title: 'Fuel by nozzle',
+        columns: one.columns.slice(1, 3),
+        rows: [{ payee: 'Pump 1 A', amount: null }],
+        totals: { payee: 'Total', amount: '5000' },
+        empty: 'No nozzle.',
+        notes: ['Pump tests are left out.'],
+      },
+      {
+        title: 'Shop tills',
+        columns: one.columns,
+        rows: [],
+        totals: null,
+        empty: 'No till was opened.',
+      },
+    ];
+    const several = { ...one, columns: [], rows: [], totals: null, sections };
+    const { strings } = sheetOf(await reportXlsx(several));
+    const order = [
+      'Not final: 1 shift open.',
+      'Fuel by nozzle',
+      'Pump 1 A',
+      'Not recorded',
+      'Pump tests are left out.',
+      'Shop tills',
+      'No till was opened.',
+    ].map((text) => strings.indexOf(text));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    const pdf = (await reportPdf(several)).toString('latin1');
+    expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(1);
+    // Many tables go on to new pages.
+    const long = { ...several, sections: Array.from({ length: 30 }, () => sections[0]!) };
+    expect(
+      (await reportPdf(long)).toString('latin1').match(/\/Type \/Page\b/g)!.length,
+    ).toBeGreaterThan(2);
+  });
+
   it('RPT-12 names the file by report, station and period', () => {
     expect(reportFilename(report([]), 'xlsx')).toBe(
       'payment-mix-lekki-road-2027-01-01-to-2027-01-31.xlsx',

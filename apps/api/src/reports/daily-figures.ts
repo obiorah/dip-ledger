@@ -176,15 +176,44 @@ export async function dailyFigures(
   );
 }
 
-/** RPT-13, WET-07: each tank's reconciliation on these days, as the Tanks page works it out. */
+/** RPT-13, WET-07: each tank's reconciliation on these days, as the Tanks page works it out, also of a tank archived since. */
 export async function wetStockDays(
   tx: TenantTx,
   of: { stationIds: readonly string[] } & Period,
 ): Promise<Map<string, WetStockTankDay[]>> {
   const days = reportDays(of.from, of.to);
   const found = new Map<string, WetStockTankDay[]>();
-  for (const stationId of of.stationIds) found.set(stationId, await reconcile(tx, stationId, days));
+  for (const stationId of of.stationIds)
+    found.set(stationId, await reconcile(tx, stationId, days, true));
   return found;
+}
+
+/**
+ * RPT-01: fuel sales entered one by one up to an instant, in the shifts of a trading day. Null when a shift of that day is
+ * recorded as totals: it has no sale with a time. Only for comparing two days at the same hour; a day's sales are
+ * dailyFigures'.
+ */
+export async function enteredSalesUntil(
+  tx: TenantTx,
+  of: { stationIds: readonly string[]; tradingDay: string; until: Date },
+): Promise<bigint | null> {
+  const inDay = and(
+    inArray(shifts.stationId, [...of.stationIds]),
+    eq(shifts.tradingDay, of.tradingDay),
+  );
+  const [totals] = await tx
+    .select({ id: shifts.id })
+    .from(shifts)
+    .where(and(inDay, eq(shifts.mode, 'totals')))
+    .limit(1);
+  if (totals) return null;
+  const [sold] = await tx
+    .select({ kobo: sql<string>`coalesce(sum(${fuelSales.amountKobo}), 0)` })
+    .from(shifts)
+    .innerJoin(fuelSales, eq(fuelSales.shiftId, shifts.id))
+    .leftJoin(fuelSaleVoids, eq(fuelSaleVoids.saleId, fuelSales.id))
+    .where(and(inDay, lte(fuelSales.soldAt, of.until), isNull(fuelSaleVoids.id)));
+  return BigInt(sold!.kobo);
 }
 
 /** Shifts by the closing and the count that stand, oldest first. */

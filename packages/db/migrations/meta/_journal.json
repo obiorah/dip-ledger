@@ -435,6 +435,13 @@
       "when": 1798827941577,
       "tag": "0061_lodgements",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798829423576,
+      "tag": "0062_daily_summary",
+      "breakpoints": true
     }
   ]
 }

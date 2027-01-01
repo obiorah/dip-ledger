@@ -291,8 +291,10 @@ describe('variance approvals', () => {
     const rows = shiftRows(
       {
         tradingDay: TODAY,
+        today: true,
         stations: [],
         totals: null as never,
+        figures: null as never,
         shifts: [today({})],
       },
       [waiting()],
