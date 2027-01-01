@@ -1,0 +1,196 @@
+import { fileURLToPath } from 'node:url';
+import PDFDocument from 'pdfkit';
+import { reportCellText, type ReportColumnType } from '@dip-ledger/domain';
+import type { ReportDocument, ReportRow } from '@dip-ledger/contracts';
+import { color } from '@dip-ledger/ui';
+
+// RPT-12, NFR-15, NFR-25 (P1.7): any report as a PDF, drawn from the same description as the screen and the
+// Excel file. It is the tenant's document: headed by the business, in the brand's colours and faces (ADR 0022),
+// with Dip Ledger only as a small "Powered by" mark.
+
+const FONTS = fileURLToPath(new URL('../../assets/fonts/', import.meta.url));
+const FACE = {
+  display: `${FONTS}plus-jakarta-sans-700.ttf`,
+  body: `${FONTS}inter-400.ttf`,
+  bodyStrong: `${FONTS}inter-600.ttf`,
+  figures: `${FONTS}ibm-plex-mono-500.ttf`,
+} as const;
+
+const LAGOS_DAY = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Lagos',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+const LAGOS_TIME = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Lagos',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+});
+
+/** A trading day as "Fri 1 Jan 2027". */
+export function reportDayText(day: string): string {
+  return LAGOS_DAY.format(new Date(`${day}T12:00:00Z`));
+}
+
+/** "Fri 1 Jan 2027", or "Fri 1 Jan 2027 to Sun 31 Jan 2027". */
+export function reportPeriodText(report: Pick<ReportDocument, 'from' | 'to'>): string {
+  return report.from === report.to
+    ? reportDayText(report.from)
+    : `${reportDayText(report.from)} to ${reportDayText(report.to)}`;
+}
+
+/** The "as at" time, in Lagos. */
+export function reportAsAtText(asAt: string): string {
+  return LAGOS_TIME.format(new Date(asAt));
+}
+
+const NUMERIC: readonly ReportColumnType[] = ['count', 'naira', 'quantity', 'share'];
+
+function cell(type: ReportColumnType, value: ReportRow[string] | undefined): string {
+  if (value === undefined) return '';
+  return type === 'day' && value !== null ? reportDayText(value) : reportCellText(type, value);
+}
+
+/** The report as PDF bytes. */
+export function reportPdf(report: ReportDocument): Promise<Buffer> {
+  // Landscape when the columns would not fit on an upright page.
+  const layout = report.columns.length > 6 ? 'landscape' : 'portrait';
+  const doc = new PDFDocument({
+    size: 'A4',
+    layout,
+    margin: 40,
+    bufferPages: true,
+    info: { Title: `${report.title} ${report.businessName}`, Author: report.businessName },
+  });
+  const chunks: Buffer[] = [];
+  doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+  doc.registerFont('display', FACE.display);
+  doc.registerFont('body', FACE.body);
+  doc.registerFont('body-strong', FACE.bodyStrong);
+  doc.registerFont('figures', FACE.figures);
+
+  const left = doc.page.margins.left;
+  const width = doc.page.width - left - doc.page.margins.right;
+  const bottomLimit = () => doc.page.height - doc.page.margins.bottom - 24;
+
+  // Header: the business, the report, the station and period, and when the figures were read.
+  doc
+    .font('display')
+    .fontSize(16)
+    .fillColor(color.ink)
+    .text(report.businessName, left, doc.page.margins.top, { width });
+  doc.moveDown(0.5);
+  doc.rect(left, doc.y, width, 2).fill(color.amber);
+  doc.moveDown(0.6);
+  doc.font('display').fontSize(13).fillColor(color.ink).text(report.title, left, doc.y, { width });
+  doc
+    .font('body')
+    .fontSize(9)
+    .fillColor(color.slate)
+    .text(`${report.stationName} · ${reportPeriodText(report)}`, { width });
+  doc.text(`As at ${reportAsAtText(report.asAt)}`, { width });
+  doc.moveDown(0.8);
+
+  // Columns share the width; text columns get twice a number column's share.
+  const weights = report.columns.map((column) => (NUMERIC.includes(column.type) ? 1 : 2));
+  const unit = width / weights.reduce((sum, each) => sum + each, 0);
+  let x = left;
+  const cols = report.columns.map((column, index) => {
+    const w = weights[index]! * unit;
+    const placed = {
+      ...column,
+      x,
+      w,
+      align: NUMERIC.includes(column.type) ? 'right' : 'left',
+    } as const;
+    x += w;
+    return placed;
+  });
+
+  const head = (top: number) => {
+    const height =
+      Math.max(
+        ...cols.map((col) =>
+          doc
+            .font('body-strong')
+            .fontSize(8)
+            .heightOfString(col.label, { width: col.w - 8 }),
+        ),
+      ) + 10;
+    doc.rect(left, top, width, height).fill(color['ink-tint']);
+    doc.font('body-strong').fontSize(8).fillColor(color.ink);
+    for (const col of cols)
+      doc.text(col.label, col.x + 4, top + 5, { width: col.w - 8, align: col.align });
+    return top + height + 4;
+  };
+  const line = (top: number, row: ReportRow, strong: boolean) => {
+    const texts = cols.map((col) => cell(col.type, row[col.key]));
+    const height = Math.max(
+      12,
+      ...cols.map((col, index) =>
+        doc
+          .font(NUMERIC.includes(col.type) ? 'figures' : 'body')
+          .fontSize(8.5)
+          .heightOfString(texts[index]!, { width: col.w - 8 }),
+      ),
+    );
+    let at = top;
+    if (at + height > bottomLimit()) {
+      doc.addPage();
+      at = head(doc.page.margins.top);
+    }
+    cols.forEach((col, index) => {
+      const text = texts[index]!;
+      const numeric = NUMERIC.includes(col.type);
+      doc
+        .font(strong ? 'body-strong' : numeric ? 'figures' : 'body')
+        .fontSize(8.5)
+        .fillColor(row[col.key] === null ? color.slate : color.ink)
+        .text(text, col.x + 4, at, { width: col.w - 8, align: col.align });
+    });
+    at += height + 4;
+    doc.rect(left, at - 2, width, 0.5).fill(color.line);
+    return at + 2;
+  };
+
+  let y = head(doc.y);
+  if (report.rows.length === 0)
+    y = line(y, { [cols[0]!.key]: 'Nothing was recorded in this period.' }, false);
+  for (const row of report.rows) y = line(y, row, false);
+  if (report.totals) y = line(y, report.totals, true);
+
+  if (report.notes.length > 0) {
+    doc.y = y + 6;
+    doc.font('body').fontSize(8).fillColor(color.slate);
+    for (const note of report.notes) doc.text(note, left, doc.y, { width });
+  }
+
+  // The small mark and the page number, on every page.
+  const range = doc.bufferedPageRange();
+  for (let page = range.start; page < range.start + range.count; page += 1) {
+    doc.switchToPage(page);
+    const bottom = doc.page.height - doc.page.margins.bottom + 12;
+    doc.font('body').fontSize(7).fillColor(color['line-strong']);
+    doc.text(`${report.title} · page ${page + 1} of ${range.count}`, left, bottom, {
+      width: width / 2,
+      lineBreak: false,
+    });
+    doc.text('Powered by Dip Ledger', left + width / 2, bottom, {
+      width: width / 2,
+      align: 'right',
+      lineBreak: false,
+    });
+  }
+  doc.end();
+  return done;
+}

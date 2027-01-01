@@ -1,0 +1,165 @@
+// RPT-12, NFR-15, NFR-25 (P1.7, ADR 0014, ADR 0022): a report as an Excel file and a PDF, drawn from one
+// description. No database: these check the files themselves.
+import { strFromU8, unzipSync } from 'fflate';
+import { describe, expect, it } from 'vitest';
+import type { ReportDocument } from '@dip-ledger/contracts';
+import { EXPORT_ROW_LIMIT } from '@dip-ledger/domain';
+import { reportPdf } from '../../src/reports/report-pdf.js';
+import { exactNumber, reportXlsx } from '../../src/reports/report-xlsx.js';
+import { reportFilename } from '../../src/reports/reports.service.js';
+
+const report = (rows: ReportDocument['rows']): ReportDocument => ({
+  key: 'payment-mix',
+  title: 'Payment mix',
+  businessName: 'Adaeze Energy Ltd',
+  stationName: 'Lekki Road',
+  stationId: null,
+  from: '2027-01-01',
+  to: '2027-01-31',
+  asAt: '2027-01-31T21:05:00.000Z',
+  columns: [
+    { key: 'day', label: 'Day', type: 'day' },
+    { key: 'payee', label: 'Payee', type: 'text' },
+    { key: 'amount', label: 'Amount (₦)', type: 'naira' },
+    { key: 'litres', label: 'Litres', type: 'quantity' },
+    { key: 'share', label: 'Share', type: 'share' },
+  ],
+  rows,
+  totals: { payee: 'Total', amount: '123456789', litres: null, share: null },
+  notes: ['Not final: 1 shift open.'],
+});
+
+function sheetOf(bytes: Uint8Array) {
+  const files = unzipSync(bytes);
+  const text = (name: string) => (files[name] ? strFromU8(files[name]) : '');
+  return {
+    sheet: text('xl/worksheets/sheet1.xml'),
+    strings: text('xl/sharedStrings.xml'),
+    styles: text('xl/styles.xml'),
+  };
+}
+
+describe('RPT-12 the Excel file', () => {
+  it('RPT-12 naira, litres and shares are number cells with the exact decimals of their integers', async () => {
+    const { sheet, styles } = sheetOf(
+      await reportXlsx(
+        report([
+          { day: '2027-01-05', payee: 'Kunle', amount: '30', litres: '1234567', share: '4250' },
+        ]),
+      ),
+    );
+    // ₦0.30 from 30 kobo, never 0.30000000000000004.
+    expect(sheet).toContain('<v>0.3</v>');
+    expect(sheet).toContain('<v>1234.567</v>');
+    expect(sheet).toContain('<v>0.425</v>');
+    expect(sheet).toContain('<v>1234567.89</v>');
+    expect(styles).toContain('#,##0.00');
+    expect(styles).toContain('0.00%');
+  });
+
+  it('RPT-12 a day is a date cell', async () => {
+    const { sheet, styles } = sheetOf(
+      await reportXlsx(
+        report([{ day: '2027-01-05', payee: 'Kunle', amount: '30', litres: '0', share: '0' }]),
+      ),
+    );
+    // Excel counts days from 30 December 1899: 5 January 2027 is day 46392.
+    expect(sheet).toContain('<v>46392</v>');
+    expect(styles).toContain('ddd d mmm yyyy');
+  });
+
+  it('RPT-12 text that starts with =, +, - or @ stays text, never a formula', async () => {
+    const typed = ['=SUM(A1:A9)', '+2348012345678', '-5', '@cmd'];
+    const { sheet, strings } = sheetOf(
+      await reportXlsx(
+        report(
+          typed.map((payee) => ({
+            day: '2027-01-05',
+            payee,
+            amount: '1',
+            litres: '1',
+            share: '1',
+          })),
+        ),
+      ),
+    );
+    expect(sheet).not.toContain('<f>');
+    for (const payee of typed) expect(strings + sheet).toContain(payee);
+  });
+
+  it('RPT-12 a value not recorded is the words "Not recorded", not 0', async () => {
+    const { strings, sheet } = sheetOf(
+      await reportXlsx(
+        report([{ day: '2027-01-05', payee: 'Kunle', amount: null, litres: null, share: null }]),
+      ),
+    );
+    expect(strings + sheet).toContain('Not recorded');
+  });
+
+  it('RPT-12 NFR-25 the business heads the sheet, with the period and when it was read', async () => {
+    const { strings, sheet } = sheetOf(await reportXlsx(report([])));
+    const all = strings + sheet;
+    expect(all).toContain('Adaeze Energy Ltd');
+    expect(all).toContain('Lekki Road');
+    expect(all).toContain('As at');
+    expect(all).toContain('Powered by Dip Ledger');
+  });
+
+  it('RPT-12 writes 10,000 rows in a few seconds without much memory', async () => {
+    const rows = Array.from({ length: EXPORT_ROW_LIMIT }, (_, i) => ({
+      day: '2027-01-05',
+      payee: `Payee ${i}`,
+      amount: String(1_000_000 + i),
+      litres: String(25_000 + i),
+      share: String(i % 10_000),
+    }));
+    global.gc?.();
+    const before = process.memoryUsage().heapUsed;
+    const started = Date.now();
+    const bytes = await reportXlsx(report(rows));
+    const grew = process.memoryUsage().heapUsed - before;
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(grew).toBeLessThan(300 * 1024 * 1024);
+    expect(bytes.length).toBeGreaterThan(10_000);
+    expect(sheetOf(bytes).sheet).toContain(`<v>${(1_000_000 + 9_999) / 100}</v>`);
+  });
+
+  it('RPT-12 refuses a number a spreadsheet cannot hold exactly', () => {
+    expect(exactNumber('1234567.89')).toBe(1234567.89);
+    expect(exactNumber('0.3')).toBe(0.3);
+    expect(() => exactNumber('12345678901234567.89')).toThrow(RangeError);
+  });
+});
+
+describe('RPT-12 NFR-25 the PDF', () => {
+  it('RPT-12 draws a report, and one with no rows', async () => {
+    for (const rows of [
+      [],
+      [{ day: '2027-01-05', payee: '=SUM', amount: '30', litres: '1', share: '1' }],
+    ]) {
+      const bytes = await reportPdf(report(rows));
+      expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+    }
+  });
+
+  it('RPT-12 draws many pages', async () => {
+    const rows = Array.from({ length: 500 }, (_, i) => ({
+      day: '2027-01-05',
+      payee: `Payee ${i}`,
+      amount: String(i),
+      litres: String(i),
+      share: String(i),
+    }));
+    const bytes = await reportPdf(report(rows));
+    expect(bytes.toString('latin1').match(/\/Type \/Page\b/g)!.length).toBeGreaterThan(5);
+  });
+
+  it('RPT-12 names the file by report, station and period', () => {
+    expect(reportFilename(report([]), 'xlsx')).toBe(
+      'payment-mix-lekki-road-2027-01-01-to-2027-01-31.xlsx',
+    );
+    expect(reportFilename({ ...report([]), from: '2027-01-05', to: '2027-01-05' }, 'pdf')).toBe(
+      'payment-mix-lekki-road-2027-01-05.pdf',
+    );
+  });
+});

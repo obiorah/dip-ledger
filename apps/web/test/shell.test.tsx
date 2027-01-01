@@ -64,14 +64,14 @@ describe('ROLE-06 NFR-25 the side menu', () => {
       ['Operations', ['Shifts', 'Tanks', 'Deliveries', 'Needs attention', 'Mart']],
       ['Setup', ['Stations', 'Products', 'Prices']],
       ['People', ['Staff', 'Devices']],
-      ['Records', ['Shift reports', 'Audit log']],
+      ['Records', ['Reports', 'Shift reports', 'Audit log']],
     ]);
   });
 
   it('ROLE-06 leaves out a group with no page the person may open', () => {
     expect(labels(accountant)).toEqual([
       ['Operations', ['Tanks', 'Deliveries', 'Mart']],
-      ['Records', ['Shift reports', 'Audit log']],
+      ['Records', ['Reports', 'Shift reports', 'Audit log']],
     ]);
     expect(labels(me({}))).toEqual([]);
   });

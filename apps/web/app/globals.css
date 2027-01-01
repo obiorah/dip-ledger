@@ -2257,3 +2257,27 @@ main.auth {
   max-width: 160px;
   max-height: 80px;
 }
+
+/* RPT-14: the Reports list, one card per heading. */
+.report-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.report-list a {
+  font-weight: 600;
+  color: var(--dl-ink);
+}
+
+.report-list p {
+  margin: 2px 0 0;
+}
+
+/* RPT-07, NFR-15: what a report's figures leave out, under its table. */
+.report-notes {
+  margin: 12px 0 0;
+  padding-left: 18px;
+}
