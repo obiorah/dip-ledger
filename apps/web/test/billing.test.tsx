@@ -9,6 +9,7 @@ import {
   methodsFor,
   OpenBill,
   PlanNow,
+  Support,
 } from '../components/billing';
 import { bannerFor, planText } from '../components/plan-hint';
 import { pageFor } from '../components/notifications';
@@ -24,6 +25,7 @@ const plan = (key: string, name: string, kobo: string, users: string | null) => 
   limits: { stations: null, users, devices: '4' },
 });
 const view = (over: Partial<BillingOverview> = {}): BillingOverview => ({
+  support: { phone: '+2348031234567', whatsapp: null, email: 'help@example.com' },
   ready: true,
   transferReady: true,
   status: 'active',
@@ -125,6 +127,32 @@ describe('the billing page', () => {
     expect(methodsFor(view(), 'monthly')).toEqual(['saved', 'card', 'direct_debit']);
     expect(methodsFor(view(), 'annual')).toContain('transfer');
     expect(methodsFor(view({ ready: false, transferReady: false }), 'annual')).toEqual([]);
+  });
+
+  it('ADM-09 says that online payment is not set up yet, and a transfer still works', () => {
+    const closed = view({ ready: false });
+    expect(methodsFor(closed, 'annual')).toEqual(['transfer']);
+    const bill = {
+      id: 'b',
+      kind: 'subscribe',
+      interval: 'annual' as const,
+      dueAt: '2027-01-31T23:00:00.000Z',
+      lines: [],
+      netKobo: '0',
+      vatKobo: '0',
+      totalKobo: '0',
+      processing: false,
+      lastFailure: null,
+      transfer: null,
+    };
+    const text = html(<OpenBill bill={bill} view={closed} busy={false} onPay={() => undefined} />);
+    expect(text).toContain('Bank transfer');
+    expect(text).toContain('Online payment is not set up yet.');
+  });
+
+  it('ADM-09 shows the support details that are set, and nothing without them', () => {
+    expect(html(<Support to={view().support} />)).toContain('Call 0803 123 4567');
+    expect(html(<Support to={{ phone: null, whatsapp: null, email: null }} />)).toBe('');
   });
 
   it('BIL-05 a bill says why the last try failed, and a bill by transfer where to send the money', () => {

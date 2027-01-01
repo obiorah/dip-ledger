@@ -39,7 +39,7 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    as `app_owner`. Only the platform console's reads use `app_console` (ADR 0031), and never on a tenant
    request path. The API refuses to start if its role could bypass RLS.
    **Role bootstrap in production:** Postgres is self-hosted on the VPS, so a superuser exists. Creating and
-   updating `app_owner`, `app_user` and `app_console` (the platform console's, ADR 0031) is a one-off migration job: a container that
+   updating `app_owner`, `app_user`, `app_console` (the platform console's, ADR 0031) and `app_keys` (ADR 0032) is a one-off migration job: a container that
    runs `pnpm db:migrate` with `DATABASE_ADMIN_URL` (superuser), `DATABASE_OWNER_URL` and `DATABASE_URL` set,
    before each release. The bootstrap is idempotent and takes an advisory lock. `DATABASE_ADMIN_URL` is given
    only to that job, never to the api or worker at runtime; they get `DATABASE_URL` (app_user) only.
@@ -56,6 +56,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 7. The cross-tenant test suite (`apps/api/test/tenancy`) must cover every new table and endpoint. CI fails if a
    tenant table lacks an RLS policy (`packages/db/scripts/check-rls.ts`).
 8. Secrets live only in environment settings (Dokploy once the VPS exists; local `.env` files are git-ignored). Never commit `.env` files.
+   One exception (ADR 0032): the Paystack and ZeptoMail settings set in the platform console. They are encrypted, only
+   `ProviderKeys` reads them (as the role `app_keys`), and the environment is the fallback. Saved cards, mandates and
+   payments record test or live mode, and the two never mix.
 9. Object storage: the API speaks plain S3 (`S3_*` settings) and keeps every object under the tenant's id as a key
    prefix (`<tenant_id>/<path>`), reachable only through short-lived presigned URLs. MinIO is the S3 server for
    local development and CI only. Staging and production point the same settings at a self-provisioned

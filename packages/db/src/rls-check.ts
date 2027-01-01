@@ -1,5 +1,11 @@
 import type pg from 'pg';
-import { APP_ROLE, CONSOLE_ROLE, REPLICATION_ROLE, SYNC_PUBLICATION } from './migrate.js';
+import {
+  APP_ROLE,
+  CONSOLE_ROLE,
+  KEYS_ROLE,
+  REPLICATION_ROLE,
+  SYNC_PUBLICATION,
+} from './migrate.js';
 
 // Rules enforced here are docs/ARCHITECTURE.md "Tenancy and security rules" 1, 2 and 4 (PLT-01, PLT-02).
 // CI runs this against a freshly migrated database and fails on any finding.
@@ -83,6 +89,14 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     "Platform admins' second factor, encrypted (ADM-01). app_user has no access.",
   ],
   [
+    'provider_settings',
+    "ADM-09, ADR 0032: the platform's own Paystack and ZeptoMail settings, the secrets encrypted. app_user has no access, and app_console cannot read a secret.",
+  ],
+  [
+    'provider_status',
+    'ADM-09: when Paystack and the mail server were last heard from. app_user has no access.',
+  ],
+  [
     'platform_admin_log',
     "The console's audit log (ADR 0031). app_user may add to it, in the transaction of what an admin does to a tenant, and not read it.",
   ],
@@ -95,6 +109,8 @@ export const ADMIN_ONLY_TABLES = [
   'platform_admin_accounts',
   'platform_admin_verifications',
   'platform_admin_two_factors',
+  'provider_settings',
+  'provider_status',
 ];
 
 const COUNT = ['tenant_id'];
@@ -532,6 +548,7 @@ export async function checkRls(
   problems.push(...(await privilegeProblems(client, appRole)));
   problems.push(...(await replicationRoleProblems(client)));
   problems.push(...(await consoleRoleProblems(client, [...tenantScoped])));
+  problems.push(...(await keysRoleProblems(client)));
   return problems;
 }
 
@@ -614,6 +631,29 @@ async function consoleRoleProblems(
     if (row.writes.length > 0)
       problems.push(`${row.table_name}: ${CONSOLE_ROLE} has ${row.writes.join(', ')}`);
   }
+  return problems;
+}
+
+/** ADR 0032: app_keys reads the provider settings and nothing else; the console writes a secret it cannot read. */
+async function keysRoleProblems(client: pg.Pool | pg.Client): Promise<string[]> {
+  const problems = await appRoleAttributeProblems(client, KEYS_ROLE);
+  if (problems.length > 0) return problems;
+  const { rows } = await client.query<{ name: string }>(
+    `SELECT c.relname AS name
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+        AND c.relname NOT IN ('provider_settings', 'provider_status')
+        AND (has_any_column_privilege($1, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+             OR has_table_privilege($1, c.oid, 'DELETE, TRUNCATE'))`,
+    [KEYS_ROLE],
+  );
+  problems.push(...rows.map(({ name }) => `${name}: ${KEYS_ROLE} has access`));
+  const { rows: secret } = await client.query<{ readable: boolean | null }>(
+    `SELECT has_column_privilege($1, to_regclass('provider_settings'), 'secret_encrypted', 'SELECT') AS readable`,
+    [CONSOLE_ROLE],
+  );
+  if (secret[0]?.readable)
+    problems.push(`provider_settings: ${CONSOLE_ROLE} can read secret_encrypted`);
   return problems;
 }
 

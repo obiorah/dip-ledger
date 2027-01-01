@@ -118,7 +118,10 @@ nav a[aria-current] {
   row-gap: 1rem;
 }
 
-.facts + .btn {
+.facts + .btn,
+.facts + .action,
+.action + details,
+details > .action {
   margin-top: 1rem;
 }
 

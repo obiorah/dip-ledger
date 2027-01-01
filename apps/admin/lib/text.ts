@@ -64,6 +64,10 @@ const ACTIONS: Record<string, string> = {
   'tenant.override_ended': 'Ended an override',
   'contacts.exported': 'Made a file of contacts',
   'settings.company': 'Changed the company details',
+  'settings.paystack': 'Changed the payment settings',
+  'settings.paystack_back': 'Went back to the payment settings before',
+  'settings.email': 'Changed the email settings',
+  'settings.email_back': 'Went back to the email settings before',
   'settings.vat_rate': 'Added a VAT rate',
   'settings.min_app_version': 'Set the lowest app version',
 };

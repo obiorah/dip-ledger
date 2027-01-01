@@ -379,6 +379,13 @@
       "when": 1798799426352,
       "tag": "0053_contact_numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798800451233,
+      "tag": "0054_provider_settings",
+      "breakpoints": true
     }
   ]
 }

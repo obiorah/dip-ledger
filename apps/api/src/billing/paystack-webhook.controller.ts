@@ -8,6 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Public } from '../auth/decorators.js';
+import { ProviderKeys } from '../providers/provider-keys.js';
 import { BillingService } from './billing.service.js';
 import { chargeOf, signedByPaystack } from './paystack.js';
 
@@ -17,7 +18,10 @@ import { chargeOf, signedByPaystack } from './paystack.js';
  */
 @Controller('billing/paystack')
 export class PaystackWebhookController {
-  constructor(private readonly billing: BillingService) {}
+  constructor(
+    private readonly billing: BillingService,
+    private readonly keys: ProviderKeys,
+  ) {}
 
   @Post('webhook')
   @Public()
@@ -28,15 +32,16 @@ export class PaystackWebhookController {
     @Headers('x-paystack-signature') legacy?: string,
   ): Promise<{ received: true }> {
     const raw = request.rawBody;
-    if (
-      !raw ||
-      !signedByPaystack(
+    const mode =
+      raw &&
+      signedByPaystack(
         raw,
         { ...(signature ? { signature } : {}), ...(legacy ? { legacy } : {}) },
         new Date(),
-      )
-    )
-      throw new UnauthorizedException({ code: 'BAD_SIGNATURE' });
+        await this.keys.accepted(),
+      );
+    if (!mode) throw new UnauthorizedException({ code: 'BAD_SIGNATURE' });
+    await this.keys.record('paystack', 'webhook');
     let event: { event?: unknown; data?: { id?: unknown } | null };
     try {
       event = JSON.parse(raw.toString('utf8')) as typeof event;
@@ -53,7 +58,7 @@ export class PaystackWebhookController {
       name.startsWith('charge.') &&
       (typeof id === 'number' || typeof id === 'string')
     )
-      await this.billing.handleEvent({ name, id: String(id), charge });
+      await this.billing.handleEvent({ name, id: String(id), charge, mode });
     return { received: true };
   }
 }

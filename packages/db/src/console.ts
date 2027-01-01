@@ -1,6 +1,6 @@
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { CONSOLE_ROLE } from './migrate.js';
+import { CONSOLE_ROLE, KEYS_ROLE } from './migrate.js';
 import * as schema from './schema/index.js';
 import { roleProblems, type Schema } from './tenant.js';
 
@@ -14,24 +14,27 @@ export interface ConsoleDatabase {
   tx<T>(fn: (tx: ConsoleTx) => Promise<T>): Promise<T>;
   /** For Better Auth's adapter: the admins' own accounts. */
   readonly db: NodePgDatabase<Schema>;
-  /** Fails unless the connection's role is the console's and RLS applies to it. */
+  /** Fails unless the connection's role is the expected one and RLS applies to it. */
   assertSafeRole(): Promise<void>;
   close(): Promise<void>;
 }
 
-export function createConsoleDatabase(
-  url: string,
-  options: { max?: number } = {},
-): ConsoleDatabase {
-  const pool = new pg.Pool({ connectionString: url, max: options.max ?? 4 });
+export const createConsoleDatabase = (url: string): ConsoleDatabase =>
+  databaseAs(CONSOLE_ROLE, url, 4);
+
+/** ADR 0032: the connection that reads the Paystack and ZeptoMail settings, and can do nothing else. */
+export const createKeysDatabase = (url: string): ConsoleDatabase => databaseAs(KEYS_ROLE, url, 2);
+
+function databaseAs(role: string, url: string, max: number): ConsoleDatabase {
+  const pool = new pg.Pool({ connectionString: url, max });
   const db = drizzle(pool, { schema });
   return {
     tx: (fn) => db.transaction(fn),
     db,
     async assertSafeRole() {
-      const problems = await roleProblems(pool, CONSOLE_ROLE);
+      const problems = await roleProblems(pool, role);
       if (problems.length > 0)
-        throw new Error(`Unsafe database role for the console: ${problems.join('; ')}`);
+        throw new Error(`Unsafe database role for ${role}: ${problems.join('; ')}`);
     },
     close: () => pool.end(),
   };

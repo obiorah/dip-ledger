@@ -5,7 +5,9 @@ import type {
   CompanySettings,
   ContactExportInput,
   ContactFilters,
+  EmailSettingsInput,
   LicenceDecisionInput,
+  PaystackSettingsInput,
   PlatformContactList,
   PlatformLicence,
   PlatformLogEntry,
@@ -13,6 +15,8 @@ import type {
   PlatformSettings,
   PlatformTenantDetail,
   PlatformTenantList,
+  ProviderBackInput,
+  ProviderSettings,
   TenantListFilters,
 } from '@dip-ledger/contracts';
 
@@ -108,6 +112,14 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
 
     settings: () => get<PlatformSettings>('/settings'),
     saveCompany: (body: CompanySettings) => call<void>('PUT', '/settings/company', body),
+    providers: () => get<ProviderSettings>('/settings/providers'),
+    savePaystack: (body: PaystackSettingsInput) =>
+      call<void>('PUT', '/settings/providers/paystack', body),
+    saveEmail: (body: EmailSettingsInput) => call<void>('PUT', '/settings/providers/email', body),
+    goBack: (provider: 'paystack' | 'email', body: ProviderBackInput) =>
+      post(`/settings/providers/${provider}/back`, body),
+    checkPaystack: () => post('/settings/providers/paystack/check'),
+    testEmail: () => post('/settings/providers/email/test'),
     addVatRate: (body: { rateBp: number; from: string; reason: string }) =>
       post('/settings/vat-rates', body),
     addMinAppVersion: (body: { version: string | null; from?: string; reason: string }) =>

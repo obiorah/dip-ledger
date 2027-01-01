@@ -5,6 +5,7 @@ import type { CompanySettings, PlatformSettings } from '@dip-ledger/contracts';
 import { api } from '../lib/api';
 import { basisPoints, dayText, percent, timeText } from '../lib/text';
 import { useMe } from './Shell';
+import { Providers } from './providers';
 import { RecoveryCodes, Scan } from './sign-in';
 import { ActionForm, Card, Chip, Field, Problem, Reason, Table, useLoad } from './ui';
 
@@ -13,6 +14,9 @@ const COMPANY: readonly [keyof CompanySettings, string, string?][] = [
   ['legal_address', 'Address'],
   ['tin', 'Tax number (TIN)'],
   ['billing_email', 'Email for billing questions'],
+  ['support_phone', 'Support phone', 'For calls, like 0803 123 4567'],
+  ['support_whatsapp', 'Support WhatsApp'],
+  ['support_email', 'Support email'],
   ['bank_name', 'Bank'],
   ['bank_account_name', 'Account name'],
   ['bank_account_number', 'Account number', '10 digits'],
@@ -26,6 +30,7 @@ export function Settings() {
       <h1>Settings</h1>
       {error ? <Problem>{error}</Problem> : null}
       {data ? <PlatformSettingsView settings={data} onChange={reload} /> : null}
+      <Providers />
       <Account />
     </>
   );
@@ -67,8 +72,9 @@ export function PlatformSettingsView({
             ))}
           </div>
           <p className="muted">
-            The bank account is shown to owners who pay a year by transfer. Invoices already made
-            keep the details they had.
+            Owners see the support details on invoices and on their Billing page, and the bank
+            account when they pay a year by transfer. Invoices already made keep the details they
+            had.
           </p>
         </ActionForm>
       </Card>

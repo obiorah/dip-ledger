@@ -8,6 +8,7 @@ import {
   Post,
   Put,
   Query,
+  Req,
   StreamableFile,
 } from '@nestjs/common';
 import {
@@ -18,19 +19,23 @@ import {
   companySettingsInput,
   contactExportInput,
   contactListQuery,
+  emailSettingsInput,
   endOverrideInput,
   extendTrialInput,
   licenceDecisionInput,
+  paystackSettingsInput,
+  providerBackInput,
   suspensionInput,
   tenantListQuery,
   transferReceivedInput,
 } from '@dip-ledger/contracts';
 import { BillingService } from '../billing/billing.service.js';
-import { parse } from '../common/http.js';
+import { parse, type ApiRequest } from '../common/http.js';
 import type { PlatformAdmin } from './admin-log.js';
 import { ContactExportService } from './contact-export.service.js';
 import { PlatformReader } from './platform-reader.js';
 import { PlatformSettingsService } from './platform-settings.service.js';
+import { ProviderSettingsService } from './provider-settings.service.js';
 import { CurrentAdmin, PlatformAdminOnly } from './platform.guard.js';
 import { TenantActionsService } from './tenant-actions.service.js';
 
@@ -194,5 +199,65 @@ export class PlatformSettingsController {
   @HttpCode(204)
   minAppVersion(@CurrentAdmin() admin: PlatformAdmin, @Body() body: unknown) {
     return this.settings.addMinAppVersion(admin, parse(addMinAppVersionInput, body));
+  }
+}
+
+/** ADM-09, ADR 0032: the Paystack and ZeptoMail settings. No answer holds a secret. */
+@Controller('platform/settings/providers')
+@PlatformAdminOnly()
+export class ProviderSettingsController {
+  constructor(private readonly providers: ProviderSettingsService) {}
+
+  @Get()
+  read() {
+    return this.providers.read();
+  }
+
+  @Put('paystack')
+  @HttpCode(204)
+  paystack(
+    @Req() request: ApiRequest,
+    @CurrentAdmin() admin: PlatformAdmin,
+    @Body() body: unknown,
+  ) {
+    return this.providers.setPaystack(request, admin, parse(paystackSettingsInput, body));
+  }
+
+  @Put('email')
+  @HttpCode(204)
+  email(@Req() request: ApiRequest, @CurrentAdmin() admin: PlatformAdmin, @Body() body: unknown) {
+    return this.providers.setEmail(request, admin, parse(emailSettingsInput, body));
+  }
+
+  @Post('paystack/back')
+  @HttpCode(204)
+  paystackBack(
+    @Req() request: ApiRequest,
+    @CurrentAdmin() admin: PlatformAdmin,
+    @Body() body: unknown,
+  ) {
+    return this.providers.goBack(request, admin, 'paystack', parse(providerBackInput, body));
+  }
+
+  @Post('email/back')
+  @HttpCode(204)
+  emailBack(
+    @Req() request: ApiRequest,
+    @CurrentAdmin() admin: PlatformAdmin,
+    @Body() body: unknown,
+  ) {
+    return this.providers.goBack(request, admin, 'email', parse(providerBackInput, body));
+  }
+
+  @Post('paystack/check')
+  @HttpCode(204)
+  checkPaystack() {
+    return this.providers.checkPaystack();
+  }
+
+  @Post('email/test')
+  @HttpCode(204)
+  testEmail(@CurrentAdmin() admin: PlatformAdmin) {
+    return this.providers.testEmail(admin);
   }
 }

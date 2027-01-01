@@ -9,6 +9,6 @@ import { PaystackWebhookController } from './paystack-webhook.controller.js';
 @Module({
   controllers: [BillingController, PaystackWebhookController],
   providers: [BillingService, BillingReader, Paystack],
-  exports: [BillingService],
+  exports: [BillingService, Paystack],
 })
 export class BillingModule {}

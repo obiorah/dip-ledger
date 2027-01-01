@@ -9,6 +9,9 @@ export const PLATFORM_SETTING_KEYS = [
   'legal_address',
   'tin',
   'billing_email',
+  'support_phone',
+  'support_whatsapp',
+  'support_email',
   'bank_name',
   'bank_account_name',
   'bank_account_number',
@@ -30,7 +33,18 @@ export async function invoiceSeller(tx: TenantTx): Promise<InvoiceParty | null> 
     name: settings.legal_name,
     address: settings.legal_address,
     tin: settings.tin,
-    email: settings.billing_email ?? null,
+    email: settings.billing_email || settings.support_email || null,
+    phone: settings.support_phone || null,
+  };
+}
+
+/** ADM-09: where an owner reaches Dip Ledger. Empty until a platform admin has set it. */
+export async function supportContact(tx: TenantTx) {
+  const settings = await readPlatformSettings(tx);
+  return {
+    phone: settings.support_phone || null,
+    whatsapp: settings.support_whatsapp || null,
+    email: settings.support_email || null,
   };
 }
 

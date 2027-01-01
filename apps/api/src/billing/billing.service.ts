@@ -68,7 +68,14 @@ import { EntitlementService, overrideInForce } from '../auth/entitlement.service
 import { logAdmin, type PlatformAdmin } from '../platform/admin-log.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { Paystack, PaystackRefused, type Charge, type SavedAuthorization } from './paystack.js';
+import {
+  Paystack,
+  PaystackRefused,
+  type Charge,
+  type Mandate,
+  type SavedAuthorization,
+} from './paystack.js';
+import type { Mode } from '../providers/provider-keys.js';
 import { invoiceSeller, transferAccount, vatRateNow } from './platform-settings.js';
 import { open, seal } from './secret-box.js';
 
@@ -355,11 +362,11 @@ export class BillingService {
 
   /** Forgets the saved card or bank account, here and at Paystack. */
   async removeAuthorization(caller: Caller, now = new Date()): Promise<void> {
-    const code = await this.change(caller, async (tx) => {
+    const gone = await this.change(caller, async (tx) => {
       const [removed] = await tx
         .update(billingAuthorizations)
         .set({ active: false, removedAt: now })
-        .where(eq(billingAuthorizations.active, true))
+        .where(await this.savedNow())
         .returning();
       if (!removed) return null;
       await this.audit.record(tx, actor(caller), {
@@ -368,12 +375,12 @@ export class BillingService {
         entityId: removed.id,
         before: { channel: removed.channel, last4: removed.last4 },
       });
-      return open(removed.codeEncrypted, caller.tenantId);
+      return { mode: removed.mode, code: open(removed.codeEncrypted, caller.tenantId) };
     });
-    if (!code) return;
+    if (!gone) return;
     // We never charge it again whatever Paystack answers; a refusal there is for us to look at.
     await this.paystack
-      .deactivate(code)
+      .deactivate(gone.mode, gone.code)
       .catch((error: Error) => this.logger.error(`Deactivating at Paystack: ${error.message}`));
   }
 
@@ -391,22 +398,33 @@ export class BillingService {
     });
   }
 
+  /** The saved card or account in use. ADR 0032: only one made in the mode of the key in use. */
+  async savedNow() {
+    const mode = await this.paystack.mode();
+    return and(
+      eq(billingAuthorizations.active, true),
+      mode ? eq(billingAuthorizations.mode, mode) : sql`false`,
+    );
+  }
+
   // ---- Collecting a bill
 
   private async pay(caller: Caller, bill: Bill, method: PayMethod, now: Date): Promise<PayOutcome> {
     if (method === 'transfer') return this.payByTransfer(caller, bill);
-    if (!this.paystack.ready) throw notSetUp();
+    const mode = await this.paystack.mode();
+    if (!mode) throw notSetUp();
     if (method === 'saved') return this.chargeSaved(caller.tenantId, bill.id, now);
     const email = await this.emailOf(caller);
     const callbackUrl = `${process.env.APP_URL ?? ''}/billing/return`;
     if (method === 'direct_debit') {
-      const mandate = await this.paystack.startMandate({ email, callbackUrl });
+      const mandate = await this.paystack.startMandate({ mode, email, callbackUrl });
       await this.change(caller, async (tx) => {
         await tx
           .update(billingMandates)
           .set({ status: 'failed', settledAt: now })
           .where(eq(billingMandates.status, 'pending'));
         await tx.insert(billingMandates).values({
+          mode,
           tenantId: caller.tenantId,
           reference: mandate.reference,
           billId: bill.id,
@@ -418,11 +436,12 @@ export class BillingService {
       return { next: 'redirect', url: mandate.url };
     }
 
-    const payment = await this.start(caller.tenantId, bill.id, 'checkout', null, now);
+    const payment = await this.start(caller.tenantId, bill.id, 'checkout', mode, null, now);
     if (!payment) return { next: 'processing' };
     if (payment.checkoutUrl) return { next: 'redirect', url: payment.checkoutUrl };
     try {
       const url = await this.paystack.checkout({
+        mode,
         email,
         amountKobo: payment.amountKobo,
         reference: payment.reference,
@@ -594,6 +613,7 @@ export class BillingService {
     tenantId: string,
     billId: string,
     method: 'checkout' | 'authorization',
+    mode: Mode,
     authorizationId: string | null,
     now: Date,
   ): Promise<Payment | null> {
@@ -605,7 +625,10 @@ export class BillingService {
         .from(billingPayments)
         .where(and(eq(billingPayments.billId, billId), inArray(billingPayments.status, UNDER_WAY)));
       if (current)
-        return method === 'checkout' && current.status === 'started' && current.checkoutUrl
+        return method === 'checkout' &&
+          current.mode === mode &&
+          current.status === 'started' &&
+          current.checkoutUrl
           ? current
           : null;
       const [payment] = await tx
@@ -614,6 +637,7 @@ export class BillingService {
           tenantId,
           billId,
           method,
+          mode,
           authorizationId,
           reference: newReference(tenantId),
           amountKobo: bill.totalKobo,
@@ -630,7 +654,7 @@ export class BillingService {
       const [row] = await tx
         .select()
         .from(billingAuthorizations)
-        .where(eq(billingAuthorizations.active, true));
+        .where(await this.savedNow());
       return row;
     });
     if (!saved)
@@ -638,11 +662,12 @@ export class BillingService {
         code: 'NO_SAVED_CARD',
         message: 'There is no saved card or bank account. Pay with a card instead.',
       });
-    const payment = await this.start(tenantId, billId, 'authorization', saved.id, now);
+    const payment = await this.start(tenantId, billId, 'authorization', saved.mode, saved.id, now);
     if (!payment) return { next: 'processing' };
     let charge: Charge;
     try {
       charge = await this.paystack.charge({
+        mode: saved.mode,
         email: saved.email,
         amountKobo: payment.amountKobo,
         reference: payment.reference,
@@ -667,12 +692,24 @@ export class BillingService {
   }
 
   /** BIL-04: a signed event. Handled once; the record of it and what it changes are one transaction. */
-  async handleEvent(event: { name: string; id: string; charge: Charge }, now = new Date()) {
+  async handleEvent(
+    event: { name: string; id: string; charge: Charge; mode: Mode },
+    now = new Date(),
+  ) {
     const tenantId = tenantOfReference(event.charge.reference);
     if (!tenantId) return;
     await this.change({ tenantId, userId: null }, async (tx) => {
       const [known] = await tx.select({ id: tenants.id }).from(tenants);
       if (!known) return;
+      // ADR 0032: a test key says nothing about real money, nor a live one about a test.
+      const [payment] = await tx
+        .select({ mode: billingPayments.mode })
+        .from(billingPayments)
+        .where(eq(billingPayments.reference, event.charge.reference));
+      if (payment && payment.mode !== event.mode) {
+        this.logger.error(`An event for ${event.charge.reference} came from the other mode.`);
+        return;
+      }
       const [fresh] = await tx
         .insert(billingEvents)
         .values({
@@ -717,6 +754,15 @@ export class BillingService {
       return { next: 'failed', reason: 'This payment is not known.' };
     if (payment.status === 'succeeded') return { next: 'paid' };
     if (payment.status === 'mismatch') return { next: 'failed', reason: MISMATCH };
+    if (charge.mode && charge.mode !== payment.mode) {
+      this.logger.error(`Paystack says ${reference} is a ${charge.mode} payment; ours is not.`);
+      return { next: 'failed', reason: 'This payment is not known.' };
+    }
+    // ADR 0032: once payments are real, a test one that was still open pays for nothing.
+    if (payment.mode === 'test' && (await this.paystack.mode({ fresh: true })) === 'live') {
+      await this.endTry(tx, payment.id, TEST_PAYMENT, now);
+      return { next: 'failed', reason: TEST_PAYMENT };
+    }
     const update = (set: Partial<Payment>) =>
       tx
         .update(billingPayments)
@@ -782,7 +828,14 @@ export class BillingService {
       after: { reference, amountKobo: String(payment.amountKobo), channel: charge.channel },
     });
     if (charge.authorization?.reusable && charge.email)
-      await this.keepAuthorization(tx, tenantId, charge.authorization, charge.email, now);
+      await this.keepAuthorization(
+        tx,
+        tenantId,
+        payment.mode!,
+        charge.authorization,
+        charge.email,
+        now,
+      );
     if (surplus) {
       // TODO(PRD-GAP): a second payment for something already paid or no longer wanted. It is kept and shown to
       // the platform admin, who gives it back; nothing is refunded by itself.
@@ -796,6 +849,7 @@ export class BillingService {
   private async keepAuthorization(
     tx: TenantTx,
     tenantId: string,
+    mode: Mode,
     authorization: SavedAuthorization,
     email: string,
     now: Date,
@@ -803,7 +857,7 @@ export class BillingService {
     const [current] = await tx
       .select()
       .from(billingAuthorizations)
-      .where(eq(billingAuthorizations.active, true));
+      .where(and(eq(billingAuthorizations.active, true), eq(billingAuthorizations.mode, mode)));
     if (current && open(current.codeEncrypted, tenantId) === authorization.code) return;
     if (current)
       await tx
@@ -811,6 +865,7 @@ export class BillingService {
         .set({ active: false, removedAt: now })
         .where(eq(billingAuthorizations.id, current.id));
     await tx.insert(billingAuthorizations).values({
+      mode,
       tenantId,
       codeEncrypted: seal(authorization.code, tenantId),
       email,
@@ -941,14 +996,15 @@ export class BillingService {
 
   /** BIL-04, BIL-05: everything that is due for one business now. Safe to run at any time, twice, or together. */
   async run(tenantId: string, now = new Date()): Promise<void> {
-    if (this.paystack.ready) {
+    const mode = await this.paystack.mode();
+    if (mode) {
       await this.lookUp(tenantId, now);
       await this.lookUpMandates(tenantId, now);
     }
     // ADM-04: while it is suspended nothing renews, nothing is charged and nobody is asked to pay.
     if (!(await this.isSuspended(tenantId))) {
       await this.change({ tenantId, userId: null }, (tx) => this.advance(tx, tenantId, now));
-      if (this.paystack.ready) await this.chargeDue(tenantId, now);
+      if (mode) await this.chargeDue(tenantId, now);
       await this.change({ tenantId, userId: null }, (tx) => this.tell(tx, tenantId, now));
     }
     await this.db.withTenant({ tenantId, userId: null }, (tx) => this.plan(tx, tenantId, now));
@@ -1040,10 +1096,18 @@ export class BillingService {
     const underWay = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
       tx.select().from(billingPayments).where(inArray(billingPayments.status, UNDER_WAY)),
     );
+    const current = await this.paystack.mode();
     for (const payment of underWay) {
+      if (!payment.mode) continue;
+      if (payment.mode === 'test' && current === 'live') {
+        await this.change({ tenantId, userId: null }, (tx) =>
+          this.endTry(tx, payment.id, TEST_PAYMENT, now),
+        );
+        continue;
+      }
       let charge: Charge | null;
       try {
-        charge = await this.paystack.verify(payment.reference);
+        charge = await this.paystack.verify(payment.mode, payment.reference);
       } catch (error) {
         this.logger.warn(`Paystack verify ${payment.reference}: ${(error as Error).message}`);
         continue;
@@ -1073,11 +1137,16 @@ export class BillingService {
     const pending = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
       tx.select().from(billingMandates).where(eq(billingMandates.status, 'pending')),
     );
+    const current = await this.paystack.mode();
     for (const mandate of pending) {
-      const answer = await this.paystack.mandate(mandate.reference).catch((error: Error) => {
-        this.logger.warn(`Paystack mandate: ${error.message}`);
-        return { status: 'pending' } as const;
-      });
+      const answer: Mandate =
+        mandate.mode === current
+          ? await this.paystack.mandate(mandate.mode, mandate.reference).catch((error: Error) => {
+              this.logger.warn(`Paystack mandate: ${error.message}`);
+              return { status: 'pending' } as const;
+            })
+          : // ADR 0032: once payments are real, an account from test mode is of no use.
+            { status: current === 'live' ? 'failed' : 'pending' };
       const old = now.getTime() - mandate.startedAt.getTime() >= MANDATE_GIVEN_UP_AFTER;
       if (answer.status === 'pending' && !old) continue;
       await this.change({ tenantId, userId: null }, async (tx) => {
@@ -1086,7 +1155,14 @@ export class BillingService {
           .set({ status: answer.status === 'active' ? 'active' : 'failed', settledAt: now })
           .where(eq(billingMandates.id, mandate.id));
         if (answer.status === 'active')
-          await this.keepAuthorization(tx, tenantId, answer.authorization, mandate.email, now);
+          await this.keepAuthorization(
+            tx,
+            tenantId,
+            mandate.mode,
+            answer.authorization,
+            mandate.email,
+            now,
+          );
       });
       if (answer.status !== 'active') continue;
       await this.chargeSaved(tenantId, mandate.billId, now);
@@ -1141,7 +1217,7 @@ export class BillingService {
     const [saved] = await tx
       .select({ id: billingAuthorizations.id })
       .from(billingAuthorizations)
-      .where(eq(billingAuthorizations.active, true));
+      .where(await this.savedNow());
     const [subscription] = await tx.select().from(subscriptions);
     if (!saved || !subscription || ['read_only', 'cancelled'].includes(subscription.status))
       return [];
@@ -1562,7 +1638,7 @@ export class BillingService {
 
   /** Before a button makes a new bill: whatever is under way is looked up, and a charge still going is waited for. */
   private async clearWay(tenantId: string, method: PayMethod, now: Date): Promise<void> {
-    if (this.paystack.ready) await this.lookUp(tenantId, now);
+    if (await this.paystack.mode()) await this.lookUp(tenantId, now);
     else if (method !== 'transfer') throw notSetUp();
     await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
       const tries = await tx
@@ -1662,6 +1738,8 @@ export class BillingService {
   }
 }
 
+/** ADR 0032. */
+const TEST_PAYMENT = 'This was a test payment, which pays for nothing.';
 const MISMATCH =
   'The amount that was paid is not the amount that was asked. We are looking into it.';
 
@@ -1737,7 +1815,7 @@ const notSetUp = () =>
   new HttpException(
     {
       code: 'BILLING_NOT_SET_UP',
-      message: 'Payments are not open yet. Please try again later.',
+      message: 'Online payment is not set up yet. Please try again later.',
     },
     HttpStatus.CONFLICT,
   );
