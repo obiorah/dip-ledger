@@ -45,23 +45,41 @@ process.exit(result.status ?? 1);
 
 // PowerSync fetches the API's JWKS from the host as api-host. Compose maps that to host-gateway,
 // but on Podman for Windows host-gateway is the Podman VM, not Windows. There the VM's default
-// route is Windows, and its address changes when WSL restarts, so look it up each time.
+// route is Windows, and its address changes when WSL restarts, so look it up each time. Just after
+// `podman machine start` the VM may not have its route yet, so wait for it, and stop loudly if it
+// never comes: PowerSync started with the wrong address refuses every phone (401).
 function apiHostEnv() {
   if (process.argv[2] !== 'sync' || engine !== 'podman' || process.platform !== 'win32') return {};
   if (process.env.SYNC_API_HOST_IP) return {};
-  // From the temp folder: on Windows `podman machine ssh` leaves a file named NUL in its cwd.
-  const route = spawnSync(engine, ['machine', 'ssh', 'ip route show default'], {
-    cwd: tmpdir(),
-    encoding: 'utf8',
-  });
-  const ip = /default via (\d+\.\d+\.\d+\.\d+)/.exec(route.stdout ?? '')?.[1];
-  if (!ip) {
-    console.warn(
-      "Couldn't find the Windows address from the Podman VM; PowerSync may not reach the API.",
-    );
-    return {};
+  const tries = 10;
+  for (let attempt = 1; attempt <= tries; attempt += 1) {
+    // From the temp folder: on Windows `podman machine ssh` leaves a file named NUL in its cwd.
+    const route = spawnSync(engine, ['machine', 'ssh', 'ip route show default'], {
+      cwd: tmpdir(),
+      encoding: 'utf8',
+    });
+    const ip = /default via (\d+\.\d+\.\d+\.\d+)/.exec(route.stdout ?? '')?.[1];
+    if (ip) {
+      if (attempt > 1) console.log(`Found the Windows address from the Podman VM: ${ip}`);
+      return { SYNC_API_HOST_IP: ip };
+    }
+    if (attempt < tries) {
+      console.log(`Waiting for the Podman VM's network (${attempt}/${tries})...`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+    }
   }
-  return { SYNC_API_HOST_IP: ip };
+  console.error(
+    [
+      '',
+      '*** PowerSync was NOT started. ***',
+      "Couldn't find the Windows address from the Podman VM after 30 seconds, so PowerSync",
+      'could not reach the API and every phone would be refused.',
+      'Check that the Podman machine is running, then run `pnpm sync:up` again, or set',
+      'SYNC_API_HOST_IP to the Windows address as the Podman VM sees it.',
+      '',
+    ].join('\n'),
+  );
+  process.exit(1);
 }
 
 // Warns, without stopping, when .env has drifted from .env.example: a key is missing, or a URL

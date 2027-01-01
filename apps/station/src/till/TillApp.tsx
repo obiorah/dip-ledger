@@ -17,6 +17,7 @@ import {
 } from '@dip-ledger/domain';
 import type { StaffSession } from '../api';
 import { t } from '../i18n';
+import { ReadOnlyScreen } from '../FromDipLedger';
 import { newId } from '../sync/ids';
 import type { SaveValues } from '../sync/local-sync';
 import { formatLagosTime } from '../screens/NeedsAttentionScreen';
@@ -115,6 +116,8 @@ export interface TillAppProps {
    * with no float and closes with the shift. Left out for the mart till.
    */
   forecourtShiftId?: string;
+  /** BR-SUB-03: no till may be opened; one that is open sells on and closes. */
+  readOnly?: boolean;
 }
 
 /** POS-02: quick keys to a page: three across, four down. */
@@ -139,6 +142,7 @@ export function TillApp(props: TillAppProps) {
   const [deciding, setDeciding] = useState(false);
   useEffect(() => store?.watch(setSnapshot), [store]);
   const forecourt = props.forecourtShiftId ?? null;
+  const owner = may(session, 'subscription.manage');
 
   if (!store)
     return <Screen title={t('till.title')} subtitle={t('till.noLocal')} onBack={props.onBack} />;
@@ -165,6 +169,12 @@ export function TillApp(props: TillAppProps) {
         each.deviceId === device.deviceId &&
         tillPhase(each) === 'open',
     );
+    // TODO(PRD-GAP): BR-SUB-03, POS-12: may an open shift still open its shop-items till while read-only? Not now: the
+    // server refuses it as a new till. One that was open sells on.
+    if (!till && props.readOnly)
+      return (
+        <ReadOnlyScreen title={t('till.forecourt.title')} owner={owner} onBack={props.onBack} />
+      );
     if (!till) return <OpenForecourt {...props} shiftId={forecourt} />;
     return <Sell {...props} store={store} snapshot={snapshot} till={till} decideButton={null} />;
   }
@@ -198,6 +208,12 @@ export function TillApp(props: TillAppProps) {
       each.shiftId === null &&
       tillPhase(each) !== 'closed',
   );
+  if (!till && props.readOnly)
+    return (
+      <ReadOnlyScreen title={t('till.open.title')} owner={owner} onBack={props.onBack}>
+        {decideButton}
+      </ReadOnlyScreen>
+    );
   if (!till) return <OpenTill {...props} snapshot={snapshot} decideButton={decideButton} />;
   const phase = tillPhase(till);
   if (phase === 'waiting')

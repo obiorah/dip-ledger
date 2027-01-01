@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatNaira } from '@dip-ledger/domain';
 import { t } from '../i18n';
@@ -26,6 +26,7 @@ export function ShiftsScreen({
   wholeStation,
   stepOf,
   mayOpen,
+  notice,
   onOpen,
   onShift,
   onReport,
@@ -40,6 +41,8 @@ export function ShiftsScreen({
   /** SHF-11, ROLE-03: what this person may do with a waiting shift. */
   stepOf: (shift: ShiftState) => Step;
   mayOpen: boolean;
+  /** BR-SUB-03: why no shift can be opened now. */
+  notice?: ReactNode;
   onOpen: () => void;
   onShift: (shift: ShiftState) => void;
   onReport: (report: ReportState) => void;
@@ -109,6 +112,7 @@ export function ShiftsScreen({
       }
       footer={mayOpen ? <Button title={t('shifts.open')} onPress={onOpen} /> : undefined}
     >
+      {notice}
       {wholeStation ? (
         <>
           <Switch
