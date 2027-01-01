@@ -64,14 +64,14 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      # The S3 stand-in for the storage tests: the same checksum-verified image as the local stack.
+      # The file store for the storage tests: the same image as the local stack (ADR 0035).
       - name: Start object storage
         run: |
-          docker build --quiet --tag dip-ledger-minio infra/minio
-          docker run --detach --name minio --publish 9000:9000 \
-            --env MINIO_ROOT_USER="$S3_ACCESS_KEY_ID" --env MINIO_ROOT_PASSWORD="$S3_SECRET_ACCESS_KEY" \
-            dip-ledger-minio server /data
-          timeout 60 sh -c 'until curl -fs http://127.0.0.1:9000/minio/health/live; do sleep 1; done'
+          docker build --quiet --tag dip-ledger-file-store infra/file-store
+          docker run --detach --init --name files --publish 9000:9000 \
+            --env S3_ACCESS_KEY_ID --env S3_SECRET_ACCESS_KEY dip-ledger-file-store
+          timeout 90 sh -c 'until curl -fs http://127.0.0.1:9000/healthz; do sleep 1; done' \
+            || { docker logs files; exit 1; }
       - run: pnpm install --frozen-lockfile
       - name: No high or critical fault known in what runs in production (NFR-04)
         run: pnpm audit:production
