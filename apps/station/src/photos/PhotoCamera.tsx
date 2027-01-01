@@ -8,6 +8,7 @@ import {
   RECEIPT_MAX_BYTES,
   RECEIPT_QUALITY,
 } from '@dip-ledger/domain';
+import { useCameraPermission } from '../camera-permission';
 import { t } from '../i18n';
 import { BackButton, Button, colors, ErrorText, Screen, styles as ui } from '../ui';
 import { photoOf, type TakenPhoto } from './photo-store';
@@ -128,7 +129,7 @@ function Taker({
   wanted: PhotoSize;
 }) {
   const { CameraView, useCameraPermissions } = module;
-  const [permission, requestPermission] = useCameraPermissions();
+  const { permission, ask, refusedText } = useCameraPermission(useCameraPermissions);
   const view = useRef<InstanceType<CameraModule['CameraView']> | null>(null);
   const [size, setSize] = useState<string | undefined>();
   const [ready, setReady] = useState(false);
@@ -143,7 +144,8 @@ function Taker({
   if (!permission.granted)
     return (
       <Screen title={title} subtitle={t('photo.needsCamera')}>
-        <Button title={t('scan.allow')} onPress={() => void requestPermission()} />
+        <Button title={t('scan.allow')} onPress={() => void ask()} />
+        <ErrorText>{refusedText ? t(refusedText) : null}</ErrorText>
         <Button title={t('common.cancel')} variant="secondary" onPress={onCancel} />
       </Screen>
     );
