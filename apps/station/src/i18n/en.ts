@@ -31,6 +31,15 @@ export const en = {
   'voidReason.not_dispensed': 'Fuel was not dispensed',
   'voidReason.other': 'Other',
 
+  'readOnly.title': 'No new shift or till',
+  'readOnly.why':
+    'The subscription of this business is not active. What is open goes on to its close, and dips, deliveries, counts and expenses are recorded and uploaded as before.',
+  'readOnly.call':
+    'Call the owner of the business. They can pay on the web, under Plan and billing. Then tap Sync now on Home.',
+  'readOnly.owner': 'Pay on the web, under Plan and billing. Then tap Sync now on Home.',
+  'news.read': 'From Dip Ledger: {title}',
+  'news.putAway': 'Put away',
+
   'home.hello': 'Hello, {name}',
   'home.settings': 'Settings',
   'home.sell': 'Sell',

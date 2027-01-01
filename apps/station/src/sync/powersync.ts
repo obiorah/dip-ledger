@@ -27,6 +27,15 @@ import { COUNT_COLUMN_NAMES, WRITABLE } from './writable';
 import { renewUploadTarget } from './upload-target';
 import { inOrder } from './in-order';
 import {
+  isReadOnly,
+  putAway,
+  readAnnouncements,
+  ReadOnlyError,
+  rememberAnnouncements,
+  rememberReadOnly,
+  STARTS_SOMETHING,
+} from './from-dip-ledger';
+import {
   fuelPrices,
   pumpStates,
   type NozzleRow,
@@ -445,6 +454,24 @@ const device_clock = new Table(
 /** DEV-06 (ADR 0010): when an upload made while nobody was signed in was last accepted. One row; local only. */
 const signed_out_upload = new Table({ uploaded_at: column.text }, { localOnly: true });
 
+/** BR-SUB-03: whether the business is read-only, by the last sync token. One row; local only. */
+const subscription_state = new Table({ read_only: column.integer }, { localOnly: true });
+/** ADM-08: what Dip Ledger announces, by the last sync, and who has put it away here; local only. */
+const announcements = new Table(
+  {
+    position: column.integer,
+    kind: column.text,
+    title: column.text,
+    body: column.text,
+    ends_at: column.text,
+  },
+  { localOnly: true },
+);
+const announcements_put_away = new Table(
+  { announcement_id: column.text, user_id: column.text },
+  { localOnly: true },
+);
+
 export const schema = new Schema({
   tenants,
   stations,
@@ -479,6 +506,9 @@ export const schema = new Schema({
   needs_attention,
   device_clock,
   signed_out_upload,
+  subscription_state,
+  announcements,
+  announcements_put_away,
   ...MART_TABLES,
   ...TILL_LOCAL_TABLES,
   ...WET_STOCK_TABLES,
@@ -614,11 +644,16 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
           clockOffsetMs,
           token.serverTime,
         ]);
+        await rememberReadOnly(tx, token.readOnly);
       });
       // POS-08: the device's receipt numbering and the VAT rates.
       await rememberTillDevice(db, token.mart);
       // Never delays or fails the sync; the next token asks again.
       void refreshHeld(db, api, session.token).catch(() => undefined);
+      void api
+        .announcements(sessionToken)
+        .then((shown) => rememberAnnouncements(db, shown))
+        .catch(() => undefined);
       return { endpoint: token.endpoint, token: token.token };
     },
     async uploadData() {
@@ -808,6 +843,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       stationName: station?.name ?? null,
       clockOffsetMs: clock?.offset_ms ?? null,
       updateRequired,
+      readOnly: await isReadOnly(db),
+      announcements: await readAnnouncements(db),
       fuel: fuelProducts,
       pumps,
       recordingMode: (station?.recording_mode ?? null) as RecordingMode | null,
@@ -885,9 +922,14 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         newMetadata(createdBy, now, newId(at), offset),
       );
       // Committed to SQLite before this resolves (DEV-03).
-      await db.writeTransaction((tx) => tx.execute(sql, params));
+      await db.writeTransaction(async (tx) => {
+        // BR-SUB-03: read here too, as a token may have come while the form was open.
+        if (STARTS_SOMETHING.includes(table) && (await isReadOnly(tx))) throw new ReadOnlyError();
+        await tx.execute(sql, params);
+      });
       return id;
     },
+    putAway: (announcementId, userId) => putAway(db, announcementId, userId),
     async isDeactivated(userId) {
       const row = await db.getOptional(
         'SELECT id FROM deactivated_staff WHERE user_id = ? LIMIT 1',
@@ -947,6 +989,9 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
             'stations',
             'device_clock',
             'signed_out_upload',
+            'subscription_state',
+            'announcements',
+            'announcements_put_away',
             'products',
             'prices',
             'pumps',

@@ -120,7 +120,12 @@ describe('DEV-10 sync calls made through the refusal watcher', () => {
       ([, init]) => JSON.parse(String(init.body)) as unknown,
     );
     expect(bodies).toEqual([
-      { deviceTime: '2026-12-19T10:00:00.000Z', status: STATUS },
+      // BR-SUB-03: every token request says that this build obeys read-only.
+      {
+        deviceTime: '2026-12-19T10:00:00.000Z',
+        status: STATUS,
+        understands: ['read_only'],
+      },
       { entries: [], status: STATUS },
     ]);
   });
