@@ -60,6 +60,22 @@ from the types in its npm SDK 1.2.2.
 
 ADR 0032 adds the mode, test or live, to authorisations, mandates and payments, and lets the keys be set in the console.
 
+## Added on 1 Jan 2027: what was paid for goes along with the payment
+
+A database that is put back to an earlier moment does not know the payments made after it, and would charge the saved card again. So:
+
+- Each payment carries its bill in Paystack's `metadata`, encrypted with `BILLING_ENCRYPTION_KEY` and bound to the business and the
+  reference. Paystack cannot read it, and nobody else can write one.
+- `restore.sh` sets `paystack_unchecked_since` in `platform_settings`. While it is there, nobody is charged, reminded or made
+  read-only, and no payment can be started (`PAYMENTS_BEING_CHECKED`).
+- `AfterRestore` asks `GET /transaction` for everything since the last payment we know, a day earlier to be safe, books what is
+  missing in the order it was paid, and takes the mark away. `restore.sh` runs it, and the worker until it has succeeded.
+- A payment that cannot be booked (no note, or a plan that is gone) makes us forget the saved card, and is named in the log and the audit.
+- A webhook about a payment we do not know is booked in the same way. If its bill was paid again meanwhile, it is a surplus.
+
+Invoice numbers are given again in the order of payment. They are the same as before, unless a bank transfer was marked as
+paid after that moment.
+
 ## Consequences
 
 - We own the retry days (0, 3 and 6) and the charge for changes in a period.

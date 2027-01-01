@@ -9,6 +9,7 @@ import { useOffice } from '../../../components/BackOffice';
 import {
   BankAccountsCard,
   LodgementDaysTable,
+  LodgementStarts,
   LodgementTable,
   RecordLodgementForm,
 } from '../../../components/bank-lodgements';
@@ -133,7 +134,7 @@ function Lodgements({
   stationId: string;
   records: boolean;
 }) {
-  const { stations } = useOffice();
+  const { me, stations } = useOffice();
   const load = useCallback(async () => {
     const [page, accounts] = await Promise.all([
       api.bank.lodgements({ from, to, stationId: stationId || undefined }),
@@ -184,7 +185,7 @@ function Lodgements({
       ) : null}
       <Card
         title="Cash to lodge"
-        sub="What the shifts and tills of each day counted, and what was lodged for it. Short is still to lodge. The running total starts at the first day of the period."
+        sub="What the shifts and tills of each day counted, and what was lodged for it. Short is still to lodge."
         actions={
           <>
             <Link className="btn alt" href={`/reports/cash-lodged?${query}`}>
@@ -196,7 +197,21 @@ function Lodgements({
           </>
         }
       >
-        <LodgementDaysTable days={data.page.days} stations={names} />
+        <LodgementDaysTable days={data.page.days} starts={data.page.starts} stations={names} />
+        <LodgementStarts
+          starts={data.page.starts}
+          stations={names}
+          today={to}
+          onSet={
+            can(me, 'company.settings.manage')
+              ? (station, startDay) =>
+                  void act(
+                    () => api.bank.setLodgementStart({ stationId: station, startDay }),
+                    'Start day saved.',
+                  )
+              : undefined
+          }
+        />
       </Card>
       <Card title="Lodgements">
         <LodgementTable

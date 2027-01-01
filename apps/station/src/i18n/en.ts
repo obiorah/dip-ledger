@@ -4,6 +4,7 @@ import { tillEn } from '../till/strings';
 import { wetEn } from '../wet-stock/strings';
 import { stockEn } from '../stock/strings';
 import { photoEn } from '../photos/strings';
+import { tourEn } from '../walkthrough/strings';
 import { expenseEn } from '../expenses/strings';
 
 export const en = {
@@ -521,6 +522,7 @@ export const en = {
   ...wetEn,
   ...stockEn,
   ...photoEn,
+  ...tourEn,
   ...expenseEn,
   'shiftSales.see': 'See sales',
   'shiftSales.readOnly': 'For reading only',

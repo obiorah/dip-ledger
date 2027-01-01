@@ -61,6 +61,22 @@ describe('PLT-03 email sign-in', () => {
     expect((await api.get('/me')).status).toBe(200);
   });
 
+  it.each([
+    ['/auth/email-otp/send-verification-otp', { type: 'sign-in' }],
+    ['/auth/forget-password/email-otp', {}],
+  ])('PLT-03 ten requests for a code at the same moment never fail: %s', async (path, extra) => {
+    const { email } = (await createWorld(adminUrl, { label: 'codes-at-once' })).manager;
+    const answers = await Promise.all(
+      Array.from({ length: 10 }, () => client(baseUrl).post(path, { email, ...extra })),
+    );
+    // Five codes an hour go to one address; the others are told so.
+    expect(answers.map((answer) => answer.status).sort()).toEqual([
+      ...Array<number>(5).fill(200),
+      ...Array<number>(5).fill(429),
+    ]);
+    expect(mailTo(email)).toHaveLength(5);
+  });
+
   it('PLT-03 locks the account for 15 minutes after 5 failed attempts and emails the person', async () => {
     const target = (await createWorld(adminUrl, { label: 'lockout' })).manager;
     const api = client(baseUrl);

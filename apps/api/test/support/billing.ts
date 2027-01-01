@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
 import { withClient } from '@dip-ledger/db/testing';
+import { AfterRestore } from '../../src/billing/after-restore.js';
+import { BillingWorker } from '../../src/billing/billing-worker.js';
+import { BillingService } from '../../src/billing/billing.service.js';
+import { Paystack } from '../../src/billing/paystack.js';
+import { TENANT_DATABASE } from '../../src/database/database.module.js';
+import { MailService } from '../../src/mail/mail.service.js';
+import { NotificationsService } from '../../src/notifications/notifications.service.js';
+import { CONSOLE_DATABASE } from '../../src/platform/console-database.js';
+import { ProviderKeys } from '../../src/providers/provider-keys.js';
 import { FAKE_SECRET_KEY, FAKE_WEBHOOK_SECRET, type FakePaystack } from './fake-paystack.js';
 
 /** Points the app at the fake, before it starts. */
@@ -9,6 +19,21 @@ export function useFakePaystack(fake: FakePaystack): void {
   process.env.PAYSTACK_WEBHOOK_SECRETS = FAKE_WEBHOOK_SECRET;
   process.env.BILLING_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 }
+
+/** What apps/worker runs, on the services of the app under test. */
+export const billingWorkerOf = (app: INestApplication): BillingWorker =>
+  new BillingWorker(
+    app.get(TENANT_DATABASE),
+    app.get(BillingService),
+    app.get(MailService),
+    app.get(NotificationsService),
+    new AfterRestore(
+      app.get(CONSOLE_DATABASE),
+      app.get(ProviderKeys),
+      app.get(Paystack),
+      app.get(BillingService),
+    ),
+  );
 
 /** ADM-09, with test values: nothing can be paid before these are set. */
 export const setPlatformDetails = (adminUrl: string) =>
