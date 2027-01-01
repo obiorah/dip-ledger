@@ -783,6 +783,28 @@ export const ROUTES: Record<string, RouteEntry> = {
     },
   },
 
+  'GET /setup/progress': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/setup/progress'), env.b, 'GET /setup/progress'),
+  },
+
+  'POST /setup/dismiss': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT count(*) AS value FROM setup_dismissals WHERE tenant_id = $1',
+        [env.b.tenantId],
+        async () =>
+          clean(
+            await env.ownerA.post('/setup/dismiss', { step: 'catalogue', dismissed: true }),
+            env.b,
+            'POST /setup/dismiss',
+          ),
+      ),
+  },
+
   'GET /settings': {
     access: 'tenant',
     crossTenant: async (env) => clean(await env.ownerA.get('/settings'), env.b, 'GET /settings'),
