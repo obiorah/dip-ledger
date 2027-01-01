@@ -29,6 +29,7 @@ import type {
   StockItemOption,
 } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../database/database.module.js';
+import { isSample } from '../onboarding/sample/is-sample.js';
 import type { TenantAuth } from '../common/http.js';
 import { AuditService } from '../audit/audit.service.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
@@ -481,6 +482,7 @@ export async function orderDocument(tx: TenantTx, id: string): Promise<PurchaseO
     .orderBy(asc(purchaseOrderLines.lineNo));
   return {
     businessName: found.businessName,
+    sample: await isSample(tx),
     businessAddress: found.businessAddress,
     businessTin: found.businessTin,
     stationName: found.stationName,

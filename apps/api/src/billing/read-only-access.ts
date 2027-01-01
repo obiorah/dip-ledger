@@ -103,6 +103,9 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /settings/logo-upload': 'allowed',
   'POST /settings/logo': 'allowed',
   'POST /setup/dismiss': 'allowed',
+  // ONB-05: looking at what the product does is no work in the business.
+  'POST /sample': 'allowed',
+  'POST /sample/removal': 'allowed',
   // Devices keep syncing. What is in an upload has its own table below.
   'POST /sync/token': 'allowed',
   'POST /sync/upload': 'allowed',

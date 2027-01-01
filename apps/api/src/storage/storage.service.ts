@@ -2,6 +2,7 @@ import {
   CreateBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   HeadBucketCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -131,6 +132,19 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
     await this.client.send(
       new DeleteObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),
     );
+  }
+
+  /** ONB-05 (ADR 0034): every file of a business made of sample data, once its rows are gone. Never for a real one. */
+  async removeAll(tenantId: string): Promise<void> {
+    const prefix = this.objectKey(tenantId, 'x').slice(0, -1);
+    for (;;) {
+      const { Contents: found = [] } = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.config.bucket, Prefix: prefix }),
+      );
+      if (found.length === 0) return;
+      for (const { Key } of found)
+        await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key }));
+    }
   }
 
   /**
