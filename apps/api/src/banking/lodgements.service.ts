@@ -14,6 +14,7 @@ import {
   lte,
   or,
   sql,
+  stations,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -22,6 +23,7 @@ import type {
   Lodgement,
   lodgementInput,
   LodgementsPage,
+  lodgementStartInput,
   lodgementsQuery,
 } from '@dip-ledger/contracts';
 import { AuditService } from '../audit/audit.service.js';
@@ -31,7 +33,7 @@ import { namesOf } from '../forecourt/shifts/shift-records.js';
 import { refuse } from '../setup/setup-access.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import { accountText, assertPeriod, bankStations, mayRecordAt, todayOf } from './bank-access.js';
-import { lodgementDaysOf } from './lodgement-days.js';
+import { lodgementDaysOf, runningTotals } from './lodgement-days.js';
 
 type Query = (typeof lodgementsQuery)['_output'];
 type Input = (typeof lodgementInput)['_output'];
@@ -56,15 +58,20 @@ export class LodgementsService {
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       const shown = await bankStations(tx, auth, stationId);
       const stationIds = shown.map((station) => station.id);
-      const days = await lodgementDaysOf(tx, { stationIds, from, to });
+      const totals = await runningTotals(tx, { stationIds, from });
+      const days = await lodgementDaysOf(tx, { stationIds, from, to }, totals);
       return {
+        starts: totals.map(({ broughtForwardKobo, ...start }) => ({
+          ...start,
+          broughtForwardKobo: broughtForwardKobo?.toString() ?? null,
+        })),
         days: days.map((day) => ({
           stationId: day.stationId,
           tradingDay: day.tradingDay,
           toLodgeKobo: day.toLodgeKobo?.toString() ?? null,
           lodgedKobo: day.lodgedKobo.toString(),
           differenceKobo: day.differenceKobo.toString(),
-          runningKobo: day.runningKobo.toString(),
+          runningKobo: day.runningKobo?.toString() ?? null,
           final: day.notFinal.length === 0,
         })),
         lodgements: await this.list(tx, shown, from, to),
@@ -188,6 +195,39 @@ export class LodgementsService {
           lodgedOn: lodgement.lodgedOn,
         },
         after: { reason },
+      });
+    });
+  }
+
+  /**
+   * RPT-09 (CTO, 1 Jan 2027): the owner lets a station's running total start later than its first lodgement, or there
+   * again (null). Only what is shown changes: no lodgement and no day's difference does.
+   */
+  setStart(
+    auth: TenantAuth,
+    { stationId, startDay }: (typeof lodgementStartInput)['_output'],
+    now = new Date(),
+  ): Promise<void> {
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const [station] = await bankStations(tx, auth, stationId);
+      if (startDay && startDay > (await todayOf(tx, now)))
+        refuse('START_AHEAD', 'The start day cannot be after today');
+      const [before] = await tx
+        .select({ startDay: stations.lodgementsStart })
+        .from(stations)
+        .where(eq(stations.id, station!.id))
+        .for('update');
+      await tx
+        .update(stations)
+        .set({ lodgementsStart: startDay })
+        .where(eq(stations.id, station!.id));
+      await this.audit.record(tx, actorOf(auth), {
+        action: 'settings.lodgements_start',
+        entityType: 'station',
+        entityId: station!.id,
+        stationId: station!.id,
+        before: { startDay: before!.startDay },
+        after: { startDay },
       });
     });
   }

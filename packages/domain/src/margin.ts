@@ -115,6 +115,23 @@ export function fuelSteps(moves: readonly FuelMove[], stationId = ''): StockStep
   ).map((step) => ({ ...step, event: { ...step.event, id: step.event.id.slice(2) } }));
 }
 
+/**
+ * RPT-05: what fuel cost that a shift sold, from its entries in the tank ledger; null when that is not known. Litres
+ * sold without any entry have no cost: they did not cost ₦0.
+ */
+export function soldFuelCost(
+  soldMilli: bigint,
+  entries: readonly Pick<StockStep, 'valueKobo'>[],
+): bigint | null {
+  if (entries.length === 0 && soldMilli !== 0n) return null;
+  let costKobo = 0n;
+  for (const { valueKobo } of entries) {
+    if (valueKobo === null) return null;
+    costKobo -= valueKobo;
+  }
+  return costKobo;
+}
+
 // ---------------------------------------------------------------------------------------------------
 // The station's profit and loss (EXP1-05)
 

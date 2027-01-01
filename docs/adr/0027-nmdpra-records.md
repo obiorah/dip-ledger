@@ -1,6 +1,6 @@
 # 0027: The NMDPRA records and the station's logs
 
-- Status: proposed (1 January 2027), P1.7 (RPT-10, RPT-11).
+- Status: accepted (CTO, 1 January 2027), P1.7 (RPT-10, RPT-11).
 - Date: 1 January 2027
 - Builds on: wet-stock figures worked out when read (ADR 0012), the report frame (RPT-12)
 

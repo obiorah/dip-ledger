@@ -1,6 +1,6 @@
 # 0026: Bank statements and matching transfers
 
-- Status: proposed (1 January 2027), P1.7 (RPT-09, BR-SHF-10).
+- Status: accepted (CTO, 1 January 2027), P1.7 (RPT-09, BR-SHF-10).
 - Date: 1 January 2027
 - Builds on: bank accounts (ADR 0025), the daily figures (RPT-13)
 

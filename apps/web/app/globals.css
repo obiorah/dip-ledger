@@ -2609,3 +2609,27 @@ main.auth {
   flex: 1 1 100%;
   margin: 0;
 }
+
+/* RPT-09: where each station's running total starts: the day, and the owner's field on the same line. */
+.running-starts {
+  margin-top: 14px;
+}
+.running-starts summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.running-starts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.running-starts li,
+.running-starts form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.running-starts li {
+  padding: 6px 0;
+}

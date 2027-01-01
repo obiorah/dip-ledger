@@ -1,9 +1,10 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { TenantDatabase } from '@dip-ledger/db';
-import type { ReportColumn } from '@dip-ledger/contracts';
-import { lodgementDaysOf } from '../../banking/lodgement-days.js';
+import type { ReportColumn, ReportRow } from '@dip-ledger/contracts';
+import { lodgementDaysOf, runningTotals } from '../../banking/lodgement-days.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { tenantContext } from '../../staff/staff-access.js';
+import { reportDayText } from '../report-pdf.js';
 import { ReportRegistry, type ReportBody, type ReportContext } from '../report-registry.js';
 import { notFinalNotes } from './not-final.js';
 
@@ -39,10 +40,17 @@ export class LodgementsReport implements OnModuleInit {
   }
 
   async build({ auth, stations, from, to, today }: ReportContext): Promise<ReportBody> {
-    const days = await this.db.withTenant(tenantContext(auth), (tx) =>
-      lodgementDaysOf(tx, { stationIds: stations.map((station) => station.id), from, to }),
-    );
+    const stationIds = stations.map((station) => station.id);
+    const { days, totals } = await this.db.withTenant(tenantContext(auth), async (tx) => {
+      const totals = await runningTotals(tx, { stationIds, from });
+      return { totals, days: await lodgementDaysOf(tx, { stationIds, from, to }, totals) };
+    });
     const name = new Map(stations.map((station) => [station.id, station.name]));
+    const broughtForward = new Map(
+      totals.flatMap(({ stationId, broughtForwardKobo }) =>
+        broughtForwardKobo === null ? [] : [[stationId, broughtForwardKobo] as const],
+      ),
+    );
     type Day = (typeof days)[number];
     const counted = (day: Day) => day.toLodgeKobo !== null;
     const either = (day: Day) => counted(day) || day.lodgementRecorded;
@@ -53,13 +61,11 @@ export class LodgementsReport implements OnModuleInit {
         ? null
         : recorded.reduce((total, day) => total + of(day), 0n).toString();
     };
-    const begun = new Set<string>();
     return {
       columns: COLUMNS,
-      rows: days.map((day) => {
-        // The running total starts with the station's first day that has anything.
-        if (either(day)) begun.add(day.stationId);
-        return {
+      rows: days.flatMap((day): ReportRow[] => {
+        const before = day.tradingDay === from ? broughtForward.get(day.stationId) : undefined;
+        const line: ReportRow = {
           station: name.get(day.stationId)!,
           day: day.tradingDay,
           declared: counted(day) ? day.declaredKobo.toString() : null,
@@ -67,8 +73,18 @@ export class LodgementsReport implements OnModuleInit {
           toLodge: day.toLodgeKobo?.toString() ?? null,
           lodged: day.lodgementRecorded ? day.lodgedKobo.toString() : null,
           difference: either(day) ? day.differenceKobo.toString() : null,
-          running: begun.has(day.stationId) ? day.runningKobo.toString() : null,
+          // Left out, a cell is blank: there is no total before the start day.
+          ...(day.runningKobo === null ? {} : { running: day.runningKobo.toString() }),
         };
+        return before === undefined
+          ? [line]
+          : [
+              {
+                station: `${name.get(day.stationId)!}: brought forward`,
+                running: before.toString(),
+              },
+              line,
+            ];
       }),
       totals:
         days.length === 0
@@ -90,9 +106,18 @@ export class LodgementsReport implements OnModuleInit {
           to === today,
         ),
         'A difference below zero is cash still to lodge; above zero is more lodged than was counted.',
-        'The running total starts at the first day shown.',
+        startNote(totals.map((total) => ({ name: name.get(total.stationId)!, ...total }))),
+        '"Brought forward" is the running total at the end of the day before this period.',
         'Expenses paid in cash came out before the cash was counted, so they are not taken off again.',
       ],
     };
   }
+}
+
+/** One sentence, also for a business of many stations. */
+function startNote(totals: readonly { name: string; startDay: string | null }[]): string {
+  const starts = totals.map(({ name, startDay }) =>
+    startDay === null ? `${name} (no lodgement yet)` : `${name} on ${reportDayText(startDay)}`,
+  );
+  return `The running total starts at the first day a lodgement is for, or a later day the owner chose: ${starts.join(', ')}.`;
 }
