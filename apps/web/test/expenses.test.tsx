@@ -1,12 +1,20 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ExpenseSummary, ExpenseTotalRow } from '@dip-ledger/contracts';
-import { CategoryTable, ExpenseTable, LimitForm, TotalsTable } from '../components/expenses';
+import {
+  CategoryTable,
+  ExpenseTable,
+  LimitForm,
+  RecordExpenseForm,
+  TotalsTable,
+} from '../components/expenses';
 import {
   actionsOf,
   dayPlus,
   decidedText,
   limitText,
+  recordInputOf,
+  recordStations,
   settingInputOf,
   sortedCategories,
   sumOf,
@@ -211,6 +219,72 @@ describe('EXP1-02 BR-APR-04 deciding an expense on the web', () => {
     expect(html).toContain('This is the default limit.');
     expect(html).toContain('20,000.00');
     expect(html).toContain('No one named: the owners decide');
+  });
+});
+
+describe('EXP1-01 recording an expense on the web', () => {
+  const form = {
+    stationId: IKEJA,
+    categoryId: DIESEL,
+    amount: '15,000.50',
+    payee: '  Musa Fuel Supply ',
+    source: 'card' as const,
+    spentOn: '2027-01-01',
+    note: ' ',
+  };
+  // 1 Jan 2027, 10:00 in Lagos.
+  const now = new Date('2027-01-01T09:00:00Z');
+
+  it('EXP1-01 the form sends kobo, a trimmed payee and no empty note', () => {
+    expect(recordInputOf(uuid(70), form, now)).toEqual({
+      id: uuid(70),
+      station_id: IKEJA,
+      category_id: DIESEL,
+      amount_kobo: '1500050',
+      payee: 'Musa Fuel Supply',
+      source: 'card',
+      spent_on: '2027-01-01',
+      note: null,
+    });
+  });
+
+  it('EXP1-01 the form refuses a day after today in Lagos, no amount, or no station', () => {
+    expect(() => recordInputOf(uuid(70), { ...form, spentOn: '2027-01-02' }, now)).toThrow(
+      /after today/,
+    );
+    // 23:30 on 1 Jan in Lagos is still 1 Jan.
+    expect(() => recordInputOf(uuid(70), form, new Date('2027-01-01T22:30:00Z'))).not.toThrow();
+    expect(() => recordInputOf(uuid(70), { ...form, amount: '0' }, now)).toThrow(/naira/);
+    expect(() => recordInputOf(uuid(70), { ...form, stationId: '' }, now)).toThrow(/station/);
+  });
+
+  it('EXP1-01 ROLE-02 only those who request for the station or the company may record here', () => {
+    const stations = [
+      { id: IKEJA, name: 'Ikeja' },
+      { id: LEKKI, name: 'Lekki' },
+    ];
+    expect(recordStations([{ role: 'owner', stationId: null }], stations)).toEqual(stations);
+    expect(recordStations([{ role: 'station_manager', stationId: LEKKI }], stations)).toEqual([
+      stations[1],
+    ]);
+    expect(recordStations([{ role: 'storekeeper', stationId: IKEJA }], stations)).toEqual([]);
+    expect(recordStations([{ role: 'pump_attendant', stationId: IKEJA }], stations)).toEqual([]);
+  });
+
+  it('EXP1-01 the form offers bank transfer and card only, and no day after today', () => {
+    const html = renderToStaticMarkup(
+      <RecordExpenseForm
+        stations={[{ id: IKEJA, name: 'Ikeja' }]}
+        categories={[]}
+        today="2027-01-01"
+        onRecord={async () => true}
+      />,
+    );
+    expect(html).toContain('Record an expense');
+    expect(html).toContain('>Bank transfer<');
+    expect(html).toContain('>Card<');
+    expect(html).not.toContain('Shift cash');
+    expect(html).toContain('max="2027-01-01"');
   });
 });
 

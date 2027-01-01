@@ -100,6 +100,55 @@ export const EXPENSE_ROUTES: Record<string, RouteEntry> = {
     },
   ]),
 
+  // EXP1-01 (CTO, 1 Jan 2027): the web form records only at A's own stations and with A's categories.
+  'POST /expenses': checked(async (env, ofB) => {
+    const [category] = await withClient(
+      env.adminUrl,
+      async (admin) =>
+        (
+          await admin.query<{ id: string }>(
+            'SELECT id FROM expense_categories WHERE tenant_id = $1 ORDER BY id LIMIT 1',
+            [env.a.tenantId],
+          )
+        ).rows,
+    );
+    const expense = (stationId: string, categoryId: string) => ({
+      id: randomUUID(),
+      station_id: stationId,
+      category_id: categoryId,
+      amount_kobo: '150000',
+      payee: 'Payee of A',
+      source: 'bank_transfer',
+      spent_on: new Date().toISOString().slice(0, 10),
+      note: null,
+    });
+    return [
+      {
+        what: 'POST /expenses in A',
+        response: await env.ownerA.post('/expenses', expense(env.a.stationId, category!.id)),
+        expect: 'success',
+      },
+      {
+        what: "POST /expenses at B's station",
+        response: await env.ownerA.post('/expenses', expense(env.b.stationId, category!.id)),
+        expect: 'refused',
+      },
+      {
+        what: "POST /expenses with B's category",
+        response: await env.ownerA.post('/expenses', expense(env.a.stationId, ofB.categoryId)),
+        expect: 'not found',
+      },
+      {
+        what: "POST /expenses reusing B's expense id",
+        response: await env.ownerA.post('/expenses', {
+          ...expense(env.a.stationId, category!.id),
+          id: ofB.expenseId,
+        }),
+        expect: 'refused',
+      },
+    ];
+  }),
+
   'GET /expenses/categories': checked(async (env) =>
     Promise.all(
       both(env).map(async ([who, caller]) => ({
