@@ -47,6 +47,9 @@ beforeAll(async () => {
 }, 90_000);
 afterAll(() => app?.close());
 
+const dsr = (day: string) =>
+  `/reports/daily-sales?stationId=${month.world.stationId}&from=${day}&to=${day}`;
+
 /** The daily figures in the book's words. */
 function asBook(tradingDay: string, day: DayFigures): BookDay {
   const fuel = (key: 'PMS' | 'AGO' | 'LPG') => {
@@ -193,6 +196,69 @@ describe('RPT-13 the daily figures of a seeded month', () => {
     });
     // One shift is still reopened, and some counts wait for a decision.
     expect(report.notes[0]).toMatch(/^Not final: .*waiting for approval, 1 shift reopened/);
+  });
+
+  it('RPT-13 RPT-03 the daily sales report says the same as the daily figures, each day', async () => {
+    for (const [tradingDay, day] of figures) {
+      const report = await json<ReportDocument>(await month.owner.get(dsr(tradingDay)));
+      const table = (title: string) => report.sections!.find((each) => each.title === title)!;
+      const text = (value: bigint | null) => value?.toString() ?? null;
+      const { fuel, shop, expenses, lodge } = day;
+      expect(table('Fuel by nozzle').totals!.value).toBe(text(fuel.salesKobo));
+      expect(sum(table('Fuel by nozzle').rows.map((row) => row.sold!))).toBe(
+        sum(day.nozzles.map((line) => line.soldMilli)),
+      );
+      const byPayment = table('Fuel by product and payment').rows;
+      const whole = byPayment.filter((row) => row.paid === 'All');
+      const parts = byPayment.filter((row) => row.paid !== 'All');
+      for (const key of ['sold', 'value'])
+        expect(sum(parts.map((row) => row[key]!))).toBe(sum(whole.map((row) => row[key]!)));
+      expect(sum(whole.map((row) => row.value!))).toBe(fuel.salesKobo);
+      expect(table('How customers paid').rows.map((row) => row.both)).toEqual(
+        Object.values(dayPaid(day)).map(String),
+      );
+      expect(table('Shop sales by category').totals?.net ?? '0').toBe(text(shop.netKobo));
+      expect(table('Shifts').totals!.difference).toBe(text(fuel.cashDifferenceKobo));
+      expect(table('Shop tills').totals?.difference ?? '0').toBe(text(shop.cashDifferenceKobo));
+      expect(table('Card terminals').rows[2]!.amount).toBe(text(day.card.differenceKobo));
+      expect(table('Expenses').totals?.approved ?? '0').toBe(text(expenses.approved.kobo));
+      // RPT-09: three lines; what was counted in the two tables above is what is lodged.
+      const lodged = table('Cash to lodge');
+      expect([...lodged.rows.map((row) => row.amount), lodged.totals!.amount]).toEqual(
+        [lodge.declaredKobo, lodge.cashExpensesPaidKobo, lodge.toLodgeKobo].map(String),
+      );
+      expect(
+        BigInt(table('Shifts').totals!.declared!) +
+          BigInt(table('Shop tills').totals?.declared ?? 0),
+      ).toBe(lodge.toLodgeKobo);
+    }
+  });
+
+  it('RPT-03 a shift entered as totals has no payment by nozzle: "Not recorded", never 0', async () => {
+    const at = [...figures].find(([, day]) => day.products.some((line) => line.byMethod === null));
+    const report = await json<ReportDocument>(await month.owner.get(dsr(at![0])));
+    const rows = report.sections!.find(
+      (each) => each.title === 'Fuel by product and payment',
+    )!.rows;
+    expect(rows.some((row) => row.paid === 'Cash' && row.sold === null)).toBe(true);
+    expect(rows.some((row) => row.paid === 'Payment not recorded' && row.sold !== '0')).toBe(true);
+  });
+
+  it('RPT-03 is of one station and one day, and comes as Excel and PDF', async () => {
+    const at = `from=${month.to}&to=${month.to}`;
+    const refused = await month.owner.get(`/reports/daily-sales?${at}`);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: 'ONE_STATION_ONE_DAY' });
+    for (const [format, magic] of [
+      ['xlsx', 'PK'],
+      ['pdf', '%PDF'],
+    ] as const) {
+      const file = await month.managerWeb.get(
+        `/reports/daily-sales/export?stationId=${month.world.stationId}&${at}&format=${format}`,
+      );
+      expect(file.status).toBe(200);
+      expect(Buffer.from(await file.arrayBuffer()).toString('latin1', 0, 4)).toContain(magic);
+    }
   });
 
   it('RPT-13 the month added up is its days added up, and every split adds up to its whole', () => {

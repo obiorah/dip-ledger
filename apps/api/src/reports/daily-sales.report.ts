@@ -372,9 +372,12 @@ function tillsOf({ tills, figures: { shop } }: StationDayRead): ReportSection {
           }
         : null,
     empty: 'No shop till was opened on this day.',
-    notes: [
-      'Cash counted is without the opening float. What attendants sold from their shifts is in those shifts’ cash.',
-    ],
+    notes:
+      marts.length === 0
+        ? []
+        : [
+            'Cash counted is without the opening float. What attendants sold from their shifts is in those shifts’ cash.',
+          ],
   };
 }
 

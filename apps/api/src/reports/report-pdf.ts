@@ -108,17 +108,13 @@ function columnWidths(
   const least = totalAt(size);
   const spare = width - sum(least);
   if (spare < 0) return { size, widths: least.map((each) => (each * width) / sum(least)) };
-  const texts = report.columns.filter((column) => column.type === 'text').length;
+  // Most of what is left goes to the text, and some between the figures, so that they stand apart.
+  const weight = (type: ReportColumnType) => (type === 'text' ? 3 : 1);
+  const weights = sum(report.columns.map(({ type }) => weight(type)));
   return {
     size,
     widths: least.map(
-      (each, index) =>
-        each +
-        (texts === 0
-          ? spare / least.length
-          : report.columns[index]!.type === 'text'
-            ? spare / texts
-            : 0),
+      (each, index) => each + (spare * weight(report.columns[index]!.type)) / weights,
     ),
   };
 }
@@ -223,12 +219,14 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
       return top + height + 4;
     };
     const line = (top: number, row: ReportRow, strong: boolean) => {
+      const face = (type: ReportColumnType) =>
+        strong ? 'body-strong' : NUMERIC.includes(type) ? 'figures' : 'body';
       const texts = cols.map((col) => cell(col.type, row[col.key]));
       const height = Math.max(
         12,
         ...cols.map((col, index) =>
           doc
-            .font(NUMERIC.includes(col.type) ? 'figures' : 'body')
+            .font(face(col.type))
             .fontSize(size)
             .heightOfString(texts[index]!, { width: col.w - 8 }),
         ),
@@ -240,9 +238,8 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
       }
       cols.forEach((col, index) => {
         const text = texts[index]!;
-        const numeric = NUMERIC.includes(col.type);
         doc
-          .font(strong ? 'body-strong' : numeric ? 'figures' : 'body')
+          .font(face(col.type))
           .fontSize(size)
           .fillColor(row[col.key] === null ? color.slate : color.ink)
           .text(text, col.x + 4, at, { width: col.w - 8, align: col.align });
