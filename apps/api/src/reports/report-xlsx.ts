@@ -79,7 +79,8 @@ export function reportXlsx(report: ReportDocument): Promise<Buffer> {
   return writeXlsxFile(reportSheet(report), {
     sheet: report.title.slice(0, 31).replace(/[\\/?*[\]:]/g, ' '),
     columns: report.columns.map((column) => ({
-      width: column.type === 'text' ? 28 : column.type === 'day' ? 16 : 14,
+      width:
+        column.type === 'text' ? 28 : column.type === 'day' || column.type === 'naira' ? 18 : 14,
     })),
     stickyRowsCount: 6,
   }).toBuffer();

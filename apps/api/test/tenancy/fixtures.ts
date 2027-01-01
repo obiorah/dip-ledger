@@ -533,6 +533,18 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
     }),
   },
   ...MART_FIXTURES,
+  report_exports: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId) => ({
+      tenant_id: tenantId,
+      requested_by: randomUUID(),
+      report_key: 'payment-mix',
+      from_day: '2027-01-01',
+      to_day: '2027-01-01',
+      format: 'xlsx',
+    }),
+  },
   ...WET_STOCK_FIXTURES,
   ...DOCUMENT_FIXTURES,
   ...EXPENSE_FIXTURES,

@@ -6,6 +6,7 @@ import {
   askedReport,
   cellText,
   exportHint,
+  exportStateText,
   periodProblem,
   periodText,
   reportGroups,
@@ -132,5 +133,16 @@ describe('Reports (P1.7)', () => {
     expect(saved.name).toBe('payment-mix-ikeja-2027-01-05.xlsx');
     expect(reportQuery({ ...asked, stationId: '' })).toBe('from=2027-01-05&to=2027-01-05');
     expect(filenameOf(null, 'x.pdf')).toBe('x.pdf');
+  });
+});
+
+describe('RPT-12 the page of a big export', () => {
+  it('RPT-12 says how far the file is and when it is deleted', () => {
+    const text = (status: 'pending' | 'ready' | 'failed' | 'expired') =>
+      exportStateText({ status, expiresAt: '2027-01-08T17:00:00Z' });
+    expect(text('pending')).toContain('being made');
+    expect(text('ready')).toBe('The file is ready. It is deleted on 8 Jan 2027, 6:00 pm.');
+    expect(text('failed')).toContain('export it again');
+    expect(text('expired')).toContain('deleted after 7 days');
   });
 });
