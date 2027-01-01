@@ -7,6 +7,7 @@ export {
   type ConsoleDatabase,
   type ConsoleTx,
 } from './console.js';
+export { createSampleEraser, SampleNotErased, type SampleEraser } from './samples.js';
 export { hashPin, sha256, verifyPin } from './secrets.js';
 export type { Schema, TenantContext, TenantDatabase, TenantTx } from './tenant.js';
 export {
@@ -16,6 +17,7 @@ export {
   KEYS_ROLE,
   OWNER_ROLE,
   REPLICATION_ROLE,
+  SAMPLE_ERASER_ROLE,
   SYNC_PUBLICATION,
   SYNC_STORAGE_ROLE,
 } from './migrate.js';
