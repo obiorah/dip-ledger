@@ -22,6 +22,14 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
   ],
   ['accounts', 'Identity (Better Auth): password hashes and provider links of a user.'],
   ['verifications', 'Identity (Better Auth): short-lived sign-in codes and reset tokens.'],
+  [
+    'signups',
+    'Sign-ups waiting for their emailed code (ONB-01): no tenant exists yet. Only the sign-up service reads them.',
+  ],
+  [
+    'signup_codes',
+    'When a sign-up code went to which address (ONB-01), to limit sending. No tenant exists yet.',
+  ],
   ['plans', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
   ['plan_versions', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
   ['plan_version_features', 'Platform plan catalogue (BIL-12). app_user may only read it.'],

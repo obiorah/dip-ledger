@@ -330,6 +330,13 @@
       "when": 1798610764085,
       "tag": "0046_supplier_invoices",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798792412586,
+      "tag": "0047_sign_up",
+      "breakpoints": true
     }
   ]
 }

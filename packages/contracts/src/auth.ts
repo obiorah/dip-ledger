@@ -67,3 +67,43 @@ export type ResetPinInput = z.infer<typeof resetPinInput>;
 /** PLT-05: unlocking a staff member on one device. */
 export const unlockPinInput = z.object({ deviceId: z.uuid() });
 export type UnlockPinInput = z.infer<typeof unlockPinInput>;
+
+/** ONB-01: what a new business tells us. The phone number is stored, never messaged. */
+export const signUpInput = z.object({
+  name: z.string().trim().min(1, 'Enter your name').max(120),
+  email: z.email('Enter a valid email address').trim().toLowerCase().max(254),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^\+?[0-9][0-9 ()-]{6,18}$/, 'Enter a phone number, for example 0803 123 4567'),
+  password: z.string().min(8, 'Use at least 8 characters').max(128),
+  businessName: z.string().trim().min(1, 'Enter the name of the business').max(120),
+  stationCount: z.number().int().min(1, 'Enter at least 1 station').max(1000),
+});
+export type SignUpInput = z.infer<typeof signUpInput>;
+
+/** ONB-01: a sign-up waiting for its code. The same answer whether or not the email has an account. */
+export interface SignUpStarted {
+  signUpId: string;
+  /** When another code can be asked for. */
+  resendAt: string;
+}
+
+export const signUpResendInput = z.object({ signUpId: z.uuid() });
+export type SignUpResendInput = z.infer<typeof signUpResendInput>;
+
+export const signUpVerifyInput = z.object({
+  signUpId: z.uuid(),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'The code is 6 digits'),
+});
+export type SignUpVerifyInput = z.infer<typeof signUpVerifyInput>;
+
+/** ONB-02: the business exists. Said only to someone who proved the email address. */
+export interface SignUpDone {
+  tenantId: string;
+  /** The person already had a login: their usual password still applies, not the one typed now. */
+  existingAccount: boolean;
+}
