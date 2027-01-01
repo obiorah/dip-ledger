@@ -243,6 +243,9 @@ export class ShiftOpeningService implements OnModuleInit {
       .select({ nozzleId: shiftNozzles.nozzleId })
       .from(shiftNozzles)
       .where(and(inArray(shiftNozzles.nozzleId, ids), isNull(shiftNozzles.releasedAt)));
+    // TODO(PRD-GAP): BR-SHF-01, two phones that were offline opened the same nozzle. Is the later shift refused also when
+    // the earlier one was closed before the server heard of either? Meanwhile it is taken, and a manager hears that
+    // its opening meter is not the last closing one (SHF-14).
     if (held.length > 0)
       throw new SyncRejection(
         'NOZZLE_IN_USE',

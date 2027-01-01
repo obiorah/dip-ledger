@@ -10,6 +10,7 @@ export { column, Schema, Table };
 type Value = string | number | null;
 interface Connector {
   fetchCredentials(): Promise<unknown>;
+  uploadData?(): Promise<void>;
 }
 interface Queued {
   op: 'PUT';
@@ -21,6 +22,8 @@ interface Queued {
 
 const files = new Map<string, DatabaseSync>();
 export const forgetFiles = () => files.clear();
+/** For a test with several phones: whose files the next app opens, and what the last one connected with. */
+export const phone: { name: string; connector: Connector | null } = { name: '', connector: null };
 const quote = (name: string) => `"${name}"`;
 
 export class PowerSyncDatabase {
@@ -30,12 +33,14 @@ export class PowerSyncDatabase {
   currentStatus = { connected: false, uploading: false, downloading: false, lastSyncedAt: null };
 
   constructor({ schema, database }: { schema: Schema; database: { dbFilename: string } }) {
-    const known = files.get(database.dbFilename);
+    const file = `${phone.name}/${database.dbFilename}`;
+    const known = files.get(file);
     this.sqlite = known ?? new DatabaseSync(':memory:');
     if (known) return;
-    files.set(database.dbFilename, this.sqlite);
+    files.set(file, this.sqlite);
     // PowerSync's own function: no upload waits for the service's answer here.
     this.sqlite.function('powersync_control', { varargs: true }, () => null);
+    this.sqlite.function('uuid', { varargs: false }, () => crypto.randomUUID());
     this.sqlite.exec('CREATE TABLE ps_crud (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT)');
     for (const [name, table] of Object.entries(schema.tables)) {
       const columns = Object.entries(table.columns).map(([each, type]) => `${quote(each)} ${type}`);
@@ -43,7 +48,7 @@ export class PowerSyncDatabase {
         `CREATE TABLE ${quote(name)} (${['id TEXT PRIMARY KEY', ...columns, '_metadata TEXT'].join(', ')})`,
       );
       if (table.options.localOnly) continue;
-      // As PowerSync queues a new record: its table, its id, its columns and who made it.
+      // As PowerSync queues a new record: its table, its id, its columns that have a value, and who made it.
       const values = Object.keys(table.columns).flatMap((each) => [
         `'${each}'`,
         `NEW.${quote(each)}`,
@@ -51,7 +56,7 @@ export class PowerSyncDatabase {
       this.sqlite.exec(
         `CREATE TRIGGER ${quote(`crud_${name}`)} AFTER INSERT ON ${quote(name)}
          BEGIN INSERT INTO ps_crud (data) VALUES (json_object('op', 'PUT', 'type', '${name}', 'id', NEW.id,
-           'metadata', NEW._metadata, 'data', json_object(${values.join(', ')}))); END`,
+           'metadata', NEW._metadata, 'data', json_patch('{}', json_object(${values.join(', ')})))); END`,
       );
     }
   }
@@ -104,6 +109,7 @@ export class PowerSyncDatabase {
   }
   /** As the SDK does: a connect asks for a token; what fails is tried again later. */
   async connect(connector: Connector) {
+    phone.connector = connector;
     await connector.fetchCredentials().catch(() => undefined);
   }
   async disconnect() {}
