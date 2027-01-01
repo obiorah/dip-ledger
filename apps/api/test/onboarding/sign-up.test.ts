@@ -195,7 +195,10 @@ describe('the new business', () => {
       { code: 'PLAN_LIMIT_REACHED', message: expect.stringContaining('trial') as string },
     ]);
     // On the paid plan itself the stations are unlimited.
-    await query(`UPDATE subscriptions SET status = 'active' WHERE tenant_id = $1`, [tenantId]);
+    await query(
+      `UPDATE subscriptions SET status = 'active', billing_interval = 'monthly' WHERE tenant_id = $1`,
+      [tenantId],
+    );
     expect((await station(4)).status).toBe(201);
   });
 
