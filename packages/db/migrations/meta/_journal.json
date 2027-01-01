@@ -414,6 +414,13 @@
       "when": 1798807113154,
       "tag": "0058_stock_transfer_take_backs",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798825464629,
+      "tag": "0059_stock_positions",
+      "breakpoints": true
     }
   ]
 }

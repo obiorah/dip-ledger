@@ -8,6 +8,7 @@ import {
   integer,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -19,7 +20,8 @@ import { stations } from './staff.js';
 import { tenants } from './tenants.js';
 
 // Mart stock (P1.6, INV-02 to INV-13): suppliers, purchase orders and goods receipts. The stock itself stays in
-// stock_ledger (mart.ts); its figures are worked out on read (ADR 0021).
+// stock_ledger (mart.ts); its figures are derived from it (ADR 0021), and kept in the two tables at the end
+// (ADR 0023).
 
 const tenantId = () =>
   uuid('tenant_id')
@@ -890,5 +892,101 @@ export const supplierPaymentReversals = pgTable(
       columns: [table.tenantId, table.paymentId],
       foreignColumns: [supplierPayments.tenantId, supplierPayments.id],
     }),
+  ],
+);
+
+/**
+ * ADR 0023: an item's running position at a station: what replaying its ledger gives now. Derived, never the
+ * truth: `pnpm stock:rebuild` makes it again from stock_ledger. Updated in the transaction that posts, and
+ * its row is what postings of the same item wait for. `stale` is set by a trigger on every new ledger entry
+ * and cleared by the code that works the entry in, so a figure that misses an entry is never shown: whoever
+ * reads a stale item first works it out again.
+ */
+export const stockPositions = pgTable(
+  'stock_positions',
+  {
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    onHandMilli: kobo('on_hand_milli')
+      .notNull()
+      .default(sql`0`),
+    /** Null is "Cost missing". */
+    averageMillikobo: kobo('average_millikobo'),
+    /** The entry it is as of, the last one in the order they count, and when that counts. */
+    lastEntryId: uuid('last_entry_id'),
+    lastCountsAt: at('last_counts_at'),
+    stale: boolean('stale').notNull().default(true),
+  },
+  (table) => [
+    primaryKey({
+      name: 'stock_positions_pkey',
+      columns: [table.tenantId, table.productId, table.stationId],
+    }),
+    foreignKey({
+      name: 'stock_positions_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'stock_positions_product_fk',
+      columns: [table.tenantId, table.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+    index('stock_positions_station_idx').on(table.tenantId, table.stationId),
+    index('stock_positions_stale_idx')
+      .on(table.tenantId, table.stationId)
+      .where(sql`${table.stale}`),
+  ],
+);
+
+/**
+ * ADR 0023: one row per stock-ledger entry: when it counts, what it moved and at what cost, and the
+ * station's position in the item after it. The position at any past moment is the last row up to then, so a
+ * past valuation, a count line and a month's margin replay nothing. Derived like stock_positions; a late
+ * entry, a late cost or a reversal rewrites the rows from its moment on.
+ */
+export const stockEntryPositions = pgTable(
+  'stock_entry_positions',
+  {
+    /** The stock_ledger entry. */
+    entryId: uuid('entry_id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    /** ADR 0021: a reversal at its original's time; what a transfer brings, not before it left. */
+    countsAt: at('counts_at').notNull(),
+    /** The order at the same moment (stockTieRank), then entry_id. */
+    tieRank: smallint('tie_rank').notNull(),
+    onHandMilli: kobo('on_hand_milli').notNull(),
+    averageMillikobo: kobo('average_millikobo'),
+    /** The cost of one base unit it moved at; null is "Cost missing", or an entry that did not happen. */
+    unitCostMillikobo: kobo('unit_cost_millikobo'),
+    /** False on a reversed entry and its reversal. */
+    happened: boolean('happened').notNull(),
+    /** What it moved at that cost, signed; null when the cost is missing. */
+    valueKobo: kobo('value_kobo'),
+    /** The rest of the change in stock value: opening + values + these = closing, exactly. */
+    revaluedKobo: kobo('revalued_kobo').notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'stock_entry_positions_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'stock_entry_positions_product_fk',
+      columns: [table.tenantId, table.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+    index('stock_entry_positions_item_idx').on(
+      table.tenantId,
+      table.stationId,
+      table.productId,
+      table.countsAt,
+      table.tieRank,
+      table.entryId,
+    ),
   ],
 );
