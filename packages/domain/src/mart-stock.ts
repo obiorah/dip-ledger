@@ -15,7 +15,8 @@ const MILLIKOBO_PER_KOBO = 1000n;
 
 /**
  * INV-01: every kind of stock-ledger entry. Stock on hand is the sum of entries; none is ever changed.
- * `reversal` takes back one earlier entry whole and counts at that entry's time.
+ * `reversal` takes back one earlier entry whole and counts at that entry's time. `transfer_back` puts a
+ * transfer taken back by its sender back at the sender, when it was taken back (INV-10, CTO 1 Jan 2027).
  */
 export const STOCK_ENTRY_TYPES = [
   'sale',
@@ -28,6 +29,7 @@ export const STOCK_ENTRY_TYPES = [
   'write_off',
   'transfer_out',
   'transfer_in',
+  'transfer_back',
   'reversal',
 ] as const;
 export type StockEntryType = (typeof STOCK_ENTRY_TYPES)[number];
@@ -53,8 +55,8 @@ export function packUnitCostMillikobo(packCostKobo: bigint, factorMilli: bigint)
  *
  * - `costMillikobo`: only on an entry that brings stock in at a known price (a receipt, an opening count
  *   line). `null` means the price is missing; leave it out for a movement that has no price of its own.
- * - `transferId`: on `transfer_out` and `transfer_in`. The receiving station takes the sender's average
- *   at the moment of sending.
+ * - `transferId`: on `transfer_out`, `transfer_in` and `transfer_back`. The receiving station takes the
+ *   sender's average at the moment of sending; so does the sender when it takes the goods back.
  * - `reversesId`: on a `reversal`, the entry it takes back.
  */
 export interface StockEvent {
@@ -155,8 +157,10 @@ export function replayStock(events: readonly StockEvent[], until?: Date): StockR
       continue;
     if (event.type === 'transfer_out' && event.transferId)
       transferCosts.set(event.transferId, position.averageMillikobo);
+    // INV-10: goods that arrive, or come back to a sender that took them back, enter at the cost they
+    // left with.
     const cost =
-      event.type === 'transfer_in' && event.transferId
+      (event.type === 'transfer_in' || event.type === 'transfer_back') && event.transferId
         ? (transferCosts.get(event.transferId) ?? null)
         : event.costMillikobo;
     if (cost !== undefined && cost !== null && event.quantityMilli > 0n) {
@@ -482,7 +486,16 @@ export function writeOffNeedsApproval(
 // ---------------------------------------------------------------------------------------------------
 // Transfers between stations (INV-10)
 
-export const STOCK_TRANSFER_STATUSES = ['sent', 'received', 'received_with_differences'] as const;
+/**
+ * INV-10: a transfer is sent, then received (with or without differences), or taken back by its sender
+ * while still on the way (CTO, 1 Jan 2027).
+ */
+export const STOCK_TRANSFER_STATUSES = [
+  'sent',
+  'received',
+  'received_with_differences',
+  'taken_back',
+] as const;
 export type StockTransferStatus = (typeof STOCK_TRANSFER_STATUSES)[number];
 
 /** One line of a transfer: how much left the sender, and how much arrived once it has. */
@@ -507,7 +520,7 @@ export function transferDifferences(
 /** INV-10: received, or received with differences when any line arrived other than it left. */
 export function transferArrivalStatus(
   lines: readonly TransferLineOutcome[],
-): Exclude<StockTransferStatus, 'sent'> {
+): 'received' | 'received_with_differences' {
   return transferDifferences(lines).length > 0 ? 'received_with_differences' : 'received';
 }
 
@@ -892,10 +905,11 @@ export function onTheWayFrom(
   let totalKobo = 0n;
   let costMissing = 0;
   for (const [productId, events] of eventsByItem) {
+    // INV-10: a transfer taken back is back at the sender from then on.
     const takenBackAt = new Map<string, number>();
     for (const event of events)
-      if (event.type === 'reversal' && event.reversesId)
-        takenBackAt.set(event.reversesId, event.at.getTime());
+      if (event.type === 'transfer_back' && event.transferId)
+        takenBackAt.set(event.transferId, event.at.getTime());
     let costs: Map<string, bigint | null> | null = null;
     let quantityMilli = 0n;
     let valueKobo: bigint | null = 0n;
@@ -904,7 +918,7 @@ export function onTheWayFrom(
         continue;
       const sent = event.at.getTime();
       if (sent > limit) continue;
-      const takenBack = takenBackAt.get(event.id);
+      const takenBack = takenBackAt.get(event.transferId);
       if (takenBack !== undefined && takenBack <= limit) continue;
       const arrived = arrivals.get(event.transferId);
       if (arrived && Math.max(arrived.getTime(), sent) <= limit) continue;

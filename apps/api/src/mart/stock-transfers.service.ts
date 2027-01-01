@@ -13,6 +13,7 @@ import {
   stockTransferArrivalLines,
   stockTransferArrivals,
   stockTransferLines,
+  stockTransferTakeBacks,
   stockTransfers,
   type TenantDatabase,
   type TenantTx,
@@ -28,6 +29,7 @@ import type {
   StockTransferArrivalInput,
   StockTransferInput,
   StockTransferRow,
+  StockTransferTakeBackInput,
   SyncUploadEntry,
 } from '@dip-ledger/contracts';
 import { stockTransferArrivalUpload, stockTransferUpload } from '@dip-ledger/contracts';
@@ -183,6 +185,83 @@ export class StockTransfersService implements OnModuleInit {
           },
           actorOf(auth),
         ).catch(asRefusal);
+      return this.row(tx, auth, await this.load(tx, id));
+    });
+  }
+
+  /**
+   * INV-10 (CTO, 1 Jan 2027): a transfer sent by mistake, taken back by someone with stock.transfer at the
+   * sending station while it is still on the way. The goods come back to the sender through the same
+   * posting path, as a `transfer_back` entry per line dated now: a count in between still stands, and the
+   * cost is the one the goods left with (the replay takes it from the sending). Nothing is edited or
+   * deleted; the status becomes "Taken back", and the take back is audited in the same transaction.
+   * Taking back and arriving both lock the transfer: whichever comes second is told why it cannot.
+   * TODO(PRD-GAP): the PRD names no way to cancel a transfer.
+   */
+  takeBack(
+    auth: TenantAuth,
+    id: string,
+    input: StockTransferTakeBackInput,
+  ): Promise<StockTransferRow> {
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const transfer = await this.load(tx, id, true);
+      if (!mayView(auth, transfer)) throw new NotFoundException('No such transfer');
+      assertInScope(auth, TRANSFER, transfer.stationId);
+      if (transfer.status === 'taken_back')
+        refuse('TRANSFER_TAKEN_BACK', 'This transfer is already taken back');
+      if (transfer.status !== 'sent')
+        refuse(
+          'TRANSFER_ARRIVED',
+          'The goods have arrived at the other station, so this transfer can no longer be taken back',
+        );
+      const takenBackAt = new Date();
+      const tradingDay = await tradingDayAt(tx, takenBackAt);
+      await tx.insert(stockTransferTakeBacks).values({
+        tenantId: transfer.tenantId,
+        stationId: transfer.stationId,
+        transferId: transfer.id,
+        reason: input.reason,
+        takenBackAt,
+        takenBackBy: auth.userId,
+        tradingDay,
+      });
+      const lines = await tx
+        .select()
+        .from(stockTransferLines)
+        .where(eq(stockTransferLines.transferId, transfer.id))
+        .orderBy(asc(stockTransferLines.lineNo));
+      await postStock(
+        tx,
+        lines.map((line) => ({
+          tenantId: transfer.tenantId,
+          stationId: transfer.stationId,
+          productId: line.productId,
+          quantityMilli: line.quantityMilli,
+          entryType: 'transfer_back' as const,
+          sourceId: line.id,
+          occurredAt: takenBackAt,
+          tradingDay,
+        })),
+      );
+      await tx
+        .update(stockTransfers)
+        .set({ status: 'taken_back' })
+        .where(and(eq(stockTransfers.id, transfer.id), eq(stockTransfers.status, 'sent')));
+      await this.audit.record(tx, actorOf(auth), {
+        action: 'stock_transfer.take_back',
+        entityType: 'stock_transfer',
+        entityId: transfer.id,
+        stationId: transfer.stationId,
+        before: { status: transfer.status },
+        after: plain({
+          status: 'taken_back',
+          lines: lines.map((line) => ({
+            productId: line.productId,
+            quantityMilli: line.quantityMilli,
+          })),
+        }),
+        reason: input.reason,
+      });
       return this.row(tx, auth, await this.load(tx, id));
     });
   }
@@ -395,6 +474,13 @@ export class StockTransfersService implements OnModuleInit {
       .where(eq(stockTransfers.id, input.transferId))
       .for('update');
     if (!transfer) throw new TransferRefusal('NO_SUCH_TRANSFER', 'This transfer is not known');
+    // INV-10 (CTO, 1 Jan 2027): an arrival that comes after the sender took the transfer back is refused,
+    // never dropped: from a phone it stays in Needs attention with this text, as the goods did arrive.
+    if (transfer.status === 'taken_back')
+      throw new TransferRefusal(
+        'TRANSFER_TAKEN_BACK',
+        'The sending station took this transfer back before its arrival was recorded, so the goods are in its stock, not here. If they did arrive, ask the sending station to send them again and record that arrival, or count them in.',
+      );
     if (transfer.status !== 'sent')
       throw new TransferRefusal('TRANSFER_ARRIVED', 'The arrival of this transfer is recorded');
     await assertActiveStation(tx, input.stationId);
@@ -578,6 +664,11 @@ export class StockTransfersService implements OnModuleInit {
       .from(stockTransferArrivals)
       .where(inArray(stockTransferArrivals.transferId, ids));
     const arrivalOf = new Map(arrivals.map((arrival) => [arrival.transferId, arrival]));
+    const takeBacks = await tx
+      .select()
+      .from(stockTransferTakeBacks)
+      .where(inArray(stockTransferTakeBacks.transferId, ids));
+    const takeBackOf = new Map(takeBacks.map((takeBack) => [takeBack.transferId, takeBack]));
     const places = await tx
       .select({ id: stations.id, name: stations.name })
       .from(stations)
@@ -590,9 +681,11 @@ export class StockTransfersService implements OnModuleInit {
     const people = await namesOf(tx, [
       ...found.map((one) => one.sentBy),
       ...arrivals.map((arrival) => arrival.receivedBy),
+      ...takeBacks.map((takeBack) => takeBack.takenBackBy),
     ]);
     return found.map((one) => {
       const arrival = arrivalOf.get(one.id);
+      const takeBack = takeBackOf.get(one.id);
       return {
         id: one.id,
         fromStationId: one.stationId,
@@ -619,6 +712,12 @@ export class StockTransfersService implements OnModuleInit {
         mayReceive:
           one.status === 'sent' &&
           effectiveGrant(auth.assignments, TRANSFER, one.toStationId) !== null,
+        mayTakeBack:
+          one.status === 'sent' &&
+          effectiveGrant(auth.assignments, TRANSFER, one.stationId) !== null,
+        takenBackAt: takeBack?.takenBackAt.toISOString() ?? null,
+        takenBackByName: takeBack ? people(takeBack.takenBackBy) : null,
+        takeBackReason: takeBack?.reason ?? null,
       };
     });
   }

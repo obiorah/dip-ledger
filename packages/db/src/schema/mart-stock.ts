@@ -548,8 +548,8 @@ export const stockWriteOffs = pgTable(
  * INV-10: shop stock sent from one station of the business to another. `station_id` is the sender, so the
  * sending station's rules and sync follow it; `to_station_id` receives. Stock leaves the sender when it is
  * sent (a `transfer_out` per line) and enters the receiver when it arrives (a `transfer_in` per arrival
- * line), at the sender's average cost when it left (ADR 0021, point 5). Its status changes only by its
- * arrival: sent, then received or received with differences.
+ * line), at the sender's average cost when it left (ADR 0021, point 5). Its status changes once: sent, then
+ * received or received with differences on arrival, or taken back by its sender while on the way.
  */
 export const stockTransfers = pgTable(
   'stock_transfers',
@@ -664,6 +664,36 @@ export const stockTransferArrivals = pgTable(
       name: 'stock_transfer_arrivals_transfer_fk',
       columns: [table.tenantId, table.transferId],
       foreignColumns: [stockTransfers.tenantId, stockTransfers.id],
+    }),
+  ],
+);
+
+/**
+ * INV-10 (CTO, 1 Jan 2027): a transfer sent by mistake, taken back by its sender (`station_id`) while still
+ * on the way, once, with the reason. The goods come back to the sender as a `transfer_back` entry per line,
+ * dated when it was taken back, at the cost they left with. Never changed.
+ * TODO(PRD-GAP): the PRD names no way to cancel a transfer.
+ */
+export const stockTransferTakeBacks = pgTable(
+  'stock_transfer_take_backs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    /** The sender. */
+    stationId: uuid('station_id').notNull(),
+    transferId: uuid('transfer_id').notNull(),
+    reason: text('reason').notNull(),
+    takenBackAt: at('taken_back_at').notNull(),
+    takenBackBy: uuid('taken_back_by').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('stock_transfer_take_backs_transfer_key').on(table.tenantId, table.transferId),
+    foreignKey({
+      name: 'stock_transfer_take_backs_transfer_fk',
+      columns: [table.tenantId, table.stationId, table.transferId],
+      foreignColumns: [stockTransfers.tenantId, stockTransfers.stationId, stockTransfers.id],
     }),
   ],
 );

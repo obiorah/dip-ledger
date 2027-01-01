@@ -156,6 +156,21 @@ const stockTransferArrivalRow = (
   trading_day: DAY,
 });
 
+const stockTransferTakeBackRow = (
+  tenantId: string,
+  refs: TenantRefs & { mart: MartRefs },
+  transferId: string,
+) => ({
+  id: randomUUID(),
+  tenant_id: tenantId,
+  station_id: refs.stationId,
+  transfer_id: transferId,
+  reason: 'Sent by mistake',
+  taken_back_at: '2026-12-19T11:00:00Z',
+  taken_back_by: refs.userId,
+  trading_day: DAY,
+});
+
 const tillRow = (tenantId: string, refs: TenantRefs, id: string) => ({
   id,
   tenant_id: tenantId,
@@ -545,6 +560,12 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
         randomUUID(),
       ),
   },
+  stock_transfer_take_backs: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) =>
+      stockTransferTakeBackRow(tenantId, mart(refs), mart(refs).mart.stockTransferId),
+  },
   stock_transfer_arrival_lines: {
     column: 'tenant_id',
     appendOnly: true,
@@ -675,6 +696,10 @@ export async function createMartRefs(admin: AdminClient, tenantId: string, refs:
     stockTransferArrivalRow(tenantId, full, ids.stockTransferId, ids.stockTransferArrivalId),
   );
   await insert('stock_transfers', stockTransferRow(tenantId, full, ids.arrivableTransferId));
+  await insert(
+    'stock_transfer_take_backs',
+    stockTransferTakeBackRow(tenantId, full, ids.arrivableTransferId),
+  );
   await insert('supplier_invoices', supplierInvoiceRow(tenantId, full, ids.supplierInvoiceId));
   await insert('supplier_payments', supplierPaymentRow(tenantId, full, ids.supplierPaymentId));
   return ids;

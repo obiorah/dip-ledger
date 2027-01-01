@@ -3,7 +3,12 @@
 // at both; a difference tells both stations' managers.
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import type { StockLevelRow, StockTransferRow, StockValuation } from '@dip-ledger/contracts';
+import type {
+  StockCountDetail,
+  StockLevelRow,
+  StockTransferRow,
+  StockValuation,
+} from '@dip-ledger/contracts';
 import { signIn } from '../support/world.js';
 import { at, deviceClient, put, read, rows, tillWorld, type ApiClient } from './till-world.js';
 
@@ -83,6 +88,8 @@ const sent = async (as: ApiClient, body: object) =>
   });
 const arrive = (as: ApiClient, id: string, lines: { lineId: string; receivedMilli: string }[]) =>
   as.post(`/mart/transfers/${id}/arrival`, { id: randomUUID(), note: '', lines });
+const takeBack = (as: ApiClient, id: string, reason = 'Sent to the wrong station') =>
+  as.post(`/mart/transfers/${id}/take-back`, { reason });
 const codeOf = async (response: Response) => (await read<{ code: string }>(response)).code;
 const stockAt = async (stationId: string, productId: string) =>
   (await read<StockLevelRow[]>(await t.owner.get(`/mart/stock?stationId=${stationId}`))).find(
@@ -91,7 +98,8 @@ const stockAt = async (stationId: string, productId: string) =>
 const ledgerOf = (productId: string) =>
   rows<{ station_id: string; entry_type: string; quantity_milli: string; occurred_at: Date }>(
     `SELECT station_id, entry_type, quantity_milli, occurred_at FROM stock_ledger
-      WHERE tenant_id = $1 AND product_id = $2 AND entry_type IN ('transfer_out', 'transfer_in')
+      WHERE tenant_id = $1 AND product_id = $2
+        AND entry_type IN ('transfer_out', 'transfer_in', 'transfer_back')
       ORDER BY occurred_at, entry_type`,
     [t.world.tenantId, productId],
   );
@@ -492,5 +500,161 @@ describe('transfers between stations', () => {
       'transfer_out',
       'transfer_in',
     ]);
+  });
+});
+
+describe('taking back a transfer sent by mistake', () => {
+  it('INV-10 the sender takes it back while on the way: the stock returns at the cost it left with, a count in between stands, audited with why', async () => {
+    await received(t.world.stationId, t.water, '10000', '10000');
+    const transfer = await sent(t.owner, {
+      lines: [{ productId: t.water, quantityMilli: '4000' }],
+    });
+    expect(transfer).toMatchObject({ mayTakeBack: true, takenBackAt: null });
+    // Counted in between: 6 bottles should be on the shelf; the count finds 5.
+    const count = await made<StockCountDetail>(t.owner, '/mart/stock-counts', {
+      stationId: t.world.stationId,
+      kind: 'cycle',
+      productIds: [t.water],
+    });
+    const entered = await (
+      await managerOf()
+    ).post(`/mart/stock-counts/${count.id}/entries`, {
+      entries: [{ id: randomUUID(), productId: t.water, countedMilli: '5000' }],
+    });
+    expect(entered.status).toBe(200);
+    await made(t.owner, `/mart/stock-counts/${count.id}/submit`, {});
+    // Then dearer stock came in: 6 at ₦200.
+    await received(t.world.stationId, t.water, '6000', '20000');
+
+    // No reason: refused by the form.
+    expect(
+      (await t.owner.post(`/mart/transfers/${transfer.id}/take-back`, { reason: ' ' })).status,
+    ).toBe(400);
+    const back = await read<StockTransferRow>(await takeBack(t.owner, transfer.id));
+    expect(back).toMatchObject({
+      status: 'taken_back',
+      mayTakeBack: false,
+      mayReceive: false,
+      takeBackReason: 'Sent to the wrong station',
+      takenBackByName: expect.any(String),
+    });
+    expect(back.takenBackAt).not.toBeNull();
+    // The count stands (5), the 6 new and the 4 back: 15, at (5 × ₦100 + 6 × ₦200 + 4 × ₦100) / 15 = ₦140.
+    const sender = await stockAt(t.world.stationId, t.water);
+    expect(sender).toMatchObject({ onHandMilli: '15000', outgoingMilli: '0' });
+    expect(sender.averageMillikobo).toBe('14000000');
+    expect((await stockAt(t.world.otherStationId, t.water)).incomingMilli).toBe('0');
+    // Nothing edited or deleted: a reversing entry, and the sending stays.
+    expect((await ledgerOf(t.water)).map((one) => [one.entry_type, one.quantity_milli])).toEqual([
+      ['transfer_out', '-4000'],
+      ['transfer_back', '4000'],
+    ]);
+    const valuation = await read<StockValuation>(
+      await t.owner.get(`/mart/valuation?stationId=${t.world.stationId}`),
+    );
+    expect(valuation.onTheWay.rows).toEqual([]);
+    const audit = await rows<{ action: string; reason: string | null }>(
+      `SELECT action, reason FROM audit_log WHERE tenant_id = $1 AND entity_id = $2 ORDER BY seq`,
+      [t.world.tenantId, transfer.id],
+    );
+    expect(audit.map((one) => one.action)).toEqual([
+      'stock_transfer.send',
+      'stock_transfer.take_back',
+    ]);
+    expect(audit[1]!.reason).toBe('Sent to the wrong station');
+    // Once taken back it cannot be taken back again, nor arrive.
+    const again = await takeBack(t.owner, transfer.id);
+    expect(again.status).toBe(409);
+    expect(await codeOf(again)).toBe('TRANSFER_TAKEN_BACK');
+    const late = await arrive(t.owner, transfer.id, [
+      { lineId: transfer.lines[0]!.id, receivedMilli: '4000' },
+    ]);
+    expect(late.status).toBe(409);
+    expect(await codeOf(late)).toBe('TRANSFER_TAKEN_BACK');
+  });
+
+  it('INV-10 once arrived it can no longer be taken back; only stock.transfer at the sender may take back', async () => {
+    await received(t.world.otherStationId, t.water, '10000', '10000');
+    const incoming = await sent(t.owner, {
+      stationId: t.world.otherStationId,
+      toStationId: t.world.stationId,
+      lines: [{ productId: t.water, quantityMilli: '2000' }],
+    });
+    // The manager runs the receiving station only: the sending is not theirs to take back (404).
+    const manager = await managerOf();
+    expect(
+      await read<StockTransferRow>(await manager.get(`/mart/transfers/${incoming.id}`)),
+    ).toMatchObject({ mayTakeBack: false, mayReceive: true });
+    expect((await takeBack(manager, incoming.id)).status).toBe(404);
+    expect((await takeBack(t.cashier, incoming.id)).status).toBe(403);
+    await arrive(t.owner, incoming.id, [{ lineId: incoming.lines[0]!.id, receivedMilli: '2000' }]);
+    const refused = await takeBack(t.owner, incoming.id);
+    expect(refused.status).toBe(409);
+    expect(await codeOf(refused)).toBe('TRANSFER_ARRIVED');
+    expect((await stockAt(t.world.otherStationId, t.water)).onHandMilli).toBe('8000');
+  });
+
+  it('INV-10 taking back and arriving at the same moment: one wins and the other is told why', async () => {
+    await received(t.world.stationId, t.water, '10000', '10000');
+    for (let round = 0; round < 3; round += 1) {
+      const transfer = await sent(t.owner, {
+        lines: [{ productId: t.water, quantityMilli: '1000' }],
+      });
+      const [back, arrived] = await Promise.all([
+        takeBack(t.owner, transfer.id),
+        arrive(t.owner, transfer.id, [{ lineId: transfer.lines[0]!.id, receivedMilli: '1000' }]),
+      ]);
+      const statuses = [back.status, arrived.status].sort();
+      expect(statuses).toEqual([200, 409]);
+      const loser = back.status === 409 ? back : arrived;
+      expect(await codeOf(loser)).toBe(
+        back.status === 409 ? 'TRANSFER_ARRIVED' : 'TRANSFER_TAKEN_BACK',
+      );
+      const entries = await rows<{ entry_type: string }>(
+        `SELECT l.entry_type FROM stock_ledger l JOIN stock_transfer_lines s ON s.id = l.source_id
+          WHERE l.tenant_id = $1 AND s.transfer_id = $2 AND l.entry_type = 'transfer_back'
+         UNION ALL
+         SELECT l.entry_type FROM stock_ledger l
+           JOIN stock_transfer_arrival_lines a ON a.id = l.source_id
+           JOIN stock_transfer_lines s ON s.id = a.transfer_line_id
+          WHERE l.tenant_id = $1 AND s.transfer_id = $2 AND l.entry_type = 'transfer_in'`,
+        [t.world.tenantId, transfer.id],
+      );
+      // Exactly one of the two was posted.
+      expect(entries).toHaveLength(1);
+      expect(entries[0]!.entry_type).toBe(back.status === 200 ? 'transfer_back' : 'transfer_in');
+    }
+  });
+
+  it('INV-10 an arrival recorded offline that uploads after the take back is not dropped: it waits in Needs attention', async () => {
+    const phone = await storekeeper();
+    await received(t.world.otherStationId, t.water, '10000', '10000');
+    const incoming = await sent(t.owner, {
+      stationId: t.world.otherStationId,
+      toStationId: t.world.stationId,
+      lines: [{ productId: t.water, quantityMilli: '3000' }],
+    });
+    await read(await takeBack(t.owner, incoming.id));
+    const result = await put(
+      'stock_transfer_arrivals',
+      5,
+      {
+        transfer_id: incoming.id,
+        note: '',
+        lines: JSON.stringify([{ lineId: incoming.lines[0]!.id, receivedMilli: '3000' }]),
+      },
+      t.world.attendant,
+      phone,
+    );
+    expect(result).toMatchObject({ status: 'rejected', code: 'TRANSFER_TAKEN_BACK' });
+    const attention = await read<{ recordId: string; code: string; reason: string | null }[]>(
+      await t.owner.get('/sync/attention'),
+    );
+    const held = attention.find((each) => each.recordId === result.id);
+    expect(held).toMatchObject({ code: 'TRANSFER_TAKEN_BACK' });
+    expect(held!.reason).toContain('took this transfer back before its arrival was recorded');
+    // Nothing entered the receiver; the goods are in the sender's stock until someone acts.
+    expect((await stockAt(t.world.stationId, t.water)).onHandMilli).toBe('0');
+    expect((await stockAt(t.world.otherStationId, t.water)).onHandMilli).toBe('10000');
   });
 });

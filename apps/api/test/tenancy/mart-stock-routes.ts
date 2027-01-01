@@ -218,7 +218,8 @@ function transferOfB(env: TwoTenants) {
 
 const transfersState = `SELECT md5(coalesce(string_agg(x.id || x.status, '|' ORDER BY x.id), '')) || (SELECT count(*)
     FROM stock_ledger l WHERE l.tenant_id = $1) || (SELECT count(*) FROM stock_transfer_arrivals a
-    WHERE a.tenant_id = $1) AS value FROM stock_transfers x WHERE tenant_id = $1`;
+    WHERE a.tenant_id = $1) || (SELECT count(*) FROM stock_transfer_take_backs b
+    WHERE b.tenant_id = $1) AS value FROM stock_transfers x WHERE tenant_id = $1`;
 
 const suppliersState = `SELECT md5(coalesce(string_agg(row_to_json(s)::text, '|' ORDER BY id), '')) AS value
   FROM suppliers s WHERE tenant_id = $1`;
@@ -922,6 +923,18 @@ export function martStockRoutes({
               note: '',
               lines: [{ lineId, receivedMilli: '1000' }],
             }),
+          ),
+        );
+      },
+    },
+
+    'POST /mart/transfers/:id/take-back': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { transferId } = await transferOfB(env);
+        return unchanged(env, transfersState, [env.b.tenantId], () =>
+          bothRefused(env, 'POST /mart/transfers/:id/take-back', (caller) =>
+            caller.post(`/mart/transfers/${transferId}/take-back`, { reason: 'Not yours' }),
           ),
         );
       },

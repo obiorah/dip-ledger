@@ -744,7 +744,11 @@ function Transfers({ stationId }: { stationId: string }) {
         )}
       </Card>
       {data && done.length > 0 ? (
-        <Card title="Arrived">
+        <Card
+          title={
+            done.some((each) => each.status === 'taken_back') ? 'Arrived or taken back' : 'Arrived'
+          }
+        >
           <TransferTable
             rows={done}
             stationId={stationId}
@@ -773,6 +777,11 @@ function Transfers({ stationId }: { stationId: string }) {
           act(async () => {
             await api.stock.recordArrival(open!.id, input);
           }, 'Arrival saved. The stock is now at this station.')
+        }
+        onTakeBack={(input) =>
+          act(async () => {
+            await api.stock.takeBackTransfer(open!.id, input);
+          }, 'Taken back. The stock is at this station again.')
         }
       />
     </>

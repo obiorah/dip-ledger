@@ -1127,3 +1127,51 @@ describe('goods on the way from a station', () => {
     expect(result.totalKobo).toBe(0n);
   });
 });
+
+describe('taking back a transfer sent by mistake', () => {
+  // 10 at ₦100; 4 sent at 09:00; a count at 10:00 finds the 6 left; a receipt of 6 at ₦200 at 11:00;
+  // the 4 taken back at 12:00.
+  const ledger = () => [
+    entry({
+      type: 'receipt',
+      at: at('08:00'),
+      quantityMilli: units(10),
+      costMillikobo: perUnit(100),
+    }),
+    entry({ type: 'transfer_out', at: at('09:00'), quantityMilli: -units(4), transferId: 't1' }),
+    entry({ type: 'count', at: at('10:00'), quantityMilli: 0n }),
+    entry({
+      type: 'receipt',
+      at: at('11:00'),
+      quantityMilli: units(6),
+      costMillikobo: perUnit(200),
+    }),
+    entry({ type: 'transfer_back', at: at('12:00'), quantityMilli: units(4), transferId: 't1' }),
+  ];
+
+  it('INV-10 the goods come back when taken back, at the cost they left with; a count in between stands', () => {
+    const events = ledger();
+    // Before the take back: 6 + 6 = 12 at ₦150.
+    expect(positionAt(events, IKEJA, at('11:30'))).toEqual({
+      onHandMilli: units(12),
+      averageMillikobo: perUnit(150),
+    });
+    // After: 16, the 4 back at ₦100: (12 × 150 + 4 × 100) ÷ 16 = ₦137.50.
+    expect(positionAt(events, IKEJA)).toEqual({
+      onHandMilli: units(16),
+      averageMillikobo: perUnit(137.5),
+    });
+    // The count at 10:00 still saw 6.
+    expect(stockAt(events, IKEJA, at('10:00'))).toBe(units(6));
+  });
+
+  it('INV-10 a transfer taken back is not on the way from then on, and was before', () => {
+    const events = new Map([['water', ledger()]]);
+    expect(onTheWayFrom(events, IKEJA, new Map(), at('11:59')).items.get('water')).toEqual({
+      quantityMilli: units(4),
+      valueKobo: naira(400),
+    });
+    expect(onTheWayFrom(events, IKEJA, new Map(), at('12:00')).items.size).toBe(0);
+    expect(onTheWayFrom(events, IKEJA, new Map()).items.size).toBe(0);
+  });
+});

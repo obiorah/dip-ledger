@@ -427,8 +427,9 @@ async function ledgerEvents(
     )
     .leftJoin(
       stockTransferLines,
+      // INV-10: a take back comes home at the cost its transfer left with.
       and(
-        eq(stockLedger.entryType, 'transfer_out'),
+        inArray(stockLedger.entryType, ['transfer_out', 'transfer_back']),
         eq(stockTransferLines.id, stockLedger.sourceId),
       ),
     )

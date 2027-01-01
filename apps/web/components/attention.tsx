@@ -7,6 +7,9 @@ import { Card, DataTable, type Column } from './ui';
 
 /** What the server did with it, in words. */
 export function attentionStatus(item: AttentionItem): string {
+  // INV-10 (CTO, 1 Jan 2027): the goods did arrive, but the sender took the transfer back first.
+  if (item.status === 'rejected' && item.code === 'TRANSFER_TAKEN_BACK')
+    return 'Arrived after it was taken back';
   if (item.status === 'rejected') return 'Refused';
   // SHF-03 (ADR 0007 item 4): kept, valued at the price in force, and shown here for the manager.
   if (item.status === 'applied' && item.code === 'FREE_ITEM_TO_CHECK') return 'Free item to check';

@@ -11,6 +11,7 @@ import type {
   StockTransferInput,
   StockTransferRow,
   StockTransferStatus,
+  StockTransferTakeBackInput,
 } from '@dip-ledger/contracts';
 import { Card, Chip, DataTable, ErrorNote, Panel, type ChipTone, type Column } from './ui';
 import { errorText } from './useData';
@@ -31,6 +32,7 @@ const STATUS_TONE: Record<StockTransferStatus, ChipTone> = {
   sent: 'wait',
   received: 'closed',
   received_with_differences: 'stale',
+  taken_back: 'back',
 };
 
 function Problem({ text }: { text: string | null }) {
@@ -216,16 +218,69 @@ export function TransferSetup({
   );
 }
 
+/**
+ * INV-10 (CTO, 1 Jan 2027): at the sending station, while the stock is on the way, a transfer sent by
+ * mistake is taken back, with why. The stock comes back at the cost it left with.
+ * TODO(PRD-GAP): the PRD names no way to cancel a transfer.
+ */
+function TakeBack({
+  onTakeBack,
+}: {
+  onTakeBack: (input: StockTransferTakeBackInput) => Promise<boolean>;
+}) {
+  const [reason, setReason] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setProblem(null);
+    if (!reason.trim()) {
+      setProblem('Say why it is taken back.');
+      return;
+    }
+    try {
+      await onTakeBack({ reason: reason.trim() });
+    } catch (error) {
+      setProblem(errorText(error));
+    }
+  };
+  return (
+    <form className="limits" onSubmit={(event) => void submit(event)}>
+      <h3>Sent by mistake?</h3>
+      <p className="sm muted">
+        Take it back while it is on the way: the stock returns to this station at the cost it left
+        with. Once its arrival is recorded it can no longer be taken back.
+      </p>
+      <label>
+        Why is it taken back?
+        <input
+          className="field"
+          maxLength={500}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </label>
+      <Problem text={problem} />
+      <div className="actions">
+        <button type="submit" className="btn alt">
+          Take the stock back
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /** INV-10: one transfer; at the receiving station, the form for what arrived. */
 export function TransferPanel({
   transfer,
   onClose,
   onArrive,
+  onTakeBack,
   makeId = () => crypto.randomUUID(),
 }: {
   transfer: StockTransferRow | null;
   onClose: () => void;
   onArrive: (input: StockTransferArrivalInput) => Promise<boolean>;
+  onTakeBack?: (input: StockTransferTakeBackInput) => Promise<boolean>;
   makeId?: () => string;
 }) {
   const row = transfer;
@@ -337,6 +392,10 @@ export function TransferPanel({
                   {`Arrived ${formatLagos(row.arrivedAt)}${row.receivedByName ? `, recorded by ${row.receivedByName}` : ''}`}
                   {row.arrivalNote ? `: ${row.arrivalNote}` : '.'}
                 </p>
+              ) : row.takenBackAt ? (
+                <p className="sm muted">
+                  {`Taken back ${formatLagos(row.takenBackAt)}${row.takenBackByName ? ` by ${row.takenBackByName}` : ''}: ${row.takeBackReason ?? ''}. The stock is back at ${row.fromStationName}.`}
+                </p>
               ) : (
                 <p className="sm muted">
                   On the way: out of the sender&apos;s stock, not yet in the receiver&apos;s. The
@@ -345,6 +404,7 @@ export function TransferPanel({
               )}
             </>
           )}
+          {row.mayTakeBack && onTakeBack ? <TakeBack onTakeBack={onTakeBack} /> : null}
         </>
       ) : null}
     </Panel>
