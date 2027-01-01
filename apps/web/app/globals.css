@@ -2559,6 +2559,31 @@ main.auth {
   min-width: 0;
 }
 
+/* RPT-10: the columns of the NMDPRA records, one line each: shown, name, up, down. */
+.record-columns {
+  margin: 14px 0;
+}
+.record-columns summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.record-columns ol {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.record-columns li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.record-columns li .field {
+  flex: 1;
+  min-width: 0;
+  max-width: 320px;
+}
+
 /* NOT-04: the time of the daily summary: the field and its button on one line, its words under them. */
 .summary-time {
   display: flex;

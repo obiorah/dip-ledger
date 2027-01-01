@@ -142,6 +142,7 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   What goods sold cost is read at the moment of each sale, never at today's average (ADR 0024).
   A lodgement stores its share of each trading day; the cash to lodge is read from the daily figures (ADR 0025).
   A bank match is a row of its own and changes no sale, shift or till; statement lines never reach a log (ADR 0026).
+  The NMDPRA records lay the business's columns over the figures of the Tanks page (ADR 0027).
 
 Core entities (Phase 1): tenants, users, memberships, role_assignments, roles, permissions, devices, plans, plan_versions,
 features (catalogue), limits (catalogue), plan_version_entitlements, plan_version_limits, addons, addon_versions,
