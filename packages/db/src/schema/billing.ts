@@ -36,6 +36,8 @@ export interface BillTerms {
   stations: number;
   periodStartsAt: string;
   periodEndsAt: string;
+  /** BIL-09: the business's coupon and how many of its months this period uses up once paid. */
+  coupon?: { id: string; months: number };
 }
 
 /** One line of a bill or an invoice. Kobo as digits, as JSON numbers are floating point (BR-NUM-01). */
@@ -61,6 +63,8 @@ export const billingBills = pgTable(
     vatKobo: kobo('vat_kobo').notNull(),
     totalKobo: kobo('total_kobo').notNull(),
     dueAt: at('due_at').notNull(),
+    /** BIL-03: the owner pays it by bank transfer, so the saved card is left alone. */
+    byTransfer: boolean('by_transfer').notNull().default(false),
     paidAt: at('paid_at'),
     createdAt: at('created_at').notNull().defaultNow(),
   },
@@ -270,7 +274,53 @@ export const billingNotices = pgTable(
   ],
 );
 
+/** BIL-09: a coupon a business took, with its discount as it was then. */
+export const billingCoupons = pgTable(
+  'billing_coupons',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    couponId: uuid('coupon_id')
+      .notNull()
+      .references(() => coupons.id),
+    code: text('code').notNull(),
+    kind: text('kind').$type<'percent' | 'fixed'>().notNull(),
+    percentBp: integer('percent_bp'),
+    /** Off each month, for the whole business. */
+    amountKobo: kobo('amount_kobo'),
+    monthsLeft: integer('months_left').notNull(),
+    /** The months of the period that runs now it gave its discount for: a station added then gets it too. */
+    monthsInPeriod: integer('months_in_period').notNull().default(0),
+    appliedBy: uuid('applied_by'),
+    appliedAt: at('applied_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('billing_coupons_tenant_id_id_key').on(table.tenantId, table.id),
+    unique('billing_coupons_once_key').on(table.tenantId, table.couponId),
+    uniqueIndex('billing_coupons_one_in_use')
+      .on(table.tenantId)
+      .where(sql`months_left > 0`),
+  ],
+);
+
 // ---- Platform tables (NON_TENANT_TABLES)
+
+/** BIL-09: made by the platform admin. A business reads one only by typing its code. */
+export const coupons = pgTable('coupons', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Capitals, digits and dashes. */
+  code: text('code').notNull().unique(),
+  kind: text('kind').$type<'percent' | 'fixed'>().notNull(),
+  percentBp: integer('percent_bp'),
+  amountKobo: kobo('amount_kobo'),
+  months: integer('months').notNull(),
+  /** null = no limit. */
+  maxRedemptions: integer('max_redemptions'),
+  redemptions: integer('redemptions').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  endsAt: at('ends_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
 
 /** ADM-09: Dip Ledger's legal name, address, TIN and bank account. Empty until the admin enters them. */
 export const platformSettings = pgTable('platform_settings', {

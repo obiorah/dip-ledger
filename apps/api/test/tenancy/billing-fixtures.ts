@@ -80,6 +80,18 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
       paid_at: '2026-12-19T10:00:00Z',
     }),
   },
+  billing_coupons: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      coupon_id: refs!.couponId,
+      code: 'BATTERY',
+      kind: 'percent',
+      percent_bp: 5000,
+      months_left: 6,
+    }),
+  },
   billing_events: {
     column: 'tenant_id',
     appendOnly: true,

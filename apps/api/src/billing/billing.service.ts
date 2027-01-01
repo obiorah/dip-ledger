@@ -13,6 +13,7 @@ import {
   asc,
   billingAuthorizations,
   billingBills,
+  billingCoupons,
   billingEvents,
   billingInvoiceCounter,
   billingInvoices,
@@ -21,6 +22,7 @@ import {
   billingPayments,
   billingSchedule,
   count,
+  coupons,
   desc,
   eq,
   inArray,
@@ -40,6 +42,7 @@ import {
 import {
   changePrice,
   daysBetween,
+  DUNNING_DAYS,
   formatNaira,
   GRACE_DAYS,
   isLimitKey,
@@ -52,15 +55,17 @@ import {
   tenantLimit,
   withVat,
   type BillingInterval,
+  type CouponDiscount,
   type PeriodPrice,
   type SubscriptionStatus,
 } from '@dip-ledger/domain';
+import type { BillAmounts, BillingQuote, PayOutcome, TransferDetails } from '@dip-ledger/contracts';
 import { AuditService } from '../audit/audit.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { Paystack, PaystackRefused, type Charge, type SavedAuthorization } from './paystack.js';
-import { invoiceSeller, vatRateNow } from './platform-settings.js';
+import { invoiceSeller, transferAccount, vatRateNow } from './platform-settings.js';
 import { open, seal } from './secret-box.js';
 
 // BIL-02 to BIL-07, BR-SUB-02 to BR-SUB-05, ADR 0030. We keep the dates, the amounts and the tries; Paystack only
@@ -78,29 +83,27 @@ const UNKNOWN_AFTER = 5 * MINUTE;
 const CHECKOUT_GIVEN_UP_AFTER = DAY;
 const MANDATE_GIVEN_UP_AFTER = 7 * DAY;
 
+/** BIL-05: days before a trial ends on which the owner is told, latest last. */
+const TRIAL_NOTICE_DAYS = [7, 1] as const;
+
 const UNDER_WAY = ['started', 'processing'];
 
 type Bill = typeof billingBills.$inferSelect;
 type Payment = typeof billingPayments.$inferSelect;
 type Subscription = typeof subscriptions.$inferSelect;
 type BillKind = 'subscribe' | 'renewal' | 'stations' | 'upgrade';
-export type PayMethod = 'card' | 'direct_debit' | 'saved';
+export type PayMethod = 'card' | 'direct_debit' | 'saved' | 'transfer';
 
 export interface Caller {
   tenantId: string;
   userId: string;
 }
 
-/** What the person who pressed the button does next. */
-export type PayOutcome =
-  | { next: 'paid' }
-  /** Go to Paystack's page. */
-  | { next: 'redirect'; url: string }
-  /** Paystack is still working on it. */
-  | { next: 'processing' }
-  | { next: 'failed'; reason: string }
-  /** BR-SUB-05: nothing to pay now; it changes at the next renewal. */
-  | { next: 'at_renewal'; at: string };
+export interface PlanChoice {
+  planKey: string;
+  interval: BillingInterval;
+  coupon?: string;
+}
 
 interface Terms {
   plan: { versionId: string; name: string; priceKobo: bigint };
@@ -144,54 +147,159 @@ export class BillingService {
   /** BIL-02, BR-SUB-05: a plan chosen for the first time, again after a break, or in place of another. */
   async choosePlan(
     caller: Caller,
-    input: { planKey: string; interval: BillingInterval; method: PayMethod },
+    input: PlanChoice & { method: PayMethod },
     now = new Date(),
   ): Promise<PayOutcome> {
-    await this.clearWay(caller.tenantId, now);
-    const made = await this.change(caller, async (tx) => {
-      const subscription = await this.subscription(tx);
-      const state = subscriptionState(subscription, now);
-      const wanted: Terms = {
-        plan: await this.latestVersion(tx, input.planKey),
-        interval: input.interval,
-      };
-      const stations = await this.stationCount(tx);
-      if (state.status !== 'active' || !subscription.billingInterval)
-        return this.subscribeBill(tx, caller, subscription, wanted, stations, now);
-
-      const current = await this.versionById(tx, subscription.planVersionId);
-      const sameInterval = input.interval === subscription.billingInterval;
-      const samePlan = wanted.plan.versionId === current.versionId;
-      if (!samePlan && wanted.plan.priceKobo > current.priceKobo)
-        return this.upgradeBill(tx, caller, subscription, current, wanted, now);
-
-      // A lower plan, or another interval: at the next renewal. Choosing the current one again undoes that.
-      if (!samePlan) await this.assertFits(tx, wanted.plan.versionId, stations);
-      await tx
-        .update(subscriptions)
-        .set({
-          nextPlanVersionId: samePlan ? null : wanted.plan.versionId,
-          nextInterval: sameInterval ? null : input.interval,
-          cancelAtPeriodEnd: false,
-          updatedAt: now,
-        })
-        .where(eq(subscriptions.id, subscription.id));
-      await this.audit.record(tx, actor(caller), {
-        action: 'subscription.change_at_renewal',
-        entityType: 'subscription',
-        entityId: subscription.id,
-        after: { plan: wanted.plan.name, interval: input.interval },
-      });
-      return { at: subscription.currentPeriodEndsAt?.toISOString() ?? now.toISOString() };
-    });
-    if (made === 'paid') return { next: 'paid' };
-    if ('at' in made) return { next: 'at_renewal', at: made.at };
+    if (input.method === 'transfer') assertYearly(input.interval);
+    await this.clearWay(caller.tenantId, input.method, now);
+    const made = await this.change(caller, (tx) => this.planChange(tx, caller, input, now));
+    if ('renewsAt' in made) return { next: 'at_renewal', at: made.renewsAt.toISOString() };
+    if (made.status === 'paid') return { next: 'paid' };
     return this.pay(caller, made, input.method, now);
+  }
+
+  /** BIL-14: the same work as choosing the plan, taken back at the end, so the two can never differ. */
+  async quote(caller: Caller, input: PlanChoice, now = new Date()): Promise<BillingQuote> {
+    class Quoted extends Error {
+      constructor(readonly quote: BillingQuote) {
+        super('quoted');
+      }
+    }
+    try {
+      return await this.change(caller, async (tx) => {
+        const made = await this.planChange(tx, caller, input, now);
+        if (!('renewsAt' in made))
+          throw new Quoted({
+            when: 'now',
+            ...amounts(made),
+            periodStartsAt: made.terms.periodStartsAt,
+            periodEndsAt: made.terms.periodEndsAt,
+          });
+        const next = await this.nextRenewal(tx, now);
+        if (!next) throw new Error('A plan that changes at its renewal has one');
+        throw new Quoted({
+          when: 'renewal',
+          ...amounts(next),
+          periodStartsAt: next.startsAt.toISOString(),
+          periodEndsAt: next.endsAt.toISOString(),
+        });
+      });
+    } catch (error) {
+      if (error instanceof Quoted) return error.quote;
+      throw error;
+    }
+  }
+
+  private async planChange(
+    tx: TenantTx,
+    caller: Caller,
+    input: PlanChoice,
+    now: Date,
+  ): Promise<Bill | { renewsAt: Date }> {
+    const subscription = await this.subscription(tx);
+    const state = subscriptionState(subscription, now);
+    const wanted: Terms = {
+      plan: await this.latestVersion(tx, input.planKey),
+      interval: input.interval,
+    };
+    const stations = await this.stationCount(tx);
+    if (input.coupon) await this.takeCoupon(tx, actor(caller), input.coupon, now);
+    if (state.status !== 'active' || !subscription.billingInterval)
+      return this.subscribeBill(tx, caller, subscription, wanted, stations, now);
+
+    const current = await this.versionById(tx, subscription.planVersionId);
+    const sameInterval = input.interval === subscription.billingInterval;
+    const samePlan = wanted.plan.versionId === current.versionId;
+    if (!samePlan && wanted.plan.priceKobo > current.priceKobo)
+      return this.upgradeBill(tx, caller, subscription, current, wanted, now);
+
+    // A lower plan, or another interval: at the next renewal. Choosing the current one again undoes that.
+    if (!samePlan) await this.assertFits(tx, wanted.plan.versionId, stations);
+    await tx
+      .update(subscriptions)
+      .set({
+        nextPlanVersionId: samePlan ? null : wanted.plan.versionId,
+        nextInterval: sameInterval ? null : input.interval,
+        cancelAtPeriodEnd: false,
+        updatedAt: now,
+      })
+      .where(eq(subscriptions.id, subscription.id));
+    await this.audit.record(tx, actor(caller), {
+      action: 'subscription.change_at_renewal',
+      entityType: 'subscription',
+      entityId: subscription.id,
+      after: { plan: wanted.plan.name, interval: input.interval },
+    });
+    return { renewsAt: subscription.currentPeriodEndsAt ?? now };
+  }
+
+  /**
+   * BIL-09: the business takes a coupon by its code. It counts as one redemption, once per business, and gives its
+   * discount from the next bill of a whole period.
+   *
+   * TODO(PRD-GAP): the PRD does not say whether two coupons go together. Default: one at a time.
+   */
+  async takeCoupon(
+    tx: TenantTx,
+    by: { tenantId: string; userId: string | null; deviceId: null },
+    code: string,
+    now: Date,
+  ): Promise<void> {
+    const [coupon] = await tx
+      .select()
+      .from(coupons)
+      .where(and(eq(coupons.code, code), eq(coupons.active, true)));
+    if (!coupon || (coupon.endsAt && coupon.endsAt <= now))
+      throw new NotFoundException({
+        code: 'COUPON_NOT_VALID',
+        message: 'This coupon code is not valid.',
+      });
+    const taken = await tx.select().from(billingCoupons);
+    const same = taken.find((each) => each.couponId === coupon.id);
+    if (same && same.monthsLeft > 0) return;
+    if (same) throw couponRefused('COUPON_USED', 'Your business has already used this coupon.');
+    const inUse = taken.find((each) => each.monthsLeft > 0);
+    if (inUse)
+      throw couponRefused(
+        'COUPON_IN_USE',
+        `Your business already has the coupon ${inUse.code}. One coupon counts at a time.`,
+      );
+    const [counted] = await tx
+      .update(coupons)
+      .set({ redemptions: sql`${coupons.redemptions} + 1` })
+      .where(
+        and(
+          eq(coupons.id, coupon.id),
+          sql`(${coupons.maxRedemptions} IS NULL OR ${coupons.redemptions} < ${coupons.maxRedemptions})`,
+        ),
+      )
+      .returning({ id: coupons.id });
+    if (!counted) throw couponRefused('COUPON_USED_UP', 'This coupon has been used up.');
+    const [mine] = await tx
+      .insert(billingCoupons)
+      .values({
+        tenantId: by.tenantId,
+        couponId: coupon.id,
+        code: coupon.code,
+        kind: coupon.kind,
+        percentBp: coupon.percentBp,
+        amountKobo: coupon.amountKobo,
+        monthsLeft: coupon.months,
+        appliedBy: by.userId,
+        appliedAt: now,
+      })
+      .returning({ id: billingCoupons.id });
+    await this.audit.record(tx, by, {
+      action: 'billing.coupon',
+      entityType: 'billing_coupon',
+      entityId: mine!.id,
+      after: { code: coupon.code, months: coupon.months },
+    });
   }
 
   /** Pays what is open: a renewal that failed, or stations added since. */
   async payOpen(caller: Caller, method: PayMethod, now = new Date()): Promise<PayOutcome> {
-    await this.clearWay(caller.tenantId, now);
+    await this.clearWay(caller.tenantId, method, now);
     const bill = await this.db.withTenant(caller, async (tx) => {
       const [found] = await tx
         .select()
@@ -269,6 +377,7 @@ export class BillingService {
   // ---- Collecting a bill
 
   private async pay(caller: Caller, bill: Bill, method: PayMethod, now: Date): Promise<PayOutcome> {
+    if (method === 'transfer') return this.payByTransfer(caller, bill);
     if (!this.paystack.ready) throw notSetUp();
     if (method === 'saved') return this.chargeSaved(caller.tenantId, bill.id, now);
     const email = await this.emailOf(caller);
@@ -332,6 +441,125 @@ export class BillingService {
         HttpStatus.BAD_GATEWAY,
       );
     }
+  }
+
+  /** BIL-03: the owner sends the money; the platform admin says when it came (transferReceived). */
+  private async payByTransfer(caller: Caller, bill: Bill): Promise<PayOutcome> {
+    assertYearly(bill.terms.interval);
+    return this.change(caller, async (tx) => {
+      const account = await transferAccount(tx);
+      if (!account)
+        throw new ConflictException({
+          code: 'TRANSFER_NOT_SET_UP',
+          message: 'Bank transfer is not open yet. Pay with a card, or try again later.',
+        });
+      await tx
+        .update(billingBills)
+        .set({ byTransfer: true })
+        .where(and(eq(billingBills.id, bill.id), eq(billingBills.status, 'open')));
+      await this.audit.record(tx, actor(caller), {
+        action: 'billing.transfer_chosen',
+        entityType: 'billing_bill',
+        entityId: bill.id,
+        after: { totalKobo: String(bill.totalKobo) },
+      });
+      return {
+        next: 'transfer',
+        totalKobo: String(bill.totalKobo),
+        details: { ...account, reference: transferReference(bill.id) },
+      };
+    });
+  }
+
+  /**
+   * BIL-03, ADM-04: the platform admin has seen the money on the bank statement. The whole amount, or nothing. A
+   * period that should have started by now starts today if the business could not use it (nextPeriodStart).
+   */
+  async transferReceived(
+    tenantId: string,
+    billId: string,
+    received: { amountKobo: bigint; by: { adminId: string; email: string }; bankReference: string },
+    now = new Date(),
+  ): Promise<void> {
+    await this.change({ tenantId, userId: null }, async (tx) => {
+      const [asked] = await tx.select().from(billingBills).where(eq(billingBills.id, billId));
+      if (!asked) throw new NotFoundException({ code: 'BILL_NOT_FOUND' });
+      if (asked.status !== 'open' || !asked.byTransfer)
+        throw new ConflictException({
+          code: 'BILL_NOT_WAITING',
+          message: 'This bill no longer waits for a transfer.',
+        });
+      if (received.amountKobo !== asked.totalKobo)
+        throw new ConflictException({
+          code: 'WRONG_AMOUNT',
+          message: `The bill is ₦${formatNaira(asked.totalKobo)}. Only the whole amount pays it.`,
+        });
+      const tries = await tx
+        .select()
+        .from(billingPayments)
+        .where(and(eq(billingPayments.billId, billId), inArray(billingPayments.status, UNDER_WAY)));
+      if (tries.some((each) => each.status === 'processing' || !each.checkoutUrl)) throw underWay();
+      for (const each of tries) await this.endTry(tx, each.id, 'Paid by bank transfer.', now);
+
+      const bill = await this.startingNow(tx, asked, now);
+      const [payment] = await tx
+        .insert(billingPayments)
+        .values({
+          tenantId,
+          billId: bill.id,
+          reference: newReference(tenantId),
+          method: 'transfer',
+          status: 'succeeded',
+          channel: 'bank_transfer',
+          amountKobo: bill.totalKobo,
+          startedAt: now,
+          settledAt: now,
+        })
+        .returning({ id: billingPayments.id });
+      await this.audit.record(tx, system(tenantId), {
+        action: 'billing.transfer_received',
+        entityType: 'billing_payment',
+        entityId: payment!.id,
+        after: {
+          amountKobo: String(bill.totalKobo),
+          bankReference: received.bankReference,
+          platformAdmin: received.by.email,
+        },
+      });
+      await this.markPaid(tx, tenantId, bill, payment!.id, now);
+    });
+  }
+
+  /** What a bill says never changes, so one for a period that moved on is replaced by a copy that starts later. */
+  private async startingNow(tx: TenantTx, bill: Bill, now: Date): Promise<Bill> {
+    if (bill.kind !== 'subscribe') return bill;
+    const was = {
+      startsAt: new Date(bill.terms.periodStartsAt),
+      endsAt: new Date(bill.terms.periodEndsAt),
+    };
+    const startsAt = nextPeriodStart(await this.subscription(tx), now);
+    if (startsAt <= was.startsAt) return bill;
+    const endsAt = periodEnd(startsAt, bill.terms.interval, Number(lagosDate(startsAt).slice(8)));
+    const words = periodText(was.startsAt, was.endsAt);
+    await tx.update(billingBills).set({ status: 'void' }).where(eq(billingBills.id, bill.id));
+    const [copy] = await tx
+      .insert(billingBills)
+      .values({
+        ...bill,
+        id: undefined,
+        createdAt: undefined,
+        terms: {
+          ...bill.terms,
+          periodStartsAt: startsAt.toISOString(),
+          periodEndsAt: endsAt.toISOString(),
+        },
+        lines: bill.lines.map((line) => ({
+          ...line,
+          label: line.label.replace(words, periodText(startsAt, endsAt)),
+        })),
+      })
+      .returning();
+    return copy!;
   }
 
   /**
@@ -662,6 +890,20 @@ export class BillingService {
         });
     }
     await tx.update(subscriptions).set(set).where(eq(subscriptions.id, before.id));
+    if (kind === 'subscribe' || kind === 'renewal') {
+      await tx
+        .update(billingCoupons)
+        .set({ monthsInPeriod: 0 })
+        .where(sql`${billingCoupons.monthsInPeriod} > 0`);
+      if (terms.coupon)
+        await tx
+          .update(billingCoupons)
+          .set({
+            monthsLeft: sql`greatest(0, ${billingCoupons.monthsLeft} - ${terms.coupon.months})`,
+            monthsInPeriod: terms.coupon.months,
+          })
+          .where(eq(billingCoupons.id, terms.coupon.id));
+    }
     await this.audit.record(tx, system(tenantId), {
       action: 'subscription.paid',
       entityType: 'subscription',
@@ -681,7 +923,68 @@ export class BillingService {
     }
     await this.change({ tenantId, userId: null }, (tx) => this.advance(tx, tenantId, now));
     if (this.paystack.ready) await this.chargeDue(tenantId, now);
+    await this.change({ tenantId, userId: null }, (tx) => this.tell(tx, tenantId, now));
     await this.db.withTenant({ tenantId, userId: null }, (tx) => this.plan(tx, tenantId, now));
+    this.notifications.announce(tenantId);
+  }
+
+  /**
+   * BIL-05: tells the owners, once each: a renewal not paid on days 0, 3 and 6, read-only, and a trial's end.
+   *
+   * TODO(PRD-GAP): the PRD gives no days for the end of a trial. Default: 7 days and 1 day before.
+   */
+  private async tell(tx: TenantTx, tenantId: string, now: Date): Promise<void> {
+    const [subscription] = await tx.select().from(subscriptions);
+    if (!subscription) return;
+    const { status, readOnlyAt } = subscriptionState(subscription, now);
+    const raise = async (
+      type: 'trial_ending' | 'plan_payment_failed' | 'plan_read_only',
+      dedupeKey: string,
+      params: Record<string, string> = {},
+    ) =>
+      this.notifications.raise(tx, {
+        tenantId,
+        stationId: null,
+        type,
+        entityType: 'subscription',
+        entityId: subscription.id,
+        dedupeKey,
+        params,
+        to: await this.notifications.owners(tx),
+      });
+    const ended = subscription.currentPeriodEndsAt ?? subscription.trialEndsAt;
+    if (status === 'trialing' && readOnlyAt) {
+      const daysLeft = Math.max(1, daysBetween(now, readOnlyAt));
+      const step = [...TRIAL_NOTICE_DAYS].reverse().find((days) => daysLeft <= days);
+      if (step)
+        await raise('trial_ending', `trial:${readOnlyAt.toISOString()}:${step}`, {
+          onDay: day.format(readOnlyAt),
+          daysLeft: String(daysLeft),
+        });
+    } else if (status === 'past_due' && ended && readOnlyAt && !subscription.cancelAtPeriodEnd) {
+      const late = Math.floor((now.getTime() - ended.getTime()) / DAY);
+      const step = [...DUNNING_DAYS].reverse().find((days) => late >= days);
+      const [bill] = await tx
+        .select()
+        .from(billingBills)
+        .where(and(eq(billingBills.status, 'open'), eq(billingBills.kind, 'renewal')));
+      if (!bill) return;
+      const tries = await tx
+        .select()
+        .from(billingPayments)
+        .where(eq(billingPayments.billId, bill.id))
+        .orderBy(desc(billingPayments.startedAt));
+      // It may still go through: nobody is told it failed before it has.
+      if (tries.some((each) => UNDER_WAY.includes(each.status) && each.method === 'authorization'))
+        return;
+      const failure = tries.find((each) => each.status === 'failed')?.failure;
+      await raise('plan_payment_failed', `renewal:${ended.toISOString()}:${step}`, {
+        onDay: day.format(readOnlyAt),
+        daysLeft: String(Math.max(1, daysBetween(now, readOnlyAt))),
+        ...(failure ? { failure } : {}),
+      });
+    } else if (status === 'read_only' && ended)
+      await raise('plan_read_only', `read_only:${ended.toISOString()}`);
   }
 
   /** Asks Paystack about every try under way. */
@@ -802,6 +1105,8 @@ export class BillingService {
       );
     const result: { bill: Bill; at: Date }[] = [];
     for (const bill of bills) {
+      // BIL-03: the owner is sending the money.
+      if (bill.byTransfer) continue;
       const tries = await tx
         .select()
         .from(billingPayments)
@@ -822,9 +1127,17 @@ export class BillingService {
     const times = [later(DAY)];
     if (subscription) {
       const { trialEndsAt, currentPeriodEndsAt } = subscription;
-      if (trialEndsAt) times.push(trialEndsAt);
+      if (trialEndsAt)
+        times.push(
+          trialEndsAt,
+          ...TRIAL_NOTICE_DAYS.map((days) => new Date(trialEndsAt.getTime() - days * DAY)),
+        );
       if (currentPeriodEndsAt)
-        times.push(currentPeriodEndsAt, new Date(currentPeriodEndsAt.getTime() + GRACE_DAYS * DAY));
+        times.push(
+          ...[...DUNNING_DAYS, GRACE_DAYS].map(
+            (days) => new Date(currentPeriodEndsAt.getTime() + days * DAY),
+          ),
+        );
     }
     for (const { at } of await this.nextCharges(tx)) times.push(at);
     const waiting = [
@@ -892,7 +1205,7 @@ export class BillingService {
     wanted: Terms,
     stations: number,
     now: Date,
-  ): Promise<Bill | 'paid'> {
+  ): Promise<Bill> {
     await this.assertFits(tx, wanted.plan.versionId, stations);
     const startsAt = nextPeriodStart(subscription, now);
     const extras = await this.unpaidStations(tx);
@@ -904,7 +1217,7 @@ export class BillingService {
       stations,
       startsAt,
       endsAt: periodEnd(startsAt, wanted.interval, Number(lagosDate(startsAt).slice(8))),
-      price: this.price(wanted, stations),
+      ...(await this.price(tx, wanted, stations)),
       extras,
       now,
     });
@@ -922,14 +1235,7 @@ export class BillingService {
       .from(billingBills)
       .where(and(eq(billingBills.status, 'open'), eq(billingBills.kind, 'renewal')));
     if (existing) return;
-    const terms: Terms = {
-      plan: await this.versionById(
-        tx,
-        subscription.nextPlanVersionId ?? subscription.planVersionId,
-      ),
-      interval: (subscription.nextInterval ?? subscription.billingInterval) as BillingInterval,
-    };
-    const startsAt = subscription.currentPeriodEndsAt;
+    const { terms, startsAt, endsAt } = await this.renewalTerms(tx, subscription);
     const extras = await this.unpaidStations(tx);
     // One of them is being paid right now: the renewal waits for the next look, a minute later.
     if (!(await this.voidOpen(tx, tenantId, ['stations', 'upgrade'], now))) return;
@@ -938,11 +1244,46 @@ export class BillingService {
       terms,
       stations,
       startsAt,
-      endsAt: periodEnd(startsAt, terms.interval, subscription.anchorDay ?? 1),
-      price: this.price(terms, stations),
+      endsAt,
+      ...(await this.price(tx, terms, stations)),
       extras,
       now: startsAt,
     });
+  }
+
+  private async renewalTerms(tx: TenantTx, subscription: PaidSubscription) {
+    const terms: Terms = {
+      plan: await this.versionById(
+        tx,
+        subscription.nextPlanVersionId ?? subscription.planVersionId,
+      ),
+      interval: subscription.nextInterval ?? subscription.billingInterval,
+    };
+    const startsAt = subscription.currentPeriodEndsAt;
+    const endsAt = periodEnd(startsAt, terms.interval, subscription.anchorDay ?? 1);
+    return { terms, startsAt, endsAt };
+  }
+
+  /** BIL-14: what the next renewal will cost if nothing changes before it; null when there is none to come. */
+  async nextRenewal(
+    tx: TenantTx,
+    now: Date,
+  ): Promise<(Amounts & { startsAt: Date; endsAt: Date }) | null> {
+    const subscription = await this.subscription(tx);
+    if (
+      !isPaidPlan(subscription) ||
+      subscription.cancelAtPeriodEnd ||
+      subscriptionState(subscription, now).status !== 'active'
+    )
+      return null;
+    const { terms, startsAt, endsAt } = await this.renewalTerms(tx, subscription);
+    const stations = await this.stationCount(tx);
+    const { price, couponCode } = await this.price(tx, terms, stations);
+    const lines = [
+      ...priceLines(terms, stations, { startsAt, endsAt }, price, couponCode),
+      ...(await this.unpaidStations(tx)),
+    ];
+    return { lines, ...withVat(sumOf(lines), await vatRateNow(tx, startsAt)), startsAt, endsAt };
   }
 
   /** BIL-06: stations added in a period pay for the days left. */
@@ -969,7 +1310,9 @@ export class BillingService {
       interval: subscription.billingInterval,
     };
     const paid = subscription.paidStations;
+    const coupon = await this.couponOfPeriod(tx);
     const priced = (count: number) => ({
+      coupon,
       pricePerStationKobo: terms.plan.priceKobo,
       stations: count,
       interval: terms.interval,
@@ -1006,14 +1349,16 @@ export class BillingService {
     current: Terms['plan'],
     wanted: Terms,
     now: Date,
-  ): Promise<Bill | 'paid'> {
+  ): Promise<Bill> {
     if (!isPaidPlan(subscription)) throw new Error('An upgrade needs a paid plan');
     if (!(await this.voidOpen(tx, caller.tenantId, ['upgrade'], now))) throw underWay();
     const period = {
       startsAt: subscription.currentPeriodStartedAt,
       endsAt: subscription.currentPeriodEndsAt,
     };
+    const coupon = await this.couponOfPeriod(tx);
     const priced = (pricePerStationKobo: bigint) => ({
+      coupon,
       pricePerStationKobo,
       stations: subscription.paidStations,
       interval: subscription.billingInterval,
@@ -1036,12 +1381,35 @@ export class BillingService {
     });
   }
 
-  private price(terms: Terms, stations: number): PeriodPrice {
-    return periodPrice({
+  /** The price of a whole period, with the business's coupon if it has months left (BIL-09). */
+  private async price(tx: TenantTx, terms: Terms, stations: number) {
+    const [coupon] = await tx
+      .select()
+      .from(billingCoupons)
+      .where(sql`${billingCoupons.monthsLeft} > 0`);
+    const price = periodPrice({
       pricePerStationKobo: terms.plan.priceKobo,
       stations,
       interval: terms.interval,
+      coupon: coupon && { discount: discountOf(coupon), monthsLeft: coupon.monthsLeft },
     });
+    return {
+      price,
+      coupon:
+        coupon && price.couponMonthsUsed > 0
+          ? { id: coupon.id, months: price.couponMonthsUsed }
+          : undefined,
+      couponCode: coupon?.code,
+    };
+  }
+
+  /** BIL-06, BIL-09: a change inside a period gets the discount the period itself got. */
+  private async couponOfPeriod(tx: TenantTx) {
+    const [coupon] = await tx
+      .select()
+      .from(billingCoupons)
+      .where(sql`${billingCoupons.monthsInPeriod} > 0`);
+    return coupon && { discount: discountOf(coupon), monthsLeft: coupon.monthsInPeriod };
   }
 
   /** Lines, VAT and total. A bill that comes to nothing is paid as it is made. */
@@ -1056,17 +1424,19 @@ export class BillingService {
       startsAt: Date;
       endsAt: Date;
       price?: PeriodPrice;
+      coupon?: BillTerms['coupon'];
+      couponCode?: string | undefined;
       extras?: BillLine[];
       lines?: BillLine[];
       now: Date;
     },
-  ): Promise<Bill | 'paid'> {
+  ): Promise<Bill> {
     if (!(await invoiceSeller(tx))) throw notSetUp();
     const lines = [...(bill.lines ?? [])];
-    if (bill.price) lines.push(...priceLines(bill.terms, bill.stations, bill, bill.price));
+    if (bill.price)
+      lines.push(...priceLines(bill.terms, bill.stations, bill, bill.price, bill.couponCode));
     lines.push(...(bill.extras ?? []));
-    const net = lines.reduce((sum, line) => sum + BigInt(line.amountKobo), 0n);
-    const vat = withVat(net, await vatRateNow(tx, bill.now));
+    const vat = withVat(sumOf(lines), await vatRateNow(tx, bill.now));
     const terms: BillTerms = {
       planVersionId: bill.terms.plan.versionId,
       planName: bill.terms.plan.name,
@@ -1074,6 +1444,7 @@ export class BillingService {
       stations: bill.stations,
       periodStartsAt: bill.startsAt.toISOString(),
       periodEndsAt: bill.endsAt.toISOString(),
+      ...(bill.coupon ? { coupon: bill.coupon } : {}),
     };
     const [made] = await tx
       .insert(billingBills)
@@ -1089,7 +1460,7 @@ export class BillingService {
       .returning();
     if (vat.totalKobo > 0n) return made!;
     await this.markPaid(tx, tenantId, made!, null, bill.now);
-    return 'paid';
+    return { ...made!, status: 'paid' };
   }
 
   /**
@@ -1139,9 +1510,9 @@ export class BillingService {
   }
 
   /** Before a button makes a new bill: whatever is under way is looked up, and a charge still going is waited for. */
-  private async clearWay(tenantId: string, now: Date): Promise<void> {
-    if (!this.paystack.ready) throw notSetUp();
-    await this.lookUp(tenantId, now);
+  private async clearWay(tenantId: string, method: PayMethod, now: Date): Promise<void> {
+    if (this.paystack.ready) await this.lookUp(tenantId, now);
+    else if (method !== 'transfer') throw notSetUp();
     await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
       const tries = await tx
         .select()
@@ -1268,6 +1639,42 @@ const underWay = () =>
       'A payment is still being processed. Wait for it to finish, so you are not charged twice.',
   });
 
+const couponRefused = (code: string, message: string) => new ConflictException({ code, message });
+
+/** BIL-03: only a yearly plan. */
+function assertYearly(interval: BillingInterval): void {
+  if (interval !== 'annual')
+    throw new ConflictException({
+      code: 'TRANSFER_YEARLY_ONLY',
+      message: 'Only a yearly plan can be paid by bank transfer.',
+    });
+}
+
+/** What the owner writes on the transfer. Short enough for any bank's app. */
+export const transferReference = (billId: string) => `DL-${billId.slice(0, 8).toUpperCase()}`;
+
+export const transferDetails = (
+  account: Omit<TransferDetails, 'reference'> | null,
+  billId: string,
+): TransferDetails | null => account && { ...account, reference: transferReference(billId) };
+
+const discountOf = (coupon: typeof billingCoupons.$inferSelect): CouponDiscount =>
+  coupon.kind === 'percent'
+    ? { kind: 'percent', percentBp: coupon.percentBp! }
+    : { kind: 'fixed', amountKobo: coupon.amountKobo! };
+
+type Amounts = Pick<Bill, 'lines' | 'netKobo' | 'vatRateBp' | 'vatKobo' | 'totalKobo'>;
+const sumOf = (lines: readonly BillLine[]) =>
+  lines.reduce((sum, line) => sum + BigInt(line.amountKobo), 0n);
+/** Kobo as digits, for the wire. */
+export const amounts = (from: Amounts): BillAmounts => ({
+  lines: from.lines,
+  netKobo: String(from.netKobo),
+  vatRateBp: from.vatRateBp,
+  vatKobo: String(from.vatKobo),
+  totalKobo: String(from.totalKobo),
+});
+
 const notSetUp = () =>
   new HttpException(
     {
@@ -1288,6 +1695,7 @@ function priceLines(
   stations: number,
   { startsAt, endsAt }: { startsAt: Date; endsAt: Date },
   price: PeriodPrice,
+  couponCode?: string,
 ): BillLine[] {
   const lines = [
     {
@@ -1302,7 +1710,7 @@ function priceLines(
       label: `Volume discount, ${price.volumeDiscountBp / 100}%`,
       amountKobo: -price.volumeDiscountKobo,
     },
-    { label: 'Coupon', amountKobo: -price.couponDiscountKobo },
+    { label: `Coupon ${couponCode ?? ''}`.trim(), amountKobo: -price.couponDiscountKobo },
   ];
   return lines
     .filter((line, index) => index === 0 || line.amountKobo !== 0n)

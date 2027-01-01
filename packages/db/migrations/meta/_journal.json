@@ -351,6 +351,13 @@
       "when": 1798794339933,
       "tag": "0049_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798794868795,
+      "tag": "0050_coupons",
+      "breakpoints": true
     }
   ]
 }

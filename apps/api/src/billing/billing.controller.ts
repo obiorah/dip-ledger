@@ -13,7 +13,12 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import { billingInvoices, eq, type TenantDatabase } from '@dip-ledger/db';
-import { cancelPlanInput, choosePlanInput, payBillInput } from '@dip-ledger/contracts';
+import {
+  cancelPlanInput,
+  choosePlanInput,
+  payBillInput,
+  quotePlanInput,
+} from '@dip-ledger/contracts';
 import { RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
@@ -43,6 +48,13 @@ export class BillingController {
   @HttpCode(200)
   choose(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     return this.billing.choosePlan(caller(auth), parse(choosePlanInput, body));
+  }
+
+  /** BIL-14: makes nothing; POST because it takes a choice and a coupon code. */
+  @Post('quote')
+  @HttpCode(200)
+  quote(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.billing.quote(caller(auth), parse(quotePlanInput, body));
   }
 
   @Post('pay')

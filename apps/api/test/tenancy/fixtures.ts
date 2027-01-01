@@ -24,6 +24,8 @@ export interface TenantRefs {
   subscriptionId: string;
   /** A platform add-on version (BIL-13) for subscription_addons. */
   addonVersionId: string;
+  /** A platform coupon (BIL-09) for billing_coupons. */
+  couponId: string;
   /** Station setup at `stationId` (SET-01 to SET-07). */
   fuelProductId: string;
   itemId: string;
@@ -628,6 +630,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     deviceId: randomUUID(),
     subscriptionId: randomUUID(),
     addonVersionId: randomUUID(),
+    couponId: randomUUID(),
     attendantId: randomUUID(),
     shiftId: randomUUID(),
     saleId: randomUUID(),
@@ -687,6 +690,10 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
   await admin.query(
     'INSERT INTO addon_versions (id, addon_id, version, price_per_station_kobo) VALUES ($1, $2, 1, 0)',
     [refs.addonVersionId, addonId],
+  );
+  await admin.query(
+    "INSERT INTO coupons (id, code, kind, percent_bp, months) VALUES ($1, $2, 'percent', 5000, 6)",
+    [refs.couponId, `BATTERY-${refs.couponId.slice(0, 8).toUpperCase()}`],
   );
   refs.mart = await createMartRefs(admin, tenantId, refs);
   refs.wetStock = await createWetStockRefs(admin, tenantId, refs);

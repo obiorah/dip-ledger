@@ -39,6 +39,10 @@ describe('notifications', () => {
     expect(NOTIFICATION_TYPES.filter((type) => channelsFor(type, []).includes('email'))).toEqual([
       'approval_requested',
       'variance_above_tier2',
+      // BIL-05
+      'trial_ending',
+      'plan_payment_failed',
+      'plan_read_only',
     ]);
   });
 
@@ -71,7 +75,9 @@ describe('notifications', () => {
         const { title, body, detail } = notificationText(type, { ...params, decision });
         const pushed = `${title} ${body}`;
         expect(pushed).not.toMatch(/Musa|Tunde|6,850|Coins|1400|3,200|120\.0|66\.0|WB-20417/);
-        expect(pushed).toContain('Ikeja');
+        // BIL-05: a notice about the plan is about the whole business, not one station.
+        if (NOTIFICATION_RULES[type].needs !== 'subscription.manage')
+          expect(pushed).toContain('Ikeja');
         expect(detail).not.toBe('');
         expect(NOTIFICATION_RULES[type].name).not.toBe('');
       }

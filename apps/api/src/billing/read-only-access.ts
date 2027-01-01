@@ -1,5 +1,5 @@
 // BR-SUB-03: what a business can still do while it is read-only. One table for every write the API serves and every
-// table a device uploads to. A write that is not listed is refused, and test/billing/read-only-access.test.ts fails
+// table a device uploads to. A write that is not listed is refused, and test/billing/read-only.test.ts fails
 // until it is, so a new endpoint has to be thought about.
 //
 // Allowed: finishing what is open (closing a shift or till, approving, counting), recording what has physically
@@ -23,6 +23,7 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /device/change-pin': 'allowed',
   // Paying.
   'POST /billing/plan': 'allowed',
+  'POST /billing/quote': 'allowed',
   'POST /billing/pay': 'allowed',
   'POST /billing/returned': 'allowed',
   'POST /billing/cancel': 'allowed',

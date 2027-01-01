@@ -1,24 +1,42 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  addons,
+  addonVersions,
+  and,
   asc,
   billingAuthorizations,
   billingBills,
+  billingCoupons,
   billingInvoices,
   billingPayments,
   desc,
   eq,
+  gt,
+  isNull,
+  or,
+  planVersionFeatures,
+  planVersionLimits,
   planVersions,
   plans,
+  sql,
+  subscriptionAddons,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { subscriptionState, type BillingInterval } from '@dip-ledger/domain';
-import type { BillingOverview } from '@dip-ledger/contracts';
+import { LIMIT_KEYS, subscriptionState, type BillingInterval } from '@dip-ledger/domain';
+import type { BillingOverview, PlanOffer } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../database/database.module.js';
-import { BillingService, graceDaysLeft, type Caller } from './billing.service.js';
+import { EntitlementService } from '../auth/entitlement.service.js';
+import {
+  amounts,
+  BillingService,
+  graceDaysLeft,
+  transferDetails,
+  type Caller,
+} from './billing.service.js';
 import { invoiceNumber } from './invoice-pdf.js';
 import { Paystack } from './paystack.js';
-import { invoiceSeller, vatRateNow } from './platform-settings.js';
+import { invoiceSeller, transferAccount, vatRateNow } from './platform-settings.js';
 
 const iso = (at: Date | null) => at?.toISOString() ?? null;
 
@@ -29,6 +47,7 @@ export class BillingReader {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly billing: BillingService,
     private readonly paystack: Paystack,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   overview(caller: Caller, now = new Date()): Promise<BillingOverview> {
@@ -75,7 +94,54 @@ export class BillingReader {
       .from(billingInvoices)
       .orderBy(desc(billingInvoices.number))
       .limit(100);
+    const [coupon] = await tx
+      .select()
+      .from(billingCoupons)
+      .where(sql`${billingCoupons.monthsLeft} > 0`);
+    const next = await this.billing.nextRenewal(tx, now);
+    const { entitlements } = await this.entitlements.load(tx);
+    const addonRows = await tx
+      .select({
+        name: addons.name,
+        version: addonVersions.version,
+        endsAt: subscriptionAddons.endsAt,
+      })
+      .from(subscriptionAddons)
+      .innerJoin(addonVersions, eq(addonVersions.id, subscriptionAddons.addonVersionId))
+      .innerJoin(addons, eq(addons.id, addonVersions.addonId))
+      .where(
+        or(
+          and(eq(subscriptionAddons.status, 'active'), isNull(subscriptionAddons.endsAt)),
+          gt(subscriptionAddons.endsAt, now),
+        ),
+      );
+    const account = await transferAccount(tx);
+    const limits: BillingOverview['limits'] = [];
+    for (const key of LIMIT_KEYS) {
+      const allowed = entitlements.limits[key];
+      const counted = key === 'stations' || key === 'users' || key === 'devices';
+      limits.push({
+        key,
+        allowed: allowed === null ? null : String(allowed),
+        used: counted ? String(await this.entitlements.usage(tx, key)) : null,
+      });
+    }
     return {
+      transferReady: !!account,
+      coupon: coupon
+        ? {
+            code: coupon.code,
+            kind: coupon.kind,
+            percentBp: coupon.percentBp,
+            amountKobo: coupon.amountKobo === null ? null : String(coupon.amountKobo),
+            monthsLeft: coupon.monthsLeft,
+          }
+        : null,
+      nextPayment: next && { ...amounts(next), at: next.startsAt.toISOString() },
+      features: entitlements.features,
+      limits,
+      addons: addonRows.map((row) => ({ ...row, endsAt: iso(row.endsAt) })),
+      plans: await this.offers(tx),
       ready: this.paystack.ready && !!(await invoiceSeller(tx)),
       status: state.status,
       readOnly: state.readOnly,
@@ -108,6 +174,8 @@ export class BillingReader {
           }
         : null,
       toPay: bills.map((bill) => ({
+        interval: bill.terms.interval,
+        transfer: bill.byTransfer ? transferDetails(account, bill.id) : null,
         id: bill.id,
         kind: bill.kind,
         lines: bill.lines,
@@ -131,5 +199,37 @@ export class BillingReader {
         label: invoice.lines[0]?.label ?? '',
       })),
     };
+  }
+
+  /** BIL-14, BR-SUB-06, BR-SUB-10: the latest version of every plan that can be chosen. */
+  private async offers(tx: TenantTx): Promise<PlanOffer[]> {
+    const rows = await tx
+      .selectDistinctOn([plans.displayOrder, plans.id], {
+        id: planVersions.id,
+        key: plans.key,
+        name: plans.name,
+        version: planVersions.version,
+        price: planVersions.pricePerStationKobo,
+      })
+      .from(plans)
+      .innerJoin(planVersions, eq(planVersions.planId, plans.id))
+      .where(eq(plans.status, 'active'))
+      .orderBy(asc(plans.displayOrder), asc(plans.id), desc(planVersions.version));
+    const features = await tx.select().from(planVersionFeatures);
+    const limits = await tx.select().from(planVersionLimits);
+    return rows.map(({ id, price, ...plan }) => ({
+      ...plan,
+      pricePerStationKobo: String(price),
+      features: Object.fromEntries(
+        features
+          .filter((row) => row.planVersionId === id)
+          .map((row) => [row.featureKey, row.enabled]),
+      ),
+      limits: Object.fromEntries(
+        limits
+          .filter((row) => row.planVersionId === id)
+          .map((row) => [row.limitKey, row.value === null ? null : String(row.value)]),
+      ),
+    }));
   }
 }

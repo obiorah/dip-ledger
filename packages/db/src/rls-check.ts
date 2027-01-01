@@ -56,6 +56,10 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     "Dip Ledger's own details for invoices and checkout (ADM-09), the same for every tenant. app_user may only read it.",
   ],
   [
+    'coupons',
+    'The coupons the platform gives out (BIL-09), the same for every business. app_user may read them and count one more redemption, which a trigger and a check hold to the maximum.',
+  ],
+  [
     'billing_schedule',
     "When the worker must next look at which business's subscription (BIL-04, BIL-05): an id and a time, no business data. The worker has to find due work before it can set a tenant.",
   ],
