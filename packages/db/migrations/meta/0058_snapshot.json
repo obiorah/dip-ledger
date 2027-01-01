@@ -1,5 +1,5 @@
 {
-  "id": "f1608ec8-f435-4831-ae2d-78005e3e6ba1",
+  "id": "0f66d5a6-436f-4056-8b2f-ddff929d21da",
   "prevId": "85e5123f-3c05-4833-9dee-b50e742a5069",
   "version": "7",
   "dialect": "postgresql",
@@ -13897,115 +13897,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.stock_transfer_take_backs": {
-      "name": "stock_transfer_take_backs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "station_id": {
-          "name": "station_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "transfer_id": {
-          "name": "transfer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "taken_back_at": {
-          "name": "taken_back_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "taken_back_by": {
-          "name": "taken_back_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "trading_day": {
-          "name": "trading_day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "stock_transfer_take_backs_tenant_id_tenants_id_fk": {
-          "name": "stock_transfer_take_backs_tenant_id_tenants_id_fk",
-          "tableFrom": "stock_transfer_take_backs",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "stock_transfer_take_backs_transfer_fk": {
-          "name": "stock_transfer_take_backs_transfer_fk",
-          "tableFrom": "stock_transfer_take_backs",
-          "tableTo": "stock_transfers",
-          "columnsFrom": [
-            "tenant_id",
-            "station_id",
-            "transfer_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "station_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "stock_transfer_take_backs_transfer_key": {
-          "name": "stock_transfer_take_backs_transfer_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "transfer_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.stock_transfers": {
       "name": "stock_transfers",
       "schema": "",
@@ -19200,6 +19091,181 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.report_exports": {
+      "name": "report_exports",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "report_key": {
+          "name": "report_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "station_id": {
+          "name": "station_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "from_day": {
+          "name": "from_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_day": {
+          "name": "to_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "format": {
+          "name": "format",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filename": {
+          "name": "filename",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ready_at": {
+          "name": "ready_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "report_exports_status_idx": {
+          "name": "report_exports_status_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "report_exports_tenant_id_tenants_id_fk": {
+          "name": "report_exports_tenant_id_tenants_id_fk",
+          "tableFrom": "report_exports",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "report_exports_station_fk": {
+          "name": "report_exports_station_fk",
+          "tableFrom": "report_exports",
+          "tableTo": "stations",
+          "columnsFrom": [
+            "tenant_id",
+            "station_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "report_exports_format": {
+          "name": "report_exports_format",
+          "value": "format IN ('xlsx', 'pdf')"
+        },
+        "report_exports_status": {
+          "name": "report_exports_status",
+          "value": "status IN ('pending', 'ready', 'failed', 'expired')"
+        },
+        "report_exports_days": {
+          "name": "report_exports_days",
+          "value": "from_day <= to_day"
+        },
+        "report_exports_ready": {
+          "name": "report_exports_ready",
+          "value": "status <> 'ready' OR (filename IS NOT NULL AND expires_at IS NOT NULL)"
+        }
+      },
       "isRLSEnabled": false
     }
   },

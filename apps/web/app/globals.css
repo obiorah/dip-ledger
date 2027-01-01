@@ -1120,10 +1120,12 @@ a:not([class]):visited {
 }
 
 /* The station list and the search field. */
-.filters .actions {
+.filters .actions,
+.export-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  align-items: center;
 }
 
 .kpis {

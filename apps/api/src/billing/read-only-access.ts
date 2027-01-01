@@ -155,6 +155,7 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /documents/stored': 'allowed',
   'POST /expenses': 'allowed', // money already spent, as a phone uploads it
   'POST /expenses/:expenseId/decision': 'allowed',
+  'POST /reports/:key/exports': 'allowed', // RPT-12: a business can always take its figures out
   'POST /expenses/categories': 'blocked',
   'PATCH /expenses/categories/:categoryId': 'blocked',
   'PUT /expenses/settings/:stationId': 'blocked',

@@ -144,6 +144,28 @@ describe('RPT-12 NFR-25 the PDF', () => {
     }
   });
 
+  it('RPT-12 a short report is one page, and a figure never breaks over two lines', async () => {
+    const wide = report([]);
+    const keys = ['cash', 'card', 'transfer', 'account', 'total'];
+    wide.columns = [
+      { key: 'day', label: 'Day', type: 'day' },
+      { key: 'station', label: 'Station', type: 'text' },
+      ...keys.map((key) => ({ key, label: `${key} (₦)`, type: 'naira' as const })),
+      ...keys.map((key) => ({ key: `${key}s`, label: `${key} share`, type: 'share' as const })),
+    ];
+    wide.rows = [
+      {
+        day: '2027-01-01',
+        station: 'Lekki Road',
+        ...Object.fromEntries(keys.map((key) => [key, '123456789012'])),
+        ...Object.fromEntries(keys.map((key) => [`${key}s`, null])),
+      },
+    ];
+    wide.totals = null;
+    const pdf = (await reportPdf(wide)).toString('latin1');
+    expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(1);
+  });
+
   it('RPT-12 draws many pages', async () => {
     const rows = Array.from({ length: 500 }, (_, i) => ({
       day: '2027-01-05',

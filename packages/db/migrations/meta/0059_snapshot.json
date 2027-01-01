@@ -1,6 +1,6 @@
 {
-  "id": "87246bca-d689-4614-8966-b20e2093d722",
-  "prevId": "f1608ec8-f435-4831-ae2d-78005e3e6ba1",
+  "id": "7a18abb6-6bac-46a6-aa81-8cc3317ad017",
+  "prevId": "0f66d5a6-436f-4056-8b2f-ddff929d21da",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13509,341 +13509,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.stock_entry_positions": {
-      "name": "stock_entry_positions",
-      "schema": "",
-      "columns": {
-        "entry_id": {
-          "name": "entry_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "station_id": {
-          "name": "station_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "counts_at": {
-          "name": "counts_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tie_rank": {
-          "name": "tie_rank",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "on_hand_milli": {
-          "name": "on_hand_milli",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "average_millikobo": {
-          "name": "average_millikobo",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "unit_cost_millikobo": {
-          "name": "unit_cost_millikobo",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "happened": {
-          "name": "happened",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "value_kobo": {
-          "name": "value_kobo",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "revalued_kobo": {
-          "name": "revalued_kobo",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "stock_entry_positions_item_idx": {
-          "name": "stock_entry_positions_item_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "station_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "product_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "counts_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tie_rank",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "entry_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "stock_entry_positions_tenant_id_tenants_id_fk": {
-          "name": "stock_entry_positions_tenant_id_tenants_id_fk",
-          "tableFrom": "stock_entry_positions",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "stock_entry_positions_station_fk": {
-          "name": "stock_entry_positions_station_fk",
-          "tableFrom": "stock_entry_positions",
-          "tableTo": "stations",
-          "columnsFrom": [
-            "tenant_id",
-            "station_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "stock_entry_positions_product_fk": {
-          "name": "stock_entry_positions_product_fk",
-          "tableFrom": "stock_entry_positions",
-          "tableTo": "products",
-          "columnsFrom": [
-            "tenant_id",
-            "product_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.stock_positions": {
-      "name": "stock_positions",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "station_id": {
-          "name": "station_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "on_hand_milli": {
-          "name": "on_hand_milli",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "average_millikobo": {
-          "name": "average_millikobo",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_entry_id": {
-          "name": "last_entry_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_counts_at": {
-          "name": "last_counts_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stale": {
-          "name": "stale",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        }
-      },
-      "indexes": {
-        "stock_positions_station_idx": {
-          "name": "stock_positions_station_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "station_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "stock_positions_stale_idx": {
-          "name": "stock_positions_stale_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "station_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"stock_positions\".\"stale\"",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "stock_positions_tenant_id_tenants_id_fk": {
-          "name": "stock_positions_tenant_id_tenants_id_fk",
-          "tableFrom": "stock_positions",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "stock_positions_station_fk": {
-          "name": "stock_positions_station_fk",
-          "tableFrom": "stock_positions",
-          "tableTo": "stations",
-          "columnsFrom": [
-            "tenant_id",
-            "station_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "stock_positions_product_fk": {
-          "name": "stock_positions_product_fk",
-          "tableFrom": "stock_positions",
-          "tableTo": "products",
-          "columnsFrom": [
-            "tenant_id",
-            "product_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "stock_positions_pkey": {
-          "name": "stock_positions_pkey",
-          "columns": [
-            "tenant_id",
-            "product_id",
-            "station_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.stock_transfer_arrival_lines": {
       "name": "stock_transfer_arrival_lines",
       "schema": "",
@@ -19535,6 +19200,181 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.report_exports": {
+      "name": "report_exports",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "report_key": {
+          "name": "report_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "station_id": {
+          "name": "station_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "from_day": {
+          "name": "from_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_day": {
+          "name": "to_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "format": {
+          "name": "format",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filename": {
+          "name": "filename",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ready_at": {
+          "name": "ready_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "report_exports_status_idx": {
+          "name": "report_exports_status_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "report_exports_tenant_id_tenants_id_fk": {
+          "name": "report_exports_tenant_id_tenants_id_fk",
+          "tableFrom": "report_exports",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "report_exports_station_fk": {
+          "name": "report_exports_station_fk",
+          "tableFrom": "report_exports",
+          "tableTo": "stations",
+          "columnsFrom": [
+            "tenant_id",
+            "station_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "report_exports_format": {
+          "name": "report_exports_format",
+          "value": "format IN ('xlsx', 'pdf')"
+        },
+        "report_exports_status": {
+          "name": "report_exports_status",
+          "value": "status IN ('pending', 'ready', 'failed', 'expired')"
+        },
+        "report_exports_days": {
+          "name": "report_exports_days",
+          "value": "from_day <= to_day"
+        },
+        "report_exports_ready": {
+          "name": "report_exports_ready",
+          "value": "status <> 'ready' OR (filename IS NOT NULL AND expires_at IS NOT NULL)"
+        }
+      },
       "isRLSEnabled": false
     }
   },

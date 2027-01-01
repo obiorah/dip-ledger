@@ -1,5 +1,6 @@
 import {
   CreateBucketCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
@@ -97,11 +98,30 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
     return result.Body.transformToByteArray();
   }
 
-  /** A short-lived URL to download one object; files are only ever served this way. */
-  presignGet(tenantId: string, path: string, expiresInSeconds = 300): Promise<string> {
+  /** RPT-12: takes one object away for good. One that is not there is no error. Never for a record's own file. */
+  async remove(tenantId: string, path: string): Promise<void> {
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),
+    );
+  }
+
+  /**
+   * A short-lived URL to download one object; files are only ever served this way. With `saveAs` (letters,
+   * digits, dots and hyphens) the browser saves it under that name.
+   */
+  presignGet(
+    tenantId: string,
+    path: string,
+    expiresInSeconds = 300,
+    saveAs?: string,
+  ): Promise<string> {
     return getSignedUrl(
       this.client,
-      new GetObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),
+      new GetObjectCommand({
+        Bucket: this.config.bucket,
+        Key: this.objectKey(tenantId, path),
+        ...(saveAs ? { ResponseContentDisposition: `attachment; filename="${saveAs}"` } : {}),
+      }),
       { expiresIn: expiresInSeconds },
     );
   }
