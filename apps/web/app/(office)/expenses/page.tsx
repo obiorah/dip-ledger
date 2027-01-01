@@ -14,6 +14,7 @@ import {
   CategoryTable,
   ExpenseTable,
   LimitForm,
+  RecordExpenseForm,
   TotalsTable,
 } from '../../../components/expenses';
 import { Card, Loading, LoadError, Switch } from '../../../components/ui';
@@ -24,6 +25,7 @@ import {
   DECISION_OF,
   decidedToast,
   naira,
+  recordStations,
   sortedCategories,
   STATUS_CHIP,
   type ExpenseAction,
@@ -189,7 +191,9 @@ function Period({
   stationId: string;
   status: ExpenseStatus | '';
 }) {
-  const { stations } = useOffice();
+  const { me, stations } = useOffice();
+  // EXP1-01 (CTO, 1 Jan 2027): those who request expenses for a station or the company record them here.
+  const recordable = useMemo(() => recordStations(me?.roles ?? [], stations), [me, stations]);
   const load = useCallback(async () => {
     const [page, categories] = await Promise.all([
       api.expenses.page({
@@ -254,6 +258,19 @@ function Period({
     <>
       <Outcome message={message} />
       {dialog}
+      {tab === 'expenses' && recordable.length > 0 ? (
+        <RecordExpenseForm
+          stations={recordable}
+          categories={data.categories}
+          today={tradingDayOf(new Date(), '00:00')}
+          onRecord={(input) =>
+            act(
+              () => api.expenses.record(input),
+              `${naira(input.amount_kobo)} to ${input.payee} recorded.`,
+            )
+          }
+        />
+      ) : null}
       {tab === 'expenses' ? (
         <Card
           title="Expenses"

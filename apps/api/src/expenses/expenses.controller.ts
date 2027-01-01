@@ -14,6 +14,7 @@ import {
   expenseCategoryChange,
   expenseCategoryInput,
   expenseDecisionInput,
+  expenseInput,
   expenseSettingInput,
   expensesQuery,
   type ExpenseApproverOption,
@@ -44,6 +45,15 @@ export class ExpensesController {
   @RequireEntitlement(EXPENSE_FEATURES)
   page(@TenantCaller() auth: TenantAuth, @Query() query: unknown): Promise<ExpensesPage> {
     return this.office.page(auth, parse(expensesQuery, query));
+  }
+
+  /** EXP1-01 (CTO, 1 Jan 2027): "Record an expense" on the web: bank transfer or card only. */
+  @Post()
+  @HttpCode(204)
+  @RequirePermission('expense.request')
+  @RequireEntitlement(EXPENSE_FEATURES)
+  record(@TenantCaller() auth: TenantAuth, @Body() body: unknown): Promise<void> {
+    return this.expenses.recordFromWeb(auth, parse(expenseInput, body));
   }
 
   @Get('categories')

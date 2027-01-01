@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -17,6 +18,7 @@ import {
   expenseSettings,
   shiftDeclarations,
   shifts,
+  stations,
   tillClosings,
   tillSessions,
   asc,
@@ -34,11 +36,12 @@ import {
   spentDayAfterToday,
   type RoleAssignment,
 } from '@dip-ledger/domain';
-import { expenseDecisionUpload, expenseUpload } from '@dip-ledger/contracts';
+import { expenseDecisionUpload, expenseUpload, type expenseInput } from '@dip-ledger/contracts';
 import { AuditService, type AuditActor } from '../audit/audit.service.js';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
+import { withClearConflicts } from '../setup/setup-access.js';
 import { expenseCashChanged } from './expense-cash.js';
 import { namesOf, newRecord, tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -50,6 +53,16 @@ import {
 } from '../sync/sync-handlers.js';
 
 type Expense = (typeof expenseUpload)['_output'];
+type WebExpense = (typeof expenseInput)['_output'];
+
+/**
+ * Who records an expense and from where: a device through /sync/upload, or the back office (no device).
+ * The web form records bank transfers and card payments only (CTO, 1 Jan 2027).
+ */
+type RecordedFrom = Omit<SyncContext, 'deviceId' | 'uploadedBy'> & {
+  deviceId: string | null;
+  actor: AuditActor;
+};
 type Decision = Omit<(typeof expenseDecisionUpload)['_output'], 'expense_id'>;
 
 interface Decider {
@@ -88,7 +101,10 @@ export class ExpensesService implements OnModuleInit {
       permission: 'expense.request',
       entitlement: EXPENSE_FEATURES,
       apply: async (tx, entry, context) => {
-        await this.record(tx, entry.id, newRecord(entry, expenseUpload), context);
+        await this.record(tx, entry.id, newRecord(entry, expenseUpload), {
+          ...context,
+          actor: auditActorFor(context),
+        });
       },
     });
     // EXP1-02, EXP1-03: approving, rejecting, withdrawing or reversing; who may is checked in decide().
@@ -107,7 +123,52 @@ export class ExpensesService implements OnModuleInit {
     });
   }
 
-  async record(tx: TenantTx, id: string, expense: Expense, context: SyncContext): Promise<void> {
+  /**
+   * EXP1-01 (CTO, 1 Jan 2027): "Record an expense" on the web, for a bank transfer or a card payment, by
+   * those who request expenses for the station or the company. The same service, limits and approvals as
+   * the station app's; the day it was spent is judged by the server's clock.
+   */
+  async recordFromWeb(auth: TenantAuth, input: WebExpense): Promise<void> {
+    const grant = effectiveGrant(auth.assignments, 'expense.request', input.station_id);
+    if (!grant || grant.scope === 'own')
+      throw new ForbiddenException({
+        code: 'PERMISSION_DENIED',
+        message:
+          'Only those who request expenses for this station or the company can record one here.',
+      });
+    const { id, station_id: stationId, ...fields } = input;
+    const expense: Expense = { ...fields, shift_id: null, till_session_id: null };
+    try {
+      // An id another business already used is refused, not a server error; their row stays unseen.
+      await withClearConflicts({ expenses_pkey: 'This expense was already recorded.' }, () =>
+        this.db.withTenant(tenantContext(auth), async (tx) => {
+          const [station] = await tx
+            .select({ id: stations.id })
+            .from(stations)
+            .where(eq(stations.id, stationId));
+          if (!station) throw new SyncRejection('NOT_FOUND', 'There is no such station.');
+          await this.record(tx, id, expense, {
+            tenantId: auth.tenantId,
+            stationId,
+            userId: auth.userId,
+            assignments: auth.assignments,
+            deviceId: null,
+            deviceAt: new Date(),
+            actor: actorOf(auth),
+          });
+        }),
+      );
+    } catch (error) {
+      if (!(error instanceof SyncRejection)) throw error;
+      const body = { code: error.code, message: error.reason };
+      if (error.code === 'NOT_FOUND') throw new NotFoundException(body);
+      if (error.code === 'INVALID_RECORD') throw new BadRequestException(body);
+      throw new ForbiddenException(body);
+    }
+    this.notifications.announce(auth.tenantId);
+  }
+
+  async record(tx: TenantTx, id: string, expense: Expense, context: RecordedFrom): Promise<void> {
     const [known] = await tx
       .select({ createdBy: expenses.createdBy })
       .from(expenses)
@@ -205,19 +266,19 @@ export class ExpensesService implements OnModuleInit {
         deviceId: context.deviceId,
       });
     }
-    await this.audit.record(tx, auditActorFor(context), {
+    await this.audit.record(tx, context.actor, {
       action: 'expense.record',
       entityType: 'expense',
       entityId: id,
       stationId: context.stationId,
       before: null,
       after,
-      deviceAt: context.deviceAt,
+      ...(context.deviceId ? { deviceAt: context.deviceAt } : {}),
     });
     if (decision) {
       // EXP1-03 (CTO, 28 Dec): made before the count but arriving after it, it still changes the cash.
       // CTO, 1 Jan 2027: approved as it arrived, it never closes the count; a closed one is reported.
-      const afterClose = await expenseCashChanged(tx, this.audit, auditActorFor(context), {
+      const afterClose = await expenseCashChanged(tx, this.audit, context.actor, {
         expenseId: id,
         decisionId,
         stationId: context.stationId,
@@ -276,7 +337,7 @@ export class ExpensesService implements OnModuleInit {
   private async withSource(
     tx: TenantTx,
     expense: Expense,
-    context: SyncContext,
+    context: RecordedFrom,
   ): Promise<{ shiftId: string | null; tillSessionId: string | null }> {
     const own =
       effectiveGrant(context.assignments, 'expense.request', context.stationId)?.scope === 'own';
