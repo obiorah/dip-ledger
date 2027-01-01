@@ -227,7 +227,11 @@ export class PlansService {
     });
   }
 
-  previewVersion(planId: string, input: PlanVersionChange, now = new Date()): Promise<RolloutPreview> {
+  previewVersion(
+    planId: string,
+    input: PlanVersionChange,
+    now = new Date(),
+  ): Promise<RolloutPreview> {
     return this.database!.tx(async (tx) => {
       const { rollout, latest, versions } = await this.newVersion(tx, planId, input);
       return preview(tx, versions, rollout, latest.terms, now);
@@ -287,11 +291,7 @@ export class PlansService {
 
   // ---- BIL-09: coupons
 
-  async createCoupon(
-    admin: PlatformAdmin,
-    input: NewCoupon,
-    now = new Date(),
-  ): Promise<void> {
+  async createCoupon(admin: PlatformAdmin, input: NewCoupon, now = new Date()): Promise<void> {
     const endsAt = input.lastDay ? new Date(lagosMidnight(input.lastDay).getTime() + DAY_MS) : null;
     if (endsAt && endsAt <= now) throw invalid('Choose today or a later day.');
     if (input.amountKobo !== undefined && BigInt(input.amountKobo) === 0n)

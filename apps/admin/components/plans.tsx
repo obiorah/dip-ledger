@@ -6,6 +6,7 @@ import {
   FEATURE_NAMES,
   formatNaira,
   isPerStationLimit,
+  limitAmount,
   LIMIT_KEYS,
   LIMIT_NAMES,
   parseNaira,
@@ -124,7 +125,7 @@ function PlanCard({
       <div className="row">
         <Chip name={name} look={look} />
         {onEarlier ? (
-          <ActionForm button="Show earlier" look="alt" send={onEarlier} onDone={onChange} />
+          <ActionForm button="Move up" look="alt" send={onEarlier} onDone={onChange} />
         ) : null}
       </div>
       <Table
@@ -215,6 +216,8 @@ function PlanCard({
   );
 }
 
+const limitValue = (value: string | null | undefined) =>
+  value === null ? null : BigInt(value ?? '0');
 const Gives = ({ version }: { version: Version }) => (
   <>
     {FEATURE_KEYS.filter((key) => version.features[key])
@@ -222,9 +225,9 @@ const Gives = ({ version }: { version: Version }) => (
       .join(', ') || 'No features'}
     <br />
     <small className="muted">
-      {LIMIT_KEYS.map((key) => `${LIMIT_NAMES[key]}: ${limitText(key, version.limits[key])}`).join(
-        ' · ',
-      )}
+      {LIMIT_KEYS.map(
+        (key) => `${LIMIT_NAMES[key]}: ${limitAmount(key, limitValue(version.limits[key]))}`,
+      ).join(' · ')}
     </small>
   </>
 );
@@ -351,27 +354,30 @@ export function Preview({ result }: { result: RolloutPreview }) {
       <p>
         {now} within a minute, {renewal} at a renewal after 30 days’ notice, {stays} not at all.
       </p>
-      <Table
-        caption="Businesses on an older version"
-        empty="No business is on it now."
-        rows={businesses}
-        rowKey={(row) => row.tenantId}
-        columns={[
-          { label: 'Business', cell: (row) => row.name },
-          { label: 'On now', cell: (row) => `${row.plan} v${row.version}` },
-          {
-            label: 'When',
-            cell: (row) =>
-              ({
-                now: 'Within a minute',
-                renewal: `At the renewal on ${dayText(row.at)}`,
-                stays: 'Stays as it is',
-              })[row.outcome],
-          },
-          { label: 'Gets', cell: (row) => row.gains.join(', ') || '–' },
-          { label: 'Loses', cell: (row) => row.losses.join(', ') || '–' },
-        ]}
-      />
+      <details open={businesses.length <= 10}>
+        <summary>Each business</summary>
+        <Table
+          caption="Businesses on an older version"
+          empty="No business is on it now."
+          rows={businesses}
+          rowKey={(row) => row.tenantId}
+          columns={[
+            { label: 'Business', cell: (row) => row.name },
+            { label: 'On now', cell: (row) => `${row.plan} v${row.version}` },
+            {
+              label: 'When',
+              cell: (row) =>
+                ({
+                  now: 'Within a minute',
+                  renewal: `At the renewal on ${dayText(row.at)}`,
+                  stays: 'Stays as it is',
+                })[row.outcome],
+            },
+            { label: 'Gets', cell: (row) => row.gains.join(', ') || '–' },
+            { label: 'Loses', cell: (row) => row.losses.join(', ') || '–' },
+          ]}
+        />
+      </details>
     </div>
   );
 }

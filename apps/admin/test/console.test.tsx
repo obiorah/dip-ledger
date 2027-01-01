@@ -370,7 +370,7 @@ describe('ADM-05 ADM-10 the plans page', () => {
       'Offer this plan',
       '₦40,000.00',
       'Stations: unlimited',
-      'AI use a month: 5,000.00',
+      'Users: 15 a station',
       'PILOT50',
       '50%',
       '2 of any number',

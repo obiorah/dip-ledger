@@ -123,6 +123,7 @@ nav a[aria-current] {
 .action + details,
 .action + .action,
 table + details,
+.row + table,
 details + details,
 details > .action {
   margin-top: 1rem;
@@ -194,6 +195,10 @@ legend {
 summary {
   cursor: pointer;
   font-weight: 600;
+}
+
+details[open] > summary {
+  margin-bottom: 0.75rem;
 }
 
 .labelled {
