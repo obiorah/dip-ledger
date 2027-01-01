@@ -232,6 +232,20 @@ it('SET-09 starter categories are optional, loaded once and renamed freely', asy
   expect(same.status).toBe(409);
 });
 
+it('SET-09 only the starter categories the business chooses are loaded', async () => {
+  const keys = ['lubricants', 'fmcg'];
+  expect(await read(await owner.post('/catalogue/categories/starter', { keys }))).toEqual({
+    added: 2,
+  });
+  const { categories, starterCategories } = await read<Options>(
+    await owner.get('/catalogue/options'),
+  );
+  expect(categories.map((category) => category.name).sort()).toEqual(['FMCG', 'Lubricants']);
+  expect(starterCategories.filter((starter) => !starter.loaded).map(({ key }) => key)).toEqual([
+    'auto_consumables',
+  ]);
+});
+
 it('SET-14 an archived item leaves the list and can come back', async () => {
   const id = await made(await owner.post('/catalogue', { name: 'Water', unit: 'bottle' }));
   expect((await owner.request('DELETE', `/catalogue/${id}`)).status).toBe(404);

@@ -256,6 +256,33 @@ describe('supplier invoices (INV-12)', () => {
     ).toEqual({ status: 409, code: 'PAYMENT_REVERSED' });
   });
 
+  it('INV-12 a payment is by bank, in cash or by transfer, and the statement says which', async () => {
+    const supplier = await newSupplier(30);
+    const receipt = await received(supplier.id, '10000', '20000'); // ₦2,000
+    const { invoices } = await made<SupplierStatement>(
+      t.owner,
+      `/mart/suppliers/${supplier.id}/invoices`,
+      invoiceBody([receipt], 'M-1'),
+    );
+    const pay = (method: string, amountKobo: string) =>
+      t.owner.post(`/mart/suppliers/${supplier.id}/payments`, {
+        ...paymentBody([{ invoiceId: invoices[0]!.id, amountKobo }]),
+        method,
+      });
+    for (const [method, amountKobo] of [
+      ['bank', '50000'],
+      ['cash', '30000'],
+      ['transfer', '20000'],
+    ] as const)
+      expect((await pay(method, amountKobo)).status).toBeLessThan(300);
+    expect((await pay('cheque', '10000')).status).toBe(400);
+    const statement = await statementOf(supplier.id);
+    expect(statement.balanceKobo).toBe('100000');
+    expect(
+      statement.payments.map((payment) => `${payment.method} ${payment.amountKobo}`).sort(),
+    ).toEqual(['bank 50000', 'cash 30000', 'transfer 20000']);
+  });
+
   it('INV-12 a receipt on an invoice is reversed only after its payments are reversed and the invoice voided', async () => {
     const supplier = await newSupplier();
     const receipt = await received(supplier.id, '3000', '20000');

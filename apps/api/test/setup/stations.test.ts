@@ -415,6 +415,23 @@ it('SET-S4 signing in on a device says what the person may do at its station', a
   expect(await permissionsOf(world.attendant)).not.toContain('pump.service.set');
 });
 
+it('SET-01 a station keeps its address and GPS position, also after a change', async () => {
+  const gps = { latitude: '6.4698', longitude: '3.5852' };
+  const id = await made(await owner.post('/stations', { ...newStation, gps }));
+  const stationNow = async () => (await read<Setup>(await owner.get(`/stations/${id}`))).station;
+  const kept = async () => {
+    const { address, gps: at } = (await stationNow()) as {
+      address: string;
+      gps: { latitude: string; longitude: string };
+    };
+    return [address, Number(at.latitude), Number(at.longitude)];
+  };
+  expect(await kept()).toEqual(['Km 22, Lekki-Epe Expressway', 6.4698, 3.5852]);
+  const moved = { address: '3 Ajah Road', gps: { latitude: '6.47', longitude: '3.58' } };
+  expect((await owner.patch(`/stations/${id}`, moved)).status).toBe(204);
+  expect(await kept()).toEqual(['3 Ajah Road', 6.47, 3.58]);
+});
+
 it('SET-14 nothing is deleted: an archived station leaves the pickers and stays in setup', async () => {
   const tankId = await addTank();
   const pump = await addPump(tankId);

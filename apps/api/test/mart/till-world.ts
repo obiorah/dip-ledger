@@ -19,6 +19,7 @@ export { deviceClient, type ApiClient, type Person };
 
 /** What each test works with; set again before each one. */
 export interface TillWorld {
+  app: INestApplication;
   baseUrl: string;
   world: World;
   owner: ApiClient;
@@ -55,6 +56,7 @@ export function tillWorld({ martCashier = true } = {}): TillWorld {
   beforeAll(async () => {
     let baseUrl: string;
     ({ app, baseUrl } = await bootApp());
+    state.app = app;
     state.baseUrl = baseUrl;
     adminUrl = inject('testDatabase').adminUrl;
   });

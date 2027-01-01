@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { goodsReceiptUpload, type RecentGoodsReceipts } from '@dip-ledger/contracts';
+import { expectTouchTargets } from '../testing/touch';
 import { MessageHost } from '../ui';
 import { ReceiveScreen } from './ReceiveScreen';
 import { leftToReceiveMilli, saveReceipt } from './receive-saves';
@@ -130,7 +131,11 @@ async function receiveScreen(
   return rows;
 }
 
-const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const press = (name: string) => {
+  expectTouchTargets();
+  return fireEvent.press(screen.getByRole('button', { name }));
+};
 const linesOf = (row: Record<string, unknown>) => JSON.parse(row.lines as string) as unknown[];
 
 describe('receiving the shop’s goods', () => {

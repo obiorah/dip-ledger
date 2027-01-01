@@ -16,6 +16,13 @@ import {
   type DipState,
   type TankState,
 } from './wet-stock-store';
+import { expectTouchTargets } from '../testing/touch';
+
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const tap = (control: Parameters<typeof fireEvent.press>[0]) => {
+  expectTouchTargets();
+  return fireEvent.press(control);
+};
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STATION = uuid(3);
@@ -91,18 +98,18 @@ describe('WET-01 taking a dip', () => {
       </>
     );
     const saved = await dipsScreen([tank()], [], Camera);
-    await fireEvent.press(screen.getByRole('button', { name: 'Take a dip' }));
+    await tap(screen.getByRole('button', { name: 'Take a dip' }));
     await fireEvent.changeText(screen.getByLabelText('Dip (mm)'), '1050');
-    await fireEvent.press(screen.getByRole('button', { name: 'Add a photo of the dipstick' }));
-    await fireEvent.press(screen.getByText('Snap'));
+    await tap(screen.getByRole('button', { name: 'Add a photo of the dipstick' }));
+    await tap(screen.getByText('Snap'));
     expect(screen.getByLabelText('Photo of the dipstick')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Save dip' }));
+    await tap(screen.getByRole('button', { name: 'Save dip' }));
     expect(saved).toEqual([expect.objectContaining({ dipMm: 1050, photo: taken })]);
   });
 
   it('WET-01 BR-WET-01 shows the litres from the chart before saving, and saves the dip', async () => {
     const saved = await dipsScreen([tank()]);
-    await fireEvent.press(screen.getByRole('button', { name: 'Take a dip' }));
+    await tap(screen.getByRole('button', { name: 'Take a dip' }));
     expect(screen.getByText('Dip Tank 1')).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('Dip (mm)'), '1050');
     expect(screen.getByText('9,500.0 L')).toBeTruthy();
@@ -110,7 +117,7 @@ describe('WET-01 taking a dip', () => {
       screen.getByText('The server works this out again from its chart when the dip is sent.'),
     ).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('Water (mm, optional)'), '12');
-    await fireEvent.press(screen.getByRole('button', { name: 'Save dip' }));
+    await tap(screen.getByRole('button', { name: 'Save dip' }));
     expect(saved).toEqual([
       {
         tankId: TANK,
@@ -127,7 +134,7 @@ describe('WET-01 taking a dip', () => {
 
   it('WET-01 refuses a dip outside the chart, a typing slip and water above the dip', async () => {
     const saved = await dipsScreen([tank()]);
-    await fireEvent.press(screen.getByRole('button', { name: 'Take a dip' }));
+    await tap(screen.getByRole('button', { name: 'Take a dip' }));
     const save = () => screen.getByRole('button', { name: 'Save dip' });
 
     await fireEvent.changeText(screen.getByLabelText('Dip (mm)'), '3200');
@@ -145,7 +152,7 @@ describe('WET-01 taking a dip', () => {
     expect(
       screen.getByText('Type the water in whole millimetres, no higher than the dip.'),
     ).toBeTruthy();
-    await fireEvent.press(save());
+    await tap(save());
     expect(saved).toEqual([]);
   });
 
@@ -196,10 +203,10 @@ describe('WET-02 the day’s opening and closing dips', () => {
 
   it('WET-02 a dip again for the same purpose says it counts instead', async () => {
     await dipsScreen([tank()], [dip()]);
-    await fireEvent.press(screen.getByRole('button', { name: 'Take a dip' }));
-    await fireEvent.press(screen.getByRole('radio', { name: 'Opening' }));
+    await tap(screen.getByRole('button', { name: 'Take a dip' }));
+    await tap(screen.getByRole('radio', { name: 'Opening' }));
     expect(screen.getByText('Taken already today: this one will count instead.')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('radio', { name: 'Check' }));
+    await tap(screen.getByRole('radio', { name: 'Check' }));
     expect(screen.queryByText('Taken already today: this one will count instead.')).toBeNull();
   });
 
@@ -257,7 +264,7 @@ async function signedIn(permissions: string[]) {
   );
   await fireEvent.changeText(await screen.findByLabelText('Staff number'), '0002');
   await enterPin('PIN', '2468');
-  await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+  await tap(screen.getByRole('button', { name: 'Sign in' }));
   await screen.findByRole('button', { name: 'Lock now' });
   return local;
 }
@@ -265,10 +272,10 @@ async function signedIn(permissions: string[]) {
 describe('WET-01 WET-02 dips from Home', () => {
   it('WET-01 WET-02 a manager opens Tanks and dips from Home and the dip is saved on the device', async () => {
     const local = await signedIn(['tank.dip.record']);
-    await fireEvent.press(screen.getByRole('button', { name: 'Tanks and dips (1 due)' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Take a dip' }));
+    await tap(screen.getByRole('button', { name: 'Tanks and dips (1 due)' }));
+    await tap(screen.getByRole('button', { name: 'Take a dip' }));
     await fireEvent.changeText(screen.getByLabelText('Dip (mm)'), '1101');
-    await fireEvent.press(screen.getByRole('button', { name: 'Save dip' }));
+    await tap(screen.getByRole('button', { name: 'Save dip' }));
     await screen.findByText('Dip saved: 10,012.105 L.');
     expect(local.saved).toHaveLength(1);
     expect(local.saved[0]).toMatchObject({
