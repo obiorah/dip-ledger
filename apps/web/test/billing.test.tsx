@@ -302,7 +302,13 @@ describe('the plan outside the billing page', () => {
     const line = (kind: 'banner' | 'release_note') =>
       html(
         <AnnouncementLine
-          item={{ id: '1', kind, title: 'Offices closed', body: 'On <b>Monday</b>.' }}
+          item={{
+            id: '1',
+            kind,
+            title: 'Offices closed',
+            body: 'On <b>Monday</b>.',
+            endsAt: '2027-01-31T23:00:00.000Z',
+          }}
           onPutAway={() => undefined}
         />,
       );

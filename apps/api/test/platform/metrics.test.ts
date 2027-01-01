@@ -132,6 +132,9 @@ describe('ADM-08 announcements', () => {
       expect((await publish(given)).status).toBe(204);
     expect(await seen(starter)).toEqual(['All of you']);
     expect(await seen(growth)).toEqual(['All of you', 'Only Growth']);
+    // The phones keep them offline and need to know when to stop.
+    const [line] = (await (await starter.owner.get('/announcements')).json()) as Announcement[];
+    expect(Date.parse(line!.endsAt)).toBeGreaterThan(Date.now());
 
     const { announcements, plans } = await read();
     expect(plans.map(({ name }) => name)).toEqual(['Starter', 'Growth', 'Enterprise']);
