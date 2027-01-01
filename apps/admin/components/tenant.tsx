@@ -12,7 +12,15 @@ import {
   parseNaira,
 } from '@dip-ledger/domain';
 import { api } from '../lib/api';
-import { dayText, lastDayText, naira, statusOf, timeText, verificationOf } from '../lib/text';
+import {
+  dayText,
+  lastDayText,
+  naira,
+  statusOf,
+  timeText,
+  trialsBefore,
+  verificationOf,
+} from '../lib/text';
 import { ContactTable } from './contacts';
 import { OpenLicence } from './licences';
 import { LogTable } from './log';
@@ -62,6 +70,11 @@ export function TenantView({
         <Problem>
           Suspended since {timeText(tenant.suspended.at)}: {tenant.suspended.reason}
         </Problem>
+      ) : null}
+      {tenant.status === 'trialing' && tenant.trialsBefore > 0 ? (
+        <p>
+          <Chip look="wait" name={trialsBefore(tenant.trialsBefore)} />
+        </p>
       ) : null}
       <div className="columns">
         <Card title="Business">

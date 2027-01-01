@@ -1,12 +1,13 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StyleSheet, Text, View } from 'react-native';
+import { useCameraPermission } from '../camera-permission';
 import { t } from '../i18n';
-import { BackButton, Button, colors, Screen, styles as ui } from '../ui';
+import { BackButton, Button, colors, ErrorText, Screen, styles as ui } from '../ui';
 import type { QrScanner } from './RegisterScreen';
 
 /** DEV-01: reads the registration QR code with the back camera. */
 export const CameraScanner: QrScanner = ({ onScanned, onCancel }) => {
-  const [permission, requestPermission] = useCameraPermissions();
+  const { permission, ask, refusedText } = useCameraPermission(useCameraPermissions);
 
   if (!permission)
     return (
@@ -18,7 +19,8 @@ export const CameraScanner: QrScanner = ({ onScanned, onCancel }) => {
   if (!permission.granted) {
     return (
       <Screen title={t('scan.title')} subtitle={t('scan.needsCamera')}>
-        <Button title={t('scan.allow')} onPress={() => void requestPermission()} />
+        <Button title={t('scan.allow')} onPress={() => void ask()} />
+        <ErrorText>{refusedText ? t(refusedText) : null}</ErrorText>
         <Button title={t('scan.typeInstead')} variant="secondary" onPress={onCancel} />
       </Screen>
     );

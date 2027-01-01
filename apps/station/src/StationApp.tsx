@@ -70,6 +70,8 @@ import {
   useKeyboardOpen,
 } from './ui';
 import { barItems, type BarKey } from './bar';
+import { AnnouncementLine, ReadOnlyNotice, ReadOnlyScreen } from './FromDipLedger';
+import { announcementFor } from './sync/from-dip-ledger';
 import { needsYou, type NeedItem } from './sync/needs-you';
 import { todaySoFar } from './sync/today';
 import { BarcodeScanner } from './till/BarcodeScanner';
@@ -298,6 +300,9 @@ const MANAGES_SHIFTS: Permission = 'shift.variance.approve.tier1';
 function may(session: StaffSession, permission: Permission): boolean {
   return session.permissions?.includes(permission) ?? false;
 }
+
+/** BR-SUB-03: who can pay, and so is told to, rather than whom to call. */
+const pays = (session: StaffSession) => may(session, 'subscription.manage');
 
 /**
  * SHF-15: who reads a shift's sales after it stops being open: a manager or owner. A storekeeper's
@@ -793,6 +798,19 @@ export function StationApp({
       return id;
     });
 
+  /** ADM-08: the newest announcement this person has not put away, as one line. */
+  const announcementLine = (session: StaffSession) => {
+    const at = new Date(correctedTime(now(), data.clockOffsetMs));
+    const item = announcementFor(data.announcements, session.userId, at);
+    return item ? (
+      <AnnouncementLine
+        key={item.id}
+        item={item}
+        onPutAway={() => void local?.putAway(item.id, session.userId)}
+      />
+    ) : null;
+  };
+
   /** The shift left this device (closed elsewhere, or refused by the server) while its screen showed. */
   const shiftGone = (title: string, back: () => void, why: StringKey = 'sales.gone') => (
     <Screen onBack={back} title={title} subtitle={t(why)}></Screen>
@@ -1035,6 +1053,7 @@ export function StationApp({
                 : null
             }
             onOpenShift={() => setPhase({ ...phase, kind: 'open-shift' })}
+            announcement={announcementLine(phase.session)}
             onSales={(shift) =>
               setPhase({ ...phase, kind: 'sales', shiftId: shift.id, from: 'home' })
             }
@@ -1114,7 +1133,8 @@ export function StationApp({
                 may(phase.session, 'shift.variance.approve.tier2'),
               )
             }
-            mayOpen={may(phase.session, 'shift.open')}
+            mayOpen={may(phase.session, 'shift.open') && !data.readOnly}
+            notice={data.readOnly ? <ReadOnlyNotice owner={pays(phase.session)} /> : undefined}
             onOpen={() => setPhase({ ...phase, kind: 'open-shift' })}
             onShift={(shift) => setPhase({ ...phase, kind: 'shift', shiftId: shift.id })}
             onReport={(report) =>
@@ -1131,6 +1151,15 @@ export function StationApp({
         );
       }
       case 'open-shift':
+        // BR-SUB-03: also when the sync says so while the form is open.
+        if (data.readOnly)
+          return (
+            <ReadOnlyScreen
+              title={t('shifts.open')}
+              owner={pays(phase.session)}
+              onBack={() => setPhase({ ...phase, kind: 'shifts' })}
+            />
+          );
         return (
           <OpenShiftScreen
             self={{ userId: phase.session.userId, name: phase.session.name }}
@@ -1170,6 +1199,7 @@ export function StationApp({
         return (
           <TillApp
             store={local?.till}
+            readOnly={data.readOnly}
             tillCashOutOf={(tillId) => tillCashOut(expenses.expenses, tillId).approvedKobo}
             save={(table, values) => save(table, values, phase.session)}
             device={phase.device}

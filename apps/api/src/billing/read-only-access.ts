@@ -50,6 +50,7 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /platform/coupons': 'allowed',
   'POST /platform/coupons/:id/end': 'allowed',
   'PUT /platform/settings/trial': 'allowed',
+  'PUT /platform/settings/sign-up-emails': 'allowed',
   'PUT /platform/settings/company': 'allowed',
   'PUT /platform/settings/providers/paystack': 'allowed',
   'PUT /platform/settings/providers/email': 'allowed',

@@ -17,6 +17,7 @@ import { billingRoutes } from './billing-routes.js';
 import { licenceRoutes, supportRoutes, PLATFORM_ROUTES } from './platform-routes.js';
 import { martRoutes } from './mart-routes.js';
 import { martStockRoutes } from './mart-stock-routes.js';
+import { reportRoutes } from './reports-routes.js';
 
 export interface TwoTenants {
   app: INestApplication;
@@ -1702,6 +1703,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   ...supportRoutes({ clean, refused, unchanged }),
   ...martRoutes({ clean, refused, unchanged }),
   ...martStockRoutes({ clean, refused, unchanged }),
+  ...reportRoutes({ clean, refused }, pendingShiftOfB),
 };
 
 /** Runs it with the address of a browser B's owner gets push messages in, which must stay as it was. */

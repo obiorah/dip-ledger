@@ -1,12 +1,28 @@
 import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
-import { createConsoleDatabase, type ConsoleDatabase } from '@dip-ledger/db';
+import {
+  createConsoleDatabase,
+  isNull,
+  platformAdmins,
+  type ConsoleDatabase,
+} from '@dip-ledger/db';
 
 /** The console's connection (ADR 0031); null where DATABASE_CONSOLE_URL is not set, and no console is served. */
 export const CONSOLE_DATABASE = Symbol('CONSOLE_DATABASE');
 
 export const consoleDatabaseFromEnv = (): ConsoleDatabase | null =>
   process.env.DATABASE_CONSOLE_URL ? createConsoleDatabase(process.env.DATABASE_CONSOLE_URL) : null;
+
+/** Who hears of something that concerns the whole platform. */
+export const adminEmails = (database: ConsoleDatabase): Promise<string[]> =>
+  database.tx(async (tx) =>
+    (
+      await tx
+        .select({ email: platformAdmins.email })
+        .from(platformAdmins)
+        .where(isNull(platformAdmins.deactivatedAt))
+    ).map(({ email }) => email),
+  );
 
 export const notServed = () =>
   new ServiceUnavailableException({

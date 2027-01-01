@@ -50,3 +50,5 @@ export const MAX_SIGN_UP_CODE_TRIES = 5;
 /** ONB-01: codes sent to one address in an hour, over all its sign-ups, and the wait between two. */
 export const MAX_SIGN_UP_CODES_PER_HOUR = 5;
 export const SIGN_UP_RESEND_SECONDS = 60;
+/** ONB-01: sign-up codes sent in an hour over all addresses, until a platform admin sets another number. */
+export const SIGN_UP_EMAILS_PER_HOUR = 200;

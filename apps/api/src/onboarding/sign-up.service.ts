@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { hashPassword } from 'better-auth/crypto';
@@ -27,6 +28,7 @@ import {
   subscriptions,
   tenants,
   users,
+  type ConsoleDatabase,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -44,7 +46,7 @@ import {
   SIGN_UP_RESEND_SECONDS,
   TRIAL_PLAN_KEY,
 } from '@dip-ledger/domain';
-import { trialDays } from '../billing/platform-settings.js';
+import { signUpEmailsPerHour, trialDays } from '../billing/platform-settings.js';
 import { AuditService } from '../audit/audit.service.js';
 import { sameDigest } from '../auth/tokens.js';
 import {
@@ -54,7 +56,9 @@ import {
   recordMarketing,
 } from '../contact/contact-numbers.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
+import { RateLimiter } from '../common/rate-limiter.js';
 import { MailService } from '../mail/mail.service.js';
+import { adminEmails, CONSOLE_DATABASE } from '../platform/console-database.js';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -66,10 +70,14 @@ const DAY_MS = 24 * HOUR_MS;
  */
 @Injectable()
 export class SignUpService {
+  private readonly logger = new Logger(SignUpService.name);
+
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly audit: AuditService,
     private readonly mail: MailService,
+    private readonly limits: RateLimiter,
+    @Inject(CONSOLE_DATABASE) private readonly console: ConsoleDatabase | null,
   ) {}
 
   async start(input: SignUpInput): Promise<SignUpStarted> {
@@ -77,9 +85,10 @@ export class SignUpService {
     if (input.marketing) assertWording(input.marketing);
     const signUpId = randomUUID();
     const code = newCode();
+    // First of all, and kept whatever follows: a refused request costs no password hash and no email.
+    await this.countCode(input.email);
     const passwordHash = await hashPassword(input.password);
     await this.db.withUser(null, async (tx) => {
-      await this.countCode(tx, input.email);
       // Nothing of an unfinished sign-up is needed after a day.
       const old = new Date(Date.now() - DAY_MS);
       await tx.delete(signups).where(lt(signups.createdAt, old));
@@ -105,20 +114,21 @@ export class SignUpService {
 
   async resend(signUpId: string): Promise<SignUpStarted> {
     const code = newCode();
-    const email = await this.db.withUser(null, async (tx) => {
-      const [waiting] = await tx
+    const [waiting] = await this.db.withUser(null, (tx) =>
+      tx
         .select({ email: signups.email })
         .from(signups)
-        .where(and(eq(signups.id, signUpId), isNull(signups.completedAt)));
-      if (!waiting) throw new NotFoundException('Start the sign-up again');
-      await this.countCode(tx, waiting.email);
-      await tx
+        .where(and(eq(signups.id, signUpId), isNull(signups.completedAt))),
+    );
+    if (!waiting) throw new NotFoundException('Start the sign-up again');
+    await this.countCode(waiting.email);
+    await this.db.withUser(null, (tx) =>
+      tx
         .update(signups)
         .set({ codeHash: hashCode(signUpId, code), codeExpiresAt: codeExpiry(), tries: 0 })
-        .where(eq(signups.id, signUpId));
-      return waiting.email;
-    });
-    await this.sendCode(email, code);
+        .where(and(eq(signups.id, signUpId), isNull(signups.completedAt))),
+    );
+    await this.sendCode(waiting.email, code);
     return { signUpId, resendAt: resendAt() };
   }
 
@@ -275,21 +285,44 @@ export class SignUpService {
     return this.db.withUser(null, async (tx) => ({ trialDays: await trialDays(tx) }));
   }
 
-  /** ONB-01: a minute between two codes and a few an hour to one address, over all its sign-ups. */
-  private async countCode(tx: TenantTx, email: string): Promise<void> {
-    // Two requests together for one address take turns.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`sign-up:${email}`}))`);
+  /**
+   * ONB-01: a minute between two codes and a few an hour to one address, over all its sign-ups, and a number an
+   * hour for all addresses together. Counted in Postgres, so it holds without Redis.
+   */
+  private async countCode(email: string): Promise<void> {
+    const left = await this.db.withUser(null, (tx) => this.takeCode(tx, email));
+    if (left > 0) return;
+    // The last one of the hour, or none left: the platform admins hear of it once an hour.
+    if (await this.limits.firstThisHour('sign-up-emails-used-up')) void this.tellAdmins();
+    if (left < 0)
+      throw new HttpException(
+        {
+          code: 'SIGN_UP_BUSY',
+          message:
+            'Many businesses are signing up at this moment, so we cannot send you a code yet. Try again in an hour. ' +
+            'Nothing you typed was kept.',
+        },
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+  }
+
+  /** How many emails the hour still has after this one; below zero: this one may not be sent. */
+  private async takeCode(tx: TenantTx, email: string): Promise<number> {
+    // One at a time over all sign-ups, or requests sent together would pass the limits.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sign-up-codes'))`);
     const now = Date.now();
-    const sent = async (since: number) => {
+    const sent = async (since: number, to?: string) => {
       const [row] = await tx
         .select({ n: count() })
         .from(signupCodes)
-        .where(and(eq(signupCodes.email, email), gt(signupCodes.sentAt, new Date(since))));
+        .where(
+          and(gt(signupCodes.sentAt, new Date(since)), to ? eq(signupCodes.email, to) : undefined),
+        );
       return row?.n ?? 0;
     };
     if (
-      (await sent(now - SIGN_UP_RESEND_SECONDS * 1000)) > 0 ||
-      (await sent(now - HOUR_MS)) >= MAX_SIGN_UP_CODES_PER_HOUR
+      (await sent(now - SIGN_UP_RESEND_SECONDS * 1000, email)) > 0 ||
+      (await sent(now - HOUR_MS, email)) >= MAX_SIGN_UP_CODES_PER_HOUR
     )
       throw new HttpException(
         {
@@ -299,7 +332,30 @@ export class SignUpService {
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
-    await tx.insert(signupCodes).values({ email });
+    const left = (await signUpEmailsPerHour(tx)) - (await sent(now - HOUR_MS)) - 1;
+    if (left >= 0) await tx.insert(signupCodes).values({ email });
+    return left;
+  }
+
+  /** Never waited for, and never the reason a sign-up fails. */
+  private async tellAdmins(): Promise<void> {
+    try {
+      const emails = this.console ? await adminEmails(this.console) : [];
+      this.logger.warn(
+        `The sign-up emails of this hour are used up; telling ${emails.length} admins`,
+      );
+      for (const to of emails)
+        await this.mail.send({
+          to,
+          subject: 'Sign-up has reached its limit for this hour',
+          text:
+            'Dip Ledger has sent as many sign-up codes in the last hour as its limit allows. Further sign-ups are ' +
+            'asked to try again later.\n\nMany real customers, or somebody abusing the sign-up page? Look at the ' +
+            'new businesses in the console. The limit is under Settings, Sign-up.',
+        });
+    } catch (error) {
+      this.logger.error(`The admins were not told: ${String(error)}`);
+    }
   }
 
   private sendCode(email: string, code: string): Promise<void> {

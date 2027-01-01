@@ -5,6 +5,7 @@ import { formatNaira, formatVolume } from '@dip-ledger/domain';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession } from '../api';
 import { BrandMark } from '../brand';
+import { ReadOnlyNotice } from '../FromDipLedger';
 import { FuelPriceBoard } from '../FuelPriceBoard';
 import { t } from '../i18n';
 import type { SyncSnapshot } from '../sync/local-sync';
@@ -74,7 +75,8 @@ export function HomeScreen({
   photosWaiting,
   manages = false,
   today = null,
-  onOpenShift,
+  announcement,
+  onOpenShift: openShift,
   onSell,
   onSales,
   onCloseShift,
@@ -136,6 +138,8 @@ export function HomeScreen({
   manages?: boolean;
   /** NFR-03: what this phone holds for the trading day, for whoever manages the station. */
   today?: TodaySoFar | null;
+  /** ADM-08: one line from Dip Ledger, while no shift of this person is in progress. */
+  announcement?: ReactNode;
   onOpenShift?: () => void;
   onSell?: () => void;
   onSales?: (shift: ShiftState) => void;
@@ -143,6 +147,8 @@ export function HomeScreen({
   now?: () => number;
 }) {
   const barBelow = useBarBelow();
+  // BR-SUB-03: no new shift while the business is read-only; the notice says why.
+  const onOpenShift = sync?.readOnly ? undefined : openShift;
   const allowed = (permission: string) => session.permissions?.includes(permission) ?? false;
   const count = needs.length + (notice ? noticeCount : 0);
   // Only one amber main button at a time: the meters due, or else the first thing that needs you.
@@ -275,6 +281,8 @@ export function HomeScreen({
           <SyncIndicator sync={sync} onSyncNow={onSyncNow} photosWaiting={photosWaiting} />
         ) : null}
         {photos}
+        {sync?.readOnly ? <ReadOnlyNotice owner={allowed('subscription.manage')} /> : null}
+        {ownOpen.length === 0 ? announcement : null}
 
         {count > 0 ? (
           <View testID="needs-you" style={{ gap: 12 }}>
@@ -545,7 +553,7 @@ function OwnShifts({
           <Text accessibilityRole="header" style={styles.sectionHeading}>
             {t('home.noShift')}
           </Text>
-          <Text style={styles.note}>{t('home.noShiftNote')}</Text>
+          {onOpenShift ? <Text style={styles.note}>{t('home.noShiftNote')}</Text> : null}
           {onOpenShift ? (
             <Button
               title={t('shifts.open')}
