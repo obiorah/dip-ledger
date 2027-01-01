@@ -1,4 +1,4 @@
-import type { Announcement } from '@dip-ledger/contracts';
+import type { Announcement, StoredAnswer, SyncToken } from '@dip-ledger/contracts';
 import type { TillDb, TillTx } from '../till/till-store';
 
 // BR-SUB-03, BR-SUB-09, ADM-08: what the server last said about the business's subscription and what Dip Ledger
@@ -18,22 +18,34 @@ export class ReadOnlyError extends Error {
 }
 
 /** With every sync token. An older server says nothing, which is not read-only. */
-export async function rememberReadOnly(tx: TillTx, readOnly: boolean | undefined) {
+export async function rememberEntitlements(
+  tx: TillTx,
+  { readOnly, features }: Pick<SyncToken, 'readOnly' | 'features'>,
+) {
   // Local-only tables are views with triggers: replace the row by deleting it first.
   await tx.execute('DELETE FROM subscription_state WHERE id = ?', [ROW]);
-  await tx.execute('INSERT INTO subscription_state (id, read_only) VALUES (?, ?)', [
+  await tx.execute('INSERT INTO subscription_state (id, read_only, features) VALUES (?, ?, ?)', [
     ROW,
     readOnly ? 1 : 0,
+    JSON.stringify(features),
   ]);
+}
+
+/** BR-SUB-09: what is kept here, for the server to know that its last answer arrived. */
+export async function storedAnswer(db: Pick<TillDb, 'getAll'>): Promise<StoredAnswer> {
+  const [row] = await db.getAll<{ read_only: number; features: string | null }>(
+    'SELECT read_only, features FROM subscription_state WHERE id = ?',
+    [ROW],
+  );
+  return {
+    readOnly: row?.read_only === 1,
+    features: JSON.parse(row?.features ?? '{}') as Record<string, boolean>,
+  };
 }
 
 /** The last the server said; a device that never synced knows nothing and is not stopped. */
 export async function isReadOnly(db: Pick<TillDb, 'getAll'>): Promise<boolean> {
-  const [row] = await db.getAll<{ read_only: number }>(
-    'SELECT read_only FROM subscription_state WHERE id = ?',
-    [ROW],
-  );
-  return row?.read_only === 1;
+  return (await storedAnswer(db)).readOnly;
 }
 
 /** ADM-08: an announcement on this device, and who has put it away here (the phone is shared). */

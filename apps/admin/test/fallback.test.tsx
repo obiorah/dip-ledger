@@ -10,7 +10,7 @@ it('NFR-16 a missing page says so plainly and links back to the start', () => {
 });
 
 it('NFR-16 a failed page shows a plain message and a way back, with no detail of the error', () => {
-  const html = renderToStaticMarkup(<ErrorPage />);
+  const html = renderToStaticMarkup(<ErrorPage error={new Error('x')} />);
   expect(html).toContain('<h1>Something went wrong</h1>');
   expect(html).toContain('href="/"');
   expect(html).not.toMatch(/stack|digest|Error:/i);

@@ -20,6 +20,8 @@ interface Transaction {
   gateway_response: string;
   callbackUrl: string;
   mode: 'test' | 'live';
+  metadata: unknown;
+  createdAt: string;
   authorization: Record<string, unknown>;
 }
 
@@ -46,6 +48,8 @@ export class FakePaystack {
   nextCharge: NextCharge = 'success';
   /** Waited before answering a charge, for tests of two workers at once. */
   chargeDelayMs = 0;
+  /** Asked for the list of payments, it has no answer. */
+  listFails = false;
   /** Where webhooks go; none are sent while it is null. */
   webhookUrl: string | null = null;
   url = '';
@@ -109,9 +113,11 @@ export class FakePaystack {
       currency: each.currency,
       channel: each.channel,
       gateway_response: each.gateway_response,
-      paid_at: each.status === 'success' ? new Date().toISOString() : null,
+      paid_at: each.status === 'success' ? each.createdAt : null,
       customer: { email: each.email },
       authorization: each.status === 'success' ? each.authorization : {},
+      metadata: each.metadata,
+      created_at: each.createdAt,
     };
   }
 
@@ -130,6 +136,9 @@ export class FakePaystack {
       channel: 'card',
       gateway_response: 'The transaction was not completed',
       callbackUrl: String(body.callback_url ?? ''),
+      // Sent as text; it comes back as an object.
+      metadata: body.metadata ? (JSON.parse(String(body.metadata)) as unknown) : null,
+      createdAt: new Date().toISOString(),
       authorization: {
         authorization_code: `AUTH_${randomUUID().slice(0, 10)}`,
         reusable: true,
@@ -144,6 +153,26 @@ export class FakePaystack {
     };
     this.transactions.set(reference, made);
     return made;
+  }
+
+  /** Newest first, in pages, as Paystack does. */
+  private list(query: URLSearchParams, mode: 'test' | 'live'): [number, unknown] {
+    if (this.listFails) return [503, { status: false, message: 'Try again later' }];
+    const perPage = Number(query.get('perPage') ?? 50);
+    const from = query.get('from');
+    const all = [...this.transactions.values()]
+      .filter((each) => each.mode === mode && (!from || each.createdAt >= from))
+      .reverse();
+    const start = (Number(query.get('page') ?? 1) - 1) * perPage;
+    return [
+      200,
+      {
+        status: true,
+        message: 'Transactions retrieved',
+        data: all.slice(start, start + perPage).map((each) => this.dataOf(each)),
+        meta: { total: all.length, perPage, page: start / perPage + 1 },
+      },
+    ];
   }
 
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -164,8 +193,7 @@ export class FakePaystack {
     const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     const route = `${request.method} ${url.pathname}`;
 
-    if (route === 'GET /transaction')
-      return void answer(200, { status: true, message: 'Transactions retrieved', data: [] });
+    if (route === 'GET /transaction') return void answer(...this.list(url.searchParams, mode));
     if (route === 'POST /transaction/initialize') {
       const reference = String(body.reference);
       if (this.transactions.has(reference))

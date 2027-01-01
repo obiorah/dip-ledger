@@ -7,4 +7,4 @@ RUN apt-get update \
   && install -d -o postgres -g postgres /var/lib/pgbackrest /var/spool/pgbackrest /var/log/pgbackrest /drill
 COPY pgbackrest.conf /etc/pgbackrest/pgbackrest.conf
 COPY postgresql.conf /etc/postgresql/postgresql.conf
-COPY --chmod=755 backup.sh restore.sh drill.sh /usr/local/bin/
+COPY --chmod=755 backup.sh restore.sh drill.sh disk.sh /usr/local/bin/

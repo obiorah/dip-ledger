@@ -25,6 +25,8 @@ RUN pnpm --filter '@dip-ledger/*' --filter '!@dip-ledger/config' --if-present ru
 # ---- API and worker: one tree of files, as the worker runs the API's services
 FROM source AS server-build
 RUN pnpm --filter api run build && pnpm --filter worker run build
+# NFR-13: which version an error came from. The API and the worker read it when they start.
+RUN node scripts/release.mjs > /repo/RELEASE
 
 # What they need to run, from the same lockfile, without the tools that build them.
 FROM packages AS server-tree
@@ -39,10 +41,12 @@ RUN pnpm install --prod --offline --frozen-lockfile --filter api... --filter wor
   && mkdir -p /app/apps /app/packages \
   && cp -a node_modules package.json /app/ \
   && cp -a apps/api apps/worker /app/apps/ \
-  && cp -a packages/contracts packages/db packages/domain packages/ui packages/config /app/packages/ \
-  && rm -rf /app/apps/*/src /app/apps/*/test /app/packages/*/test /app/packages/contracts/src /app/packages/db/src /app/packages/domain/src
+  && cp -a packages/contracts packages/db packages/domain packages/ui packages/config packages/error-reports /app/packages/ \
+  && rm -rf /app/apps/*/src /app/apps/*/test /app/packages/*/test /app/packages/contracts/src /app/packages/db/src /app/packages/domain/src /app/packages/error-reports/src
 COPY --from=server-build /repo/apps/api/dist /app/apps/api/dist
 COPY --from=server-build /repo/apps/worker/dist /app/apps/worker/dist
+COPY --from=server-build /repo/RELEASE /app/RELEASE
+COPY --from=server-build /repo/packages/error-reports/dist /app/packages/error-reports/dist
 COPY --from=server-build /repo/packages/contracts/dist /app/packages/contracts/dist
 COPY --from=server-build /repo/packages/db/dist /app/packages/db/dist
 COPY --from=server-build /repo/packages/domain/dist /app/packages/domain/dist
@@ -76,14 +80,14 @@ CMD ["node", "dist/main.js"]
 
 # ---- Web and admin: the API's public address is built into the pages, so each environment builds its own.
 FROM source AS web-build
-ARG API_URL
-ENV API_URL=$API_URL NEXT_OUTPUT=standalone
-RUN test -n "$API_URL" && pnpm --filter web run build
+ARG API_URL GLITCHTIP_DSN="" APP_ENVIRONMENT=""
+ENV API_URL=$API_URL GLITCHTIP_DSN=$GLITCHTIP_DSN APP_ENVIRONMENT=$APP_ENVIRONMENT NEXT_OUTPUT=standalone
+RUN test -n "$API_URL" && RELEASE="$(node scripts/release.mjs)" pnpm --filter web run build
 
 FROM source AS admin-build
-ARG API_URL
-ENV API_URL=$API_URL NEXT_OUTPUT=standalone
-RUN test -n "$API_URL" && pnpm --filter admin run build
+ARG API_URL GLITCHTIP_DSN="" APP_ENVIRONMENT=""
+ENV API_URL=$API_URL GLITCHTIP_DSN=$GLITCHTIP_DSN APP_ENVIRONMENT=$APP_ENVIRONMENT NEXT_OUTPUT=standalone
+RUN test -n "$API_URL" && RELEASE="$(node scripts/release.mjs)" pnpm --filter admin run build
 
 FROM server AS pages
 ENV PORT=3000 HOSTNAME=0.0.0.0

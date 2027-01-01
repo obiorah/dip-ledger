@@ -4,6 +4,7 @@ import {
   CONSOLE_ROLE,
   KEYS_ROLE,
   REPLICATION_ROLE,
+  SAMPLE_ERASER_ROLE,
   SYNC_PUBLICATION,
 } from './migrate.js';
 
@@ -80,6 +81,14 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
   [
     'billing_schedule',
     "When the worker must next look at which business's subscription (BIL-04, BIL-05): an id and a time, no business data. The worker has to find due work before it can set a tenant.",
+  ],
+  [
+    'first_steps',
+    'ONB-08: a random id for a business that signed up, and the names of the steps told to PostHog under it; no business data. The worker has to find what is due before it can set a tenant.',
+  ],
+  [
+    'sample_tenants',
+    'ONB-05, ADR 0034: which businesses are made of sample data, ids only. The policies and the append-only trigger ask it for any role. app_user may add a row, in the transaction that makes the business, and nothing else.',
   ],
   [
     'billing_invoice_counter',
@@ -357,6 +366,8 @@ export const ALLOWED_POLICIES: readonly AllowedPolicy[] = [
 ];
 
 export const POLICY_NAME = 'tenant_isolation';
+/** ADR 0034: what the role that erases samples may see. */
+export const ERASER_POLICY = 'samples_only';
 
 /** The policy expression every tenant table must use, as Postgres prints it back. */
 export function expectedPolicyExpression(column: string): string {
@@ -504,6 +515,18 @@ export async function checkRls(
         problems.push(`${label}: ${POLICY_NAME} WITH CHECK is ${policy.with_check}`);
       }
     }
+    // ADR 0034: without this one the role that erases samples would see the rows of a real business.
+    const eraser = tablePolicies.find((p) => p.policyname === ERASER_POLICY);
+    if (
+      eraser?.permissive !== 'RESTRICTIVE' ||
+      eraser.cmd !== 'ALL' ||
+      eraser.roles.join() !== SAMPLE_ERASER_ROLE ||
+      eraser.qual !== `app_private.is_sample(${column})` ||
+      eraser.with_check !== 'false'
+    )
+      problems.push(
+        `${label}: the ${ERASER_POLICY} policy is missing or changed (make the table with enable_tenant_rls)`,
+      );
     // Permissive policies are OR-ed together, so any other one could widen access. Only the
     // reviewed ones in ALLOWED_POLICIES may exist, exactly as written there.
     // Restrictive policies only narrow it and are allowed.
@@ -572,6 +595,7 @@ export async function checkRls(
   problems.push(...(await replicationRoleProblems(client)));
   problems.push(...(await consoleRoleProblems(client, [...tenantScoped])));
   problems.push(...(await keysRoleProblems(client)));
+  problems.push(...(await eraserRoleProblems(client, [...tenantScoped])));
   return problems;
 }
 
@@ -677,6 +701,51 @@ async function keysRoleProblems(client: pg.Pool | pg.Client): Promise<string[]> 
   );
   if (secret[0]?.readable)
     problems.push(`provider_settings: ${CONSOLE_ROLE} can read secret_encrypted`);
+  return problems;
+}
+
+/** ADR 0034: the eraser reads and deletes in the tenants' tables, and can add, change or read nothing else. */
+async function eraserRoleProblems(
+  client: pg.Pool | pg.Client,
+  tenantTables: readonly string[],
+): Promise<string[]> {
+  const problems = await appRoleAttributeProblems(client, SAMPLE_ERASER_ROLE);
+  if (problems.length > 0) return problems;
+  const { rows } = await client.query<{
+    name: string;
+    names_tenant: boolean;
+    reads: string[];
+    writes: string[];
+  }>(
+    `SELECT c.relname AS name,
+            EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenant_id'
+                       AND NOT a.attisdropped) AS names_tenant,
+            ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0
+                     AND NOT a.attisdropped AND has_column_privilege($1, c.oid, a.attnum, 'SELECT')) AS reads,
+            ARRAY(SELECT a.attname || ' ' || p FROM pg_attribute a, unnest(ARRAY['INSERT', 'UPDATE']) p
+                   WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                     AND has_column_privilege($1, c.oid, a.attnum, p))
+              || ARRAY(SELECT p FROM unnest(ARRAY['DELETE', 'TRUNCATE']) p
+                        WHERE has_table_privilege($1, c.oid, p)) AS writes
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')`,
+    [SAMPLE_ERASER_ROLE],
+  );
+  for (const { name, names_tenant, reads, writes } of rows) {
+    const scoped = tenantTables.includes(name);
+    const expected = [
+      ...(name === TENANT_ROOT ? ['id UPDATE'] : []),
+      ...(scoped ? ['DELETE'] : []),
+    ];
+    if (writes.join() !== expected.join())
+      problems.push(`${name}: ${SAMPLE_ERASER_ROLE} has ${writes.join(', ') || 'no DELETE'}`);
+    if (scoped || name === 'sample_tenants') continue;
+    // It must be able to see that nothing is left in any table that names a business.
+    if (reads.join() !== (names_tenant ? 'tenant_id' : ''))
+      problems.push(
+        `${name}: ${SAMPLE_ERASER_ROLE} can read ${reads.join(', ') || 'no tenant_id'}`,
+      );
+  }
   return problems;
 }
 

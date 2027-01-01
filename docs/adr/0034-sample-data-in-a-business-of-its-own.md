@@ -1,6 +1,6 @@
 # ADR 0034: sample data lives in a business of its own, which can be erased
 
-Date: 1 Jan 2027. Status: **proposed** (CTO's direction: a separate sample business; no code until it is accepted).
+Date: 1 Jan 2027. Status: **accepted** on 1 Jan 2027 by the CTO, with the one exception in `refuse_change()` and its three conditions.
 Serves ONB-05 and ONB-S3.
 
 ## The problem
@@ -101,14 +101,26 @@ For 1 week of 1 station that is little; it is to be measured before this is buil
 - After erasing, no table holds the sample's id, and a checksum of every other business is the same as before.
 - The bill, the metrics, the limits, the console's list and the sent messages are the same with and without a sample.
 
-## Questions for the CTO and the product owner
+## Answers of the CTO (1 Jan 2027)
 
-1. Is the one exception in `refuse_change()` acceptable, guarded as above? If not: the separate database.
-2. May a sample also erase itself after 30 days, with a notice a week before? ONB-05 names only the button, so the default is
-   the button alone.
-3. May the sample open everything in Growth when the owner's own plan is Starter? Default: yes, with the plan's name beside
-   what theirs lacks.
-4. ONB-05 says "a sample station". A sample business with one station in it needs a word in `docs/PRD.md`.
+1. The one exception is accepted, with all three conditions and the whole test plan. The tests per table are a condition for merging.
+2. A sample does not erase itself; only the button does.
+3. The sample opens everything in Growth, also for a Starter owner, with the plan's name beside what theirs lacks.
+4. ONB-05 now says "a sample business with one station".
+
+## As built: the database (first PR)
+
+- `app_private.let_samples_be_erased` puts the restrictive policy `samples_only` on a table and gives the eraser its rights. It is
+  called by `enable_tenant_rls`, which every tenant table already needs, so a new table is covered by itself. `check-rls` fails CI on
+  a table without it, and on any right of the eraser beyond this. Without that policy `tenant_isolation` alone would have shown
+  the eraser a real business, as it holds for every role.
+- The `created_at` and the id of a business can no longer be changed by anybody, or a real one could be made to look new.
+- The mark cannot be taken away by itself. It goes with the business, and with it the made-up staff, known by their address at
+  `<the sample's id>.sample.invalid`, and the "active business" of sessions that had it open.
+- "No table still holds a row" is counted just before the business's own row goes, as afterwards the eraser would see nothing,
+  whatever was left. The business is locked from the first deletion on, so nothing can be added meanwhile.
+- The lock against a real row is double on the append-only tables (policy and trigger). On a table that may be changed there is no
+  trigger; there it is the policy, and the eraser has no right to insert or update anywhere.
 
 Erasing a closed business after 12 months (NFR-08) is another matter and is not opened by this: it concerns real records
 and needs its own decision.

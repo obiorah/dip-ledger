@@ -134,11 +134,12 @@ local image from the last official binary. It gets no security fixes, so it is f
 
 ## Tenant isolation (PLT-01, PLT-02)
 
-- Five database logins, all in `.env`: `DATABASE_ADMIN_URL` (superuser, used only by `pnpm db:migrate` to create
+- Six database logins, all in `.env`: `DATABASE_ADMIN_URL` (superuser, used only by `pnpm db:migrate` to create
   the roles), `DATABASE_OWNER_URL` (`app_owner`, owns the schema and runs migrations) and `DATABASE_URL`
   (`app_user`, what the API and worker use: no superuser, no `BYPASSRLS`, owns nothing). The API refuses to start
   if `DATABASE_URL` is any other kind of role. `DATABASE_CONSOLE_URL` (`app_console`) and `DATABASE_KEYS_URL`
-  (`app_keys`) are for the platform console below.
+  (`app_keys`) are for the platform console below. `DATABASE_ERASER_URL` (`app_sample_eraser`) removes sample data and sees
+  no real business (ADR 0034).
 - Query tenant data only inside `withTenant({ tenantId, userId }, tx => …)` from `@dip-ledger/db`. It sets
   `app.tenant_id` for that transaction; without it, every tenant table returns nothing.
 - A new tenant table needs `tenant_id uuid not null`, `SELECT app_private.enable_tenant_rls('<table>');` in its
