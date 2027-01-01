@@ -75,6 +75,9 @@ const upload = (supplier: string, orderId: string | null, lines: object[], more:
   lines: JSON.stringify(lines),
   ...more,
 });
+/** The upload as PowerSync sends it when these columns are null on the phone: without their keys. */
+const leaveOut = (data: Record<string, unknown>, ...keys: string[]) =>
+  Object.fromEntries(Object.entries(data).filter(([key]) => !keys.includes(key)));
 const receiptLine = (
   orderLineId: string | null,
   productId: string,
@@ -158,6 +161,37 @@ describe('receiving goods', () => {
       at(5).toISOString(),
       at(10).toISOString(),
     ]);
+  });
+
+  it('INV-03 a phone leaves out the columns that are null: no note, no invoice number, no order', async () => {
+    // PowerSync sends no key for a column that is null on the device (found on the phone walk, 30 Dec).
+    const phone = await storekeeper();
+    const supplier = await supplierId();
+    const { order, bread } = await sentOrder(supplier);
+    const againstOrder = leaveOut(
+      upload(supplier, order.id, [receiptLine(bread, t.bread, null, '10000', '25000')]),
+      'note',
+      'supplier_invoice_no',
+    );
+    const first = await put('goods_receipts', 5, againstOrder, t.world.attendant, phone);
+    expect(first).toMatchObject({ status: 'applied' });
+    expect(await receiptOf(first.id)).toMatchObject({
+      status: 'posted',
+      orderId: order.id,
+      supplierInvoiceNo: null,
+      note: null,
+    });
+
+    const withoutOrder = leaveOut(
+      upload(supplier, null, [receiptLine(null, t.bread, null, '2000', '25000')]),
+      'order_id',
+      'note',
+      'supplier_invoice_no',
+    );
+    const second = await put('goods_receipts', 6, withoutOrder, t.world.attendant, phone);
+    expect(second).toMatchObject({ status: 'applied' });
+    expect(await receiptOf(second.id)).toMatchObject({ status: 'posted', orderId: null });
+    expect((await stockOf(t.owner, t.bread)).onHandMilli).toBe('12000');
   });
 
   it('INV-03 BR-MRT-01 a pack is received in its base unit; the cost is the pack cost over its factor; never received shows Cost missing', async () => {

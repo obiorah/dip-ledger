@@ -338,6 +338,42 @@ describe('transfers between stations', () => {
     expect(done).toMatchObject({ status: 'received', sentByName: expect.any(String) });
   });
 
+  it('INV-10 a phone leaves out a note that is null, on sending and on arrival', async () => {
+    // PowerSync sends no key for a column that is null on the device (found on the phone walk, 30 Dec).
+    const phone = await storekeeper();
+    await received(t.world.stationId, t.water, '24000', '20000');
+    const sending = await put(
+      'stock_transfers',
+      10,
+      {
+        to_station_id: t.world.otherStationId,
+        lines: JSON.stringify([{ productId: t.water, quantityMilli: '6000' }]),
+      },
+      t.world.attendant,
+      phone,
+    );
+    expect(sending).toMatchObject({ status: 'applied' });
+
+    await received(t.world.otherStationId, t.water, '24000', '20000');
+    const incoming = await sent(t.owner, {
+      stationId: t.world.otherStationId,
+      toStationId: t.world.stationId,
+      lines: [{ productId: t.water, quantityMilli: '4000' }],
+    });
+    const arrival = await put(
+      'stock_transfer_arrivals',
+      20,
+      {
+        transfer_id: incoming.id,
+        lines: JSON.stringify([{ lineId: incoming.lines[0]!.id, receivedMilli: '4000' }]),
+      },
+      t.world.attendant,
+      phone,
+    );
+    expect(arrival).toMatchObject({ status: 'applied' });
+    expect((await stockAt(t.world.stationId, t.water)).onHandMilli).toBe('22000');
+  });
+
   it('INV-10 sending needs stock.transfer at the sender, the arrival at the receiver; a cashier may do neither', async () => {
     await received(t.world.stationId, t.water, '24000', '20000');
     const manager = await managerOf();

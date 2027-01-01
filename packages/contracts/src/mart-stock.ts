@@ -13,6 +13,12 @@ const optionalText = (max: number) =>
     .max(max)
     .transform((value) => (value === '' ? null : value))
     .nullable();
+/**
+ * INV-03, INV-10: a column a phone may leave out. PowerSync sends no key for a column that is null on the
+ * device, so an upload takes a missing key as null.
+ */
+const fromDevice = <T extends z.ZodType>(schema: T) =>
+  schema.optional().transform((value) => value ?? null);
 
 /** INV-11: a supplier's details. Bank details and terms are seen and changed with supplier.manage only. */
 export const supplierInput = z.object({
@@ -244,9 +250,9 @@ export type GoodsReceiptInput = z.infer<typeof goodsReceiptInput>;
  */
 export const goodsReceiptUpload = z.object({
   supplier_id: id,
-  order_id: id.nullable(),
-  supplier_invoice_no: optionalText(60),
-  note: optionalText(500),
+  order_id: fromDevice(id.nullable()),
+  supplier_invoice_no: fromDevice(optionalText(60)),
+  note: fromDevice(optionalText(500)),
   lines: json.pipe(receiptLines),
 });
 
@@ -687,7 +693,7 @@ export type StockTransferInput = z.infer<typeof stockTransferInput>;
  */
 export const stockTransferUpload = z.object({
   to_station_id: id,
-  note: optionalText(500),
+  note: fromDevice(optionalText(500)),
   lines: json.pipe(transferLines),
 });
 
@@ -702,7 +708,7 @@ export type StockTransferArrivalInput = z.infer<typeof stockTransferArrivalInput
 /** INV-10: a row of `stock_transfer_arrivals` from the receiving station's phone, dated when it was made. */
 export const stockTransferArrivalUpload = z.object({
   transfer_id: id,
-  note: optionalText(500),
+  note: fromDevice(optionalText(500)),
   lines: json.pipe(arrivalLines),
 });
 
