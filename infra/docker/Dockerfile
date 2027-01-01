@@ -33,7 +33,7 @@ COPY . .
 # station app's and the web's. The server loads none of them, and they are two thirds of the size.
 RUN pnpm install --prod --offline --frozen-lockfile --filter api... --filter worker... \
   && (cd node_modules/.pnpm && rm -rf @op-engineering+* react-native@* @react-native+* hermes-* expo@* expo-* @expo+* \
-    react-devtools-core@* fb-dotslash@* metro* next@* @next+* @img+* sharp@* lightningcss* typescript@* \
+    react-devtools-core@* fb-dotslash@* metro* next@* @next+* lightningcss* typescript@* \
     @typescript-eslint+* typescript-eslint@* eslint* @eslint* rolldown@* @rolldown+* vite@* vitest@* @vitest+* \
     drizzle-kit@* esbuild@* @esbuild+* @babel+* *-linuxmusl-* *-linux-x64-musl@*) \
   && mkdir -p /app/apps /app/packages \

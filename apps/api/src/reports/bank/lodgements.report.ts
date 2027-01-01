@@ -51,21 +51,28 @@ export class LodgementsReport implements OnModuleInit {
         broughtForwardKobo === null ? [] : [[stationId, broughtForwardKobo] as const],
       ),
     );
-    const sum = (of: (day: (typeof days)[number]) => bigint) =>
-      days.reduce((total, day) => total + of(day), 0n).toString();
+    type Day = (typeof days)[number];
+    const counted = (day: Day) => day.toLodgeKobo !== null;
+    const either = (day: Day) => counted(day) || day.lodgementRecorded;
+    // Over the days that have the figure: without one it is not recorded, never ₦0.00.
+    const sum = (has: (day: Day) => boolean, of: (day: Day) => bigint) => {
+      const recorded = days.filter(has);
+      return recorded.length === 0
+        ? null
+        : recorded.reduce((total, day) => total + of(day), 0n).toString();
+    };
     return {
       columns: COLUMNS,
       rows: days.flatMap((day): ReportRow[] => {
-        const counted = day.toLodgeKobo !== null;
         const before = day.tradingDay === from ? broughtForward.get(day.stationId) : undefined;
         const line: ReportRow = {
           station: name.get(day.stationId)!,
           day: day.tradingDay,
-          declared: counted ? day.declaredKobo.toString() : null,
-          expenses: counted ? day.cashExpensesPaidKobo.toString() : null,
+          declared: counted(day) ? day.declaredKobo.toString() : null,
+          expenses: counted(day) ? day.cashExpensesPaidKobo.toString() : null,
           toLodge: day.toLodgeKobo?.toString() ?? null,
-          lodged: day.lodgedKobo.toString(),
-          difference: day.differenceKobo.toString(),
+          lodged: day.lodgementRecorded ? day.lodgedKobo.toString() : null,
+          difference: either(day) ? day.differenceKobo.toString() : null,
           // Left out, a cell is blank: there is no total before the start day.
           ...(day.runningKobo === null ? {} : { running: day.runningKobo.toString() }),
         };
@@ -84,11 +91,14 @@ export class LodgementsReport implements OnModuleInit {
           ? null
           : {
               station: 'Total',
-              declared: sum((day) => day.declaredKobo),
-              expenses: sum((day) => day.cashExpensesPaidKobo),
-              toLodge: sum((day) => day.toLodgeKobo ?? 0n),
-              lodged: sum((day) => day.lodgedKobo),
-              difference: sum((day) => day.differenceKobo),
+              declared: sum(counted, (day) => day.declaredKobo),
+              expenses: sum(counted, (day) => day.cashExpensesPaidKobo),
+              toLodge: sum(counted, (day) => day.toLodgeKobo!),
+              lodged: sum(
+                (day) => day.lodgementRecorded,
+                (day) => day.lodgedKobo,
+              ),
+              difference: sum(either, (day) => day.differenceKobo),
             },
       notes: [
         ...notFinalNotes(

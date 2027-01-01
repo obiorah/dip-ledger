@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react';
 import type { Overview, OverviewTotals, OverviewTrend } from '@dip-ledger/contracts';
 import { formatTenthsPercent, formatVolume, litresSplit, sharesInTenths } from '@dip-ledger/domain';
 import { naira } from '../lib/setup';
-import { LastWeek, shopNote } from './dashboard';
+import { LastWeek, NotRecorded, shopNote } from './dashboard';
 import { Icon } from './Icon';
 import { NEEDS_ON_HOME, needText, NOTHING_NEEDS_YOU, type Need } from './needs';
 import { Card, differenceOf, Mark } from './ui';
@@ -179,13 +179,17 @@ export function TodayFigures({
     <section className="kpis" aria-label={today ? 'Today' : 'The day'}>
       <div className="card">
         <div className="muted kpi-label">{onDay('Sales value', today)}</div>
-        <BigFigure text={naira(totals.salesKobo)} />
+        {figures.fuelRecorded ? (
+          <BigFigure text={naira(totals.salesKobo)} />
+        ) : (
+          <div className="big-none">Not recorded</div>
+        )}
         <LastWeek lastWeek={lastWeek} />
         <p className="sm muted">
           {notes.length > 0 ? notes.join(' ') : 'Closed and open shifts.'} {shopNote(overview)}
         </p>
       </div>
-      <LitresCard totals={totals} notes={notes} today={today} />
+      <LitresCard totals={totals} notes={notes} today={today} recorded={figures.fuelRecorded} />
       <div className="card">
         <div className="muted kpi-label">{onDay('Cash difference', today)}</div>
         {figures.cashDifferenceKobo !== null ? (
@@ -217,11 +221,22 @@ export function LitresCard({
   totals,
   notes,
   today = true,
+  recorded = true,
 }: {
   totals: OverviewTotals;
   notes: string[];
   today?: boolean;
+  /** RPT-13: false while no shift gave a figure. */
+  recorded?: boolean;
 }) {
+  if (!recorded)
+    return (
+      <div className="card">
+        <div className="muted kpi-label">{onDay('Litres sold', today)}</div>
+        <div className="big-none">Not recorded</div>
+        <p className="sm muted">{notes.length > 0 ? notes.join(' ') : 'No shift yet.'}</p>
+      </div>
+    );
   const split = litresSplit(
     totals.fuels.map((fuel) => ({
       name: fuel.name,
@@ -287,9 +302,12 @@ export function LitresCard({
 export function PaidCard({
   paid,
   today = true,
+  recorded = true,
 }: {
   paid: OverviewTotals['paid'];
   today?: boolean;
+  /** RPT-13: false while no shift gave a figure. */
+  recorded?: boolean;
 }) {
   const methods = [
     { name: 'Cash', kobo: paid.cashKobo },
@@ -305,12 +323,14 @@ export function PaidCard({
             <div key={method.name} className="pay-method">
               <div className="pay-line">
                 <span className="pay-name">{method.name}</span>
-                <span className="muted">{formatTenthsPercent(shares[index]!)}</span>
+                {recorded ? (
+                  <span className="muted">{formatTenthsPercent(shares[index]!)}</span>
+                ) : null}
               </div>
               <div className="pay-track" aria-hidden="true">
                 <div className="pay-fill" style={{ width: formatTenthsPercent(shares[index]!) }} />
               </div>
-              <div className="num">{naira(method.kobo)}</div>
+              <div className="num">{recorded ? naira(method.kobo) : <NotRecorded />}</div>
             </div>
           );
         })}

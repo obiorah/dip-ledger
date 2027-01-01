@@ -51,7 +51,7 @@ export class ShopStockReports implements OnModuleInit {
     return this.db.withTenant(tenantContext(context.auth), async (tx) => {
       const until = await stockMoment(tx, context);
       const rows: ReportRow[] = [];
-      let total = 0n;
+      let total: bigint | null = null;
       let costMissing = 0;
       let hidden = 0;
       let awayKobo = 0n;
@@ -59,7 +59,8 @@ export class ShopStockReports implements OnModuleInit {
       for (const station of context.stations) {
         const { valued, away } = await stationValuation(tx, station.id, until);
         const blind = await hiddenItems(tx, context.auth, station.id);
-        total += valued.totalKobo;
+        if ([...valued.items.values()].some(({ valueKobo }) => valueKobo !== null))
+          total = (total ?? 0n) + valued.totalKobo;
         costMissing += valued.costMissing;
         awayKobo += away.totalKobo;
         awayItems += away.items.size;
@@ -90,7 +91,7 @@ export class ShopStockReports implements OnModuleInit {
           { key: 'value', label: 'Value at average cost (₦)', type: 'naira', value: true },
         ]),
         rows,
-        totals: values && rows.length > 0 ? { station: 'Total', value: total.toString() } : null,
+        totals: values && rows.length > 0 ? { station: 'Total', value: text(total) } : null,
         notes: [
           atTheEnd(context),
           ...hiddenNote(hidden),
@@ -115,10 +116,12 @@ export class ShopStockReports implements OnModuleInit {
       const until = await stockMoment(tx, context);
       const { dayStart } = await periodMoments(tx, context);
       const rows: ReportRow[] = [];
-      let total = 0n;
+      let total: bigint | null = null;
       let hidden = 0;
+      let inStock = 0;
       for (const station of context.stations) {
         const { valued } = await stationValuation(tx, station.id, until);
+        inStock += [...valued.items.values()].filter(({ onHandMilli }) => onHandMilli > 0n).length;
         const last = await lastMoves(tx, station.id, until);
         const blind = await hiddenItems(tx, context.auth, station.id);
         const slow = [...valued.items].filter(([productId, { onHandMilli }]) =>
@@ -140,7 +143,7 @@ export class ShopStockReports implements OnModuleInit {
             hidden += 1;
             continue;
           }
-          total += position.valueKobo ?? 0n;
+          if (position.valueKobo !== null) total = (total ?? 0n) + position.valueKobo;
           const item = details.get(productId)!;
           const sold = last.get(productId)?.lastSaleAt ?? null;
           rows.push({
@@ -165,7 +168,13 @@ export class ShopStockReports implements OnModuleInit {
           { key: 'value', label: 'Value at average cost (₦)', type: 'naira', value: true },
         ]),
         rows,
-        totals: values && rows.length > 0 ? { station: 'Total', value: total.toString() } : null,
+        totals: values && rows.length > 0 ? { station: 'Total', value: text(total) } : null,
+        empty:
+          inStock === 0
+            ? 'No shop item was in stock.'
+            : hidden > 0
+              ? 'Every other item was sold in this period.'
+              : 'Every item was sold in this period.',
         notes: [
           atTheEnd(context),
           `In stock and no sale in the ${SLOW_MOVER_DAYS} days before. An item that received goods in those days is not listed yet.`,

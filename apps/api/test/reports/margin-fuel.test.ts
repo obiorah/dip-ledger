@@ -224,14 +224,47 @@ describe('RPT-05 the margin of fuel', () => {
     });
   });
 
+  it('RPT-05 fuel sold that the stock ledger does not hold has no cost, which is no cost of ₦0', async () => {
+    await deliver(2, 2000, 2020, '80000');
+    await closedShift();
+    // Nothing in the app does this: a later closing with the same litres and no ledger entry of its own.
+    const again = randomUUID();
+    await rows(
+      `INSERT INTO shift_closings
+       SELECT (jsonb_populate_record(c, jsonb_build_object('id', $2::text, 'version', c.version + 1))).*
+         FROM shift_closings c WHERE c.tenant_id = $1`,
+      [world.tenantId, again],
+    );
+    await rows(
+      `INSERT INTO shift_closing_segments
+       SELECT (jsonb_populate_record(s, jsonb_build_object('id', gen_random_uuid(), 'closing_id', $2::text))).*
+         FROM shift_closing_segments s WHERE s.tenant_id = $1`,
+      [world.tenantId, again],
+    );
+    expect((await report('gross-margin')).rows).toMatchObject([
+      { sales: '11447500', cost: null, margin: null, uncosted: '11447500' },
+    ]);
+  });
+
   it('WET-11 RPT-05 a delivery with no cost is flagged and costed at the last known cost; fuel never costed is left out', async () => {
     await deliver(2, 2000, 2020);
     await closedShift();
     expect(await report('gross-margin')).toMatchObject({
       rows: [{ cost: null, margin: null, uncosted: '11447500' }],
       totals: { cost: null, uncosted: '11447500' },
+      // Above the table, with the way to the delivery; what is under it says which fuel.
+      warnings: [
+        {
+          text: expect.stringMatching(/^Cost missing: 100\.00% of sales have no cost\./),
+          links: [
+            {
+              label: 'Deliveries with no cost at Main',
+              path: `/deliveries?station=${world.stationId}&from=${day}&to=${day}&cost=missing`,
+            },
+          ],
+        },
+      ],
       notes: expect.arrayContaining([
-        expect.stringContaining('100.00% of sales have no cost'),
         expect.stringMatching(/^Cost missing on 1 delivery of .* at Main/),
       ]),
     });
@@ -239,6 +272,29 @@ describe('RPT-05 the margin of fuel', () => {
 });
 
 describe('EXP1-05 the station’s profit and loss', () => {
+  it('RPT-05 EXP1-05 sales with no cost are warned about above the table, as what is left is then no result', async () => {
+    await deliver(2, 2000, 2020);
+    await closedShift();
+    const body = await report('station-profit');
+    expect(body.warnings).toHaveLength(1);
+    expect(body.warnings![0]!.text).toContain('100.00% of sales have no cost');
+    expect(body.warnings![0]!.text).toContain('is not the real result');
+    expect(body.warnings![0]!.links).toHaveLength(1);
+    expect(await amounts()).toMatchObject({
+      'Fuel sales': '11447500',
+      'Cost of fuel sold': null,
+      'Gross margin': null,
+      'Left after these': null,
+    });
+  });
+
+  it('RPT-05 with a cost for every sale there is no warning', async () => {
+    await deliver(2, 2000, 2020, '80000');
+    await closedShift();
+    for (const key of ['gross-margin', 'station-profit'])
+      expect((await report(key)).warnings, key).toEqual([]);
+  });
+
   it('EXP1-05 RPT-05 takes approved expenses by category and the fuel the dips say is lost off the margin', async () => {
     await dip('opening', 2000, 0);
     await deliver(2, 2000, 2020, '80000');
@@ -265,17 +321,18 @@ describe('EXP1-05 the station’s profit and loss', () => {
       );
     expect(await amounts()).toEqual({
       'Fuel sales': '11447500',
-      'Shop sales without VAT': '0',
+      // No till, count, write-off or transfer: not recorded, which is not ₦0.00.
+      'Shop sales without VAT': null,
       'Left out: sales with no cost': '0',
       'Cost of fuel sold': '-9640000',
-      'Cost of shop goods sold': '0',
+      'Cost of shop goods sold': null,
       'Gross margin': '1807500',
       [`Expense: ${category!.name}`]: '-500000',
-      'Shop write-offs': '0',
-      'Stock count differences': '0',
+      'Shop write-offs': null,
+      'Stock count differences': null,
       'Fuel loss or gain in the tanks': '-827979',
-      'Sent to another tank or station and not arrived': '0',
-      'Shop cost corrections': '0',
+      'Sent to another tank or station and not arrived': null,
+      'Shop cost corrections': null,
       'Left after these': '479521',
     });
   });
@@ -284,7 +341,7 @@ describe('EXP1-05 the station’s profit and loss', () => {
     await dip('opening', 2000, 0);
     await deliver(2, 2000, 2020, '80000');
     await closedShift();
-    expect(await amounts()).toMatchObject({ 'Fuel loss or gain in the tanks': '0' });
+    expect(await amounts()).toMatchObject({ 'Fuel loss or gain in the tanks': null });
     expect((await report('station-profit')).notes).toContainEqual(
       expect.stringContaining('leaves out 1 tank day with a dip missing'),
     );
@@ -347,7 +404,7 @@ describe('EXP1-05 the station’s profit and loss', () => {
     expect(body.rows.find((row) => String(row.line).startsWith('Sent to another'))).toEqual({
       line: 'Sent to another tank or station and not arrived',
       amount0: '-100000',
-      amount1: '0',
+      amount1: null,
       amount2: '-100000',
     });
   });

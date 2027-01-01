@@ -65,6 +65,13 @@ export interface ReportSection {
 /** RPT-04: a tank's loss and gain by day, drawn on the screen with the chart of the Tanks page (WET-12). */
 export type ReportTankTrend = WetStockTrend['tanks'][number];
 
+/** A warning above the tables, with the pages of the back office where it is put right. */
+export interface ReportWarning {
+  text: string;
+  /** `path` starts with "/"; the files write the whole address. */
+  links: { label: string; path: string }[];
+}
+
 export interface ReportDocument {
   key: string;
   title: string;
@@ -85,28 +92,34 @@ export interface ReportDocument {
   sections?: ReportSection[];
   /** RPT-04: charts above the tables, on the screen only: the tables have every figure of them. */
   trends?: ReportTankTrend[];
+  /** What the figures leave out and would mislead without: above the tables, as "Not final" is. */
+  warnings?: ReportWarning[];
+  /** What a report of one table says when it has no row, instead of "Nothing was recorded for these days." */
+  empty?: string;
   /** Sentences under the table: what the figures leave out, what is not final. */
   notes: string[];
 }
 
 /** The tables of a report, in order; a report of one table has no heading of its own. */
 export function reportTables(
-  report: Pick<ReportDocument, 'columns' | 'rows' | 'totals' | 'sections'>,
+  report: Pick<ReportDocument, 'columns' | 'rows' | 'totals' | 'sections' | 'empty'>,
 ): (Omit<ReportSection, 'title'> & { title: string | null })[] {
   if (report.sections) return report.sections;
-  const { columns, rows, totals } = report;
-  return [{ title: null, columns, rows, totals, empty: 'Nothing was recorded for these days.' }];
+  const { columns, rows, totals, empty = 'Nothing was recorded for these days.' } = report;
+  return [{ title: null, columns, rows, totals, empty }];
 }
 
-/** RPT-03: the "Not final" sentence, which goes above the tables, apart from the notes under them. */
-export function reportNotes(report: Pick<ReportDocument, 'notes'>): {
+/** RPT-03: what goes above the tables, the "Not final" sentence and the warnings, apart from the notes under them. */
+export function reportNotes(report: Pick<ReportDocument, 'notes' | 'warnings'>): {
   notFinal: string | null;
+  warnings: ReportWarning[];
   notes: string[];
 } {
+  const { warnings = [] } = report;
   const [first, ...rest] = report.notes;
   return first?.startsWith('Not final')
-    ? { notFinal: first, notes: rest }
-    : { notFinal: null, notes: report.notes };
+    ? { notFinal: first, warnings, notes: rest }
+    : { notFinal: null, warnings, notes: report.notes };
 }
 
 /** One report the person may open, for the Reports list. */

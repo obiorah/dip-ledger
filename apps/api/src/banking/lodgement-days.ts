@@ -11,7 +11,6 @@ import {
 } from '@dip-ledger/db';
 import {
   cashToLodge,
-  hasFigures,
   lodgementLines,
   notFinalParts,
   runningStart,
@@ -22,11 +21,13 @@ import { dailyFigures } from '../reports/daily-figures.js';
 export interface StationLodgementDay extends LodgementLine {
   stationId: string;
   tradingDay: string;
-  /** RPT-13's cash to lodge; null when nothing of the day is recorded. */
+  /** RPT-13's cash to lodge; null while no drawer of the day is counted. */
   toLodgeKobo: bigint | null;
   declaredKobo: bigint;
   cashExpensesPaidKobo: bigint;
   lodgedKobo: bigint;
+  /** Whether a lodgement is recorded for the day: without one, what was lodged is not recorded, never ₦0. */
+  lodgementRecorded: boolean;
   notFinal: string[];
 }
 
@@ -160,10 +161,11 @@ export async function lodgementDaysOf(
         .map(({ tradingDay, figures }) => ({
           stationId,
           tradingDay,
-          toLodgeKobo: hasFigures(figures) ? figures.lodge.toLodgeKobo : null,
+          toLodgeKobo: figures.lodge.counted > 0 ? figures.lodge.toLodgeKobo : null,
           declaredKobo: figures.lodge.declaredKobo,
           cashExpensesPaidKobo: figures.lodge.cashExpensesPaidKobo,
           lodgedKobo: koboOf.get(`${stationId} ${tradingDay}`) ?? 0n,
+          lodgementRecorded: koboOf.has(`${stationId} ${tradingDay}`),
           notFinal: notFinalParts(figures),
         })),
       {
