@@ -346,6 +346,7 @@ services:
     <<: *service
     image: dip-ledger-powersync:${APP_ENVIRONMENT}
     pull_policy: never
+    mem_limit: 1g
     entrypoint: ['/bin/sh', '-c']
     command:
       - 'trap exit TERM; while :; do sleep 86400 & wait $$!; node service/lib/entry.js compact || echo "powersync-compact: failed, again tomorrow"; done'
