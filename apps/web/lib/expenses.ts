@@ -5,7 +5,14 @@ import type {
   ExpenseSummary,
   ExpenseTotalRow,
 } from '@dip-ledger/contracts';
-import { formatNaira, parseNaira } from '@dip-ledger/domain';
+import {
+  effectiveGrant,
+  formatNaira,
+  parseNaira,
+  spentDayAfterToday,
+  type RoleAssignment,
+} from '@dip-ledger/domain';
+import type { WebExpenseInput } from './expenses-api';
 import type { ChipTone } from '../components/ui';
 
 export const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
@@ -124,6 +131,50 @@ export function limitText(setting: ExpenseSettingSummary): string {
     ? `named approver ${setting.approverName}`
     : 'no named approver, so the owners decide above the limit';
   return `${limit}; ${who}.`;
+}
+
+/** EXP1-01 (CTO, 1 Jan 2027): the web form, checked before it is sent. The API checks it again. */
+export interface RecordForm {
+  stationId: string;
+  categoryId: string;
+  amount: string;
+  payee: string;
+  source: 'bank_transfer' | 'card';
+  spentOn: string;
+  note: string;
+}
+
+export function recordInputOf(id: string, form: RecordForm, now: Date): WebExpenseInput {
+  if (!form.stationId) throw new Error('Choose the station.');
+  if (!form.categoryId) throw new Error('Choose a category.');
+  const kobo = parseNaira(form.amount);
+  if (kobo === null || kobo <= 0n)
+    throw new Error('Type the amount in naira, more than nothing, with at most 2 decimal places.');
+  if (!form.payee.trim()) throw new Error('Type who was paid.');
+  if (!form.spentOn) throw new Error('Choose the day it was spent.');
+  if (spentDayAfterToday(form.spentOn, now))
+    throw new Error('The day it was spent cannot be after today.');
+  return {
+    id,
+    station_id: form.stationId,
+    category_id: form.categoryId,
+    amount_kobo: kobo.toString(),
+    payee: form.payee.trim(),
+    source: form.source,
+    spent_on: form.spentOn,
+    note: form.note.trim() || null,
+  };
+}
+
+/** EXP1-01: the stations where this person requests expenses for the station or the company, not only their own. */
+export function recordStations<T extends { id: string }>(
+  roles: readonly RoleAssignment[],
+  stations: readonly T[],
+): T[] {
+  return stations.filter((station) => {
+    const grant = effectiveGrant(roles, 'expense.request', station.id);
+    return grant !== null && grant.scope !== 'own';
+  });
 }
 
 /** EXP1-02: the form of a station's limit, checked, as the API takes it. */
