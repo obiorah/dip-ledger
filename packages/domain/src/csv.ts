@@ -6,6 +6,15 @@
  * Blank lines are kept as empty rows, so a row's place in the list is its place in the file.
  */
 export function parseCsv(text: string): string[][] {
+  return readCsv(text).rows;
+}
+
+/** Whether a quote is opened and never closed: then the last cell has swallowed the rest of the text. */
+export function csvHasOpenQuote(text: string): boolean {
+  return readCsv(text).open;
+}
+
+function readCsv(text: string): { rows: string[][]; open: boolean } {
   const input = text.replace(/^\uFEFF/, '');
   const firstLine = /^[^\r\n]*/.exec(input)![0];
   let separator = ',';
@@ -35,7 +44,7 @@ export function parseCsv(text: string): string[][] {
     } else cell += c;
   }
   if (cell !== '' || row.length > 0) rows.push([...row, cell]);
-  return rows;
+  return { rows, open: quoted };
 }
 
 /**

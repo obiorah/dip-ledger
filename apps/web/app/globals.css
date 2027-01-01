@@ -2542,6 +2542,23 @@ main.auth {
   margin: 6px 0 0;
 }
 
+/* RPT-09: the picker of a transfer for a bank line; its options are longer than a phone is wide. */
+.pick-record {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.pick-record select {
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 100%;
+}
+.stack-row-line dd:has(.pick-record) {
+  flex: 1;
+  min-width: 0;
+}
+
 /* NOT-04: the time of the daily summary: the field and its button on one line, its words under them. */
 .summary-time {
   display: flex;

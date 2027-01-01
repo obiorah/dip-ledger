@@ -2,9 +2,16 @@
 import type {
   BankAccount,
   BankAccountInput,
+  BankMatchInput,
+  BankPeriodQuery,
+  BankStatement,
   LodgementInput,
   LodgementsPage,
   LodgementsQuery,
+  StatementImportInput,
+  StatementPreview,
+  StatementPreviewInput,
+  TransferMatching,
 } from '@dip-ledger/contracts';
 
 type Json = <T>(method: string, path: string, body?: unknown) => Promise<T>;
@@ -23,5 +30,19 @@ export function bankingApi(json: Json) {
     lodge: (input: LodgementInput) => json<void>('POST', '/bank/lodgements', input),
     reverseLodgement: (id: string, reason: string) =>
       json<void>('POST', `/bank/lodgements/${id}/reversal`, { reason }),
+    statements: () => json<BankStatement[]>('GET', '/bank/statements'),
+    previewStatement: (input: StatementPreviewInput) =>
+      json<StatementPreview>('POST', '/bank/statements/preview', input),
+    importStatement: (input: StatementImportInput) =>
+      json<BankStatement>('POST', '/bank/statements', input),
+    reverseStatement: (id: string, reason: string) =>
+      json<void>('POST', `/bank/statements/${id}/reversal`, { reason }),
+    matches: ({ from, to }: BankPeriodQuery) =>
+      json<TransferMatching>(
+        'GET',
+        `/bank/matches?${new URLSearchParams({ from, to }).toString()}`,
+      ),
+    match: (pairs: BankMatchInput['pairs']) => json<void>('POST', '/bank/matches', { pairs }),
+    undoMatch: (id: string) => json<void>('POST', `/bank/matches/${id}/undo`),
   };
 }

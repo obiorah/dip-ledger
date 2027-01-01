@@ -442,6 +442,13 @@
       "when": 1798829423576,
       "tag": "0062_daily_summary",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798830126757,
+      "tag": "0063_bank_statements",
+      "breakpoints": true
     }
   ]
 }
