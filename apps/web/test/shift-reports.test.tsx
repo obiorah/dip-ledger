@@ -442,6 +442,15 @@ describe('cash expenses of a shift or till (CTO, 1 Jan 2027)', () => {
     expect(list({ automaticTogether: null })).not.toContain('together');
   });
 
+  it('EXP1-04 shows a rejected cash expense as unapproved cash out, with its amount', () => {
+    const page = list({ rejectedKobo: '2500000' }, [
+      { ...item, amountKobo: '2500000', status: 'rejected' },
+    ]);
+    expect(page).toContain('rejected, unapproved cash out');
+    expect(page).toContain('Unapproved cash out: ₦25,000.00 was paid out and rejected.');
+    expect(list()).not.toMatch(/unapproved cash out/i);
+  });
+
   it('EXP1-03 labels a sole owner’s reversal of their own expense', () => {
     const page = list({}, [{ ...item, status: 'reversed', ownerSelfReversed: true }]);
     expect(page).toContain('Owner self-reversed');

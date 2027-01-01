@@ -30,6 +30,48 @@ const compose = (file, template) =>
     ),
   );
 
+/**
+ * NFR-05: what Traefik serves of a service is served over HTTPS only. Plain HTTP goes on to HTTPS, and our own
+ * hosts tell the browser to stay there for a year (HSTS). GlitchTip has no plain HTTP router at all.
+ */
+function checkHttps(where, labels, ours) {
+  const routers = [
+    ...new Set(
+      Object.keys(labels).flatMap(
+        (key) => /^traefik\.http\.routers\.([^.]+)\./.exec(key)?.[1] ?? [],
+      ),
+    ),
+  ].map((name) => {
+    const label = (key) => labels[`traefik.http.routers.${name}.${key}`];
+    const middleware = (key) =>
+      (label('middlewares') ?? '')
+        .split(',')
+        .map((each) => labels[`traefik.http.middlewares.${each}.${key}`])
+        .find(Boolean);
+    return { name, label, middleware, host: /Host\(`([^`]+)`\)/.exec(label('rule') ?? '')?.[1] };
+  });
+  expect(routers.length > 0, `${where} is public and has no router`);
+  const secure = routers.filter(({ label }) => label('entrypoints') === 'websecure');
+  const plain = routers.filter((router) => !secure.includes(router));
+  for (const { name, label, middleware, host } of secure) {
+    expect(label('tls.certresolver'), `${where}: router ${name} has no certificate (NFR-05)`);
+    if (!ours) continue;
+    expect(
+      Number(middleware('headers.stsSeconds')) >= 31_536_000,
+      `${where}: router ${name} sends no HSTS of a year (NFR-05)`,
+    );
+    expect(
+      plain.some((router) => router.host === host),
+      `${where}: http://${host} does not go on to HTTPS (NFR-05)`,
+    );
+  }
+  for (const { name, middleware } of plain)
+    expect(
+      middleware('redirectscheme.scheme') === 'https',
+      `${where}: router ${name} serves plain HTTP (NFR-05)`,
+    );
+}
+
 const stacks = [
   ['docker-compose.yml', 'staging.env.example'],
   ['docker-compose.yml', 'production.env.example'],
@@ -42,6 +84,8 @@ for (const [file, template] of stacks)
     expect(service.init === true, `${where} has no \`init: true\` (ADR 0013)`);
     for (const port of service.ports ?? [])
       expect(port.host_ip === '127.0.0.1', `${where} opens port ${port.published} to the internet`);
+    if (service.labels?.['traefik.enable'] === 'true')
+      checkHttps(where, service.labels, file === 'docker-compose.yml');
     expect(
       file !== 'docker-compose.yml' ||
         service.mem_limit ||

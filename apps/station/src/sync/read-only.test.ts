@@ -3,16 +3,19 @@ import type {
   RegisteredDevice,
   StoredAnswer,
   SyncToken,
+  SyncUploadEntry,
 } from '@dip-ledger/contracts';
 import { NetworkError, type StaffSession, type StationApi } from '../api';
 import { forgetFiles } from '../testing/powersync-fake';
 import { announcementFor, ReadOnlyError } from './from-dip-ledger';
 import { createPowerSyncLocal } from './powersync';
 import type { LocalSync, SyncSnapshot } from './local-sync';
+import { WRITABLE } from './writable';
 
 jest.mock('@powersync/react-native', () => jest.requireActual('../testing/powersync-fake'));
 
 // BR-SUB-03, BR-SUB-09, ADM-08: what the phone keeps of the server's answer, in the app's own sync code.
+// NFR-01, NFR-02: what it saves without a connection, and keeps when the app is stopped.
 
 const USER = '0193f5d2-0000-4000-8000-000000000004';
 const OTHER = '0193f5d2-0000-4000-8000-000000000005';
@@ -218,5 +221,96 @@ describe('ADM-08 announcements on the phone', () => {
     await local.connect(device, session);
     const left = await until(local, (snapshot) => snapshot.announcements.length === 1);
     expect(announcementFor(left.announcements, USER, at)).toBeNull();
+  });
+});
+
+describe('NFR-01 NFR-02 records without a connection, in the real local database', () => {
+  const at = '2027-01-01T08:00:00.000Z';
+  const sell = (local: LocalSync, shiftId: string, kobo: string) =>
+    local.save(
+      'fuel_sales',
+      {
+        shift_id: shiftId,
+        nozzle_id: 'n',
+        product_id: 'p',
+        quantity_milli: '1000',
+        unit_price_kobo: kobo,
+        amount_kobo: kobo,
+        method: 'cash',
+        sold_at: at,
+      },
+      USER,
+    );
+
+  it('NFR-01 every record the app can write is saved offline, and none asks the network', async () => {
+    offline = true;
+    const syncToken = jest.fn(api().syncToken);
+    const local = createPowerSyncLocal({ ...api(), syncToken });
+    await local.connect(device, session);
+    const asked = syncToken.mock.calls.length;
+    const lists = ['nozzles', 'lines', 'payments', 'tanks', 'cash_count'];
+    for (const [table, columns] of Object.entries(WRITABLE))
+      await local.save(
+        table,
+        Object.fromEntries(columns.map((name) => [name, lists.includes(name) ? '[]' : '1'])),
+        USER,
+      );
+    expect((await now(local)).pending).toBe(Object.keys(WRITABLE).length);
+    expect(syncToken).toHaveBeenCalledTimes(asked);
+  });
+
+  it('NFR-02 a phone restarted mid-shift still has the open shift, its sales and the whole queue', async () => {
+    offline = true;
+    const before = start();
+    const shiftId = await openShift(before);
+    await sell(before, shiftId, '95000');
+    await sell(before, shiftId, '47500');
+    const again = await now(start());
+    expect(again.pending).toBe(3);
+    expect(again.shifts).toEqual([expect.objectContaining({ id: shiftId, status: 'open' })]);
+    expect(again.shifts[0]!.sales.map((sale) => sale.amountKobo).sort()).toEqual([
+      47_500n,
+      95_000n,
+    ]);
+  });
+
+  it('NFR-02 the app killed in the middle of an upload sends the same changes again, and none is lost or doubled', async () => {
+    /** The server: it keeps each opId once (DEV-05). */
+    const kept = new Map<string, SyncUploadEntry>();
+    const sent: string[][] = [];
+    const server = (answers: boolean) =>
+      createPowerSyncLocal({
+        ...api(),
+        syncUpload: async (_as: unknown, entries: SyncUploadEntry[]) => {
+          sent.push(entries.map((entry) => entry.opId));
+          const results = entries.map(({ opId }) => ({
+            opId,
+            status: kept.has(opId) ? 'duplicate' : 'applied',
+          }));
+          for (const entry of entries) kept.set(entry.opId, entry);
+          // The app dies here: the server has the changes, and the phone never hears so.
+          if (!answers) await new Promise(() => undefined);
+          return { results };
+        },
+      } as unknown as StationApi);
+    const killed = server(false);
+    const shiftId = await openShift(killed);
+    await sell(killed, shiftId, '95000');
+    killed.uploadWhileSignedOut(device, () => undefined);
+    while (sent.length === 0) await now(killed);
+    expect((await now(killed)).pending).toBe(2);
+
+    const again = server(true);
+    await sell(again, shiftId, '47500');
+    expect((await now(again)).pending).toBe(3);
+    const stop = again.uploadWhileSignedOut(device, () => undefined);
+    await until(again, (snapshot) => snapshot.pending === 0);
+    stop();
+    expect(sent[1]!.slice(0, 2)).toEqual(sent[0]);
+    expect([...kept.values()].map(({ table, data }) => [table, data.amount_kobo])).toEqual([
+      ['shifts', undefined],
+      ['fuel_sales', '95000'],
+      ['fuel_sales', '47500'],
+    ]);
   });
 });

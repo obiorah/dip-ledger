@@ -11,6 +11,13 @@ import { photoOf } from '../photos/photo-store';
 import { MessageHost } from '../ui';
 import { ExpenseScreen, sourcesFor, type NewExpense, type OpenShift } from './ExpenseScreen';
 import { EMPTY_EXPENSES, type ExpenseSnapshot, type ExpenseState } from './expense-store';
+import { expectTouchTargets } from '../testing/touch';
+
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const tap = (control: Parameters<typeof fireEvent.press>[0]) => {
+  expectTouchTargets();
+  return fireEvent.press(control);
+};
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STATION = uuid(3);
@@ -70,8 +77,8 @@ async function expenseScreen(
 }
 
 async function fill(amount: string) {
-  await fireEvent.press(screen.getByRole('button', { name: 'Record an expense' }));
-  await fireEvent.press(screen.getByText('Generator diesel'));
+  await tap(screen.getByRole('button', { name: 'Record an expense' }));
+  await tap(screen.getByText('Generator diesel'));
   await fireEvent.changeText(screen.getByLabelText('Amount (₦)'), amount);
   await fireEvent.changeText(screen.getByLabelText('Paid to'), 'Tunde Fuels');
 }
@@ -80,8 +87,8 @@ describe('recording an expense on the phone', () => {
   it('EXP1-01 EXP1-03 records a generator-diesel expense from the attendant’s own shift cash', async () => {
     const saved = await expenseScreen(snapshot());
     await fill('15000');
-    await fireEvent.press(screen.getByText('My shift cash'));
-    await fireEvent.press(screen.getByRole('button', { name: 'Save expense' }));
+    await tap(screen.getByText('My shift cash'));
+    await tap(screen.getByRole('button', { name: 'Save expense' }));
     expect(saved).toEqual([
       {
         categoryId: DIESEL,
@@ -176,8 +183,8 @@ describe('recording an expense on the phone', () => {
   it('EXP1-01 a cashier saves from their own till cash; without an open one it says to open it first', async () => {
     const saved = await expenseScreen(snapshot(), { userId: TUNDE });
     await fill('2500');
-    await fireEvent.press(screen.getByText('My till cash'));
-    await fireEvent.press(screen.getByRole('button', { name: 'Save expense' }));
+    await tap(screen.getByText('My till cash'));
+    await tap(screen.getByRole('button', { name: 'Save expense' }));
     expect(saved).toEqual([
       expect.objectContaining({ source: 'till_cash', tillSessionId: TILL, shiftId: null }),
     ]);
@@ -187,7 +194,7 @@ describe('recording an expense on the phone', () => {
     const saved = await expenseScreen(snapshot({ tills: [] }), { userId: uuid(9) });
     await fill('2500');
     expect(screen.getByText(/Open your shift or till first/)).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Save expense' }));
+    await tap(screen.getByRole('button', { name: 'Save expense' }));
     expect(saved).toEqual([]);
   });
 
@@ -205,10 +212,10 @@ describe('recording an expense on the phone', () => {
     };
     const saved = await expenseScreen(snapshot(), { manages: true, Camera });
     await fill('3000');
-    await fireEvent.press(screen.getByText('Bank transfer'));
-    await fireEvent.press(screen.getByRole('button', { name: 'Add a photo of the receipt' }));
-    await fireEvent.press(screen.getByText('Snap'));
-    await fireEvent.press(screen.getByRole('button', { name: 'Save expense' }));
+    await tap(screen.getByText('Bank transfer'));
+    await tap(screen.getByRole('button', { name: 'Add a photo of the receipt' }));
+    await tap(screen.getByText('Snap'));
+    await tap(screen.getByRole('button', { name: 'Save expense' }));
     expect(saved).toEqual([expect.objectContaining({ source: 'bank_transfer', photo: taken })]);
     expect(sizes).toContain(RECEIPT_PHOTO);
   });

@@ -1,10 +1,12 @@
 // BIL-02, BIL-04 to BIL-07, BR-SUB-02 to BR-SUB-05 (ADR 0030), against real Postgres and a local stand-in for
 // Paystack that signs its webhooks.
 import type { INestApplication } from '@nestjs/common';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import PDFDocument from 'pdfkit';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import type { BillingOverview } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { lagosDate, lagosMidnight } from '@dip-ledger/domain';
+import { color } from '@dip-ledger/ui';
 import type { BillingWorker } from '../../src/billing/billing-worker.js';
 import { BillingService } from '../../src/billing/billing.service.js';
 import type { MailMessage } from '../../src/mail/mail.service.js';
@@ -218,6 +220,17 @@ describe('paying for a plan', () => {
       [world.tenantId, world.stationId],
     );
     expect(await choose()).toMatchObject({ http: 409, code: 'USAGE_ABOVE_PLAN' });
+  });
+
+  it('BR-SUB-04 the smaller plan can be chosen again once the use is back within it', async () => {
+    await rows(
+      `INSERT INTO devices (tenant_id, station_id, name, secret_hash)
+       SELECT $1::uuid, $2, 'D' || n, 'y' || n || $1::uuid FROM generate_series(1, 200) n`,
+      [world.tenantId, world.stationId],
+    );
+    expect(await choose()).toMatchObject({ http: 409, code: 'USAGE_ABOVE_PLAN' });
+    await rows(`UPDATE devices SET revoked_at = now() WHERE tenant_id = $1 AND name LIKE 'D%'`);
+    expect(await choose()).toMatchObject({ http: 200, next: 'redirect' });
   });
 
   it('BIL-01 only the owner sees or changes the billing', async () => {
@@ -514,6 +527,49 @@ describe('invoices', () => {
     );
     expect(all.length).toBeGreaterThanOrEqual(6);
     expect(all.map((row) => Number(row.number))).toEqual(all.map((_, index) => index + 1));
+  });
+
+  it('BIL-07 NFR-25 the PDF names both parties, the number and VAT at 7.5%, in Dip Ledger’s look', async () => {
+    const details = { address: '5 Marina, Lagos', rcNumber: '4711', tin: 'TIN-BUYER' };
+    expect((await owner.patch('/settings', details)).status).toBe(200);
+    await subscribe();
+    const [invoice] = (await overview()).invoices;
+    // A PDF keeps its letters as drawings of a font, so what is written is read while it is drawn.
+    const spies = (['text', 'registerFont', 'fill'] as const).map((method) =>
+      vi.spyOn(PDFDocument.prototype, method),
+    );
+    const [texts, fonts, fills] = spies;
+    try {
+      expect((await owner.get(`/billing/invoices/${invoice!.id}/pdf`)).status).toBe(200);
+      const written = texts!.mock.calls.map(([text]) => String(text));
+      // Dip Ledger's own document: it is the seller, named before the business that pays.
+      const seller = written.indexOf('Test Platform Ltd');
+      expect(seller).toBeGreaterThan(written.indexOf('From'));
+      expect(written.indexOf(world.name)).toBeGreaterThan(seller);
+      expect(written).toEqual(
+        expect.arrayContaining([
+          'Invoice',
+          invoice!.number,
+          '1 Test Street, Lagos',
+          'TIN TEST-TIN-1',
+          '5 Marina, Lagos',
+          'RC 4711',
+          'TIN TIN-BUYER',
+        ]),
+      );
+      const beside = (label: string) => written[written.indexOf(label) + 1];
+      expect([beside('Total before VAT'), beside('VAT 7.5%'), beside('Total paid')]).toEqual([
+        '₦80,000.00',
+        '₦6,000.00',
+        '₦86,000.00',
+      ]);
+      expect(fills!.mock.calls[0]![0]).toBe(color.amber);
+      expect(fonts!.mock.calls.map(([, file]) => String(file).split('/').pop())).toEqual(
+        expect.arrayContaining(['plus-jakarta-sans-700.ttf', 'inter-400.ttf']),
+      );
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   it('BIL-07 an invoice never changes, and its number cannot be moved', async () => {
