@@ -467,8 +467,15 @@
     {
       "idx": 66,
       "version": "7",
-      "when": 1798836661905,
-      "tag": "0066_year_of_data_indexes",
+      "when": 1798835003357,
+      "tag": "0066_first_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798839193263,
+      "tag": "0067_year_of_data_indexes",
       "breakpoints": true
     }
   ]

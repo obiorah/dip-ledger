@@ -1,4 +1,4 @@
-import { desc, lte, platformSettings, vatRates, type TenantTx } from '@dip-ledger/db';
+import { desc, eq, lte, platformSettings, vatRates, type TenantTx } from '@dip-ledger/db';
 import type { InvoiceParty } from '@dip-ledger/db';
 import { SIGN_UP_EMAILS_PER_HOUR, TRIAL_DAYS } from '@dip-ledger/domain';
 
@@ -86,3 +86,19 @@ export const signUpEmailsOf = (rows: readonly { key: string; value: string }[]):
   Number(rows.find((row) => row.key === SIGN_UP_EMAILS_KEY)?.value ?? SIGN_UP_EMAILS_PER_HOUR);
 export const signUpEmailsPerHour = async (tx: TenantTx): Promise<number> =>
   signUpEmailsOf(await tx.select().from(platformSettings));
+
+/**
+ * NFR-11: put there by infra/dokploy/restore.sh when a backup is put back: Paystack may know payments since this moment
+ * that we do not. Until they are booked (AfterRestore) nobody is charged and no plan runs out. Empty when all is well.
+ */
+export const UNCHECKED_SINCE_KEY = 'paystack_unchecked_since';
+/** null: nothing to check. `since` is null when everything must be looked through. */
+export async function paymentsUnchecked(tx: TenantTx): Promise<{ since: Date | null } | null> {
+  const [row] = await tx
+    .select({ value: platformSettings.value })
+    .from(platformSettings)
+    .where(eq(platformSettings.key, UNCHECKED_SINCE_KEY));
+  if (!row?.value) return null;
+  const since = new Date(row.value);
+  return { since: Number.isNaN(since.getTime()) ? null : since };
+}

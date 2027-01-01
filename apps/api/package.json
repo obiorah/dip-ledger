@@ -29,6 +29,7 @@
     "@dip-ledger/contracts": "workspace:^",
     "@dip-ledger/db": "workspace:*",
     "@dip-ledger/domain": "workspace:*",
+    "@dip-ledger/error-reports": "workspace:*",
     "@dip-ledger/ui": "workspace:*",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",

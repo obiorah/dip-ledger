@@ -1,4 +1,4 @@
-import type { DeviceStatus, SyncToken } from '@dip-ledger/contracts';
+import type { DeviceStatus, StoredAnswer, SyncToken } from '@dip-ledger/contracts';
 import { clockOffsetExceeds, clockOffsetMs } from '@dip-ledger/domain';
 import type { StationApi } from '../api';
 
@@ -12,10 +12,11 @@ export async function fetchTokenAndClock(
   api: StationApi,
   sessionToken: string,
   status?: DeviceStatus,
+  stored?: StoredAnswer,
   now: () => number = Date.now,
 ): Promise<{ token: SyncToken; clockOffsetMs: number }> {
   const sentAt = now();
-  const token = await api.syncToken(sessionToken, new Date(sentAt).toISOString(), status);
+  const token = await api.syncToken(sessionToken, new Date(sentAt).toISOString(), status, stored);
   const receivedAt = now();
   return {
     token,
