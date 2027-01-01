@@ -1,4 +1,9 @@
-import type { Announcement, RegisteredDevice, SyncToken } from '@dip-ledger/contracts';
+import type {
+  Announcement,
+  RegisteredDevice,
+  StoredAnswer,
+  SyncToken,
+} from '@dip-ledger/contracts';
 import { NetworkError, type StaffSession, type StationApi } from '../api';
 import { forgetFiles } from '../testing/powersync-fake';
 import { announcementFor, ReadOnlyError } from './from-dip-ledger';
@@ -17,15 +22,24 @@ const session = { token: 'token-1', userId: USER } as StaffSession;
 let readOnly: boolean | undefined;
 let offline: boolean;
 let news: Announcement[];
+let lost: boolean;
+let sent: (StoredAnswer | undefined)[];
 const api = () =>
   ({
-    syncToken: async (): Promise<SyncToken> => {
+    syncToken: async (
+      _token: string,
+      _time?: string,
+      _status?: unknown,
+      stored?: StoredAnswer,
+    ): Promise<SyncToken> => {
       if (offline) throw new NetworkError();
+      sent.push(stored);
+      if (lost) throw new NetworkError();
       return {
         token: 't',
         endpoint: 'http://localhost:8080',
         expiresAt: new Date(Date.now() + 600_000).toISOString(),
-        features: {},
+        features: { bank_reconciliation: !readOnly },
         serverTime: new Date().toISOString(),
         minimumAppVersion: null,
         ...(readOnly === undefined ? {} : { readOnly }),
@@ -67,9 +81,27 @@ beforeEach(() => {
   readOnly = false;
   offline = false;
   news = [];
+  lost = false;
+  sent = [];
 });
 
 describe('BR-SUB-03 a read-only business on the phone', () => {
+  it('BR-SUB-09 tells the server what it has kept, never what it only asked for', async () => {
+    const local = start();
+    await local.connect(device, session);
+    readOnly = true;
+    lost = true;
+    await local.connect(device, session);
+    lost = false;
+    // The answer was lost, so the shift may still be opened, and the server hears that nothing was kept.
+    await openShift(local);
+    await local.connect(device, session);
+    expect(sent.at(-1)).toEqual({ readOnly: false, features: { bank_reconciliation: true } });
+    await expect(openShift(local)).rejects.toBeInstanceOf(ReadOnlyError);
+    await local.connect(device, session);
+    expect(sent.at(-1)).toEqual({ readOnly: true, features: { bank_reconciliation: false } });
+  });
+
   it('BR-SUB-03 opens no shift or till once told, and says so', async () => {
     const local = start();
     await local.connect(device, session);

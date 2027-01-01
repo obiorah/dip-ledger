@@ -10,6 +10,7 @@ import {
   transferTargets,
   type Announcement,
   type DeviceStatus,
+  type StoredAnswer,
   type DocumentInput,
   type DocumentUpload,
   type ReceiptForReturnAnswer,
@@ -113,9 +114,14 @@ export interface StationApi {
   /** DEV-02: a PowerSync token for the signed-in staff member, with the plan's features. */
   /**
    * DEV-04: `deviceTime` is the device clock when it asked, for the server to record its offset.
-   * DEV-10: `status` is shown to the manager on the web.
+   * DEV-10: `status` is shown to the manager on the web. BR-SUB-03: `stored` is what this device kept of the last answer.
    */
-  syncToken(token: string, deviceTime?: string, status?: DeviceStatus): Promise<SyncToken>;
+  syncToken(
+    token: string,
+    deviceTime?: string,
+    status?: DeviceStatus,
+    stored?: StoredAnswer,
+  ): Promise<SyncToken>;
   /** ADM-08: what Dip Ledger tells this business now, newest first. */
   announcements(token: string): Promise<Announcement[]>;
   /**
@@ -257,10 +263,10 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
         { authorization: `Bearer ${token}` },
       );
     },
-    syncToken: (token, deviceTime, status) =>
+    syncToken: (token, deviceTime, status, stored) =>
       call<SyncToken>(
         '/sync/token',
-        { deviceTime, status, understands: UNDERSTANDS },
+        { deviceTime, status, understands: UNDERSTANDS, stored },
         { authorization: `Bearer ${token}` },
       ),
     announcements: (token) =>

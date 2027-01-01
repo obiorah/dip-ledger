@@ -5,12 +5,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'v
 import type { BillingOverview } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { lagosDate, lagosMidnight } from '@dip-ledger/domain';
-import { BillingWorker } from '../../src/billing/billing-worker.js';
+import type { BillingWorker } from '../../src/billing/billing-worker.js';
 import { BillingService } from '../../src/billing/billing.service.js';
-import { TENANT_DATABASE } from '../../src/database/database.module.js';
-import { MailService, type MailMessage } from '../../src/mail/mail.service.js';
-import { NotificationsService } from '../../src/notifications/notifications.service.js';
+import type { MailMessage } from '../../src/mail/mail.service.js';
 import {
+  billingWorkerOf,
   addStation,
   newStation,
   setPeriod,
@@ -40,12 +39,7 @@ beforeAll(async () => {
   await setPlatformDetails(adminUrl);
   ({ app, baseUrl, mail } = await bootApp());
   billing = app.get(BillingService);
-  worker = new BillingWorker(
-    app.get(TENANT_DATABASE),
-    billing,
-    app.get(MailService),
-    app.get(NotificationsService),
-  );
+  worker = billingWorkerOf(app);
 });
 afterAll(async () => {
   await app?.close();

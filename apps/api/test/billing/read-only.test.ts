@@ -124,10 +124,20 @@ const closeShift = (shiftId: string) =>
     declared_cash_kobo: '0',
     expected_cash_kobo: '0',
   });
-const sync = async (understands?: string[]) =>
+const KEPT = { readOnly: true, features: {} };
+/** One request for a token. `stored` is what the phone kept of the answer before it. */
+const sync = async (understands?: string[], stored?: { readOnly: boolean }) =>
   read<{ readOnly: boolean }>(
-    await attendant.post('/sync/token', understands ? { understands } : {}),
+    await attendant.post('/sync/token', {
+      ...(understands ? { understands } : {}),
+      ...(stored ? { stored } : {}),
+    }),
   );
+/** The phone gets the answer, keeps it, and says so the next time it asks. */
+const syncAndKeep = async () => {
+  await sync(['read_only'], { readOnly: false });
+  return sync(['read_only'], KEPT);
+};
 
 describe('the table of what is allowed', () => {
   it('BR-SUB-03 names every write the API serves, and nothing else', () => {
@@ -207,7 +217,7 @@ describe('a read-only business', () => {
     const shift = await openShift(new Date(Date.now() - 30 * MINUTE));
     expect(shift.status).toBe('applied');
     await endIt();
-    expect((await sync(['read_only'])).readOnly).toBe(true);
+    expect((await syncAndKeep()).readOnly).toBe(true);
     const closed = await closeShift(shift.id);
     expect(closed).toMatchObject({ status: 'applied' });
     expect(closed.code).toBeUndefined();
@@ -220,13 +230,32 @@ describe('a read-only business', () => {
     expect(before).toMatchObject({ status: 'applied', code: SUBSCRIPTION_READ_ONLY });
     expect(await closeShift(before.id)).toMatchObject({ status: 'applied' });
 
-    await sync(['read_only']);
+    await syncAndKeep();
     const after = await openShift(new Date(Date.now() + 1000));
     expect(after).toMatchObject({ status: 'rejected', code: SUBSCRIPTION_READ_ONLY });
     expect(await rows('SELECT id FROM shifts WHERE tenant_id = $1')).toEqual([{ id: before.id }]);
     // Uploaded late, but made before it knew.
     expect(await openShift(new Date(Date.now() - 10 * MINUTE))).toMatchObject({
       status: 'applied',
+      code: SUBSCRIPTION_READ_ONLY,
+    });
+  });
+
+  it('BR-SUB-09 a phone that never got the answer is not refused, one that kept it is', async () => {
+    await endIt();
+    // The server answers, and the answer is lost: the phone has kept nothing.
+    expect((await sync(['read_only'], { readOnly: false })).readOnly).toBe(true);
+    const honest = await openShift();
+    expect(honest).toMatchObject({ status: 'applied', code: SUBSCRIPTION_READ_ONLY });
+    expect(await closeShift(honest.id)).toMatchObject({ status: 'applied' });
+    // It asks again, and still has nothing to show. An app that says nothing of it is not counted either.
+    await sync(['read_only'], { readOnly: false });
+    await sync(['read_only']);
+    const second = await openShift(new Date(Date.now() + 200));
+    expect(second).toMatchObject({ status: 'applied', code: SUBSCRIPTION_READ_ONLY });
+    await sync(['read_only'], KEPT);
+    expect(await openShift(new Date(Date.now() + 1000))).toMatchObject({
+      status: 'rejected',
       code: SUBSCRIPTION_READ_ONLY,
     });
   });
@@ -242,7 +271,7 @@ describe('a read-only business', () => {
 
   it('BR-SUB-03 after paying, and ending again, only the latest notice counts', async () => {
     await endIt();
-    await sync(['read_only']);
+    await syncAndKeep();
     await payIt();
     // Paid: open again even before the phone has asked.
     const first = await openShift(new Date(Date.now() - 500));

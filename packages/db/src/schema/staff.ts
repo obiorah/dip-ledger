@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  date,
   bigint,
   foreignKey,
   integer,
@@ -45,6 +46,8 @@ export const stations = pgTable(
     nmdpraLicenceNo: text('nmdpra_licence_no'),
     /** BR-SHF-11: how attendants record sales here, 'per_transaction' or 'totals'. */
     recordingMode: text('recording_mode').notNull().default('per_transaction'),
+    /** RPT-09: the running total of lodgements starts here when it is later than the first lodgement; null = there. */
+    lodgementsStart: date('lodgements_start'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

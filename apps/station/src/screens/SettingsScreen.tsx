@@ -2,7 +2,7 @@ import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession } from '../api';
 import { APP_VERSION } from '../app-version';
 import { t } from '../i18n';
-import { Card, FigureRow, Screen } from '../ui';
+import { Button, Card, FigureRow, Screen } from '../ui';
 
 /**
  * NFR-16: the home's settings button. Read only: this device, its station, the app version and the
@@ -14,11 +14,14 @@ export function SettingsScreen({
   device,
   session,
   stationName,
+  onWalkthrough,
   onBack,
 }: {
   device: RegisteredDevice;
   session: StaffSession;
   stationName?: string;
+  /** ONB-07: shows the walkthrough again. */
+  onWalkthrough: () => void;
   onBack: () => void;
 }) {
   return (
@@ -33,6 +36,7 @@ export function SettingsScreen({
           value={t('settings.minutes', { minutes: session.idleMinutes })}
         />
       </Card>
+      <Button title={t('tour.again')} variant="secondary" onPress={onWalkthrough} />
     </Screen>
   );
 }
