@@ -26,6 +26,13 @@ import {
   sendPhotos,
   type TakenPhoto,
 } from './photo-store';
+import { expectTouchTargets } from '../testing/touch';
+
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const tap = (control: Parameters<typeof fireEvent.press>[0]) => {
+  expectTouchTargets();
+  return fireEvent.press(control);
+};
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const SHIFT = uuid(30);
@@ -208,7 +215,7 @@ describe('sending photos', () => {
       />,
     );
     expect(screen.getByText(`A photo was not kept: ${reason}`)).toBeTruthy();
-    await fireEvent.press(screen.getByText('Dismiss'));
+    await tap(screen.getByText('Dismiss'));
     expect(onDismiss).toHaveBeenCalledWith(store.photos[0]!.id);
   });
 
@@ -252,11 +259,11 @@ describe('taking photos', () => {
         />
       </PhotoCameraContext.Provider>,
     );
-    await fireEvent.press(screen.getByText('Pump 1 A'));
-    await fireEvent.press(screen.getByText('Add a photo of the meter'));
-    await fireEvent.press(screen.getByText('Snap'));
+    await tap(screen.getByText('Pump 1 A'));
+    await tap(screen.getByText('Add a photo of the meter'));
+    await tap(screen.getByText('Snap'));
     expect(await screen.findByText('Photo added. It is sent after the record.')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Open shift'));
+    await tap(screen.getByText('Open shift'));
     await waitFor(() => expect(onOpen).toHaveBeenCalled());
     expect(onOpen.mock.calls[0]![2]).toEqual([{ nozzleId: NOZZLE, photo: TAKEN }]);
   });
@@ -274,9 +281,9 @@ describe('taking photos', () => {
         onBack={() => undefined}
       />,
     );
-    await fireEvent.press(screen.getByText('Pump 1 A'));
+    await tap(screen.getByText('Pump 1 A'));
     expect(screen.queryByText('Add a photo of the meter')).toBeNull();
-    await fireEvent.press(screen.getByText('Open shift'));
+    await tap(screen.getByText('Open shift'));
     await waitFor(() => expect(onOpen).toHaveBeenCalled());
     expect((onOpen.mock.calls[0] as unknown[])[2]).toEqual([]);
   });
@@ -297,16 +304,16 @@ describe('taking photos', () => {
         />
       </PhotoCameraContext.Provider>,
     );
-    await fireEvent.press(screen.getByText('Enter a terminal total'));
+    await tap(screen.getByText('Enter a terminal total'));
     await fireEvent.changeText(screen.getByLabelText('Terminal, such as POS 1'), 'Moniepoint 1');
     await fireEvent.changeText(screen.getByLabelText('End-of-day total (₦)'), '5000');
-    await fireEvent.press(screen.getByText('Add a photo of the terminal slip'));
-    await fireEvent.press(screen.getByText('Snap'));
-    await fireEvent.press(await screen.findByText('Remove photo'));
-    await fireEvent.press(screen.getByText('Add a photo of the terminal slip'));
-    await fireEvent.press(screen.getByText('Snap'));
+    await tap(screen.getByText('Add a photo of the terminal slip'));
+    await tap(screen.getByText('Snap'));
+    await tap(await screen.findByText('Remove photo'));
+    await tap(screen.getByText('Add a photo of the terminal slip'));
+    await tap(screen.getByText('Snap'));
     await screen.findByText('Retake');
-    await fireEvent.press(screen.getByText('Save terminal total'));
+    await tap(screen.getByText('Save terminal total'));
     await waitFor(() => expect(onEnter).toHaveBeenCalledWith('Moniepoint 1', 500_000n, TAKEN));
   });
 
@@ -344,7 +351,7 @@ describe('taking photos', () => {
     expect(
       screen.getByText('This needs the new app. Ask your manager to update it to take photos.'),
     ).toBeTruthy();
-    await fireEvent.press(screen.getByText('Back'));
+    await tap(screen.getByText('Back'));
     expect(onCancel).toHaveBeenCalled();
   });
 });
@@ -431,7 +438,7 @@ describe('NFR-22 DEV-09 a photo of a refused record (P1.4 walk)', () => {
         'A photo was not kept: its record was refused (Tank 1 was archived before this dip.)',
       ),
     ).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
+    await tap(screen.getByRole('button', { name: 'Dismiss' }));
     expect(store.photos).toHaveLength(1);
   });
 

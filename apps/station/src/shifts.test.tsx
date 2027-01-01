@@ -414,6 +414,20 @@ describe('SHF-03 recording a sale on the device', () => {
     expect(screen.getByText(/^Saved: Pump 1 A, 5\.263 litres, ₦5,000\.00, Cash\.$/)).toBeTruthy();
   });
 
+  it('NFR-01 a sale with the network lost is saved like any other, and no error is shown', async () => {
+    const { local, network } = await signedIn(ATTENDANT, { shifts: [shift()] });
+    network.up = false;
+    await press('Sell');
+    await choose('Pump 1 A');
+    await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '5000');
+    await choose('Cash');
+    await press('Save sale · ₦5,000.00');
+    expect(screen.getByText(/^Saved: Pump 1 A, /)).toBeTruthy();
+    expect(local.saved.map(({ table }) => table)).toEqual(['fuel_sales']);
+    // The "Saved" line is the only notice.
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
   it('NFR-16 the worked-out litres and naira on Sell are in IBM Plex Mono', async () => {
     await signedIn(ATTENDANT, { shifts: [shift()] });
     await press('Sell');
@@ -948,6 +962,19 @@ describe('SHF-09 closing a shift on the device', () => {
     expect(await screen.findByText('Your shift is closed. Short by ₦500.00.')).toBeTruthy();
     expect(screen.getByLabelText('Staff number')).toBeTruthy();
     expect(signOut).toHaveBeenCalledWith('token-0003');
+  });
+
+  it('NFR-01 a shift closes with the network lost, and no error is shown', async () => {
+    const { local, network } = await closing(ATTENDANT, { shifts: [one()] });
+    network.up = false;
+    await type('Closing meter of Pump 1 A', '1100');
+    await press('Next: count the cash');
+    await type('Cash handed in (₦)', '95,000');
+    await press('Next: check the figures');
+    await press('Close shift');
+    expect(await screen.findByText(/^Your shift is closed\./)).toBeTruthy();
+    expect(local.saved.map(({ table }) => table)).toEqual(['shift_closings']);
+    expect(screen.queryAllByRole('alert')).toEqual([]);
   });
 
   it('SHF-07 SHF-10 a totals shift takes card and transfer totals and cash by notes', async () => {

@@ -1,15 +1,19 @@
 // RPT-13, NFR-15 (P1.7): one place adds a day up. Over a month with late uploads, reopened shifts, recounts, returns,
 // expenses decided later and a price change inside a shift, the shift reports, the tills, the daily figures, Home and
 // the reports with their exports agree to the kobo and the millilitre, each day and the whole month.
+import { strFromU8, unzipSync } from 'fflate';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import type {
-  Overview,
-  OverviewTrend,
-  ReportDocument,
-  ShiftDay,
-  TillDetail,
-  TillSummary,
+import {
+  reportTables,
+  type Overview,
+  type OverviewTrend,
+  type ReportColumnType,
+  type ReportDocument,
+  type ReportListItem,
+  type ShiftDay,
+  type TillDetail,
+  type TillSummary,
 } from '@dip-ledger/contracts';
 import type { TenantDatabase } from '@dip-ledger/db';
 import {
@@ -86,6 +90,41 @@ function asBook(tradingDay: string, day: DayFigures): BookDay {
     cashExpensesPaidKobo: day.lodge.cashExpensesPaidKobo,
     toLodgeKobo: day.lodge.toLodgeKobo,
   };
+}
+
+/** The cells of an Excel file's sheet, as text, by row and column. */
+function cellsOf(bytes: Uint8Array): string[][] {
+  const files = unzipSync(bytes);
+  const plain = (xml: string) =>
+    [...xml.matchAll(/<t[^>]*>([^<]*)<\/t>/g)]
+      .map((each) => each[1])
+      .join('')
+      .replace(/&(lt|gt|quot|apos|amp);/g, (_, name: string) => ENTITIES[name]!);
+  const strings = strFromU8(files['xl/sharedStrings.xml']!).split('<si>').slice(1).map(plain);
+  return [
+    ...strFromU8(files['xl/worksheets/sheet1.xml']!).matchAll(/<row [^>]*?(?:\/>|>(.*?)<\/row>)/gs),
+  ].map(([, row = '']) => {
+    const cells: string[] = [];
+    for (const [, column, more, value] of row.matchAll(/<c r="([A-Z])\d+"([^>]*)><v>([^<]*)<\/v>/g))
+      cells[column!.charCodeAt(0) - 65] = more!.includes('t="s"')
+        ? strings[Number(value)]!
+        : value!;
+    return cells;
+  });
+}
+const ENTITIES: Record<string, string> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+
+/** A figure of the screen as the decimal a spreadsheet should hold: 150050 kobo is 1500.5. */
+function inExcel(type: ReportColumnType, value: string | null | undefined): string {
+  if (value === null) return 'Not recorded';
+  if (value === undefined || type === 'text') return value ?? '';
+  // Excel counts days from 30 December 1899.
+  if (type === 'day') return String((Date.parse(value) - Date.UTC(1899, 11, 30)) / 86_400_000);
+  const places = { count: 0, naira: 2, quantity: 3, share: 4 }[type];
+  const digits = value.replace('-', '').padStart(places + 1, '0');
+  const whole = digits.slice(0, digits.length - places);
+  const part = digits.slice(digits.length - places).replace(/0+$/, '');
+  return `${value.startsWith('-') ? '-' : ''}${whole}${part ? `.${part}` : ''}`;
 }
 
 describe('RPT-13 the daily figures of a seeded month', () => {
@@ -345,6 +384,48 @@ describe('RPT-13 the daily figures of a seeded month', () => {
       expect(file.status).toBe(200);
       expect(Buffer.from(await file.arrayBuffer()).toString('latin1', 0, 4)).toContain(magic);
     }
+  });
+
+  it('NFR-15 RPT-13 every line and total of every report is the same in Excel as on the screen', async () => {
+    const totals: string[] = [];
+    for (const { key, oneDay } of await json<ReportListItem[]>(await month.owner.get('/reports'))) {
+      const query = `stationId=${month.world.stationId}&from=${oneDay ? month.lateDay : month.from}&to=${oneDay ? month.lateDay : month.to}`;
+      const report = await json<ReportDocument>(await month.owner.get(`/reports/${key}?${query}`));
+      const file = await month.owner.get(`/reports/${key}/export?${query}&format=xlsx`);
+      expect(file.status).toBe(200);
+      const sheet = cellsOf(new Uint8Array(await file.arrayBuffer()));
+      let from = 0;
+      for (const table of reportTables(report)) {
+        const labels = table.columns.map((column) => column.label);
+        const head = sheet.findIndex((row, at) => at >= from && row.join('|') === labels.join('|'));
+        expect(head, `${key}: ${table.title}`).toBeGreaterThan(-1);
+        const lines = [...table.rows, ...(table.totals ? [table.totals] : [])];
+        // A table without rows has its sentence in their place.
+        const first = head + 1 + (table.rows.length === 0 ? 1 : 0);
+        from = first + lines.length;
+        expect(
+          sheet.slice(first, from).map((row) => labels.map((_, at) => row[at] ?? '')),
+          `${key}: ${table.title}`,
+        ).toEqual(
+          lines.map((line) => table.columns.map(({ key, type }) => inExcel(type, line[key]))),
+        );
+        if (table.rows.length > 0 && table.totals) totals.push(key);
+      }
+    }
+    // The month has figures and a total in these, so equal is not empty.
+    expect(totals).toEqual(
+      expect.arrayContaining([
+        'attendants',
+        'card-check',
+        'cash-lodged',
+        'daily-sales',
+        'gross-margin',
+        'payment-mix',
+        'shop-sales-by-category',
+        'shop-sales-by-item',
+        'shop-stock',
+      ]),
+    );
   });
 
   it('RPT-13 RPT-06 the attendants’ shifts, sales and differences add up to the month’s', async () => {

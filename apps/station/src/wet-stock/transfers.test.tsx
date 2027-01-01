@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { transferArrivalUpload, transferUpload } from '@dip-ledger/contracts';
+import { expectTouchTargets } from '../testing/touch';
 import { MessageHost } from '../ui';
 import { recordArrival, sendTransfer, type NewArrival, type NewTransfer } from './transfer-saves';
 import { TransferScreen, transfersToReceive } from './TransferScreen';
@@ -101,7 +102,11 @@ async function transferScreen(
   return { sent, arrived };
 }
 
-const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const press = (name: string) => {
+  expectTouchTargets();
+  return fireEvent.press(screen.getByRole('button', { name }));
+};
 const choose = (name: string) => fireEvent.press(screen.getByRole('radio', { name }));
 
 describe('transfers between tanks', () => {

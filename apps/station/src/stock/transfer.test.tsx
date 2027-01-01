@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { stockTransferArrivalUpload, stockTransferUpload } from '@dip-ledger/contracts';
 import { checkWritable, SHOWN_UNTIL_SYNCED } from '../sync/writable';
+import { expectTouchTargets } from '../testing/touch';
 import { MessageHost } from '../ui';
 import {
   EMPTY_STOCK,
@@ -94,7 +95,11 @@ async function transferScreen(given: StockSnapshot) {
   );
   return { sent, arrived };
 }
-const press = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+/** NFR-16: before each press, every control on the screen is 48 dp or more. */
+const press = (name: string) => {
+  expectTouchTargets();
+  return fireEvent.press(screen.getByRole('button', { name }));
+};
 
 describe('shop stock between stations on the phone', () => {
   it('INV-10 sends stock to another station offline, item by item in base units', async () => {

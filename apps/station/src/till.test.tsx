@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { DEFAULT_VAT_RATE_BP, type PriceRecord, type ReceiptData } from '@dip-ledger/domain';
-import type { StaffSession } from './api';
+import { NetworkError, type StaffSession } from './api';
 import type { SaveValues } from './sync/local-sync';
 import { expectTouchTargets } from './testing/touch';
 import { enterPin } from './testing/pin';
@@ -415,6 +415,25 @@ describe('the till screen', () => {
     ]);
     expect(screen.getByText('Sale IKJ-3-42 saved. Change ₦500.00.')).toBeTruthy();
     expect(screen.getByText('Scan an item, search, or tap a quick key.')).toBeTruthy();
+  });
+
+  it('NFR-01 a shop sale with the network lost is saved like any other, and no error is shown', async () => {
+    const noNetwork = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'));
+    try {
+      const props = setUp({ lastSeq: 41, fetchLogo: () => Promise.reject(new NetworkError()) });
+      await show(props);
+      await scan('6151100000011');
+      await press(/Charge ₦350\.00/);
+      await act(() => fireEvent.press(screen.getByRole('radio', { name: 'Cash' })));
+      await act(() => fireEvent.changeText(screen.getByLabelText('Cash handed over (₦)'), '500'));
+      await press('Add payment');
+      await press('Finish sale');
+      expect(props.saved.map(({ table }) => table)).toEqual(['mart_sales']);
+      expect(screen.getByText('Sale IKJ-3-42 saved. Change ₦150.00.')).toBeTruthy();
+      expect(screen.queryAllByRole('alert')).toEqual([]);
+    } finally {
+      noNetwork.mockRestore();
+    }
   });
 
   it('POS-08 two phones at one station never make the same receipt number', async () => {
