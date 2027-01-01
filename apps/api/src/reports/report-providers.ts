@@ -5,6 +5,9 @@ import { OverviewService } from './overview.service.js';
 import { PaymentMixReport } from './payment-mix.report.js';
 import { ReportRegistry } from './report-registry.js';
 import { ReportsService } from './reports.service.js';
+import { ShopLossReports } from './shop/shop-losses.report.js';
+import { ShopSalesReports } from './shop/shop-sales.report.js';
+import { ShopStockReports } from './shop/shop-stock.report.js';
 
 /**
  * Every report, and what it reads with. The API (ReportsModule) and the worker (JobsModule) both take this list, because
@@ -19,4 +22,7 @@ export const REPORT_PROVIDERS: Provider[] = [
   PaymentMixReport,
   GrossMarginReport,
   StationProfitReport,
+  ShopSalesReports,
+  ShopStockReports,
+  ShopLossReports,
 ];

@@ -134,9 +134,7 @@ export class StockLevelsService {
       // The end of the day: the last moment before the next one starts.
       const until =
         day === today ? now : new Date(tradingDayBounds(day, dayStart).to.getTime() - 1);
-      const valued = stockValuation(await positionsAt(tx, station.id, { until }));
-      // INV-10 (CTO, 1 Jan): what left here and had not arrived by then, outside the total.
-      const away = onTheWayFrom(await sentFrom(tx, station.id, until), until);
+      const { valued, away } = await stationValuation(tx, station.id, until);
       // Archived items too: one archived with stock still has value.
       const ids = [...new Set([...valued.items.keys(), ...away.items.keys()])];
       const items =
@@ -305,6 +303,16 @@ export class StockLevelsService {
         }));
     });
   }
+}
+
+/**
+ * INV-13: a station's stock at a moment, valued, and what had left it and not arrived by then, which is outside the
+ * total (INV-10, CTO 1 Jan 2027). The Stock value page and the valuation report (RPT-08) both read this.
+ */
+export async function stationValuation(tx: TenantTx, stationId: string, until: Date) {
+  const valued = stockValuation(await positionsAt(tx, stationId, { until }));
+  const away = onTheWayFrom(await sentFrom(tx, stationId, until), until);
+  return { valued, away };
 }
 
 /** INV-01: the latest entries an item's movements show; the balance is worked out from all of them. */
