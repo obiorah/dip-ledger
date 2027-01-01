@@ -17,6 +17,7 @@ import type { StaffSession, StationApi } from '../api';
 import { NetworkError, updateRequiredBy } from '../api';
 import { APP_VERSION } from '../app-version';
 import type { LocalSync, SyncSnapshot } from './local-sync';
+import { reachesServer } from './server-reach';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
 import { readDeviceStatus } from './device-status';
@@ -820,7 +821,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       { readings, tests, resets },
     );
     return withShopReports(await readShopTakings(db), {
-      connected: status.connected,
+      // DEV-06 (CTO, 1 Jan 2027): never "Online" while the server cannot be reached.
+      connected: reachesServer(status, updateRequired !== null),
       syncing: status.uploading || status.downloading,
       // DEV-06: an upload made while nobody was signed in is a sync too, as people see it.
       lastSyncedAt: laterOf(

@@ -410,7 +410,9 @@ describe('DEV-03 the on-device database', () => {
     await screen.findByLabelText('Staff number');
     await signInAs('0003', '1357');
 
-    expect(await screen.findByText('Offline: work is saved on this device')).toBeTruthy();
+    expect(
+      await screen.findByText('Cannot reach the server. Your work is saved on this phone.'),
+    ).toBeTruthy();
     expect(screen.getByText('2 changes waiting to upload.')).toBeTruthy();
     expect(screen.getByText('Ikeja Main · Pump tablet')).toBeTruthy();
 

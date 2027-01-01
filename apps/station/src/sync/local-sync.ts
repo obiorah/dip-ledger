@@ -46,7 +46,7 @@ export type SaveValues =
   Readonly<Record<string, unknown>> | ((at: Date) => Readonly<Record<string, unknown>>);
 
 export interface SyncSnapshot {
-  /** Connected to the sync service now. */
+  /** The server can be reached now (reachesServer in server-reach.ts): connected, with no failed sync. */
   connected: boolean;
   /** DEV-06: uploading or downloading at this moment. */
   syncing: boolean;
