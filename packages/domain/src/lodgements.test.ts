@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lodgementLines, splitLodgement } from './lodgements.js';
+import { lodgementLines, runningStart, splitLodgement } from './lodgements.js';
 
 const day = (n: number, toLodgeKobo: bigint, lodgedKobo = 0n) => ({
   day: `2026-12-0${n}`,
@@ -40,17 +40,41 @@ describe('RPT-09 a lodgement over its trading days', () => {
 
 describe('RPT-09 the difference per day and the running total', () => {
   it('RPT-09 shows a short day, an over-lodged day and a day with nothing counted', () => {
-    const lines = lodgementLines([
-      { toLodgeKobo: 1000n, lodgedKobo: 400n },
-      { toLodgeKobo: 500n, lodgedKobo: 1300n },
-      { toLodgeKobo: null, lodgedKobo: 0n },
-      { toLodgeKobo: null, lodgedKobo: 50n },
-    ]);
+    const lines = lodgementLines(
+      [
+        { tradingDay: '2026-12-01', toLodgeKobo: 1000n, lodgedKobo: 400n },
+        { tradingDay: '2026-12-02', toLodgeKobo: 500n, lodgedKobo: 1300n },
+        { tradingDay: '2026-12-03', toLodgeKobo: null, lodgedKobo: 0n },
+        { tradingDay: '2026-12-04', toLodgeKobo: null, lodgedKobo: 50n },
+      ],
+      { startDay: '2026-12-01', broughtForwardKobo: 0n },
+    );
     expect(lines.map((line) => [line.differenceKobo, line.runningKobo])).toEqual([
       [-600n, -600n],
       [800n, 200n],
       [0n, 200n],
       [50n, 250n],
     ]);
+  });
+
+  it('RPT-09 goes on from what came before, and has no total before the station’s start day', () => {
+    const days = ['2026-12-01', '2026-12-02', '2026-12-03'].map((tradingDay) => ({
+      tradingDay,
+      toLodgeKobo: 100n,
+      lodgedKobo: 90n,
+    }));
+    const totals = (startDay: string | null, broughtForwardKobo = 0n) =>
+      lodgementLines(days, { startDay, broughtForwardKobo }).map((line) => line.runningKobo);
+    expect(totals('2026-11-01', -500n)).toEqual([-510n, -520n, -530n]);
+    expect(totals('2026-12-02')).toEqual([null, -10n, -20n]);
+    expect(totals(null)).toEqual([null, null, null]);
+  });
+
+  it('RPT-09 starts at the first lodgement, or the later day the owner set', () => {
+    expect(runningStart(null, null)).toBeNull();
+    expect(runningStart('2026-12-05', null)).toBe('2026-12-05');
+    expect(runningStart(null, '2026-12-01')).toBe('2026-12-01');
+    expect(runningStart('2026-12-05', '2026-12-01')).toBe('2026-12-05');
+    expect(runningStart('2026-12-05', '2026-12-09')).toBe('2026-12-09');
   });
 });

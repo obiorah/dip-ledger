@@ -72,6 +72,24 @@ export const lodgementReversalInput = z.strictObject({
 });
 export type LodgementReversalInput = z.input<typeof lodgementReversalInput>;
 
+/** RPT-09: the day a station's running total starts, when that is later than its first lodgement; null = there. */
+export const lodgementStartInput = z.strictObject({
+  stationId: z.uuid('Choose the station'),
+  startDay: z.iso.date('Choose a day').nullable(),
+});
+export type LodgementStartInput = z.input<typeof lodgementStartInput>;
+
+/** RPT-09: where a station's running total starts, and what came before the period. */
+export interface LodgementStart {
+  stationId: string;
+  /** Null while no lodgement is recorded and no day is set: there is no running total yet. */
+  startDay: string | null;
+  /** The later day the owner set, or null. */
+  setDay: string | null;
+  /** The differences from the start day until the period; null when the period starts on or before it. */
+  broughtForwardKobo: string | null;
+}
+
 /** RPT-09: one station's trading day: the cash there was to lodge and what was lodged for it. */
 export interface LodgementDay {
   stationId: string;
@@ -81,8 +99,8 @@ export interface LodgementDay {
   lodgedKobo: string;
   /** Lodged less to lodge: below zero is still to lodge. */
   differenceKobo: string;
-  /** The station's differences from the first day of the period on. */
-  runningKobo: string;
+  /** The station's differences from its start day on; null before it. */
+  runningKobo: string | null;
   /** False while a shift or till of the day is open or waits for approval. */
   final: boolean;
 }
@@ -105,6 +123,7 @@ export interface Lodgement {
 
 export interface LodgementsPage {
   days: LodgementDay[];
+  starts: LodgementStart[];
   /** Newest first: those lodged in the period or for a day in it. Reversed ones are shown and count nowhere. */
   lodgements: Lodgement[];
 }
