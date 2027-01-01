@@ -23,6 +23,7 @@ import { StockDigestsService } from './mart/stock-alerts.service.js';
 import { DeliveryService } from './notifications/delivery.service.js';
 import { JOBS_QUEUE, jobsCaptured, redisUrl, type Job } from './notifications/job-queue.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { FirstStepsWorker } from './onboarding/first-steps.js';
 import { PushService } from './notifications/push.service.js';
 import { ShiftReportsService } from './forecourt/shifts/shift-reports.service.js';
 import { ReportExportQueue } from './reports/report-export-queue.js';
@@ -82,6 +83,7 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     AddonsService,
     PlanChangesService,
     BillingWorker,
+    FirstStepsWorker,
     // RPT-12: the big exports, made from the same reports as the API's.
     ShiftReportsService,
     ...REPORT_PROVIDERS,
@@ -95,3 +97,6 @@ export class JobsModule {}
 
 /** NFR-05: the worker holds the same keys as the API, so it makes the same checks. */
 export { assertReadyToStart } from './common/start-check.js';
+
+/** NFR-13: its errors go to GlitchTip as the API's do. */
+export { reportCrashes, ReportingLogger, startErrorReports } from './common/error-reports.js';

@@ -15,6 +15,7 @@ import {
   count,
   desc,
   eq,
+  firstSteps,
   gt,
   isNull,
   lt,
@@ -229,6 +230,8 @@ export class SignUpService {
     await tx
       .insert(subscriptions)
       .values({ tenantId, planVersionId: growth.id, status: 'trialing', trialEndsAt });
+    // ONB-08: only a business that signed up here is ever counted.
+    await tx.insert(firstSteps).values({ tenantId });
     await this.audit.record(
       tx,
       { tenantId, userId, deviceId: null },
