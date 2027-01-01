@@ -33,6 +33,7 @@ export const NOTIFICATION_TYPES = [
   'plan_read_only',
   'plan_extra_ending',
   'plan_changed',
+  'daily_summary',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -47,6 +48,8 @@ interface TypeRule {
   emailLocked: boolean;
   /** Raised for whoever approves at a station; the others are about the person's own work. */
   forApprovers: boolean;
+  /** NOT-04: the inbox can be turned off too, so that someone who wants none gets none. */
+  canTurnOff?: boolean;
   /** Told only to people with this permission, whoever they are. */
   needs?: Permission;
 }
@@ -196,6 +199,15 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
     forApprovers: false,
     needs: 'subscription.manage',
   },
+  // NOT-04: for owners only, who alone hold this permission.
+  daily_summary: {
+    name: 'The daily summary of your stations',
+    defaults: ['in_app', 'push', 'email'],
+    emailLocked: false,
+    forApprovers: false,
+    canTurnOff: true,
+    needs: 'company.settings.manage',
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -220,9 +232,10 @@ export function channelsFor(
   });
 }
 
-/** NOT-02: the inbox is always on, and so is the email about an approval to give. */
+/** NOT-02: the inbox is always on (but for the daily summary), and so is the email about an approval to give. */
 export function channelLocked(type: NotificationType, channel: NotificationChannel): boolean {
-  return channel === 'in_app' || (channel === 'email' && NOTIFICATION_RULES[type].emailLocked);
+  const rule = NOTIFICATION_RULES[type];
+  return channel === 'in_app' ? !rule.canTurnOff : channel === 'email' && rule.emailLocked;
 }
 
 /** What a notification is about. Amounts are kobo as text; everything is optional and only adds detail. */
@@ -274,6 +287,10 @@ export interface NotificationParams {
   items?: string;
   /** INV-08, INV-09: how many items or batches a digest lists. */
   count?: string;
+  /** NOT-04: the day in words, 'yes' for a day that is over, and the business's figures in one line. */
+  dayText?: string;
+  whole?: 'yes';
+  figures?: string;
 }
 
 /** "2.5%" from basis points, as text; at most 2 decimals. */
@@ -504,6 +521,15 @@ export function notificationText(
     case 'plan_extra_ending':
     case 'plan_changed':
       return billingNotificationText(type, params);
+    // NOT-04, NOT-05: no figure in the title or the body, which go in a push message.
+    case 'daily_summary':
+      return {
+        title: `Daily summary, ${params.dayText ?? params.tradingDay ?? ''}`,
+        body: params.whole
+          ? 'The figures of the whole day at your stations are ready.'
+          : 'The figures of your stations so far today are ready.',
+        detail: params.figures ?? '',
+      };
   }
 }
 

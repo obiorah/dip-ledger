@@ -155,7 +155,7 @@ it('NFR-16 a card holds its content 16 px under its title, with one rule for eve
   // The two special rules of Limits and How customers paid are gone; How customers paid is a shared Card.
   expect(css).not.toMatch(/\.limits-card > \.card-head|\.pay-sub/);
   expect(read('components', 'home.tsx')).toContain(
-    '<Card title="How customers paid today" sub="Closed and open shifts">',
+    `<Card title={onDay('How customers paid', today)} sub="Closed and open shifts">`,
   );
 });
 

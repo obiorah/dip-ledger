@@ -2,9 +2,15 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
-import type { Overview, OverviewShiftDetail, ShiftApproval, ShiftDay } from '@dip-ledger/contracts';
+import type {
+  Overview,
+  OverviewTrend,
+  OverviewShiftDetail,
+  ShiftApproval,
+  ShiftDay,
+} from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
-import { tradingDayOf, uuidv7 } from '@dip-ledger/domain';
+import { tradingDayOf, uuidv7, weekBefore } from '@dip-ledger/domain';
 import {
   bootApp,
   createWorld,
@@ -450,6 +456,67 @@ describe('RPT-01 the day across the stations', () => {
     );
     day = await read<Overview>(await overview(owner));
     expect(day.stations[0]).toMatchObject({ lateSync: true });
+    expect(day.today).toBe(true);
+    expect(day.figures.alerts).toContainEqual({ kind: 'sync', count: 1 });
+    // A day of the past is complete once the station synced after its end less six hours.
+    const past = await read<Overview>(await overview(owner, weekBefore(day.tradingDay)));
+    expect(past.today).toBe(false);
+    expect(past.stations[0]).toMatchObject({ stationId: world.stationId, lateSync: false });
+  });
+
+  it('RPT-01 today is compared with the same weekday last week up to the same time, unless a shift is recorded as totals', async () => {
+    moved = minutesIntoOneDay(start, 0, 24);
+    const first = await open(0, 'per_transaction', ['1000.50', '2000']);
+    await sale(1, first, 'cash');
+    await sale(2, first, 'card');
+    const day = await dayOf(first);
+    const lastWeek = async () => {
+      // The day asked for is the one that runs now, except in the minutes moved across 06:00.
+      const response = await owner.get(
+        `/overview/trend${day === tradingDayOf(new Date(), '06:00') ? '' : `?tradingDay=${day}`}`,
+      );
+      expect(response.status).toBe(200);
+      return (await read<OverviewTrend>(response)).lastWeek;
+    };
+    // Nothing to compare with.
+    expect(await lastWeek()).toBeNull();
+    // A week before: one sale at the same minute, and one long after this time of day.
+    const [copied] = await rows<{ id: string }>(
+      `INSERT INTO shifts (id, tenant_id, station_id, attendant_id, mode, status, opened_at, trading_day, created_by)
+       SELECT gen_random_uuid(), tenant_id, station_id, attendant_id, mode, 'closed', opened_at - interval '7 days',
+              trading_day - 7, created_by FROM shifts WHERE tenant_id = $1 AND id = $2 RETURNING id`,
+      [world.tenantId, first],
+    );
+    await rows(
+      `INSERT INTO shift_nozzles (tenant_id, station_id, shift_id, nozzle_id, tank_id, product_id, opening_meter,
+                                  previous_meter, released_at)
+       SELECT tenant_id, station_id, $3, nozzle_id, tank_id, product_id, opening_meter, previous_meter, now()
+       FROM shift_nozzles WHERE tenant_id = $1 AND shift_id = $2`,
+      [world.tenantId, first, copied!.id],
+    );
+    await rows(
+      `INSERT INTO fuel_sales (id, tenant_id, station_id, shift_id, nozzle_id, product_id, entered_as, quantity_milli,
+                               unit_price_kobo, amount_kobo, method, sold_at, trading_day, created_by)
+       SELECT gen_random_uuid(), tenant_id, station_id, $3, nozzle_id, product_id, entered_as, quantity_milli,
+              unit_price_kobo, amount_kobo, method,
+              CASE WHEN method = 'cash' THEN sold_at - interval '7 days' ELSE now() - interval '6 days 23 hours' END,
+              trading_day - 7, created_by
+       FROM fuel_sales WHERE tenant_id = $1 AND shift_id = $2`,
+      [world.tenantId, first, copied!.id],
+    );
+    if (day === tradingDayOf(new Date(), '06:00')) {
+      // Two sales now against the one of a week ago at this time: 100.0% more.
+      expect(await lastWeek()).toMatchObject({
+        tradingDay: weekBefore(day),
+        changeTenths: '1000',
+        upTo: expect.any(String) as string,
+      });
+      await rows(`UPDATE shifts SET mode = 'totals' WHERE tenant_id = $1 AND id = $2`, [
+        world.tenantId,
+        copied!.id,
+      ]);
+      expect(await lastWeek()).toBeNull();
+    }
   });
 });
 

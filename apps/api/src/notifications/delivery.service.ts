@@ -27,6 +27,7 @@ import { LiveBus } from './live-bus.js';
 import { PushService } from './push.service.js';
 import { ShiftAlertsService } from './shift-alerts.service.js';
 import { TankAlertsService } from './tank-alerts.service.js';
+import { DailySummaryService } from '../reports/daily-summary.service.js';
 import { StockDigestsService } from '../mart/stock-alerts.service.js';
 
 /** After this many tries a delivery is given up; the inbox still has the notification. */
@@ -51,6 +52,7 @@ export class DeliveryService {
     private readonly alerts: ShiftAlertsService,
     private readonly tankAlerts: TankAlertsService,
     private readonly stockDigests: StockDigestsService,
+    private readonly summary: DailySummaryService,
   ) {}
 
   /** NOT-01: tries every pending delivery once. Throws if one is left pending, so the job is retried. */
@@ -100,7 +102,8 @@ export class DeliveryService {
         final = true;
       } else {
         try {
-          if (delivery.channel === 'email') await this.email(email, notification);
+          if (delivery.channel === 'email')
+            await this.email(email, notification, delivery.emailText);
           else if (delivery.channel === 'push') await this.push(tx, notification);
           else await this.live.publish({ tenantId, userId: notification.userId });
         } catch (caught) {
@@ -210,7 +213,11 @@ export class DeliveryService {
     });
   }
 
-  private async email(to: string, notification: typeof notifications.$inferSelect): Promise<void> {
+  private async email(
+    to: string,
+    notification: typeof notifications.$inferSelect,
+    written: string | null,
+  ): Promise<void> {
     const { title, body, detail } = notificationText(
       notification.type as NotificationType,
       notification.params,
@@ -218,11 +225,13 @@ export class DeliveryService {
     await this.mail.deliver({
       to,
       subject: title,
-      text: [
-        body,
-        ...(detail ? [detail] : []),
-        `Open Dip Ledger: ${process.env.APP_URL ?? ''}/notifications`,
-      ].join('\n\n'),
+      text:
+        written ??
+        [
+          body,
+          ...(detail ? [detail] : []),
+          `Open Dip Ledger: ${process.env.APP_URL ?? ''}/notifications`,
+        ].join('\n\n'),
     });
   }
 
@@ -264,11 +273,14 @@ export class DeliveryService {
       const stock = await this.stockDigests.check(tx, tenantId, now);
       return stock < tanks ? stock : tanks;
     });
+    // NOT-04: on its own, so that neither stops the other.
+    const summary = await this.summary.check(tenantId, now);
+    const soonest = summary && summary < next ? summary : next;
     this.jobs.add({
       name: 'tanks',
       tenantId,
-      delayMs: Math.max(next.getTime() - now.getTime(), 1000),
-      id: `tanks-${tenantId}-${next.getTime()}`,
+      delayMs: Math.max(soonest.getTime() - now.getTime(), 1000),
+      id: `tanks-${tenantId}-${soonest.getTime()}`,
     });
     await this.deliver(tenantId);
   }
