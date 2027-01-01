@@ -12,6 +12,7 @@ import {
   stockLedger,
   tillSessions,
   subscriptionAddons,
+  desc,
   devices,
   eq,
   isNull,
@@ -36,6 +37,7 @@ import {
   platformAiCapFor,
   subscriptionState,
   TRIAL_CAPS,
+  TRIAL_PLAN_KEY,
   tenantLimits,
   withinLimit,
   type EffectiveEntitlements,
@@ -46,6 +48,7 @@ import {
 } from '@dip-ledger/domain';
 
 import { addonInUse, aiCapVersions } from '../billing/addons.service.js';
+import { isSample } from '../onboarding/sample/is-sample.js';
 
 /** BR-SUB-09: where a feature leaves its records. A new feature has to say. */
 const RECORDS_OF = {
@@ -106,6 +109,7 @@ export class EntitlementService {
       .from(subscriptions)
       .innerJoin(planVersions, eq(planVersions.id, subscriptions.planVersionId))
       .innerJoin(plans, eq(plans.id, planVersions.planId));
+    if (!subscription && (await isSample(tx))) return this.sample(tx);
     if (!subscription) {
       // No subscription: nothing is granted (fail closed).
       const none = effectiveEntitlements([]);
@@ -163,6 +167,44 @@ export class EntitlementService {
       },
       planLimits: effective.limits,
       stationCount,
+    };
+  }
+
+  /** ONB-05 (ADR 0034): sample data opens everything in the newest Growth, for one station and without phones or a bill. */
+  private async sample(tx: TenantTx): Promise<TenantEntitlements> {
+    const [growth] = await tx
+      .select({
+        id: planVersions.id,
+        key: plans.key,
+        name: plans.name,
+        version: planVersions.version,
+      })
+      .from(planVersions)
+      .innerJoin(plans, eq(plans.id, planVersions.planId))
+      .where(eq(plans.key, TRIAL_PLAN_KEY))
+      .orderBy(desc(planVersions.version))
+      .limit(1);
+    if (!growth) throw new Error('The plan of the sample is missing');
+    const rows = await tx
+      .select()
+      .from(planVersionFeatures)
+      .where(eq(planVersionFeatures.planVersionId, growth.id));
+    const source: EntitlementSource = {
+      features: {},
+      limits: { stations: 1n, users: await this.usage(tx, 'users'), devices: 0n },
+    };
+    for (const row of rows)
+      if (isFeatureKey(row.featureKey)) source.features[row.featureKey] = row.enabled;
+    const entitlements = effectiveEntitlements([source]);
+    return {
+      plan: { key: growth.key, name: growth.name, version: growth.version },
+      status: null,
+      readOnly: false,
+      suspended: false,
+      readOnlyAt: null,
+      entitlements,
+      planLimits: entitlements.limits,
+      stationCount: 1n,
     };
   }
 

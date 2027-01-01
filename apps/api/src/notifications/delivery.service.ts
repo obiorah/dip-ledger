@@ -22,6 +22,7 @@ import {
 } from '@dip-ledger/domain';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { isDeliverable, MailService } from '../mail/mail.service.js';
+import { isSample, SAMPLE_SENDS_NOTHING } from '../onboarding/sample/is-sample.js';
 import { JobQueue } from './job-queue.js';
 import { LiveBus } from './live-bus.js';
 import { PushService } from './push.service.js';
@@ -96,7 +97,11 @@ export class DeliveryService {
       const attempts = delivery.attempts + 1;
       let error: string | null = null;
       let final = attempts >= MAX_ATTEMPTS;
-      if (leftAt) {
+      // ONB-05: a sample shows its notices in the app and sends none.
+      if (delivery.channel !== 'in_app' && (await isSample(tx))) {
+        error = SAMPLE_SENDS_NOTHING;
+        final = true;
+      } else if (leftAt) {
         // PLT-10: nothing more goes to someone who has left.
         error = 'No longer a member of staff';
         final = true;
@@ -116,7 +121,12 @@ export class DeliveryService {
         .update(notificationDeliveries)
         .set({ status, attempts, lastError: error, updatedAt: new Date() })
         .where(eq(notificationDeliveries.id, delivery.id));
-      if (status === 'failed' && delivery.channel === 'push' && !leftAt)
+      if (
+        status === 'failed' &&
+        delivery.channel === 'push' &&
+        !leftAt &&
+        error !== SAMPLE_SENDS_NOTHING
+      )
         await this.fallBackToEmail(tx, notification, email);
       return status === 'pending' ? 'again' : 'done';
     });

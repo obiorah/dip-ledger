@@ -34,6 +34,7 @@ import {
 } from '@dip-ledger/domain';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { MailService } from '../mail/mail.service.js';
+import { isSample, SAMPLE_SENDS_NOTHING } from '../onboarding/sample/is-sample.js';
 import { jobsCaptured, redisUrl } from '../notifications/job-queue.js';
 import {
   RECEIPT_EMAIL_TRIES,
@@ -66,6 +67,13 @@ export class ReceiptMailer {
     const [row] = await tx.select().from(receiptEmails).where(eq(receiptEmails.id, id));
     if (!row) return 'missing';
     if (row.status !== 'pending') return 'done';
+    if (await isSample(tx)) {
+      await tx
+        .update(receiptEmails)
+        .set({ status: 'failed', lastError: SAMPLE_SENDS_NOTHING })
+        .where(eq(receiptEmails.id, id));
+      return 'done';
+    }
     const data = await this.receipt(tx, row.saleId);
     const currency = data.currency;
     const columns = RECEIPT_COLUMNS[80];
