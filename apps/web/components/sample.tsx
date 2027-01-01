@@ -3,7 +3,7 @@
 // ONB-05 (ADR 0034): sample data. The owner's card that loads and removes it, and the line above every page inside it,
 // which nobody can put away.
 import { useState } from 'react';
-import type { SampleState } from '@dip-ledger/contracts';
+import type { OpenSample, SampleState } from '@dip-ledger/contracts';
 import { FEATURE_NAMES, isFeatureKey } from '@dip-ledger/domain';
 import type { Me } from '../lib/api';
 import { activeSample, can } from '../lib/session';
@@ -18,11 +18,12 @@ export interface SamplePlan {
   lacks: string[];
 }
 
-/** Every page is read again in the other business, from Home. */
-async function openBusiness(tenantId: string): Promise<void> {
+/** Every page is read again in the other business, from Home: for a sample on its last day, as its "today" is empty. */
+async function openBusiness(tenantId: string, day?: string): Promise<void> {
   await api.setActiveBusiness(tenantId);
-  window.location.assign('/');
+  window.location.assign(day ? `/?day=${day}` : '/');
 }
+const openSample = ({ tenantId, lastDay }: OpenSample) => openBusiness(tenantId, lastDay);
 
 /** Runs a slow step once at a time and says why it failed. */
 function useStep() {
@@ -124,7 +125,7 @@ export function SampleCardView({
   busy: boolean;
   error: string | null;
   onLoad: () => void;
-  onOpen: (tenantId: string) => void;
+  onOpen: (sample: OpenSample) => void;
   onRemove: () => void;
 }) {
   return (
@@ -144,19 +145,14 @@ export function SampleCardView({
         <>
           <p>Your sample data is ready. Your own business stays as it is.</p>
           <div className="sample-actions">
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => onOpen(sample.tenantId)}
-            >
+            <button type="button" className="btn" disabled={busy} onClick={() => onOpen(sample)}>
               Open sample data
             </button>
             <RemoveSample busy={busy} onRemove={onRemove} />
           </div>
         </>
       ) : (
-        <p>Your sample data is being removed. You can load it again in a minute.</p>
+        <p>Your sample data is being made or removed. Look again in a minute.</p>
       )}
       {error ? <ErrorNote>{error}</ErrorNote> : null}
     </>
@@ -187,8 +183,8 @@ function LoadedSampleCard() {
           sample={data}
           busy={busy}
           error={error}
-          onLoad={() => run(async () => openBusiness((await api.loadSample()).tenantId))}
-          onOpen={(tenantId) => run(() => openBusiness(tenantId))}
+          onLoad={() => run(async () => openSample(await api.loadSample()))}
+          onOpen={(sample) => run(() => openSample(sample))}
           onRemove={() =>
             run(async () => {
               await api.removeSample();

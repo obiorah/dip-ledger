@@ -2,13 +2,17 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Test } from '@nestjs/testing';
 import { createTenantDatabase } from '@dip-ledger/db';
 import { createTestDatabase, withClient, type TestDatabase } from '@dip-ledger/db/testing';
 import type { LodgementsPage, SampleState } from '@dip-ledger/contracts';
 import { addDays } from '@dip-ledger/domain';
 import { LodgementsService } from '../../src/banking/lodgements.service.js';
 import { READ_ONLY_ROUTES } from '../../src/billing/read-only-access.js';
-import type { MailMessage } from '../../src/mail/mail.service.js';
+import { MailService, type MailMessage } from '../../src/mail/mail.service.js';
+import { ReceiptMailer } from '../../src/mart/receipt-mailer.js';
+import { DeliveryService } from '../../src/notifications/delivery.service.js';
+import { JobsModule } from '../../src/worker.module.js';
 import { NOT_IN_SAMPLE } from '../../src/onboarding/sample/sample.guard.js';
 import {
   SampleEraserWorker,
@@ -225,6 +229,45 @@ describe('ONB-05 a week of sample data', () => {
     expect((await owner.get('/billing')).status).toBe(200);
   });
 
+  it('ONB-05 an email or a push that is in the queue all the same is not sent from it', async () => {
+    const db = createTenantDatabase(database.appUrl, { max: 1 });
+    const post = app.get(MailService);
+    const sent = vi.spyOn(post, 'deliver');
+    const receiptEmailId = randomUUID();
+    await withClient(database.adminUrl, async (pg) => {
+      await pg.query('SET session_replication_role = replica');
+      await pg.query(
+        `INSERT INTO receipt_emails (id, tenant_id, station_id, sale_id, email, requested_at, created_by)
+         SELECT $2, tenant_id, station_id, id, 'somebody@example.com', now(), $3 FROM mart_sales WHERE tenant_id = $1 LIMIT 1`,
+        [sampleId, receiptEmailId, world.owner.userId],
+      );
+      await pg.query(
+        `INSERT INTO notification_deliveries (tenant_id, user_id, notification_id, channel)
+         SELECT tenant_id, user_id, id, c FROM (SELECT * FROM notifications WHERE tenant_id = $1 LIMIT 1) n,
+                unnest(ARRAY['email', 'push']) c`,
+        [sampleId],
+      );
+    });
+    await new ReceiptMailer(db, post).send({ tenantId: sampleId, receiptEmailId });
+    const jobs = await Test.createTestingModule({ imports: [JobsModule] }).compile();
+    await jobs.get(DeliveryService).deliver(sampleId);
+    expect(jobs.get(MailService, { strict: false }).sent).toEqual([]);
+    await jobs.close();
+    await db.close();
+    const why = { status: 'failed', last_error: 'Sample data: nothing is sent' };
+    expect(
+      await rows('SELECT status, last_error FROM receipt_emails WHERE tenant_id = $1', [sampleId]),
+    ).toEqual([why]);
+    expect(
+      await rows(
+        `SELECT status, last_error FROM notification_deliveries WHERE tenant_id = $1 AND channel IN ('email', 'push')`,
+        [sampleId],
+      ),
+    ).toEqual([why, why]);
+    expect(sent).not.toHaveBeenCalled();
+    sent.mockRestore();
+  });
+
   it('ONB-05 only the owner: a manager is refused, and nobody has two', async () => {
     const manager = await signIn(baseUrl, world.manager.email, world.tenantId);
     for (const call of [
@@ -234,7 +277,8 @@ describe('ONB-05 a week of sample data', () => {
     ])
       expect((await call).status).toBe(403);
     expect(await json(await owner.post('/sample'), 409)).toMatchObject({ code: 'SAMPLE_THERE' });
-    expect(await state()).toEqual({ state: 'ready', tenantId: sampleId });
+    expect(await state()).toMatchObject({ state: 'ready', tenantId: sampleId });
+    expect(await rows('SELECT 1 FROM sample_removals')).toEqual([]);
   });
 
   it('ONB-05 nobody can sign in as its staff or its phone', async () => {
@@ -263,10 +307,10 @@ describe('ONB-05 removing it', () => {
     await open(owner, sampleId);
     expect(await json(await owner.post('/sample/removal'))).toEqual({ tenantId: world.tenantId });
     await open(owner, world.tenantId);
-    expect(await state()).toEqual({ state: 'removing' });
+    expect(await state()).toEqual({ state: 'busy' });
     const me = await json<{ businesses: { id: string }[] }>(await owner.get('/me'));
     expect(me.businesses.map(({ id }) => id)).toEqual([world.tenantId]);
-    expect(await json(await owner.post('/sample'), 409)).toMatchObject({ code: 'SAMPLE_REMOVING' });
+    expect(await json(await owner.post('/sample'), 409)).toMatchObject({ code: 'SAMPLE_BUSY' });
 
     // The file store is away: the rows go, the files wait, and it is tried again.
     const away = vi.spyOn(storage, 'removeAll').mockRejectedValueOnce(new Error('store away'));
@@ -311,10 +355,35 @@ describe('ONB-05 removing it', () => {
       .mockRejectedValueOnce(new Error('no'));
     expect(await json(await owner.post('/sample'), 503)).toMatchObject({ code: 'SAMPLE_NOT_MADE' });
     fails.mockRestore();
-    expect(await state()).toEqual({ state: 'removing' });
+    expect(await state()).toEqual({ state: 'busy' });
     await worker.sweep();
     expect(await state()).toEqual({ state: 'none' });
     expect(await rows('SELECT 1 FROM sample_tenants')).toEqual([]);
+  });
+
+  it('ONB-05 the server stops half way: hidden from the owner, and taken away in ten minutes', async () => {
+    // Loading never comes to its end, as when the server is switched off.
+    const lodgements = app.get(LodgementsService, { strict: false });
+    let halfWay = () => undefined as void;
+    const stopped = new Promise<void>((resolve) => (halfWay = resolve));
+    let goOn: (reason: Error) => void = () => undefined;
+    const hangs = vi.spyOn(lodgements, 'record').mockImplementationOnce(() => {
+      halfWay();
+      return new Promise((_, reject) => (goOn = reject));
+    });
+    const loading = owner.post('/sample');
+    await stopped;
+    hangs.mockRestore();
+    expect(await state()).toEqual({ state: 'busy' });
+    const me = await json<{ businesses: { id: string }[] }>(await owner.get('/me'));
+    expect(me.businesses.map(({ id }) => id)).toEqual([world.tenantId]);
+    await worker.sweep();
+    expect(await rows('SELECT 1 FROM sample_tenants')).toHaveLength(1);
+    await worker.sweep(new Date(Date.now() + 11 * 60_000));
+    expect(await rows('SELECT 1 FROM sample_tenants')).toEqual([]);
+    expect(await state()).toEqual({ state: 'none' });
+    goOn(new Error('the connection is gone'));
+    expect((await loading).status).toBe(503);
   });
 
   it('ONB-05 it is tried soon at first, and then once a day', () => {

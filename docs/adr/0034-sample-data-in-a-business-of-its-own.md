@@ -134,6 +134,9 @@ For 1 week of 1 station that is little; it is to be measured before this is buil
   support access, a person's own numbers and push. The list is `NOT_IN_SAMPLE`.
 - Notices stay in the app. Emails and push are stopped where they are chosen and once more where they are sent. An emailed receipt
   or order is marked as not sent, with the reason.
+- A sample opens on its last day of work, as its "today" is empty. Platform announcements are not shown in it.
+- Loading first writes the order to remove the sample, due in ten minutes, and withdraws it when the week is whole. So a server that
+  stops half way leaves nothing behind, and nobody sees a half-made sample.
 - PDFs carry SAMPLE across each page, and Excel files say it in the first line.
 - The console has a restrictive policy on every table it reads that leaves samples out. `console_may_read` makes it and `check-rls`
   asks for it. A business's own page there says since when its owner has sample data.

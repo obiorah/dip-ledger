@@ -9,6 +9,7 @@ declare module 'vitest' {
       appUrl: string;
       consoleUrl: string;
       keysUrl: string;
+      eraserUrl: string;
     };
   }
 }

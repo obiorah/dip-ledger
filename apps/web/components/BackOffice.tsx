@@ -303,7 +303,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
             />
             <SampleBar me={me} plan={sample} />
             <PlanBanner me={me} pathname={pathname} />
-            <Announcements key={me.activeTenantId} />
+            {activeSample(me) ? null : <Announcements key={me.activeTenantId} />}
             {/* W150: a page opened by its address without its permission. The API refuses its data anyway. */}
             {barred ? (
               <>

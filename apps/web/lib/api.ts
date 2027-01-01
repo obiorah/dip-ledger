@@ -34,6 +34,7 @@ import type {
   StockRecordLayoutSettings,
   UpdateSettingsInput,
   VarianceDecisionInput,
+  OpenSample,
   SampleState,
 } from '@dip-ledger/contracts';
 import type {
@@ -480,7 +481,7 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       json<SetupProgress>('POST', '/setup/dismiss', { step, dismissed }),
     // ONB-05: the owner's sample data. Both answers name the business to open next.
     sample: () => json<SampleState>('GET', '/sample'),
-    loadSample: () => json<{ tenantId: string }>('POST', '/sample'),
+    loadSample: () => json<OpenSample>('POST', '/sample'),
     removeSample: () => json<{ tenantId: string }>('POST', '/sample/removal'),
     companyDetails: () => json<CompanyDetails>('GET', '/settings'),
     /** PLT-14: uploads the image to storage, then makes it the logo. */

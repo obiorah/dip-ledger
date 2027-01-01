@@ -68,7 +68,6 @@ describe('ONB-05 sample data in the back office', () => {
         />,
       );
     expect(menu(['mart.pos'])).toContain('Mart</span><span class="plan-tag">Growth</span>');
-    expect(menu(['mart.pos'])).toContain('Sample business (not real)');
     expect(menu([])).not.toContain('plan-tag');
   });
 
@@ -84,12 +83,12 @@ describe('ONB-05 sample data in the back office', () => {
     expect(tenantStep(me(null))).toEqual({ kind: 'activate', tenantId: own.id });
   });
 
-  it('ONB-05 the card loads it, opens it, and says when it is being removed', () => {
+  it('ONB-05 the card loads it, opens it, and says when it is being made or removed', () => {
     expect(card({ state: 'none' })).toContain('Load sample data');
     expect(card({ state: 'none' }, true)).toContain('This takes a few seconds');
-    const ready = card({ state: 'ready', tenantId: sample.id });
+    const ready = card({ state: 'ready', tenantId: sample.id, lastDay: '2026-12-31' });
     expect(ready).toContain('Open sample data');
     expect(ready).toContain('Remove sample data');
-    expect(card({ state: 'removing' })).toContain('is being removed');
+    expect(card({ state: 'busy' })).toContain('is being made or removed');
   });
 });

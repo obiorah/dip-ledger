@@ -1,5 +1,5 @@
 import { Controller, Get, HttpCode, Post } from '@nestjs/common';
-import type { SampleState } from '@dip-ledger/contracts';
+import type { OpenSample, SampleState } from '@dip-ledger/contracts';
 import { RequirePermission, TenantCaller } from '../../auth/decorators.js';
 import type { TenantAuth } from '../../common/http.js';
 import { SampleService } from './sample.service.js';
@@ -18,7 +18,7 @@ export class SampleController {
   /** The business to open next. */
   @Post()
   @RequirePermission('company.settings.manage')
-  load(@TenantCaller() auth: TenantAuth): Promise<{ tenantId: string }> {
+  load(@TenantCaller() auth: TenantAuth): Promise<OpenSample> {
     return this.samples.load(auth);
   }
 

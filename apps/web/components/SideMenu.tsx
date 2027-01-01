@@ -87,7 +87,6 @@ export function SideMenu({
             {me.businesses.map((one) => (
               <option key={one.id} value={one.id}>
                 {one.name}
-                {one.sampleOf ? ' (not real)' : ''}
               </option>
             ))}
           </select>

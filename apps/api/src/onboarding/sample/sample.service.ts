@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import {
   and,
+  desc,
   devices,
   eq,
   expenseCategories,
@@ -24,6 +25,7 @@ import {
   sampleRemovals,
   sampleTenants,
   sha256,
+  shifts,
   stations,
   suppliers,
   tankCalibrationRows,
@@ -34,7 +36,7 @@ import {
   type TenantTx,
 } from '@dip-ledger/db';
 import { addDays, tradingDayBounds, tradingDayOf, type RoleKey } from '@dip-ledger/domain';
-import type { SampleState } from '@dip-ledger/contracts';
+import type { OpenSample, SampleState } from '@dip-ledger/contracts';
 import { AuditService } from '../../audit/audit.service.js';
 import { BankAccountsService } from '../../banking/bank-accounts.service.js';
 import { LodgementsService } from '../../banking/lodgements.service.js';
@@ -59,6 +61,8 @@ import {
 
 const SAMPLE_NAME = 'Sample business';
 const DAY = 86_400_000;
+/** Loading takes seconds. */
+const UNFINISHED_MS = 10 * 60_000;
 /** The whole week is there before anybody is told of it; a phone would take longer than this to send it. */
 const PEOPLE = [
   { key: 'manager', name: 'Tunde Bakare', staffNumber: '0002', role: 'station_manager' },
@@ -92,25 +96,30 @@ export class SampleService {
   /** The caller's sample, asked from their own business or from inside it. */
   async state(auth: TenantAuth): Promise<SampleState> {
     assertOwner(auth);
-    return this.db.withUser(auth.userId, async (tx) => {
+    const found = await this.db.withUser(auth.userId, async (tx) => {
       const [removal] = await tx
         .select({ id: sampleRemovals.sampleId })
         .from(sampleRemovals)
         .where(eq(sampleRemovals.ownerUserId, auth.userId));
-      const mark = await this.mark(tx, auth.userId);
-      if (removal) return { state: 'removing' };
-      return mark ? { state: 'ready', tenantId: mark.tenantId } : { state: 'none' };
+      return removal ? 'busy' : await this.mark(tx, auth.userId);
     });
+    if (found === 'busy') return { state: 'busy' };
+    if (!found) return { state: 'none' };
+    const { tenantId } = found;
+    const [last] = await this.db.withTenant({ tenantId, userId: auth.userId }, (tx) =>
+      tx.select({ day: shifts.tradingDay }).from(shifts).orderBy(desc(shifts.tradingDay)).limit(1),
+    );
+    return { state: 'ready', tenantId, lastDay: last!.day };
   }
 
   /** Makes the business and its week. What it returns can be opened at once. */
-  async load(auth: TenantAuth, now = new Date()): Promise<{ tenantId: string }> {
+  async load(auth: TenantAuth, now = new Date()): Promise<OpenSample> {
     assertOwner(auth);
     const before = await this.state(auth);
-    if (before.state === 'removing')
+    if (before.state === 'busy')
       throw new ConflictException({
-        code: 'SAMPLE_REMOVING',
-        message: 'The last sample is still being removed. Try again in a minute.',
+        code: 'SAMPLE_BUSY',
+        message: 'Your sample data is being made or removed. Try again in a minute.',
       });
     if (before.state === 'ready') throw alreadyThere();
     const tenantId = randomUUID();
@@ -127,20 +136,27 @@ export class SampleService {
       await this.bank(tenantId, made, week, now);
     } catch (error) {
       this.logger.error(`The sample data could not be made: ${String(error)}`);
-      await this.askRemoval(tenantId, auth.userId);
+      await this.db.withUser(auth.userId, (tx) =>
+        tx
+          .update(sampleRemovals)
+          .set({ nextAt: new Date() })
+          .where(eq(sampleRemovals.sampleId, tenantId)),
+      );
       throw new ServiceUnavailableException({
         code: 'SAMPLE_NOT_MADE',
         message: 'The sample data could not be made. Nothing of yours has changed. Try again.',
       });
     }
-    await this.db.withTenant({ tenantId: auth.tenantId, userId: auth.userId }, (tx) =>
-      this.audit.record(tx, actorOf(auth), {
+    await this.db.withTenant({ tenantId: auth.tenantId, userId: auth.userId }, async (tx) => {
+      // It is whole: make() had already asked for its removal.
+      await tx.delete(sampleRemovals).where(eq(sampleRemovals.sampleId, tenantId));
+      await this.audit.record(tx, actorOf(auth), {
         action: 'sample.load',
         entityType: 'sample',
         entityId: tenantId,
-      }),
-    );
-    return { tenantId };
+      });
+    });
+    return { tenantId, lastDay: made.world.days.at(-1)! };
   }
 
   /** From the real business or from inside the sample. The worker erases it; this only asks, once. */
@@ -169,10 +185,6 @@ export class SampleService {
     return mark;
   }
 
-  private askRemoval(tenantId: string, userId: string): Promise<boolean> {
-    return this.db.withUser(userId, (tx) => this.ask(tx, tenantId, userId));
-  }
-
   private async ask(tx: TenantTx, sampleId: string, ownerUserId: string): Promise<boolean> {
     const asked = await tx
       .insert(sampleRemovals)
@@ -192,6 +204,12 @@ export class SampleService {
     await tx
       .insert(sampleTenants)
       .values({ tenantId, ownerUserId: auth.userId, realTenantId: auth.tenantId });
+    // Should the server stop half way, the worker takes away what there is. load() takes this back at its end.
+    await tx.insert(sampleRemovals).values({
+      sampleId: tenantId,
+      ownerUserId: auth.userId,
+      nextAt: new Date(Date.now() + UNFINISHED_MS),
+    });
     const today = tradingDayOf(now, tenant!.dayStart);
     const days = Array.from({ length: SAMPLE_DAYS }, (_, i) => addDays(today, i - SAMPLE_DAYS));
     const since = new Date(tradingDayBounds(days[0]!, tenant!.dayStart).from.getTime() - 30 * DAY);
