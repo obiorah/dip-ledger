@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { useImperativeHandle, type Ref } from 'react';
 import { Text } from 'react-native';
 import { ApiError, NetworkError, type StationApi } from '../api';
 import { CardTerminals } from '../screens/CardTerminals';
@@ -9,8 +10,10 @@ import { SyncIndicator } from '../SyncIndicator';
 import {
   loadCamera,
   NoCamera,
+  PhotoCamera,
   PhotoCameraContext,
   pictureSizeFor,
+  RECEIPT_PHOTO,
   type PhotoCameraComponent,
 } from './PhotoCamera';
 import { PhotoNotice } from './PhotoNotice';
@@ -32,6 +35,20 @@ const GRACE = uuid(5);
 // A JPEG's first bytes, FF D8 FF E0 00 10, then "JFIF".
 const JPEG = '/9j/4AAQSkZJRg==';
 const TAKEN: TakenPhoto = { content: JPEG, sizeBytes: base64Size(JPEG) };
+
+/** expo-camera's own picture call, for the one test of the real photo screen. */
+const mockTakePicture = jest.fn();
+function MockCameraView({ ref, onCameraReady }: { ref: Ref<object>; onCameraReady: () => void }) {
+  useImperativeHandle(ref, () => ({
+    takePictureAsync: mockTakePicture,
+    getAvailablePictureSizesAsync: async () => [],
+  }));
+  return <Text onPress={onCameraReady}>Camera ready</Text>;
+}
+jest.mock('expo-camera', () => ({
+  CameraView: MockCameraView,
+  useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn(), jest.fn()],
+}));
 
 /** A camera that takes the same photo at once. */
 const FakeCamera: PhotoCameraComponent = ({ title, onTaken, onCancel }) => (
@@ -291,6 +308,29 @@ describe('taking photos', () => {
     await screen.findByText('Retake');
     await fireEvent.press(screen.getByText('Save terminal total'));
     await waitFor(() => expect(onEnter).toHaveBeenCalledWith('Moniepoint 1', 500_000n, TAKEN));
+  });
+
+  it('EXP1-06 a receipt photo that is too large is taken once more at half the quality, and the one that fits is kept', async () => {
+    // 300,000 bytes, one over what fits under 300 KB.
+    const big = JPEG.slice(0, 8) + 'A'.repeat(400_000 - 8);
+    mockTakePicture.mockResolvedValueOnce({ base64: big }).mockResolvedValueOnce({ base64: JPEG });
+    const onTaken = jest.fn();
+    await render(
+      <PhotoCamera
+        title="Photo of the receipt"
+        size={RECEIPT_PHOTO}
+        onTaken={onTaken}
+        onCancel={jest.fn()}
+      />,
+    );
+    await fireEvent.press(screen.getByText('Camera ready'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Take the photo' }));
+    await waitFor(() => expect(onTaken).toHaveBeenCalledWith(TAKEN));
+    expect(onTaken).toHaveBeenCalledTimes(1);
+    expect(mockTakePicture.mock.calls.map(([options]) => options.quality)).toEqual([
+      RECEIPT_PHOTO.quality,
+      RECEIPT_PHOTO.quality / 2,
+    ]);
   });
 
   it('NFR-22 says "This needs the new app" on a build without the camera module', async () => {

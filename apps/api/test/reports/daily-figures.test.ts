@@ -304,6 +304,22 @@ describe('RPT-13 the daily figures of a seeded month', () => {
     }
   });
 
+  it('RPT-03 the daily sales report shows the pump tests of the day by nozzle, outside the sales', async () => {
+    const tested = month.book.filter((day) => day.testedMilli > 0n);
+    expect(tested).not.toEqual([]);
+    for (const day of [tested[0]!, month.book.find((each) => each.testedMilli === 0n)!]) {
+      const report = await json<ReportDocument>(await month.owner.get(dsr(day.tradingDay)));
+      const byNozzle = report.sections!.find((each) => each.title === 'Fuel by nozzle')!;
+      expect(byNozzle.columns).toContainEqual(
+        expect.objectContaining({ key: 'tested', label: 'Pump tests' }),
+      );
+      expect(sum(byNozzle.rows.map((row) => row.tested!))).toBe(day.testedMilli);
+      expect(sum(byNozzle.rows.map((row) => row.sold!))).toBe(
+        sum(Object.values(day.fuels).map((fuel) => fuel.soldMilli)),
+      );
+    }
+  });
+
   it('RPT-03 a shift entered as totals has no payment by nozzle: "Not recorded", never 0', async () => {
     const at = [...figures].find(([, day]) => day.products.some((line) => line.byMethod === null));
     const report = await json<ReportDocument>(await month.owner.get(dsr(at![0])));

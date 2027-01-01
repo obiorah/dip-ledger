@@ -27,6 +27,7 @@ import {
 import { buildCatalogue, shelfPriceKobo, type ProductRow } from './till/catalogue';
 import { BurstDetector, scannedCode } from './till/scanner';
 import {
+  EMPTY_TILL,
   memoryTillStore,
   NO_TAKINGS,
   takingsByTill,
@@ -365,6 +366,18 @@ describe('the till screen', () => {
     ]);
   });
 
+  it.each([
+    ['₦0 when the business set none', 0n, '0.00', '0'],
+    ['the business’s setting', 5_000_00n, '5,000.00', '500000'],
+  ])('POS-01 the opening float starts at %s', async (_what, openingFloatKobo, shown, savedKobo) => {
+    const settings = { ...EMPTY_TILL.settings, openingFloatKobo };
+    const props = setUp({ till: snapshot({ tills: [], settings }) });
+    await show(props);
+    expect(screen.getByLabelText('Opening float (₦)').props.value).toBe(shown);
+    await press('Open till');
+    expect(props.saved[0]!.values).toMatchObject({ opening_float_kobo: savedKobo });
+  });
+
   it('POS-02 POS-05 POS-08 POS-14 a scanned item, paid in cash and card, is saved on the device with its receipt number', async () => {
     const props = setUp({ lastSeq: 41 });
     await show(props);
@@ -424,6 +437,27 @@ describe('the till screen', () => {
     await act(() => fireEvent.changeText(screen.getByLabelText('Search by name or SKU'), 'eva'));
     await press('pack of 12 · ₦4,200.00');
     expect(screen.getByRole('button', { name: 'Charge ₦4,200.00' })).toBeTruthy();
+  });
+
+  it('POS-02 a search by SKU finds the item and rings it up', async () => {
+    const props = setUp();
+    await show(props);
+    await act(() => fireEvent.changeText(screen.getByLabelText('Search by name or SKU'), 'va75'));
+    expect(screen.queryByText('Agege bread')).toBeNull();
+    await press('bottle · ₦350.00');
+    expect(screen.getByRole('button', { name: 'Charge ₦350.00' })).toBeTruthy();
+  });
+
+  it('POS-02 a quick key adds its item or its pack to the sale', async () => {
+    const quickKeys = [
+      { page: 1, position: 1, productId: BREAD, unitId: null },
+      { page: 1, position: 2, productId: WATER, unitId: CRATE },
+    ];
+    await show(setUp({ till: snapshot({ tills: [openTill], quickKeys }) }));
+    await press('Agege bread');
+    expect(screen.getByRole('button', { name: 'Charge ₦1,200.00' })).toBeTruthy();
+    await press('Eva water 75cl, pack of 12');
+    expect(screen.getByRole('button', { name: 'Charge ₦5,400.00' })).toBeTruthy();
   });
 
   it('POS-02 the search results show each unit with its price, and "No price" for one without', async () => {
