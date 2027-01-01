@@ -1169,7 +1169,7 @@ These apply to every module in every phase; a feature is not done until it meets
 
 1. **NFR-10** Production uptime target 99.5% per month for API and web (station apps keep working through outages).
 2. **NFR-11** pgBackRest: full weekly, differential daily, continuous WAL archiving to Backblaze B2; RPO 5 minutes, RTO 4 hours for Phases 1–2; restore drill monthly during Phase 1, quarterly after.
-3. **NFR-12** MinIO buckets (photos, documents, exports) replicated or backed up to B2 daily.
+3. **NFR-12** file store buckets (photos, documents, exports) replicated or backed up to B2 daily.
 4. **NFR-13** GlitchTip captures errors from app, web and API with release tags; Uptime Kuma checks API, web, PowerSync and ZeptoMail delivery; an external UptimeRobot check watches the server.
 
 ### Audit and data integrity

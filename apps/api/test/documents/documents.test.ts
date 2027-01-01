@@ -1,4 +1,4 @@
-// NFR-22, SHF-01, SHF-13 (P1.4): photos of shift records, through MinIO and Postgres with RLS on.
+// NFR-22, SHF-01, SHF-13 (P1.4): photos of shift records, through the file store and Postgres with RLS on.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -376,8 +376,10 @@ describe('NFR-22 photos of shift records', () => {
       'storage/storage.service.ts: new DeleteObjectCommand({ Bucket: this.config.bucket, Key }));',
       'storage/storage.service.ts: new DeleteObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),',
     ]);
-    const setup = new URL('../../../../infra/minio-setup/setup.sh', import.meta.url);
-    expect(readFileSync(setup, 'utf8')).not.toMatch(/\bilm\b|expir|mc rm/i);
+    const store = new URL('../../../../infra/file-store/start.mjs', import.meta.url);
+    expect(readFileSync(store, 'utf8')).not.toMatch(
+      /ttl|expir|lifecycle|fs\.rm|volume\.(delete|fsck)|bucket\.delete|s3\.clean/i,
+    );
   });
 
   it('NFR-22 refuses a photo above the limit before any upload', async () => {

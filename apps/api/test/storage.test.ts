@@ -1,4 +1,4 @@
-// The storage module against a real S3 API (local MinIO, or the MinIO container in CI).
+// The storage module against a real S3 API (SeaweedFS, ADR 0035, here and in CI).
 import { randomUUID } from 'node:crypto';
 import { DeleteBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -41,6 +41,33 @@ describe('storage', () => {
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(
       new Uint8Array([0xff, 0xd8, 0xff]),
     );
+  });
+
+  it('NFR-22 a sized upload link takes that size and type only, and no link works once it is over', async () => {
+    const put = async (url: string, size: number, type = 'image/jpeg') =>
+      (
+        await fetch(url, {
+          method: 'PUT',
+          headers: { 'content-type': type },
+          body: new Uint8Array(size),
+        })
+      ).status;
+    const url = await storage.presignSizedPut(tenantA, 'photos/sized.jpg', 'image/jpeg', 1000);
+    // ADR 0035: the library would put the checksum of an empty file here, and the store refuses the real one.
+    expect(url.toLowerCase()).not.toContain('checksum');
+    expect(await put(url, 1001)).toBe(403);
+    expect(await put(url, 999)).toBe(403);
+    expect(await put(url, 1000, 'image/png')).toBe(403);
+    expect(await storage.size(tenantA, 'photos/sized.jpg')).toBeNull();
+    expect(await put(url, 1000)).toBe(200);
+    expect(await storage.size(tenantA, 'photos/sized.jpg')).toBe(1000);
+
+    const late = await storage.presignSizedPut(tenantA, 'photos/late.jpg', 'image/jpeg', 1000, 1);
+    const read = await storage.presignGet(tenantA, 'photos/sized.jpg', 1);
+    await new Promise((done) => setTimeout(done, 2500));
+    expect(await put(late, 1000)).toBe(403);
+    expect((await fetch(read)).status).toBe(403);
+    expect((await fetch(read.split('?')[0]!)).status).toBe(403);
   });
 
   it('NFR-04 a file is shown as the type we know it has, and saved when it is no picture or PDF', async () => {

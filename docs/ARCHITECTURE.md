@@ -63,10 +63,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    `ProviderKeys` reads them (as the role `app_keys`), and the environment is the fallback. Saved cards, mandates and
    payments record test or live mode, and the two never mix.
 9. Object storage: the API speaks plain S3 (`S3_*` settings) and keeps every object under the tenant's id as a key
-   prefix (`<tenant_id>/<path>`), reachable only through short-lived presigned URLs. MinIO is the S3 server for
-   local development and CI, and in the kit for staging and production (`infra/dokploy`, CTO 1 Jan 2027). It gets no
-   security fixes any more, so a replacement is to be chosen before customers' files are on it. Code uses the S3 API
-   only, with no vendor SDK, so that is a change of settings. Backups: `infra/postgres` (pgBackRest) and the
+   prefix (`<tenant_id>/<path>`), reachable only through short-lived presigned URLs. SeaweedFS is the S3 server for
+   local development, CI, staging and production (ADR 0035), in one image: `infra/file-store`. Code uses the S3 API
+   only, with no vendor SDK, so another one is a change of settings. Backups: `infra/postgres` (pgBackRest) and the
    `backup-files` service, both to Backblaze B2.
 
 ## Authentication, sessions and roles (PLT-03 to PLT-10, ROLE-01 to ROLE-07; ADR 0002)
