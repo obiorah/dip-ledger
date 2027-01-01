@@ -46,6 +46,24 @@ jobs:
           done
           docker compose -p kit ps -a
           ! docker compose -p kit ps --format '{{.Status}}' | grep -vq '(healthy)'
+      - name: What the file store refuses, and a hard stop (ADR 0035)
+        run: |
+          echo 's3.bucket.create -name other' | docker compose -p kit exec -T files weed shell -master=127.0.0.1:9333
+          docker compose -p kit exec -T api node --input-type=module - < ../file-store/check.mjs
+          docker kill kit-files-1 && docker compose -p kit up -d --wait files
+          docker compose -p kit exec -T -e AGAIN=1 api node --input-type=module - < ../file-store/check.mjs
+      - name: Files backup and back (NFR-12)
+        # The same store stands in for Backblaze: another path of the bucket.
+        run: |
+          docker compose -p kit run --rm -T --no-deps --entrypoint sh backup-files -ec '
+            there="$FROM/check/there"
+            mkdir -p /tmp/a && head -c 3000000 /dev/urandom > /tmp/a/photo
+            rclone copy /tmp/a "$FROM/check/here"
+            rclone copy "$FROM/check/here" "$there" --checksum
+            rclone purge "$FROM/check/here"
+            rclone copy "$there" "$FROM/check/here"
+            rclone check /tmp/a "$FROM/check/here" --download
+            rclone purge "$FROM/check"'
       - name: Restore drill
         # The first backup may have been taken before the tables were made. The check has Postgres send its changes at
         # once, not within 2 minutes, and waits until the store has them.

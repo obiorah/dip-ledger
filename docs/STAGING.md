@@ -33,7 +33,7 @@ These come from a measurement on 1 Jan 2027: the whole stack on one machine with
 | Part                              | Quiet      | Busy         |
 | --------------------------------- | ---------- | ------------ |
 | `api`                             | 101 MB     | 468 MB       |
-| `minio`                           | 327 MB     | 327 MB       |
+| `files`                           | 130 MB     | 345 MB       |
 | `powersync`                       | 292 MB     | 293 MB       |
 | `web`                             | 58 MB      | 258 MB       |
 | `postgres`                        | 150 MB     | 175 MB       |
@@ -42,10 +42,10 @@ These come from a measurement on 1 Jan 2027: the whole stack on one machine with
 | `admin`                           | 45 MB      | 46 MB        |
 | `redis`, `backup`, `backup-files` | 9 MB       | 38 MB        |
 | The proxy (Traefik)               | 23 MB      | 65 MB        |
-| **Together**                      | **1.2 GB** | **1.9 GB**   |
+| **Together**                      | **1.0 GB** | **1.9 GB**   |
 | GlitchTip with its database       | 224 MB     | not measured |
 
-"Busy" is 25 callers at once without a pause, about 1,400 requests a second, half of which took under 9 milliseconds.
+`files` was measured on its own, busy being the upload of 1,000 files. For the rest "busy" is 25 callers at once without a pause, about 1,400 requests a second, half of which took under 9 milliseconds.
 
 - **Building decides the size, not running.** All four images built at once took 3 GB more, for 71 seconds; the whole
   machine then used 5 GB. So 4 GB would run the stack and fail at the first deployment.
@@ -193,7 +193,7 @@ In Dokploy:
 docker ps -a --filter label=com.docker.compose.project --format 'table {{.Names}}\t{{.Status}}'
 ```
 
-`migrate` and `minio-setup` say `Exited (0)`: they have done their work. All others say `healthy`. `backup` and `backup-files`
+`migrate` says `Exited (0)`: it has done its work. All others say `healthy`. `backup` and `backup-files`
 say `starting` until the first backup is done, within an hour.
 
 If `api` restarts again and again, a setting is wrong. Dokploy's **Logs** of `api` name it: "Not starting, 1 setting(s) to put
@@ -389,22 +389,17 @@ shift opened, first shift closed (ADR 0036). You make the account; it is free at
 
 ## What each part is
 
-| Part                   | What it does                                                                                     | Open to the internet               |
-| ---------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------- |
-| `postgres`             | The database, and it sends each change to the backup                                             | no                                 |
-| `migrate`              | Makes the database roles and applies the migrations, before each start                           | no                                 |
-| `api`, `web`, `admin`  | The server, the back office and the console                                                      | through the proxy                  |
-| `worker`               | Emails, billing and alerts in the background                                                     | no                                 |
-| `redis`                | The queue of the worker, and the sign-up limits                                                  | no                                 |
-| `minio`, `minio-setup` | Photos, licences and exports; makes the bucket                                                   | its bucket only, with signed links |
-| `powersync`            | Sends the phones their data                                                                      | through the proxy                  |
-| `powersync-compact`    | Each day, takes out of PowerSync's storage what was replaced or erased                           | no                                 |
-| `backup`               | The database to Backblaze each night, full on Sundays; changes all day, at least every 2 minutes | no                                 |
-| `disk`                 | Says every 5 minutes how full the disk is                                                        | no                                 |
-| `backup-files`         | The files to Backblaze each day                                                                  | no                                 |
-| `uptime-kuma`          | Watches the others                                                                               | its status page only               |
-
-## Open points
-
-- **MinIO gets no security fixes any more**: its makers stopped the free version, and this kit runs its last release. Only signed
-  requests for our own bucket reach it. A replacement that speaks S3 should be chosen before customers' files are on it.
+| Part                  | What it does                                                                                     | Open to the internet               |
+| --------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `postgres`            | The database, and it sends each change to the backup                                             | no                                 |
+| `migrate`             | Makes the database roles and applies the migrations, before each start                           | no                                 |
+| `api`, `web`, `admin` | The server, the back office and the console                                                      | through the proxy                  |
+| `worker`              | Emails, billing and alerts in the background                                                     | no                                 |
+| `redis`               | The queue of the worker, and the sign-up limits                                                  | no                                 |
+| `files`               | Photos, licences and exports (SeaweedFS)                                                         | its bucket only, with signed links |
+| `powersync`           | Sends the phones their data                                                                      | through the proxy                  |
+| `powersync-compact`   | Each day, takes out of PowerSync's storage what was replaced or erased                           | no                                 |
+| `backup`              | The database to Backblaze each night, full on Sundays; changes all day, at least every 2 minutes | no                                 |
+| `disk`                | Says every 5 minutes how full the disk is                                                        | no                                 |
+| `backup-files`        | The files to Backblaze each day                                                                  | no                                 |
+| `uptime-kuma`         | Watches the others                                                                               | its status page only               |

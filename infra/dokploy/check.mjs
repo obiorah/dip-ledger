@@ -109,6 +109,28 @@ for (const [file, template] of stacks)
     );
   }
 
+// ADR 0035: the internet reaches the S3 port of the file store, and there our bucket only.
+for (const template of ['staging.env.example', 'production.env.example']) {
+  const { labels, environment } = compose('docker-compose.yml', template).services.files;
+  const ports = Object.keys(labels).filter((key) => key.endsWith('.loadbalancer.server.port'));
+  expect(
+    ports.length === 1 && labels[ports[0]] === '9000',
+    `files with ${template}: Traefik reaches another port than 9000`,
+  );
+  for (const [key, rule] of Object.entries(labels))
+    if (/routers\.[^.]+-files\.rule$/.test(key))
+      expect(
+        rule.endsWith(`) && PathPrefix(\`/${environment.S3_BUCKET}\`)`),
+        `files with ${template}: more than our bucket is open`,
+      );
+}
+const [, major, minor] =
+  /seaweedfs:(\d+)\.(\d+)@/.exec(read('..', 'file-store', 'Dockerfile')) ?? [];
+expect(
+  Number(major) > 4 || (Number(major) === 4 && Number(minor) >= 42),
+  'SeaweedFS may not be below 4.42 (ADR 0035)',
+);
+
 const keys = (text) => [...text.matchAll(/^([A-Z0-9_]+)=/gm)].map((found) => found[1]);
 const staging = read('staging.env.example');
 const production = read('production.env.example');
