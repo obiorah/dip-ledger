@@ -9,6 +9,7 @@ import {
   refundNeedsManager,
   returnRefund,
   type TillPaymentMethod,
+  unitNameFor,
 } from '@dip-ledger/domain';
 import type { StationPromotion } from './cart';
 import { ApiError, messageFor } from '../api';
@@ -639,7 +640,7 @@ export function ReturnScreen({
               value={`₦${naira(line.netKobo)}`}
               hint={t('till.return.sold', {
                 quantity: formatQuantity(line.quantityMilli),
-                unit: line.unitName,
+                unit: unitNameFor(line.quantityMilli, line.unitName),
                 back: formatQuantity(line.returnedMilli),
               })}
             />
@@ -657,7 +658,7 @@ export function ReturnScreen({
                   <Text style={[ui.body, local.grow]}>
                     {t('till.return.back', {
                       quantity: formatQuantity(quantity),
-                      unit: line.unitName,
+                      unit: unitNameFor(quantity, line.unitName),
                     })}
                   </Text>
                   <Button
@@ -719,7 +720,7 @@ export function ReturnScreen({
           <Text style={ui.body}>
             {t('till.return.freeBack', {
               quantity: formatQuantity(ask.quantityMilli),
-              unit: ask.unitName,
+              unit: unitNameFor(ask.quantityMilli, ask.unitName),
               name: ask.name,
             })}
           </Text>

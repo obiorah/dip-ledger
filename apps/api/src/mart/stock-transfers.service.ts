@@ -19,7 +19,7 @@ import {
 } from '@dip-ledger/db';
 import {
   effectiveGrant,
-  formatQuantity,
+  quantityWithUnit,
   transferArrivalStatus,
   transferDifferences,
   type StockTransferStatus,
@@ -49,8 +49,12 @@ import { postStock } from './stock-ledger.js';
 type Transfer = typeof stockTransfers.$inferSelect;
 
 const TRANSFER = 'stock.transfer' as const;
-/** INV-10: who hears of a difference at each station: those who decide its stock adjustments. */
-const ALERTS_TO = 'stock.adjustment.approve' as const;
+/**
+ * INV-10 (CTO, 1 Jan 2027): who hears of a difference at each station: the managers, read as those who both
+ * send shop stock there and decide its stock adjustments. An accountant decides adjustments but does not
+ * move stock, so gets no notice.
+ */
+const ALERTS_TO = ['stock.adjustment.approve', TRANSFER] as const;
 
 /** What a new transfer is made of, from the back office or a phone. */
 interface NewTransfer {
@@ -437,7 +441,8 @@ export class StockTransfersService implements OnModuleInit {
       )
       .returning();
     // INV-09: the sending takes from the sender's batches first-expiry-first, on read, and what arrives
-    // carries those batches (stock-alerts.service.ts, batchesNearExpiry). TODO(PRD-GAP) noted there.
+    // carries those batches, one step back: what the sender had itself received by transfer is unbatched
+    // there (stock-alerts.service.ts, batchesNearExpiry). TODO(PRD-GAP) noted there.
     await postStock(
       tx,
       arrivalLines
@@ -458,6 +463,7 @@ export class StockTransfersService implements OnModuleInit {
       .set({ status })
       .where(and(eq(stockTransfers.id, transfer.id), eq(stockTransfers.status, 'sent')));
     const differences = transferDifferences(outcomes);
+    const sentOf = new Map(outcomes.map((one) => [one.productId, one]));
     await this.audit.record(tx, actor, {
       action: 'stock_transfer.receive',
       entityType: 'stock_transfer',
@@ -471,14 +477,24 @@ export class StockTransfersService implements OnModuleInit {
       }),
       reason: input.note,
     });
-    if (differences.length > 0) await this.tellManagers(tx, transfer, differences);
+    if (differences.length > 0)
+      await this.tellManagers(
+        tx,
+        transfer,
+        differences.map((one) => ({ ...one, ...sentOf.get(one.productId)! })),
+      );
   }
 
   /** INV-10: both stations' managers hear of what arrived short or over, each at their own station. */
   private async tellManagers(
     tx: TenantTx,
     transfer: Transfer,
-    differences: { productId: string; differenceMilli: bigint }[],
+    differences: {
+      productId: string;
+      differenceMilli: bigint;
+      sentMilli: bigint;
+      receivedMilli: bigint;
+    }[],
   ): Promise<void> {
     const names = new Map(
       (
@@ -494,16 +510,20 @@ export class StockTransfersService implements OnModuleInit {
       ).map((item) => [item.id, item]),
     );
     const items = differences
-      .map(({ productId, differenceMilli }) => {
+      .map(({ productId, differenceMilli, sentMilli, receivedMilli }) => {
         const item = names.get(productId);
+        const unit = item?.unit ?? '';
         const size = differenceMilli < 0n ? -differenceMilli : differenceMilli;
-        return `${item?.name ?? 'An item'} ${formatQuantity(size)} ${item?.unit ?? ''} ${differenceMilli < 0n ? 'short' : 'over'}`.replace(
+        // INV-10 (CTO, 1 Jan 2027): both figures, so an arrival far from what was sent shows as such.
+        return `${item?.name ?? 'An item'} ${quantityWithUnit(size, unit)} ${differenceMilli < 0n ? 'short' : 'over'} (${quantityWithUnit(sentMilli, unit)} sent, ${quantityWithUnit(receivedMilli, unit)} arrived)`.replace(
           /\s+/g,
           ' ',
         );
       })
       .join(', ');
-    for (const stationId of [transfer.stationId, transfer.toStationId])
+    for (const stationId of [transfer.stationId, transfer.toStationId]) {
+      const deciders = await this.notifications.holders(tx, ALERTS_TO[0], stationId);
+      const movers = new Set(await this.notifications.holders(tx, ALERTS_TO[1], stationId));
       await this.notifications.raise(tx, {
         tenantId: transfer.tenantId,
         stationId,
@@ -512,8 +532,9 @@ export class StockTransfersService implements OnModuleInit {
         entityId: transfer.id,
         dedupeKey: `stock_transfer_difference:${transfer.id}:${stationId}`,
         params: { items },
-        to: await this.notifications.holders(tx, ALERTS_TO, stationId),
+        to: deciders.filter((userId) => movers.has(userId)),
       });
+    }
   }
 
   private async load(tx: TenantTx, id: string, forUpdate = false): Promise<Transfer> {

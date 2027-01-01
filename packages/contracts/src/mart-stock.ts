@@ -261,6 +261,25 @@ export const goodsReceiptQuery = z.object({
   status: z.enum(GOODS_RECEIPT_STATUSES).optional(),
 });
 
+/**
+ * INV-03 (CTO, 1 Jan 2027): GET /mart/goods-receipts/recent — a station's latest receipts as the phone lists them,
+ * read live with the person's own sign-in (the pattern of ADR 0011). No costs and no quantities: only what the
+ * "Received lately" list shows, so a storekeeper sees nothing they may not.
+ */
+export const recentGoodsReceipts = z.object({
+  receipts: z.array(
+    z.object({
+      id,
+      supplierName: z.string(),
+      orderNumber: z.string().nullable(),
+      status: z.enum(GOODS_RECEIPT_STATUSES),
+      receivedAt: z.string(),
+      lineCount: z.number().int().nonnegative(),
+    }),
+  ),
+});
+export type RecentGoodsReceipts = z.infer<typeof recentGoodsReceipts>;
+
 /** INV-04: a receipt above its order is approved (it posts) or rejected (the goods go back). */
 export const goodsReceiptDecisionInput = z
   .object({
@@ -972,6 +991,22 @@ export interface StockValuation {
   /** Items with stock and no cost: not in the total. */
   costMissing: number;
   rows: StockValuationRow[];
+  /**
+   * INV-10, INV-13 (CTO, 1 Jan): goods sent from this station and not arrived by then, at the cost they
+   * left with. They are in neither station's valuation: a separate line, never in `totalValueKobo`.
+   */
+  onTheWay: {
+    totalValueKobo: string;
+    costMissing: number;
+    rows: {
+      productId: string;
+      productName: string;
+      unit: string;
+      quantityMilli: string;
+      /** Null is "Cost missing". */
+      valueKobo: string | null;
+    }[];
+  };
 }
 
 /** INV-01: the kinds of stock-ledger entry, as STOCK_ENTRY_TYPES in @dip-ledger/domain, with their words. */

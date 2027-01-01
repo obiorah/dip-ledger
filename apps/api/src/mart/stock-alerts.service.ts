@@ -26,11 +26,11 @@ import {
   DEFAULT_TRADING_DAY_START,
   dueStockDigests,
   effectiveGrant,
-  formatQuantity,
   isLowStock,
   nearExpiry,
   nextStockDigest,
   positionAt,
+  quantityWithUnit,
   reorderPacks,
   replayBatches,
   tradingDayOf,
@@ -221,8 +221,9 @@ async function alertSettings(
   return { dayStart: tenant.dayStart.slice(0, 5), days: tenant.days, found: true };
 }
 
+/** "3 pieces", "1 piece" (CTO, 1 Jan 2027): the one helper, in packages/domain. */
 function quantity(milli: string, unit: string): string {
-  return `${formatQuantity(BigInt(milli))} ${unit}`;
+  return quantityWithUnit(BigInt(milli), unit);
 }
 
 function listed(names: string[]): string {

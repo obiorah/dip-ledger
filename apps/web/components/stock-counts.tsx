@@ -3,7 +3,7 @@
 // INV-05, INV-06, BR-MRT-05: the Shop stock page's counts: the list, the start form, and a count's panel
 // where figures are typed or scanned, submitted and decided.
 import { useMemo, useState, type FormEvent } from 'react';
-import { formatNaira, formatQuantity } from '@dip-ledger/domain';
+import { formatNaira, quantityWithUnit } from '@dip-ledger/domain';
 import type {
   StockCountDetail,
   StockCountEntryInput,
@@ -30,7 +30,7 @@ import { formatLagos } from '../lib/time';
 import { OverlapWarning } from './stock-overlaps';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
-const quantity = (milli: string, unit: string) => `${formatQuantity(BigInt(milli))} ${unit}`;
+const quantity = (milli: string, unit: string) => quantityWithUnit(BigInt(milli), unit);
 const signed = (milli: string, unit: string) =>
   `${BigInt(milli) > 0n ? '+' : ''}${quantity(milli, unit)}`;
 

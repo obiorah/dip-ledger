@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { formatQuantity, parseNaira, parseQuantity } from '@dip-ledger/domain';
+import {
+  formatQuantity,
+  parseNaira,
+  parseQuantity,
+  pluralUnitName,
+  unitNameFor,
+} from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { formatLagosTime } from '../screens/NeedsAttentionScreen';
 import type { BarcodeCamera } from '../till/TillApp';
@@ -163,7 +169,7 @@ function CountItems({
           showMessage(
             t('stock.count.saved', {
               quantity: formatQuantity(entry.countedMilli),
-              unit: item.unit,
+              unit: unitNameFor(entry.countedMilli, item.unit),
               item: item.name,
             }),
           );
@@ -243,7 +249,7 @@ function CountItems({
               {own
                 ? t('stock.count.yours', {
                     quantity: formatQuantity(own.countedMilli),
-                    unit: each.unit,
+                    unit: unitNameFor(own.countedMilli, each.unit),
                   })
                 : t('stock.count.left')}
             </Text>
@@ -273,7 +279,10 @@ function CountItems({
 function Waiting({ item }: { item: CountItemState }) {
   return (
     <Text style={styles.body}>
-      {t('stock.count.waiting', { quantity: formatQuantity(item.waitingMilli), unit: item.unit })}
+      {t('stock.count.waiting', {
+        quantity: formatQuantity(item.waitingMilli),
+        unit: unitNameFor(item.waitingMilli, item.unit),
+      })}
     </Text>
   );
 }
@@ -284,7 +293,7 @@ function OnTheWay({ item }: { item: CountItemState }) {
     <Text style={styles.body}>
       {t('stock.count.onTheWay', {
         quantity: formatQuantity(item.onTheWayMilli),
-        unit: item.unit,
+        unit: unitNameFor(item.onTheWayMilli, item.unit),
       })}
     </Text>
   );
@@ -361,11 +370,14 @@ function CountItem({
       ) : null}
       {own ? (
         <Text style={styles.note}>
-          {t('stock.count.again', { quantity: formatQuantity(own.countedMilli), unit: item.unit })}
+          {t('stock.count.again', {
+            quantity: formatQuantity(own.countedMilli),
+            unit: unitNameFor(own.countedMilli, item.unit),
+          })}
         </Text>
       ) : null}
       <Field
-        label={t('stock.count.howMany', { unit: item.unit })}
+        label={t('stock.count.howMany', { unit: pluralUnitName(item.unit) })}
         value={quantityText}
         onChangeText={setQuantityText}
         keyboardType="decimal-pad"

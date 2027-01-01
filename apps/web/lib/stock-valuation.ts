@@ -28,6 +28,29 @@ export function valuationCsv(valuation: StockValuation): string {
       row.valueKobo === null ? 'Cost missing' : plain(row.valueKobo),
     ]),
     [valuation.stationName, valuation.day, 'Total', '', '', '', plain(valuation.totalValueKobo)],
+    // INV-10 (CTO, 1 Jan): goods on the way from here are in nobody's valuation: below, outside the total.
+    ...valuation.onTheWay.rows.map((row) => [
+      valuation.stationName,
+      valuation.day,
+      `On the way from here: ${row.productName}`,
+      row.unit,
+      formatQuantity(BigInt(row.quantityMilli)),
+      '',
+      row.valueKobo === null ? 'Cost missing' : plain(row.valueKobo),
+    ]),
+    ...(valuation.onTheWay.rows.length > 0
+      ? [
+          [
+            valuation.stationName,
+            valuation.day,
+            'On the way from here, not in the total',
+            '',
+            '',
+            '',
+            plain(valuation.onTheWay.totalValueKobo),
+          ],
+        ]
+      : []),
   ];
   return `${lines.map((line) => line.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }

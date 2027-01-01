@@ -18,6 +18,7 @@ export const stockEn = {
   'stock.receive.withoutOrder': 'Goods without an order',
   'stock.receive.recent': 'Received lately',
   'stock.receive.none': 'Nothing received yet.',
+  'stock.receive.olderOnline': 'Older receipts need a connection.',
   'stock.receive.receiptOf': '{supplier} · {order}',
   'stock.receive.noOrder': 'No order',
   'stock.receive.at': '{time} · {count} items',
@@ -154,6 +155,9 @@ export const stockEn = {
   'stock.transfer.badReceived': 'Type how many arrived, such as 12, or 0 if none did.',
   'stock.transfer.differs':
     'What arrived is not what was sent. The managers of both stations are told.',
+  'stock.transfer.askFar': '{sent} was sent. Record {received} as arrived?',
+  'stock.transfer.recordIt': 'Yes, record what arrived',
+  'stock.transfer.changeIt': 'Change the figures',
   'stock.transfer.arrivalNote': 'Note (optional)',
   'stock.transfer.saveArrival': 'Save what arrived',
   'stock.transfer.arrivalSaved': 'Arrival saved. The stock is now at this station.',

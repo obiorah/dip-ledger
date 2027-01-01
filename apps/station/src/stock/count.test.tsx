@@ -125,7 +125,7 @@ describe('counting the shop’s stock on the phone', () => {
 
     await press('Count');
     expect(screen.getByText(/You do not see what the books say/)).toBeTruthy();
-    expect(screen.getByText('You counted 22 bottle')).toBeTruthy();
+    expect(screen.getByText('You counted 22 bottles')).toBeTruthy();
     expect(screen.getByText('Not sent yet')).toBeTruthy();
     expect(screen.getByText('Not counted yet')).toBeTruthy();
     expect(screen.queryByText(/30/)).toBeNull();
@@ -138,15 +138,15 @@ describe('counting the shop’s stock on the phone', () => {
     const find = screen.getByLabelText('Find an item by name or barcode');
     await fireEvent.changeText(find, '6151100010012');
     await fireEvent(find, 'submitEditing');
-    expect(screen.getByText('You counted 22 bottle. What you type now replaces it.')).toBeTruthy();
+    expect(screen.getByText('You counted 22 bottles. What you type now replaces it.')).toBeTruthy();
     // No cost on a count that is not an opening one.
     expect(screen.queryByText(/Cost of one/)).toBeNull();
-    await fireEvent.changeText(screen.getByLabelText('How many bottle are there?'), '24');
+    await fireEvent.changeText(screen.getByLabelText('How many bottles are there?'), '24');
     await act(async () => press('Save what I counted'));
     expect(saved).toEqual([
       { countId: COUNT, productId: WATER, countedMilli: 24_000n, unitCostKobo: null },
     ]);
-    expect(screen.getByText('Saved: 24 bottle of Water 75cl.')).toBeTruthy();
+    expect(screen.getByText('Saved: 24 bottles of Water 75cl.')).toBeTruthy();
   });
 
   it('INV-06 finds by name, counts none, and the camera says when an item is not in the count', async () => {
@@ -159,7 +159,7 @@ describe('counting the shop’s stock on the phone', () => {
     expect(screen.queryByText('Water 75cl')).toBeNull();
     await fireEvent.changeText(screen.getByLabelText('Find an item by name or barcode'), 'bre');
     await press('Count');
-    const field = screen.getByLabelText('How many loaf are there?');
+    const field = screen.getByLabelText('How many loaves are there?');
     await fireEvent.changeText(field, 'two');
     expect(screen.getByText('Type what you counted, such as 12 or 0.')).toBeTruthy();
     await fireEvent.changeText(field, '0');
@@ -172,7 +172,7 @@ describe('counting the shop’s stock on the phone', () => {
     await press('Count');
     await press('Count');
     expect(screen.getByText(/Type the cost with VAT/)).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText('How many bar are there?'), '30');
+    await fireEvent.changeText(screen.getByLabelText('How many bars are there?'), '30');
     const cost = screen.getByLabelText('Cost of one bar with VAT (₦), if you know it');
     await fireEvent.changeText(cost, 'cheap');
     expect(
@@ -238,7 +238,7 @@ describe('goods waiting for approval during a count', () => {
     await countScreen(snapshotWith([coming]));
     await press('Count');
     const warning =
-      '24 bottle are on the way from another station. Do not count them: if they are here, record their arrival first.';
+      '24 bottles are on the way from another station. Do not count them: if they are here, record their arrival first.';
     expect(screen.getByText(warning)).toBeTruthy();
     await press('Count', 0);
     expect(screen.getByText(warning)).toBeTruthy();
@@ -252,10 +252,14 @@ describe('goods waiting for approval during a count', () => {
     await countScreen(snapshotWith([waiting]));
     await press('Count');
     // On the list, and on the item itself; the count stays blind.
-    expect(screen.getByText('120 loaf are waiting for approval. Do not count them.')).toBeTruthy();
+    expect(
+      screen.getByText('120 loaves are waiting for approval. Do not count them.'),
+    ).toBeTruthy();
     await press('Count', 0);
-    expect(screen.getByText('120 loaf are waiting for approval. Do not count them.')).toBeTruthy();
-    expect(screen.getByLabelText('How many loaf are there?')).toBeTruthy();
+    expect(
+      screen.getByText('120 loaves are waiting for approval. Do not count them.'),
+    ).toBeTruthy();
+    expect(screen.getByLabelText('How many loaves are there?')).toBeTruthy();
   });
 
   it('INV-04 INV-05 reads what waits from the server’s lines, and from this phone’s receipt not yet synced', async () => {

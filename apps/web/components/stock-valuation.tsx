@@ -3,7 +3,7 @@
 // INV-13: what the station's shop stock was worth at the end of any past day (supplier.manage).
 // INV-01: an item's stock-ledger entries, each with the stock on hand after it.
 import { useCallback, useState } from 'react';
-import { formatNaira, formatQuantity } from '@dip-ledger/domain';
+import { formatNaira, quantityWithUnit } from '@dip-ledger/domain';
 import {
   STOCK_MOVEMENT_LABEL,
   type StockMovementRow,
@@ -17,7 +17,7 @@ import { Outcome, saveFile, useData } from './useData';
 import { perUnitNaira, valuationCsv, valuationFileName } from '../lib/stock-valuation';
 import { formatDay, formatLagos } from '../lib/time';
 
-const quantity = (milli: string, unit: string) => `${formatQuantity(BigInt(milli))} ${unit}`;
+const quantity = (milli: string, unit: string) => quantityWithUnit(BigInt(milli), unit);
 const VALUATION_PAGE = 100;
 
 /** INV-13: the valuation as a table, a page at a time, with its total and what has no cost. */
@@ -72,6 +72,29 @@ export function ValuationTable({ valuation }: { valuation: StockValuation }) {
             : `${valuation.costMissing} items have stock but no cost: they are not in the total.`}{' '}
           Record what they cost when they are next received.
         </p>
+      ) : null}
+      {valuation.onTheWay.rows.length > 0 ? (
+        <section aria-label="On the way from here">
+          <p>
+            <strong>{`On the way from here: ₦${formatNaira(BigInt(valuation.onTheWay.totalValueKobo))}`}</strong>{' '}
+            <span className="sm muted">
+              Sent from this station and not yet arrived, at the cost they left with. Not in the
+              total: they are in neither station&apos;s stock until they arrive.
+            </span>
+          </p>
+          <ul>
+            {valuation.onTheWay.rows.map((row) => (
+              <li key={row.productId}>
+                {`${row.productName}: ${quantity(row.quantityMilli, row.unit)}, `}
+                {row.valueKobo === null ? (
+                  <Chip tone="wait">Cost missing</Chip>
+                ) : (
+                  `₦${formatNaira(BigInt(row.valueKobo))}`
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {valuation.rows.length > VALUATION_PAGE ? (
         <div className="pager">

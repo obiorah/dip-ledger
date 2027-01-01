@@ -4,7 +4,7 @@
 // form, and a transfer's panel where the receiving station records what arrived. No cost is shown: goods move
 // at the sender's average when they left, on the server.
 import { useState, type FormEvent } from 'react';
-import { formatQuantity } from '@dip-ledger/domain';
+import { formatQuantity, quantityWithUnit } from '@dip-ledger/domain';
 import type {
   StockItemOption,
   StockTransferArrivalInput,
@@ -19,12 +19,13 @@ import {
   TRANSFER_STATUS_LABEL,
   arrivalDiffers,
   arrivalInputOf,
+  arrivalQuestions,
   transferInputOf,
   type TransferForm,
 } from '../lib/stock-transfers';
 import { formatLagos } from '../lib/time';
 
-const quantity = (milli: string, unit: string) => `${formatQuantity(BigInt(milli))} ${unit}`;
+const quantity = (milli: string, unit: string) => quantityWithUnit(BigInt(milli), unit);
 
 const STATUS_TONE: Record<StockTransferStatus, ChipTone> = {
   sent: 'wait',
@@ -235,9 +236,16 @@ export function TransferPanel({
   );
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const questions = row ? arrivalQuestions(row, typed) : [];
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setProblem(null);
+    // INV-10 (CTO, 1 Jan): more than was sent, or nothing, is asked about once.
+    if (questions.length > 0 && !asking) {
+      setAsking(true);
+      return;
+    }
     try {
       await onArrive(arrivalInputOf(row!, typed, note, makeId));
     } catch (error) {
@@ -270,7 +278,10 @@ export function TransferPanel({
                     className="field"
                     inputMode="decimal"
                     value={typed[line.id] ?? ''}
-                    onChange={(event) => setTyped({ ...typed, [line.id]: event.target.value })}
+                    onChange={(event) => {
+                      setTyped({ ...typed, [line.id]: event.target.value });
+                      setAsking(false);
+                    }}
                   />
                 </label>
               ))}
@@ -289,10 +300,24 @@ export function TransferPanel({
                 />
               </label>
               <Problem text={problem} />
+              {asking && questions.length > 0 ? (
+                <div role="alert">
+                  {questions.map((question) => (
+                    <p key={question}>{question}</p>
+                  ))}
+                </div>
+              ) : null}
               <div className="actions">
                 <button type="submit" className="btn">
-                  Save what arrived
+                  {asking && questions.length > 0
+                    ? 'Yes, record what arrived'
+                    : 'Save what arrived'}
                 </button>
+                {asking && questions.length > 0 ? (
+                  <button type="button" className="btn alt" onClick={() => setAsking(false)}>
+                    Change the figures
+                  </button>
+                ) : null}
               </div>
             </form>
           ) : (

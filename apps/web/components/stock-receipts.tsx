@@ -5,10 +5,10 @@
 import { useState, type FormEvent } from 'react';
 import {
   formatNaira,
-  formatQuantity,
   lineAmountKobo,
   parseNaira,
   parseQuantity,
+  quantityWithUnit,
 } from '@dip-ledger/domain';
 import type {
   GoodsReceiptInput,
@@ -39,7 +39,7 @@ import { OverlapWarning } from './stock-overlaps';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
 const quantity = (milli: string | bigint, unit: string) =>
-  `${formatQuantity(typeof milli === 'bigint' ? milli : BigInt(milli))} ${unit}`;
+  quantityWithUnit(typeof milli === 'bigint' ? milli : BigInt(milli), unit);
 
 const STATUS_TONE: Record<GoodsReceiptStatus, ChipTone> = {
   posted: 'closed',
@@ -446,7 +446,7 @@ export function ReceiptSetup({
                       <option value="">{item ? item.unit : 'Base unit'}</option>
                       {item?.packs.map((pack) => (
                         <option key={pack.id} value={pack.id}>
-                          {`${pack.name} (${formatQuantity(BigInt(pack.factorMilli))} ${item.unit})`}
+                          {`${pack.name} (${quantity(pack.factorMilli, item.unit)})`}
                         </option>
                       ))}
                     </select>

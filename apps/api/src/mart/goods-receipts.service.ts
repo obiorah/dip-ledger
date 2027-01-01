@@ -44,6 +44,7 @@ import {
   type GoodsReceiptLineInput,
   type GoodsReceiptRow,
   type GoodsReceiptStatus,
+  type RecentGoodsReceipts,
   type StockOverlap,
 } from '@dip-ledger/contracts';
 import { AuditService, type AuditActor } from '../audit/audit.service.js';
@@ -91,6 +92,9 @@ interface Receiver {
  * on it so far, waits for approval: the goods are on the premises, not in stock, and enter it when approved.
  * Exactly 10% needs none. A wrong receipt is reversed whole with a reason, and entered again.
  */
+/** INV-03: how many receipts the phone's "Received lately" shows. */
+const RECENT_RECEIPTS = 30;
+
 @Injectable()
 export class GoodsReceiptsService implements OnModuleInit {
   constructor(
@@ -149,6 +153,47 @@ export class GoodsReceiptsService implements OnModuleInit {
   ): Promise<GoodsReceiptRow[]> {
     assertInScope(auth, 'goods.receive', stationId);
     return this.listAt(auth, stationId, status);
+  }
+
+  /**
+   * INV-03 (CTO, 1 Jan 2027): the phone's "Received lately", read live. The sync rules keep a receipt on the
+   * phone only while its order is open or it waits, so a fully received order left the list. Names, status,
+   * time and line count only: no cost or quantity, so nothing the storekeeper may not see.
+   */
+  recent(auth: TenantAuth, stationId: string): Promise<RecentGoodsReceipts> {
+    assertInScope(auth, 'goods.receive', stationId);
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const [station] = await tx
+        .select({ id: stations.id })
+        .from(stations)
+        .where(eq(stations.id, stationId));
+      if (!station) throw new NotFoundException('No such station');
+      const found = await tx
+        .select({
+          id: goodsReceipts.id,
+          supplierName: suppliers.name,
+          orderNo: purchaseOrders.orderNo,
+          status: goodsReceipts.status,
+          receivedAt: goodsReceipts.receivedAt,
+          lineCount: sql<number>`(SELECT count(*)::int FROM goods_receipt_lines l WHERE l.receipt_id = ${goodsReceipts.id})`,
+        })
+        .from(goodsReceipts)
+        .innerJoin(suppliers, eq(suppliers.id, goodsReceipts.supplierId))
+        .leftJoin(purchaseOrders, eq(purchaseOrders.id, goodsReceipts.orderId))
+        .where(eq(goodsReceipts.stationId, stationId))
+        .orderBy(desc(goodsReceipts.receivedAt), desc(goodsReceipts.id))
+        .limit(RECENT_RECEIPTS);
+      return {
+        receipts: found.map((row) => ({
+          id: row.id,
+          supplierName: row.supplierName,
+          orderNumber: row.orderNo === null ? null : purchaseOrderNumber(row.orderNo),
+          status: row.status as GoodsReceiptStatus,
+          receivedAt: row.receivedAt.toISOString(),
+          lineCount: Number(row.lineCount),
+        })),
+      };
+    });
   }
 
   /** INV-04: the receipts waiting at a station, for whoever may approve them there. */

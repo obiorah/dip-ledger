@@ -2,11 +2,11 @@
 
 // INV-04, INV-05 (CTO, 29 Dec): whoever approves a count or a receipt is warned when the two overlap: an item
 // was counted while goods of it waited for approval. Both quantities are shown, as one may hold the other.
-import { formatQuantity } from '@dip-ledger/domain';
+import { quantityWithUnit } from '@dip-ledger/domain';
 import type { StockOverlap } from '@dip-ledger/contracts';
 import { formatLagos } from '../lib/time';
 
-const quantity = (milli: string, unit: string) => `${formatQuantity(BigInt(milli))} ${unit}`;
+const quantity = (milli: string, unit: string) => quantityWithUnit(BigInt(milli), unit);
 
 export function OverlapWarning({
   overlaps,
