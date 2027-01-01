@@ -61,7 +61,7 @@ const labels = (person: Me, path = '/') =>
 describe('ROLE-06 NFR-25 the side menu', () => {
   it('ROLE-06 groups the owner’s pages under Operations, Setup, People and Records', () => {
     expect(labels(owner)).toEqual([
-      ['Operations', ['Shifts', 'Tanks', 'Deliveries', 'Needs attention', 'Mart']],
+      ['Operations', ['Shifts', 'Tanks', 'Deliveries', 'Needs attention', 'Mart', 'Bank']],
       ['Setup', ['Stations', 'Products', 'Prices']],
       ['People', ['Staff', 'Devices']],
       ['Records', ['Reports', 'Shift reports', 'Audit log']],
@@ -70,7 +70,7 @@ describe('ROLE-06 NFR-25 the side menu', () => {
 
   it('ROLE-06 leaves out a group with no page the person may open', () => {
     expect(labels(accountant)).toEqual([
-      ['Operations', ['Tanks', 'Deliveries', 'Mart']],
+      ['Operations', ['Tanks', 'Deliveries', 'Mart', 'Bank']],
       ['Records', ['Reports', 'Shift reports', 'Audit log']],
     ]);
     expect(labels(me({}))).toEqual([]);

@@ -1020,3 +1020,20 @@ export function onTheWayFrom(sendings: readonly SentGoods[], until?: Date): OnTh
     else totalKobo += valueKobo;
   return { items, totalKobo, costMissing };
 }
+
+/** RPT-08: an item that sold nothing for this many days is slow. */
+export const SLOW_MOVER_DAYS = 30;
+
+/**
+ * RPT-08: whether an item is a slow mover at a moment: stock on hand and no sale in the 30 days before it. Goods that
+ * came in within those days had no time to sell, so such an item is not slow (CTO, 1 Jan 2027).
+ */
+export function isSlowMover(
+  item: { onHandMilli: bigint; lastSaleAt: Date | null; lastReceivedAt: Date | null },
+  at: Date,
+): boolean {
+  if (item.onHandMilli <= 0n) return false;
+  const since = at.getTime() - SLOW_MOVER_DAYS * 86_400_000;
+  const recent = (when: Date | null) => when !== null && when.getTime() > since;
+  return !recent(item.lastSaleAt) && !recent(item.lastReceivedAt);
+}

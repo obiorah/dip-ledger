@@ -91,7 +91,7 @@ export interface FuelFigures {
   deliveriesWithoutCost: { productId: string; count: number }[];
 }
 
-const TENANT = sql`nullif(current_setting('app.tenant_id', true), '')::uuid`;
+export const TENANT = sql`nullif(current_setting('app.tenant_id', true), '')::uuid`;
 const big = (value: string | null) => BigInt(value ?? 0);
 
 /** The moments the period covers, by the tenant's trading day. */
@@ -108,6 +108,14 @@ export async function periodMoments(
   };
 }
 
+/** The ids of the period's tills: a mart till by its own day, a forecourt till by its shift's (POS-12). */
+export function periodTills(stationId: string, period: Period) {
+  return sql`
+    SELECT t.id FROM till_sessions t LEFT JOIN shifts s ON s.id = t.shift_id
+     WHERE t.tenant_id = ${TENANT} AND t.station_id = ${stationId}
+       AND coalesce(s.trading_day, t.trading_day) BETWEEN ${period.from}::date AND ${period.to}::date`;
+}
+
 /**
  * RPT-05: a station's shop sales by item and what they cost. `value_kobo` of a sale's entry is the cost at its
  * own moment (ADR 0023), so a receipt that arrives late has already corrected it. A return takes its sale's
@@ -120,11 +128,7 @@ export async function shopFigures(
 ): Promise<ShopFigures> {
   await freshen(tx, stationId);
   const moments = await periodMoments(tx, period);
-  // The tills of the period: a mart till's own day, a forecourt till's shift's day (POS-12).
-  const tills = sql`
-    SELECT t.id FROM till_sessions t LEFT JOIN shifts s ON s.id = t.shift_id
-     WHERE t.tenant_id = ${TENANT} AND t.station_id = ${stationId}
-       AND coalesce(s.trading_day, t.trading_day) BETWEEN ${period.from}::date AND ${period.to}::date`;
+  const tills = periodTills(stationId, period);
   interface Row extends Record<string, unknown> {
     product_id: string;
     kind: string;

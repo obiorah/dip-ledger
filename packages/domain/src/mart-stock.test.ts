@@ -41,6 +41,7 @@ import {
   stockValuation,
   transferArrivalStatus,
   transferDifferences,
+  isSlowMover,
   writeOffNeedsApproval,
   type BatchEvent,
   type CountEntry,
@@ -1310,5 +1311,32 @@ describe('ADR 0023 a replay from a moment on', () => {
       onHandMilli: units(10),
       averageMillikobo: perUnit(100),
     });
+  });
+});
+
+describe('slow movers (RPT-08)', () => {
+  const now = new Date('2027-01-31T12:00:00Z');
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+  const slow = (onHandMilli: bigint, sold: number | null, received: number | null) =>
+    isSlowMover(
+      {
+        onHandMilli,
+        lastSaleAt: sold === null ? null : daysAgo(sold),
+        lastReceivedAt: received === null ? null : daysAgo(received),
+      },
+      now,
+    );
+
+  it('RPT-08 an item with stock and no sale in 30 days is slow; one never sold too', () => {
+    expect(slow(5000n, 30, 60)).toBe(true);
+    expect(slow(5000n, 29.9, 60)).toBe(false);
+    expect(slow(5000n, null, 60)).toBe(true);
+  });
+
+  it('RPT-08 an item received less than 30 days ago is not slow, nor one with no stock', () => {
+    expect(slow(5000n, null, 29.9)).toBe(false);
+    expect(slow(5000n, 45, 30)).toBe(true);
+    expect(slow(0n, 45, 60)).toBe(false);
+    expect(slow(-1000n, 45, 60)).toBe(false);
   });
 });

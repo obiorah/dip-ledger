@@ -62,6 +62,7 @@ import {
 } from './setup';
 import { martApi } from './mart-api';
 import { stockApi } from './stock-api';
+import { bankingApi } from './banking-api';
 import { expensesApi } from './expenses-api';
 import { reportsApi } from './reports-api';
 import { billingApi } from './billing-api';
@@ -602,6 +603,7 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     // WET-03 to WET-12.
     wetStock: wetStockApi(json),
     // EXP1-01, EXP1-02, EXP1-05.
+    bank: bankingApi(json),
     expenses: expensesApi(json),
     // RPT-07, RPT-12, RPT-14.
     reports: reportsApi(json, call),

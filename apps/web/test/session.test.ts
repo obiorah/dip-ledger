@@ -85,6 +85,7 @@ describe('ROLE-06 showing only what the user may do', () => {
       '/reports',
       '/shift-reports',
       '/mart',
+      '/bank',
     ]);
   });
 
