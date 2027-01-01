@@ -30,8 +30,7 @@ takes a few minutes. To use Docker instead of Podman, set `CONTAINER_ENGINE=dock
 | `apps/station`  | Metro on port 8081 (`METRO_PORT`)                    |
 | Postgres        | 127.0.0.1:5433 (`POSTGRES_PORT`)                     |
 | Redis           | 127.0.0.1:6380 (`REDIS_PORT`)                        |
-| MinIO (S3 API)  | http://localhost:9010 (`MINIO_PORT`)                 |
-| MinIO console   | http://localhost:9011 (`MINIO_CONSOLE_PORT`)         |
+| File store (S3) | http://localhost:9010 (`FILE_STORE_PORT`)            |
 | Mailpit (inbox) | http://localhost:8026 (`MAILPIT_WEB_PORT`)           |
 | Mailpit SMTP    | 127.0.0.1:1026 (`MAILPIT_SMTP_PORT`, `SMTP_URL`)     |
 | PowerSync       | http://localhost:8080 (`POWERSYNC_PORT`, `SYNC_URL`) |
@@ -134,10 +133,22 @@ Running it again adds nothing.
 | `pnpm db:min-app-version`        | Sets the oldest station app version that may upload (DEV-12): `pnpm db:min-app-version 0.2.0 "reason"`, or `none` to end it              |
 | `pnpm stock:rebuild`             | Makes the running shop-stock positions again from the ledger (ADR 0023); `--check` only says how many figures differ. Needs `pnpm build` |
 
-## MinIO
+## The file store
 
-MinIO is archived upstream and its public images are gone. [infra/minio/Dockerfile](infra/minio/Dockerfile) builds a
-local image from the last official binary. It gets no security fixes, so it is for local development only.
+SeaweedFS ([ADR 0035](docs/adr/0035-seaweedfs-for-files.md)), built from [infra/file-store](infra/file-store): the same image
+here, in CI and on the servers. It has no console; its files are in the volume `files_data`.
+
+**Once, on a PC that had MinIO before.** Its container still holds port 9010, so take it away, then start the stack. The
+new volume is made by itself, and the bucket when the API starts. No line of `.env` has to change. Photos and exports of
+before stay in the old volume and do not open any more; no real customer has any.
+
+```sh
+podman rm -f $(podman ps -aq --filter name=minio)
+```
+
+```sh
+pnpm infra:up
+```
 
 ## Tenant isolation (PLT-01, PLT-02)
 
@@ -179,5 +190,5 @@ Nothing is deployed yet.
 ## Object storage
 
 The API reaches object storage only through `StorageService` ([apps/api/src/storage](apps/api/src/storage)), over the
-plain S3 API, configured by the `S3_*` settings. Locally that is MinIO, and `S3_AUTO_CREATE_BUCKET=true` creates the
-bucket on first start. The kit for staging uses MinIO too; another provider is a settings change.
+plain S3 API, configured by the `S3_*` settings. Locally that is SeaweedFS, and `S3_AUTO_CREATE_BUCKET=true` creates the
+bucket on first start. The kit for staging uses it too, and makes the bucket itself; another provider is a settings change.

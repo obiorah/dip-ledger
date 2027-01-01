@@ -23,12 +23,12 @@ Only Android platform-tools is needed, not Android Studio.
 adb reverse tcp:8081 tcp:8081   # Metro (METRO_PORT)
 adb reverse tcp:4000 tcp:4000   # API (API_PORT)
 adb reverse tcp:8080 tcp:8080   # PowerSync (POWERSYNC_PORT)
-adb reverse tcp:9010 tcp:9010   # MinIO, where photos go (MINIO_PORT)
+adb reverse tcp:9010 tcp:9010   # The file store, where photos go (FILE_STORE_PORT)
 adb reverse --list
 ```
 
 With these, `EXPO_PUBLIC_API_URL=http://localhost:4000` and `SYNC_URL=http://localhost:8080` in `.env` work
-on the phone as they do on the machine. Without the MinIO line, records upload but photos wait.
+on the phone as they do on the machine. Without the file store's line, records upload but photos wait.
 
 ## 3. Install the development build (when native code changes)
 
