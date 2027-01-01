@@ -37,7 +37,7 @@ station app, a Next.js web back office, and a NestJS API on self-hosted Postgres
 | ORM / migrations | **Drizzle ORM + drizzle-kit (locked 14 Dec 2026).** SQL migrations checked in; RLS policies written in SQL migrations |
 | Auth | Better Auth with the organization plugin (organization = tenant); custom staff-PIN flow for shared devices |
 | Jobs / cache | BullMQ on Redis |
-| Files | MinIO (S3 API) |
+| Files | SeaweedFS (S3 API; ADR 0035) |
 | Email | ZeptoMail (Mailpit locally) |
 | Push | Expo push (FCM) for the app, Web Push (VAPID) for web, WebSocket while open |
 | Payments | Paystack. Platform account for Dip Ledger subscriptions only; the tenant's own keys (encrypted) for its customer payments |
@@ -73,7 +73,7 @@ The only domain is **dipledger.com**.
 | `api.dipledger.com` | `apps/api`: REST, `POST /sync/upload`, Paystack webhooks, WebSocket gateway |
 | `sync.dipledger.com` | PowerSync service |
 | `admin.dipledger.com` | `apps/admin`: platform console (ADM-01) |
-| `files.dipledger.com` | MinIO (presigned URLs only) |
+| `files.dipledger.com` | SeaweedFS (presigned URLs only) |
 | `status.dipledger.com` | Uptime Kuma public status page |
 
 Staging uses the same names with a `staging-` prefix (`staging-app.dipledger.com`, `staging-api.dipledger.com`, …).
@@ -81,7 +81,7 @@ Never hard-code a host: every URL comes from environment variables (`APP_URL`, `
 
 **Current state (14 Dec 2026): the VPS is not set up.** Until it is:
 
-- Everything runs locally from `infra/docker-compose.yml`: Postgres, Redis, MinIO, PowerSync, Mailpit.
+- Everything runs locally from `infra/docker-compose.yml`: Postgres, Redis, SeaweedFS, PowerSync, Mailpit.
   Apps run with `pnpm dev` against it. A fresh clone must come up with
   `pnpm install && pnpm infra:up && pnpm db:migrate && pnpm db:seed && pnpm dev`, documented in `README.md`.
 - "Deployed to staging" in the sprint plan means "runs on the local stack and CI is green". Friday demos run locally.
