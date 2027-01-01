@@ -13,6 +13,8 @@ import { createForecourt } from './fixtures.js';
 import { WET_STOCK_ROUTES } from './wet-stock-routes.js';
 import { DOCUMENT_ROUTES } from './documents-routes.js';
 import { EXPENSE_ROUTES } from './expenses-routes.js';
+import { billingRoutes } from './billing-routes.js';
+import { licenceRoutes, PLATFORM_ROUTES } from './platform-routes.js';
 import { martRoutes } from './mart-routes.js';
 import { martStockRoutes } from './mart-stock-routes.js';
 
@@ -33,6 +35,8 @@ export interface TwoTenants {
 export type RouteEntry =
   /** Serves no tenant data at all. Say why. */
   | { access: 'public'; reason: string }
+  /** The platform console's (ADR 0031): `refusals` lists who got in that should not. */
+  | { access: 'admin'; refusals: (env: TwoTenants) => Promise<string[]> }
   /**
    * Serves or changes tenant data. `crossTenant` must show that tenant A's caller gets none of
    * tenant B's data through this route; it returns the failures it finds.
@@ -367,6 +371,19 @@ const csvFile = (text: string) => new TextEncoder().encode(text);
 /** Keyed by `METHOD /path`, with Nest's path syntax (`/stations/:id`). */
 export const ROUTES: Record<string, RouteEntry> = {
   'GET /': { access: 'public', reason: 'Greeting for uptime checks; reads no data.' },
+
+  'POST /sign-up': {
+    access: 'public',
+    reason: 'ONB-01: before any account or business exists; answers only an id and a time.',
+  },
+  'POST /sign-up/resend': {
+    access: 'public',
+    reason: 'ONB-01: sends the waiting sign-up another code; answers only its id and a time.',
+  },
+  'POST /sign-up/verify': {
+    access: 'public',
+    reason: 'ONB-02: makes a new business for the proven address; answers only its id.',
+  },
 
   'ALL /auth/*path': {
     access: 'tenant',
@@ -768,6 +785,28 @@ export const ROUTES: Record<string, RouteEntry> = {
       }
       return failures;
     },
+  },
+
+  'GET /setup/progress': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/setup/progress'), env.b, 'GET /setup/progress'),
+  },
+
+  'POST /setup/dismiss': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT count(*) AS value FROM setup_dismissals WHERE tenant_id = $1',
+        [env.b.tenantId],
+        async () =>
+          clean(
+            await env.ownerA.post('/setup/dismiss', { step: 'catalogue', dismissed: true }),
+            env.b,
+            'POST /setup/dismiss',
+          ),
+      ),
   },
 
   'GET /settings': {
@@ -1606,6 +1645,9 @@ export const ROUTES: Record<string, RouteEntry> = {
   ...WET_STOCK_ROUTES,
   ...DOCUMENT_ROUTES,
   ...EXPENSE_ROUTES,
+  ...billingRoutes({ clean, refused, unchanged }),
+  ...PLATFORM_ROUTES,
+  ...licenceRoutes({ clean, refused, unchanged }),
   ...martRoutes({ clean, refused, unchanged }),
   ...martStockRoutes({ clean, refused, unchanged }),
 };

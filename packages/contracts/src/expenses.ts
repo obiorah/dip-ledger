@@ -209,6 +209,11 @@ export const sessionExpenses = z.object({
   approvedKobo: figure,
   pendingKobo: figure,
   rejectedKobo: figure,
+  /**
+   * EXP1-02 (CTO, 1 Jan 2027): how many were approved automatically and their total, when that is above the
+   * station's limit; else null.
+   */
+  automaticTogether: z.object({ count: z.number().int(), totalKobo: figure }).nullable().optional(),
   items: z.array(
     z.object({
       id: z.string(),
@@ -218,6 +223,10 @@ export const sessionExpenses = z.object({
       status: z.enum(EXPENSE_STATUS_VALUES),
       madeAt: z.string(),
       madeByName: z.string().nullable(),
+      /** EXP1-03 (CTO, 1 Jan 2027): approved as it reached the server after the count; when it arrived. */
+      arrivedAfterCountAt: z.string().nullable().optional(),
+      /** EXP1-03: reversed by its maker, a sole owner. */
+      ownerSelfReversed: z.boolean().optional(),
     }),
   ),
 });

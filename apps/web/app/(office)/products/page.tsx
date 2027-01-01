@@ -1,12 +1,12 @@
 'use client';
 
 import { PageHead } from '../../../components/PageHead';
-import { Suspense, useCallback, useState, type FormEvent } from 'react';
-import { FUEL_UNITS, MAX_CUSTOM_FIELDS } from '@dip-ledger/domain';
-import type { CatalogueOptions, ImportCheck, Item, Named } from '../../../lib/setup';
+import { Suspense, useCallback, useState } from 'react';
+import { MAX_CUSTOM_FIELDS } from '@dip-ledger/domain';
+import type { CatalogueOptions, Item, Named } from '../../../lib/setup';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
-import { FuelProductTable, ImportResult, ItemTable } from '../../../components/catalogue';
+import { FuelProductTable, ItemTable } from '../../../components/catalogue';
 import {
   archiveQuestion,
   deactivateQuestion,
@@ -14,8 +14,10 @@ import {
   useConfirm,
 } from '../../../components/Confirm';
 import { ItemForm } from '../../../components/ItemForm';
+import { ItemImport } from '../../../components/ItemImport';
+import { NewFuelProductForm } from '../../../components/NewFuelProductForm';
 import { Card, Chip, Loading, LoadError, Switch } from '../../../components/ui';
-import { Outcome, saveFile, useData, type Act } from '../../../components/useData';
+import { Outcome, useData, type Act } from '../../../components/useData';
 import { useTabParam } from '../../../components/useTabParam';
 
 const PRODUCT_TABS = ['items', 'fuel', 'lists', 'import'] as const;
@@ -62,7 +64,7 @@ function Products() {
       {tab === 'items' ? <Items /> : null}
       {tab === 'fuel' ? <Fuel /> : null}
       {tab === 'lists' ? <Lists /> : null}
-      {tab === 'import' ? <Import /> : null}
+      {tab === 'import' ? <ItemImport /> : null}
     </>
   );
 }
@@ -294,14 +296,6 @@ function Items() {
 function Fuel() {
   const { data, act, message, loadFailed, reload } = useData(api.fuelProducts);
   const [ask, dialog, askText] = useConfirm();
-  const [name, setName] = useState('');
-  const [unit, setUnit] = useState<string>(FUEL_UNITS[0]);
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    void act(() => api.createFuelProduct({ name, unit }), 'Product added.').then(
-      (ok) => ok && setName(''),
-    );
-  };
   if (!data && loadFailed)
     return <Failed message={message?.text} onRetry={reload} what="The fuel products" />;
   return (
@@ -347,35 +341,7 @@ function Fuel() {
         </Card>
         {data?.mayEdit ? (
           <Card title="Add a product">
-            <form onSubmit={submit} className="setup-form">
-              <label className="form-field">
-                Name
-                <input
-                  className="field"
-                  required
-                  maxLength={80}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </label>
-              <label className="form-field">
-                Sold by the
-                <select
-                  className="field"
-                  value={unit}
-                  onChange={(event) => setUnit(event.target.value)}
-                >
-                  {FUEL_UNITS.map((one) => (
-                    <option key={one}>{one}</option>
-                  ))}
-                </select>
-              </label>
-              <div className="form-row">
-                <button type="submit" className="btn">
-                  Add
-                </button>
-              </div>
-            </form>
+            <NewFuelProductForm act={act} />
           </Card>
         ) : null}
       </div>
@@ -539,90 +505,6 @@ function NamedList({
           </button>
         </form>
       ) : null}
-    </>
-  );
-}
-
-// ---- SET-08
-
-function Import() {
-  const { data, act, fail, message, loadFailed, reload } = useData(api.catalogueOptions);
-  const [file, setFile] = useState<File | null>(null);
-  const [check, setCheck] = useState<ImportCheck | null>(null);
-  if (!data)
-    return loadFailed ? (
-      <Failed message={message?.text} onRetry={reload} what="The import" />
-    ) : (
-      <Card>
-        <Loading lines={3} label="Loading the import" />
-      </Card>
-    );
-  if (!data.mayEdit)
-    return (
-      <Card title="Import">
-        <p>Only the owner or the accountant imports items.</p>
-      </Card>
-    );
-  return (
-    <>
-      <Outcome message={message} />
-      <Card title="Import items" sub="From an Excel or CSV file, one row per item.">
-        <ol className="counts">
-          <li>
-            <button
-              type="button"
-              className="btn alt"
-              onClick={() =>
-                void api
-                  .importTemplate()
-                  .then((blob) => saveFile('dip-ledger-items.xlsx', blob), fail)
-              }
-            >
-              Download the template
-            </button>{' '}
-            and fill in one row per item.
-          </li>
-          <li>Choose the file (Excel or CSV) and check it. Nothing is created yet.</li>
-          <li>When there are no errors, confirm the import.</li>
-        </ol>
-        <form
-          className="form-row import-file"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!file) return;
-            setCheck(null);
-            void act(async () => setCheck(await api.checkImport(file)), 'File checked.');
-          }}
-        >
-          <input
-            className="grow"
-            type="file"
-            aria-label="File to import"
-            required
-            accept=".xlsx,.csv"
-            onChange={(event) => {
-              setFile(event.target.files?.[0] ?? null);
-              setCheck(null);
-            }}
-          />
-          <button type="submit" className="btn">
-            Check file
-          </button>
-        </form>
-        {check && file ? (
-          <div className="import-result">
-            <ImportResult
-              check={check}
-              onConfirm={() =>
-                void act(
-                  () => api.importItems(file),
-                  `${check.items} items imported${check.unpricedCount > 0 ? `, ${check.unpricedCount} without the price in the file` : ''}.`,
-                ).then((ok) => ok && setCheck(null))
-              }
-            />
-          </div>
-        ) : null}
-      </Card>
     </>
   );
 }

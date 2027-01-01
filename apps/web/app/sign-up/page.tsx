@@ -1,0 +1,63 @@
+'use client';
+
+import Image from 'next/image';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { api } from '../../components/api-client';
+import { AccountExists, SignUpCode, SignUpForm, type SignUpValues } from '../../components/sign-up';
+
+/** ONB-01, ONB-02: a new business signs up, proves its email address and lands in the setup wizard. */
+export default function SignUpPage() {
+  const router = useRouter();
+  const [values, setValues] = useState<SignUpValues | null>(null);
+  const [signUpId, setSignUpId] = useState<string | null>(null);
+  const [exists, setExists] = useState(false);
+
+  const start = async (next: SignUpValues) => {
+    const { stationCount, ...rest } = next;
+    const started = await api.signUp({ ...rest, stationCount: Number(stationCount) });
+    setValues(next);
+    setSignUpId(started.signUpId);
+  };
+
+  const verify = async (code: string) => {
+    if (!signUpId || !values) return;
+    const done = await api.verifySignUp(signUpId, code);
+    if (done.existingAccount) {
+      setExists(true);
+      return;
+    }
+    await api.signInWithPassword(values.email, values.password);
+    await api.setActiveBusiness(done.tenantId);
+    // ONB-03: a new business starts in the setup wizard; Home keeps the checklist if they leave it.
+    router.replace('/setup');
+  };
+
+  return (
+    <main className="auth">
+      <div className="card auth-card">
+        <Image
+          className="lockup"
+          src="/brand/dipledger-lockup.svg"
+          alt="Dip Ledger by Brunze"
+          width={240}
+          height={71}
+          priority
+          unoptimized
+        />
+        {exists ? (
+          <AccountExists />
+        ) : signUpId && values ? (
+          <SignUpCode
+            email={values.email}
+            onVerify={verify}
+            onResend={async () => void (await api.resendSignUpCode(signUpId))}
+            onBack={() => setSignUpId(null)}
+          />
+        ) : (
+          <SignUpForm initial={values} onSubmit={start} />
+        )}
+      </div>
+    </main>
+  );
+}

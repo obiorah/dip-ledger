@@ -23,6 +23,8 @@ export const users = pgTable('users', {
   email: text('email').notNull().unique(),
   emailVerified: boolean('email_verified').notNull().default(false),
   image: text('image'),
+  /** ONB-01: given at sign-up. Stored, never messaged. */
+  phone: text('phone'),
   /** PLT-03: failed sign-ins since the last success or lock. */
   failedSignInCount: integer('failed_sign_in_count').notNull().default(0),
   /** PLT-03: sign-in is refused until this time. */

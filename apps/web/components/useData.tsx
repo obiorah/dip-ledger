@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { RowProblem } from '@dip-ledger/domain';
 import { ApiError } from '../lib/api';
+import { PlanHint } from './plan-hint';
 import { ErrorNote, Toast } from './ui';
 
 /** Runs an action, says how it went, then reloads. Resolves to whether it worked. */
@@ -12,6 +13,8 @@ interface Message {
   kind: 'ok' | 'error';
   text: string;
   problems: RowProblem[];
+  /** The API's reason, when it gave one. */
+  code?: string;
   /** A new number for each message, so the same success twice shows twice. */
   seq: number;
 }
@@ -34,6 +37,7 @@ export function useData<T>(fetcher: () => Promise<T>) {
       kind: 'error',
       text: errorText(error),
       problems: error instanceof ApiError ? error.problems : [],
+      code: error instanceof ApiError ? error.code : undefined,
       seq: ++seq,
     });
   }, []);
@@ -133,6 +137,7 @@ export function Outcome({ message }: { message: Message | null }) {
     <ErrorNote>
       <p>{message.text}</p>
       <ProblemTable problems={message.problems} />
+      <PlanHint code={message.code} />
     </ErrorNote>
   );
 }

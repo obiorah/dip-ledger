@@ -36,10 +36,10 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    Extra policies are allowed only where `packages/db/src/rls-check.ts` lists them by name with a reason (for
    example a user reading their own memberships to pick a tenant); the RLS check fails on any other.
 2. The API connects as role `app_user` (NOSUPERUSER, NOBYPASSRLS, NOINHERIT, member of no role). Migrations run
-   as `app_owner`. Only the platform-admin metadata service may use `platform_reader`, and never on a tenant
+   as `app_owner`. Only the platform console's reads use `app_console` (ADR 0031), and never on a tenant
    request path. The API refuses to start if its role could bypass RLS.
    **Role bootstrap in production:** Postgres is self-hosted on the VPS, so a superuser exists. Creating and
-   updating `app_owner` and `app_user` (and later `platform_reader`) is a one-off migration job: a container that
+   updating `app_owner`, `app_user` and `app_console` (the platform console's, ADR 0031) is a one-off migration job: a container that
    runs `pnpm db:migrate` with `DATABASE_ADMIN_URL` (superuser), `DATABASE_OWNER_URL` and `DATABASE_URL` set,
    before each release. The bootstrap is idempotent and takes an advisory lock. `DATABASE_ADMIN_URL` is given
    only to that job, never to the api or worker at runtime; they get `DATABASE_URL` (app_user) only.
@@ -69,7 +69,15 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   organization → `sessions.active_tenant_id`. The API serves only an allow-list of Better Auth routes under
   `/auth/*` (`AUTH_ROUTES` in `apps/api/src/auth/auth.config.ts`): sign-in by password or emailed code, password
   reset, sign-out, session, and listing and switching businesses. Sign-up and creating or deleting organizations are
-  not served: people join by invitation, and tenants are created by onboarding (P1.8).
+  not served: people join by invitation, and tenants are created by our own sign-up (below).
+- **Sign-up (ONB-01, ONB-02):** `POST /sign-up` keeps the form in `signups`, a platform table, and emails a 6-digit
+  code (stored as an HMAC; 10 minutes, 5 tries, one code a minute and 5 an hour per address). Only
+  `POST /sign-up/verify` makes anything: tenant, owner, trial and audit entry in one `withTenant` transaction; the
+  presets come from the `tenants` triggers. Before the code is right, no answer tells whether the address has an
+  account. Someone who has one gets the business added to it and keeps their password (PLT-08).
+- **Setup progress (ONB-03, ONB-04):** `setupProgress` in `packages/domain` works out which steps are done from the
+  records that exist (`GET /setup/progress`). Only a step the owner put away is stored (`setup_dismissals`). The
+  wizard (`/setup`) uses the same forms and endpoints as the pages. Guide videos: `SETUP_GUIDE_VIDEOS`.
 - **Identity is global, membership is per tenant.** `users`, `accounts`, `sessions` and `verifications` have no
   `tenant_id`. Two narrow RLS policies let a signed-in person read, with no tenant set, only their own
   memberships (`own_memberships`) and the tenants they belong to (`member_tenants`), so they can choose a business
@@ -92,6 +100,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 
 ## Data model conventions
 
+- Migrations: `packages/db/src/journal.test.ts` fails CI unless every `when` in the journal is later than the one
+  before and the numbers have no gap or double; Drizzle skips an earlier one without an error. If `main` gained a
+  migration since yours was generated, delete yours and generate it again on top.
 - Primary keys: UUIDv7, generated on the client for anything created on a device (idempotent uploads, DEV-05).
   The device uses a secure random source only (Web Crypto or `expo-crypto`); without one it refuses to create the
   record and shows an error (CTO decision, 19 Dec 2026). Never fall back to `Math.random`.
@@ -233,6 +244,8 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   changes create `scheduled_plan_changes` that apply at renewal after 30 days' notice, or are grandfathered.
 - Effective entitlements = plan version + active add-ons + unexpired tenant overrides (BR-SUB-11), computed by one
   `EntitlementService`, cached per tenant and invalidated on any change.
+- A trial is the Growth plan source with `caps` (`TRIAL_CAPS`, 3 stations; BR-SUB-01): a cap holds one source back
+  before the sources are compared, so an override can still give a trial more.
 - Every endpoint and sync upload handler uses `@RequireEntitlement('feature.key')` next to `@RequirePermission`;
   creates check limits via `EntitlementService.assertWithinLimit('users')`. UI hiding is never the only control.
 - AI monthly cap (ADM-12): set per plan version and per add-on version like any limit, and an add-on's
@@ -240,6 +253,10 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   creates), taking the platform-wide value from append-only `platform_ai_cap_versions`. Which version applies to a
   subscription follows BR-SUB-07/08 and is resolved by `platformAiCapFor` in `packages/domain`; with no version set
   the cap is 0.
+- **Billing (ADR 0030):** `BillingService` keeps the dates, bills and tries; `src/billing/paystack.ts` is the only code
+  that calls Paystack. `subscriptionState` (packages/domain) decides trial, grace and read-only from the dates. A new write
+  endpoint or synced table needs an entry in `apps/api/src/billing/read-only-access.ts` (BR-SUB-03); without one it is
+  refused while a business is read-only, and a test fails.
 - Devices receive effective entitlements at sync. Uploads for a feature removed while the device was offline are
   accepted and flagged, never dropped (BR-SUB-09). Removed features become read-only, never deleted.
 - What the device has been shown (BR-SUB-09, ADR 0004): `POST /sync/token` returns the tenant's `features`, and

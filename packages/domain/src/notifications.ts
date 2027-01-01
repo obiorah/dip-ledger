@@ -1,6 +1,7 @@
 import type { Permission } from './permissions.js';
 import { formatMeter, formatNaira, formatVolume } from './money.js';
 import { expenseNotificationText } from './expense-notifications.js';
+import { billingNotificationText } from './billing-notifications.js';
 import { tillNotificationText } from './mart-notifications.js';
 
 // NOT-01, NOT-02, NOT-05, SHF-14: what people are told about, on which channels, and in which words.
@@ -26,6 +27,11 @@ export const NOTIFICATION_TYPES = [
   'stock_transfer_difference',
   'stock_low',
   'stock_near_expiry',
+  'expense_after_count',
+  'trial_ending',
+  'plan_payment_failed',
+  'plan_read_only',
+  'plan_extra_ending',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -40,6 +46,8 @@ interface TypeRule {
   emailLocked: boolean;
   /** Raised for whoever approves at a station; the others are about the person's own work. */
   forApprovers: boolean;
+  /** Told only to people with this permission, whoever they are. */
+  needs?: Permission;
 }
 
 /** NOT-02, SHF-14: the channels per type (CTO decision, 20 Dec 2026). */
@@ -143,6 +151,42 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
     emailLocked: false,
     forApprovers: false,
   },
+  // EXP1-03 (CTO, 1 Jan 2027): to the station's managers and the owners. Default: the inbox and push.
+  expense_after_count: {
+    name: 'An expense arrived after a closed count',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: true,
+  },
+  // BIL-05: by email and in the app. NOT-02 locks only approvals and security, so the email can be turned off.
+  trial_ending: {
+    name: 'The free trial is ending',
+    defaults: ['in_app', 'push', 'email'],
+    emailLocked: false,
+    forApprovers: false,
+    needs: 'subscription.manage',
+  },
+  plan_payment_failed: {
+    name: 'The plan could not be renewed',
+    defaults: ['in_app', 'push', 'email'],
+    emailLocked: false,
+    forApprovers: false,
+    needs: 'subscription.manage',
+  },
+  plan_read_only: {
+    name: 'The business became read-only',
+    defaults: ['in_app', 'push', 'email'],
+    emailLocked: false,
+    forApprovers: false,
+    needs: 'subscription.manage',
+  },
+  plan_extra_ending: {
+    name: 'Something extra on the plan is ending',
+    defaults: ['in_app', 'push', 'email'],
+    emailLocked: false,
+    forApprovers: false,
+    needs: 'subscription.manage',
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -174,6 +218,12 @@ export function channelLocked(type: NotificationType, channel: NotificationChann
 
 /** What a notification is about. Amounts are kobo as text; everything is optional and only adds detail. */
 export interface NotificationParams {
+  /** BIL-05: a day as people read it, how many days are left, and why a charge failed. */
+  onDay?: string;
+  daysLeft?: string;
+  failure?: string;
+  /** ADM-11: what the override gives. */
+  extra?: string;
   station?: string;
   /** Whose shift it is. */
   person?: string;
@@ -433,6 +483,14 @@ export function notificationText(
         body: `${params.count ?? 'Some'} batch(es) of shop stock${at} expire soon or have expired.`,
         detail: params.items ? `Near expiry: ${params.items}.` : '',
       };
+    // EXP1-03 (CTO, 1 Jan 2027): it is always about an expense.
+    case 'expense_after_count':
+      return expenseNotificationText(type, params);
+    case 'trial_ending':
+    case 'plan_payment_failed':
+    case 'plan_read_only':
+    case 'plan_extra_ending':
+      return billingNotificationText(type, params);
   }
 }
 

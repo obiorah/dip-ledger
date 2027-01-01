@@ -30,6 +30,10 @@ export class EntitlementController {
     return {
       plan: current.plan,
       status: current.status,
+      // BR-SUB-03: for the line the web shows above every page.
+      readOnly: current.readOnly,
+      suspended: current.suspended,
+      readOnlyAt: current.readOnlyAt?.toISOString() ?? null,
       features: current.entitlements.features,
       // BIL-12: the tenant-wide allowance (per-station limits × stations) ...
       limits: wire(current.entitlements.limits),

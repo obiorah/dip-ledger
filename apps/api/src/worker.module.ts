@@ -8,6 +8,11 @@ import {
 } from '@nestjs/common';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
+import { AuditService } from './audit/audit.service.js';
+import { EntitlementService } from './auth/entitlement.service.js';
+import { BillingService } from './billing/billing.service.js';
+import { BillingWorker } from './billing/billing-worker.js';
+import { Paystack } from './billing/paystack.js';
 import { DatabaseModule } from './database/database.module.js';
 import { MailService } from './mail/mail.service.js';
 import { PurchaseOrderEmailRunner, PurchaseOrderMailer } from './mart/purchase-order-mailer.js';
@@ -63,7 +68,12 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     PurchaseOrderEmailRunner,
     TankAlertsService,
     StockDigestsService,
+    AuditService,
+    EntitlementService,
+    Paystack,
+    BillingService,
+    BillingWorker,
   ],
-  exports: [DeliveryService],
+  exports: [DeliveryService, BillingWorker],
 })
 export class JobsModule {}

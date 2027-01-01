@@ -36,14 +36,17 @@ beforeAll(async () => {
 
 afterAll(() => app?.close());
 
-/** A new version of the Starter plan with the given feature switch and user limit, for one tenant. */
+/**
+ * A new version of the Starter plan with the given feature switch and user limit, for one tenant.
+ * Numbered below the real ones: the highest number is the version on sale, for every test on this database.
+ */
 async function customPlan(tenantId: string, feature: boolean, users: number | null): Promise<void> {
   await withClient(adminUrl, async (admin) => {
     const version = randomUUID();
     await admin.query(
       `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
        VALUES ($1, '00000000-0000-4000-8000-000000000001',
-               (SELECT max(version) + 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
+               (SELECT min(version) - 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
       [version],
     );
     await admin.query(
@@ -87,7 +90,11 @@ describe('BIL-08 entitlements', () => {
     });
     expect(plans).toEqual(['starter', 'growth', 'enterprise']);
 
-    const world = await createWorld(adminUrl, { label: 'ent-growth', plan: 'growth' });
+    const world = await createWorld(adminUrl, {
+      label: 'ent-growth',
+      plan: 'growth',
+      status: 'trialing',
+    });
     const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
     const entitlements = await (await owner.get('/entitlements')).json();
     expect(entitlements).toMatchObject({
@@ -95,10 +102,10 @@ describe('BIL-08 entitlements', () => {
       status: 'trialing',
       features: { 'forecourt.shifts': true },
     });
-    // Growth: 40 users and 8 devices per station; the test world has two stations.
+    // Growth: 40 users and 8 devices per station; the test world has two stations. BR-SUB-01: a trial gives 3.
     expect(entitlements.planLimits).toMatchObject({ users: '40', devices: '8' });
     expect(entitlements.stations).toBe('2');
-    expect(entitlements.limits).toMatchObject({ users: '80', devices: '16', stations: null });
+    expect(entitlements.limits).toMatchObject({ users: '80', devices: '16', stations: '3' });
     expect((await owner.get('/entitlement-probe')).status).toBe(200);
   });
 

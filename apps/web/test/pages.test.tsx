@@ -21,6 +21,9 @@ import { countInBoth, layouts } from './layouts';
 
 const page = (...path: string[]) =>
   readFileSync(join(__dirname, '..', 'app', '(office)', ...path, 'page.tsx'), 'utf8');
+/** The forms the setup wizard shares with the pages (ONB-03). */
+const shared = (name: string) =>
+  readFileSync(join(__dirname, '..', 'components', `${name}.tsx`), 'utf8');
 
 const stations = [
   { id: 's-1', name: 'Main' },
@@ -162,10 +165,10 @@ describe('staff', () => {
 
   it('PLT-04 DEV-01 W119 W122 a code shown once stays, with its QR code, until Done', () => {
     // The invite code replaces the form until Done; nothing else clears it.
-    const staffPage = page('staff');
+    const staffPage = page('staff') + shared('InviteForm');
     expect(staffPage.match(/setCreated\(null\)/g)).toHaveLength(1);
     expect(staffPage).toContain('<QrCode value={created.code}');
-    const devicesPage = page('devices');
+    const devicesPage = page('devices') + shared('RegisterDevice');
     expect(devicesPage.match(/setCode\(null\)/g)).toHaveLength(1);
     expect(devicesPage).toContain('<QrCode value={code.qrPayload}');
     expect(devicesPage).not.toContain('window.confirm');
@@ -265,7 +268,7 @@ describe('devices', () => {
   });
 
   it('DEV-01 W121 W123 the Register card offers a station and Get code, or says there is no station', () => {
-    const source = page('devices');
+    const source = page('devices') + shared('RegisterDevice');
     expect(source).toContain('<Card title="Register a device">');
     expect(source).toContain('There is no station you can register a device at.');
     expect(source).toContain("can(me, 'device.register', station.id)");

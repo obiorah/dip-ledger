@@ -51,14 +51,19 @@ export async function bootApp(): Promise<{
   mail: MailMessage[];
 }> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = moduleRef.createNestApplication({ logger: false });
+  const app = moduleRef.createNestApplication({ logger: false, rawBody: true });
   await app.listen(0, '127.0.0.1');
   return { app, baseUrl: await app.getUrl(), mail: app.get(MailService).sent };
 }
 
 export async function createWorld(
   adminUrl: string,
-  options: { plan?: keyof typeof PLAN_VERSIONS; label?: string } = {},
+  options: {
+    plan?: keyof typeof PLAN_VERSIONS;
+    label?: string;
+    /** BIL-04. A trial is held to 3 stations (BR-SUB-01), so the tests run on a paid plan unless they say so. */
+    status?: 'trialing' | 'active' | 'past_due' | 'read_only' | 'cancelled';
+  } = {},
 ): Promise<World> {
   const label = options.label ?? `t${++counter}`;
   const tenantId = randomUUID();
@@ -67,8 +72,8 @@ export async function createWorld(
     const name = `Business ${label} ${tenantId.slice(0, 6)}`;
     await admin.query('INSERT INTO tenants (id, name) VALUES ($1, $2)', [tenantId, name]);
     await admin.query(
-      `INSERT INTO subscriptions (tenant_id, plan_version_id, status) VALUES ($1, $2, 'trialing')`,
-      [tenantId, PLAN_VERSIONS[options.plan ?? 'growth']],
+      `INSERT INTO subscriptions (tenant_id, plan_version_id, status) VALUES ($1, $2, $3)`,
+      [tenantId, PLAN_VERSIONS[options.plan ?? 'growth'], options.status ?? 'active'],
     );
     const stationId = randomUUID();
     const otherStationId = randomUUID();

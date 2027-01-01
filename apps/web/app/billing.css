@@ -1,0 +1,54 @@
+/* BIL-14: the billing page. Uses the tokens of globals.css. */
+
+.plan-standing {
+  margin: 0 0 18px;
+}
+
+.bill-lines {
+  max-width: 640px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.bill-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--dl-line-soft);
+}
+
+.bill-lines .num {
+  white-space: nowrap;
+}
+
+.bill-lines .bill-total {
+  border-bottom: 0;
+  font-weight: 600;
+}
+
+.choose-plan {
+  display: grid;
+  gap: 18px;
+}
+
+.choose-plan > p,
+.choose-plan .bill-lines {
+  margin: 0;
+}
+
+.choose-plan legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.transfer {
+  max-width: 640px;
+}
+
+.open-bill + .open-bill {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--dl-line);
+}

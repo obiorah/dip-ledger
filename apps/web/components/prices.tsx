@@ -48,7 +48,8 @@ export function PriceTable({
   onReturn,
 }: {
   current: CurrentPrices;
-  onReturn: (target: ReturnTarget) => void;
+  /** Without it the table only shows the prices. */
+  onReturn?: (target: ReturnTarget) => void;
 }) {
   const records = priceRecords(current.prices);
   const now = new Date(current.now);
@@ -89,7 +90,7 @@ export function PriceTable({
               : `Ends ${formatLagos(change.at.toISOString())}`}
           </div>
         ) : null}
-        {station?.mayReturnToCompanyPrice && (own || scheduled.length > 0) ? (
+        {onReturn && station?.mayReturnToCompanyPrice && (own || scheduled.length > 0) ? (
           <button
             type="button"
             className="btn alt return-price"

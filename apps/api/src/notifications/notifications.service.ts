@@ -60,7 +60,8 @@ const INBOX_LIMIT = 100;
 
 export interface RaisedEvent {
   tenantId: string;
-  stationId: string;
+  /** null when it is about the whole business. */
+  stationId: string | null;
   type: NotificationType;
   entityType: string;
   entityId: string;
@@ -107,10 +108,12 @@ export class NotificationsService {
         ),
       );
     const onPush = new Set(reachable.map(({ userId }) => userId));
-    const [station] = await tx
-      .select({ name: stations.name })
-      .from(stations)
-      .where(eq(stations.id, event.stationId));
+    const [station] = event.stationId
+      ? await tx
+          .select({ name: stations.name })
+          .from(stations)
+          .where(eq(stations.id, event.stationId))
+      : [];
     const told = people
       .map((person) => ({
         ...person,

@@ -23,7 +23,10 @@ import {
   afterExpenses,
   CASH_SOURCES,
   cashOut,
+  automaticTogether,
   expenseStatus,
+  selfReversed,
+  stricterBand,
   varianceBand,
   type ExpenseStatus,
 } from '@dip-ledger/domain';
@@ -44,6 +47,13 @@ export interface CashExpenseItem {
   status: ExpenseStatus;
   madeAt: Date;
   createdBy: string;
+  /** EXP1-02: approved automatically (at or below the limit) and not reversed since. */
+  automatic: boolean;
+  limitKobo: bigint;
+  /** EXP1-03 (CTO, 1 Jan 2027): approved as it arrived, after the count; when it reached the server. */
+  arrivedAfterCountAt: Date | null;
+  /** EXP1-03: reversed by its own maker, a sole owner. */
+  ownerSelfReversed: boolean;
 }
 
 export interface CashExpenses {
@@ -74,6 +84,8 @@ export async function cashExpensesOf(
       source: expenses.source,
       madeAt: expenses.madeAt,
       createdBy: expenses.createdBy,
+      limitKobo: expenses.limitKobo,
+      receivedAt: expenses.receivedAt,
     })
     .from(expenses)
     .innerJoin(expenseCategories, eq(expenseCategories.id, expenses.categoryId))
@@ -90,7 +102,12 @@ export async function cashExpensesOf(
     rows.length === 0
       ? []
       : await tx
-          .select({ expenseId: expenseDecisions.expenseId, decision: expenseDecisions.decision })
+          .select({
+            id: expenseDecisions.id,
+            expenseId: expenseDecisions.expenseId,
+            decision: expenseDecisions.decision,
+            decidedBy: expenseDecisions.decidedBy,
+          })
           .from(expenseDecisions)
           .where(
             inArray(
@@ -99,9 +116,26 @@ export async function cashExpensesOf(
             ),
           )
           .orderBy(asc(expenseDecisions.step));
+  // EXP1-03: an approval made as the expense arrived that changed a count's figures arrived after it.
+  const changed =
+    decisions.length === 0
+      ? []
+      : await tx
+          .select({ decisionId: expenseCashChanges.decisionId })
+          .from(expenseCashChanges)
+          .where(
+            inArray(
+              expenseCashChanges.decisionId,
+              decisions.map(({ id }) => id),
+            ),
+          );
+  const changedBy = new Set(changed.map(({ decisionId }) => decisionId));
   for (const row of rows) {
     const key = 'shiftIds' in of ? row.shiftId! : row.tillSessionId!;
-    const status = expenseStatus(decisions.filter(({ expenseId }) => expenseId === row.id));
+    const own = decisions.filter(({ expenseId }) => expenseId === row.id);
+    const status = expenseStatus(own);
+    const first = own.find(({ decision }) => decision !== 'reversed');
+    const asMade = first?.decision === 'auto_approved' || first?.decision === 'self_approved';
     const item: CashExpenseItem = {
       id: row.id,
       categoryName: row.categoryName,
@@ -111,6 +145,10 @@ export async function cashExpensesOf(
       status,
       madeAt: row.madeAt,
       createdBy: row.createdBy,
+      automatic: status === 'approved' && first?.decision === 'auto_approved',
+      limitKobo: row.limitKobo,
+      arrivedAfterCountAt: asMade && changedBy.has(first.id) ? row.receivedAt : null,
+      ownerSelfReversed: own.some((each) => selfReversed(each, row.createdBy)),
     };
     const items = [...(found.get(key)?.items ?? []), item];
     found.set(key, { ...cashOut(items), items });
@@ -136,10 +174,14 @@ export async function sessionExpensesItem(
     tx,
     items.map(({ createdBy }) => createdBy),
   );
+  const together = automaticTogether(items);
   return {
     approvedKobo: approvedKobo.toString(),
     pendingKobo: pendingKobo.toString(),
     rejectedKobo: rejectedKobo.toString(),
+    automaticTogether: together
+      ? { count: together.count, totalKobo: together.totalKobo.toString() }
+      : null,
     items: items.map((item) => ({
       id: item.id,
       categoryName: item.categoryName,
@@ -148,6 +190,8 @@ export async function sessionExpensesItem(
       status: item.status,
       madeAt: item.madeAt.toISOString(),
       madeByName: name(item.createdBy),
+      arrivedAfterCountAt: item.arrivedAfterCountAt?.toISOString() ?? null,
+      ownerSelfReversed: item.ownerSelfReversed,
     })),
   };
 }
@@ -204,6 +248,17 @@ interface Changed {
   tillSessionId: string | null;
   source: string;
   at: Date;
+  /**
+   * EXP1-03 (CTO, 1 Jan 2027): approved as it arrived (automatically, or an owner's self-approval), not by a
+   * person deciding it. Then a waiting shift or till keeps the band it had and keeps waiting.
+   */
+  asArrived?: boolean;
+}
+
+/** EXP1-03: a shift or till that had closed or been decided before an expense changed its figures. */
+export interface ChangedAfterClose {
+  entityType: 'shift' | 'till_session';
+  entityId: string;
 }
 
 /**
@@ -213,18 +268,24 @@ interface Changed {
  * difference to be accepted takes its band from the new difference, so within the first limit it closes;
  * one already closed stays closed. One sent back for a recount waits for the recount, which counts again
  * with the expenses approved by then. Nothing happens while the shift or till is open.
+ *
+ * CTO, 1 Jan 2027: an expense approved as it arrived after the count (asArrived) never closes it, so a
+ * phone's clock set back cannot close a shortage with nobody looking. A waiting shift or till keeps the
+ * stricter of its band and the new one until a person decides; one already closed or decided is returned,
+ * so the station's managers and the owners are told.
  */
 export async function expenseCashChanged(
   tx: TenantTx,
   audit: AuditService,
   actor: AuditActor,
   changed: Changed,
-): Promise<void> {
-  if (!(CASH_SOURCES as readonly string[]).includes(changed.source)) return;
+): Promise<ChangedAfterClose | null> {
+  if (!(CASH_SOURCES as readonly string[]).includes(changed.source)) return null;
   if (changed.shiftId)
-    await shiftChanged(tx, audit, actor, { ...changed, shiftId: changed.shiftId });
-  else if (changed.tillSessionId)
-    await tillChanged(tx, audit, actor, { ...changed, tillSessionId: changed.tillSessionId });
+    return shiftChanged(tx, audit, actor, { ...changed, shiftId: changed.shiftId });
+  if (changed.tillSessionId)
+    return tillChanged(tx, audit, actor, { ...changed, tillSessionId: changed.tillSessionId });
+  return null;
 }
 
 async function shiftChanged(
@@ -232,13 +293,13 @@ async function shiftChanged(
   audit: AuditService,
   actor: AuditActor,
   changed: Changed & { shiftId: string },
-) {
+): Promise<ChangedAfterClose | null> {
   const [shift] = await tx
     .select({ status: shifts.status })
     .from(shifts)
     .where(eq(shifts.id, changed.shiftId))
     .for('update');
-  if (!shift || shift.status === 'open') return;
+  if (!shift || shift.status === 'open') return null;
   const [last] = await tx
     .select({ declaration: shiftDeclarations, decision: shiftDecisions.decision })
     .from(shiftDeclarations)
@@ -247,7 +308,7 @@ async function shiftChanged(
     .where(eq(shiftDeclarations.shiftId, changed.shiftId))
     .orderBy(desc(shiftClosings.version), desc(shiftDeclarations.attempt))
     .limit(1);
-  if (!last) return;
+  if (!last) return null;
   const { declaration } = last;
   const [limits] = await tx
     .select({ tier1Kobo: tenants.varianceTier1Kobo, tier2Kobo: tenants.varianceTier2Kobo })
@@ -263,11 +324,16 @@ async function shiftChanged(
     ),
     limits: limits!,
     where: { shiftId: changed.shiftId, declarationId: declaration.id },
+    bandBefore: changed.asArrived
+      ? await bandNow(tx, { declarationId: declaration.id }, declaration.band)
+      : null,
   });
-  if (!outcome) return;
-  // The shift's band now decides; within the first limit a shift still waiting closes (BR-SHF-08).
+  if (!outcome) return null;
+  // The shift's band now decides; within the first limit a shift still waiting closes (BR-SHF-08), unless
+  // the expense was approved as it arrived (CTO, 1 Jan 2027).
   const waiting = shift.status === 'pending_approval' && last.decision === null;
-  const status = waiting && outcome.band === 'automatic' ? 'closed' : shift.status;
+  const status =
+    waiting && outcome.band === 'automatic' && !changed.asArrived ? 'closed' : shift.status;
   if (status !== shift.status)
     await tx.update(shifts).set({ status }).where(eq(shifts.id, changed.shiftId));
   await audit.record(tx, actor, {
@@ -279,6 +345,9 @@ async function shiftChanged(
     after: { status, ...outcome.after },
     ...(actor.deviceId ? { deviceAt: changed.at } : {}),
   });
+  return changed.asArrived && (shift.status === 'closed' || last.decision !== null)
+    ? { entityType: 'shift', entityId: changed.shiftId }
+    : null;
 }
 
 async function tillChanged(
@@ -286,13 +355,13 @@ async function tillChanged(
   audit: AuditService,
   actor: AuditActor,
   changed: Changed & { tillSessionId: string },
-) {
+): Promise<ChangedAfterClose | null> {
   const [till] = await tx
     .select({ status: tillSessions.status })
     .from(tillSessions)
     .where(eq(tillSessions.id, changed.tillSessionId))
     .for('update');
-  if (!till || till.status === 'open') return;
+  if (!till || till.status === 'open') return null;
   const [last] = await tx
     .select({ count: tillClosings, decision: tillDecisions.decision })
     .from(tillClosings)
@@ -300,7 +369,7 @@ async function tillChanged(
     .where(eq(tillClosings.tillSessionId, changed.tillSessionId))
     .orderBy(desc(tillClosings.attempt))
     .limit(1);
-  if (!last) return;
+  if (!last) return null;
   const { count } = last;
   const [limits] = await tx
     .select({
@@ -317,10 +386,14 @@ async function tillChanged(
     priorExpectedKobo: BigInt(before.get(count.id)?.expectedCashKobo ?? count.expectedCashKobo),
     limits: limits!,
     where: { tillSessionId: changed.tillSessionId, tillClosingId: count.id },
+    bandBefore: changed.asArrived
+      ? await bandNow(tx, { tillClosingId: count.id }, count.band)
+      : null,
   });
-  if (!outcome) return;
+  if (!outcome) return null;
   const waiting = till.status === 'pending_approval' && last.decision === null;
-  const status = waiting && outcome.band === 'automatic' ? 'closed' : till.status;
+  const status =
+    waiting && outcome.band === 'automatic' && !changed.asArrived ? 'closed' : till.status;
   if (status !== till.status)
     await tx.update(tillSessions).set({ status }).where(eq(tillSessions.id, changed.tillSessionId));
   await audit.record(tx, actor, {
@@ -332,6 +405,9 @@ async function tillChanged(
     after: { status, ...outcome.after },
     ...(actor.deviceId ? { deviceAt: changed.at } : {}),
   });
+  return changed.asArrived && (till.status === 'closed' || last.decision !== null)
+    ? { entityType: 'till_session', entityId: changed.tillSessionId }
+    : null;
 }
 
 async function recordChange(
@@ -349,6 +425,8 @@ async function recordChange(
     limits: { tier1Kobo: bigint; tier2Kobo: bigint };
     where:
       { shiftId: string; declarationId: string } | { tillSessionId: string; tillClosingId: string };
+    /** EXP1-03: for an expense approved as it arrived, the band before it, which it never lowers. */
+    bandBefore: string | null;
   },
 ) {
   const { changed, count } = made;
@@ -361,7 +439,8 @@ async function recordChange(
   const changeKobo = figures.expectedCashKobo - made.priorExpectedKobo;
   // The count already took this expense off (it arrived before the count), or nothing moved.
   if (changeKobo === 0n) return null;
-  const band = varianceBand(figures.varianceKobo, made.limits);
+  const bandNew = varianceBand(figures.varianceKobo, made.limits);
+  const band = made.bandBefore === null ? bandNew : stricterBand(made.bandBefore, bandNew);
   const [row] = await tx
     .insert(expenseCashChanges)
     .values({
