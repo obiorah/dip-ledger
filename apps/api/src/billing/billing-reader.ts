@@ -149,6 +149,7 @@ export class BillingReader {
           ? { ...amounts(next), at: next.startsAt.toISOString() }
           : null,
       features: entitlements.features,
+      viewOnly: (await this.entitlements.reduced(tx, entitlements)).viewOnly,
       limits,
       ...(await this.addons.view(tx, subscription, planId, now)),
       plans: await this.offers(

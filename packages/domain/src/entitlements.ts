@@ -104,6 +104,22 @@ export function withinLimit(limit: bigint | null, currentUsage: bigint, adding =
   return limit === null || currentUsage + adding <= limit;
 }
 
+/** BR-SUB-09: a limit the business is above, as one that came down leaves it. */
+export interface OverLimit {
+  key: LimitKey;
+  used: bigint;
+  allowed: bigint;
+}
+export function overLimits(
+  limits: Readonly<Record<LimitKey, bigint | null>>,
+  usage: Readonly<Partial<Record<LimitKey, bigint>>>,
+): OverLimit[] {
+  return LIMIT_KEYS.flatMap((key) => {
+    const [used, allowed] = [usage[key], limits[key]];
+    return used !== undefined && allowed !== null && used > allowed ? [{ key, used, allowed }] : [];
+  });
+}
+
 /**
  * BIL-12 limit scope (CTO decision, 17 Dec 2026): plan limits are set per station unless noted.
  * users, devices and the AI monthly cap are per station, so the tenant's allowance is the plan

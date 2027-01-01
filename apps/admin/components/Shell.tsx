@@ -13,6 +13,8 @@ const PAGES = [
   ['/licences', 'Licences'],
   ['/plans', 'Plans'],
   ['/addons', 'Add-ons'],
+  ['/announcements', 'Announcements'],
+  ['/metrics', 'Metrics'],
   ['/settings', 'Settings'],
   ['/log', 'Admin log'],
 ] as const;

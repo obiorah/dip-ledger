@@ -45,6 +45,10 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'plan_rollouts',
     'New plan versions and moves by the platform admin (ADM-05, ADM-10), which the worker carries out for each business. app_user may only read it.',
   ],
+  [
+    'announcements',
+    'What Dip Ledger tells the businesses (ADM-08): written in the console. app_user may only read it.',
+  ],
   ['plan_versions', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
   ['plan_version_features', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
   ['plan_version_limits', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
@@ -271,6 +275,7 @@ export const READ_ONLY_TABLES = [
   'min_app_versions',
   'vat_rates',
   'platform_settings',
+  'announcements',
 ];
 
 /** Append-only tables (ARCHITECTURE rule 6, PLT-12): no UPDATE, DELETE or TRUNCATE for app_user. */

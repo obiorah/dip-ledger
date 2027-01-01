@@ -587,3 +587,63 @@ export const createCouponInput = z
   });
 export type CreateCouponInput = z.input<typeof createCouponInput>;
 export type NewCoupon = z.output<typeof createCouponInput>;
+
+// ---- ADM-07
+
+/** One month of MonthMetrics in packages/domain. Kobo as digits; rates in basis points, null without anything to count. */
+export interface PlatformMetricsMonth {
+  month: string;
+  running: boolean;
+  mrrKobo: string;
+  payingBusinesses: number;
+  activeBusinesses: number;
+  activeStations: number;
+  trialsEnded: number;
+  trialsConverted: number;
+  conversionBp: number | null;
+  lostBusinesses: number;
+  logoChurnBp: number | null;
+  lostKobo: string;
+  revenueChurnBp: number | null;
+}
+/** Newest first. */
+export interface PlatformMetrics {
+  months: PlatformMetricsMonth[];
+}
+
+// ---- ADM-08
+
+export const announcementInput = z
+  .object({
+    kind: z.enum(['banner', 'release_note'], { error: 'Choose a banner or a release note' }),
+    title: z.string().trim().min(3, 'Give it a title').max(120),
+    body: z.string().trim().min(3, 'Write what it says').max(2000),
+    /** null = every business. */
+    planId: z.uuid().nullable(),
+    firstDay: day,
+    lastDay: day,
+  })
+  .refine((input) => input.lastDay >= input.firstDay, {
+    path: ['lastDay'],
+    error: 'The last day comes before the first',
+  });
+export type AnnouncementInput = z.infer<typeof announcementInput>;
+
+/** What a business sees. Plain text. */
+export interface Announcement {
+  id: string;
+  kind: 'banner' | 'release_note';
+  title: string;
+  body: string;
+}
+export interface PlatformAnnouncement extends Announcement {
+  /** null = every business. */
+  plan: string | null;
+  startsAt: string;
+  endsAt: string;
+  state: 'waiting' | 'shown' | 'ended' | 'stopped';
+}
+export interface PlatformAnnouncements {
+  announcements: PlatformAnnouncement[];
+  plans: { id: string; name: string }[];
+}
