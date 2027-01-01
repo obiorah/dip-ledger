@@ -1,0 +1,105 @@
+// The console's client for apps/api (ADR 0031). The browser sends the console's own session cookie; every check is
+// the API's, and what this hides or shows is only for convenience.
+import type {
+  AddOverrideInput,
+  CompanySettings,
+  LicenceDecisionInput,
+  PlatformLicence,
+  PlatformLogEntry,
+  PlatformMe,
+  PlatformSettings,
+  PlatformTenantDetail,
+  PlatformTenantList,
+  TenantListFilters,
+} from '@dip-ledger/contracts';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) => fetch(...args)) {
+  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    let response: Response;
+    try {
+      response = await fetchImpl(`${baseUrl}/platform${path}`, {
+        method,
+        credentials: 'include',
+        ...(body === undefined
+          ? {}
+          : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      });
+    } catch {
+      throw new ApiError(0, 'No connection to the server. Check your internet and try again.');
+    }
+    const text = await response.text();
+    const answer = (text ? JSON.parse(text) : undefined) as unknown;
+    if (response.ok) return answer as T;
+    const { message, code } = (answer ?? {}) as { message?: string | string[]; code?: string };
+    throw new ApiError(
+      response.status,
+      [message ?? 'Something went wrong. Try again.'].flat().join('. '),
+      code,
+    );
+  }
+  const get = <T>(path: string) => call<T>('GET', path);
+  const post = <T = void>(path: string, body: unknown = {}) => call<T>('POST', path, body);
+
+  return {
+    me: () => get<PlatformMe>('/me'),
+    signIn: (email: string, password: string) =>
+      post<{ next: 'code' | 'set_up' }>('/auth/sign-in/email', { email, password }),
+    setUpCodes: (password: string) =>
+      post<{ totpURI: string; backupCodes: string[] }>('/auth/two-factor/enable', { password }),
+    enterCode: (code: string) => post('/auth/two-factor/verify-totp', { code }),
+    enterRecoveryCode: (code: string) => post('/auth/two-factor/verify-backup-code', { code }),
+    newRecoveryCodes: (password: string) =>
+      post<{ backupCodes: string[] }>('/auth/two-factor/generate-backup-codes', { password }),
+    changePassword: (currentPassword: string, newPassword: string) =>
+      post('/auth/change-password', { currentPassword, newPassword }),
+    signOut: () => post('/auth/sign-out'),
+
+    tenants: (filters: TenantListFilters) =>
+      get<PlatformTenantList>(`/tenants?${new URLSearchParams(given(filters)).toString()}`),
+    tenant: (id: string) => get<PlatformTenantDetail>(`/tenants/${id}`),
+    extendTrial: (id: string, body: { lastDay: string; reason: string }) =>
+      post(`/tenants/${id}/trial`, body),
+    applyCoupon: (id: string, body: { code: string; reason: string }) =>
+      post(`/tenants/${id}/coupon`, body),
+    transferReceived: (
+      id: string,
+      billId: string,
+      body: { amountKobo: string; bankReference: string },
+    ) => post(`/tenants/${id}/transfers/${billId}`, body),
+    setSuspended: (id: string, body: { suspended: boolean; reason: string }) =>
+      post(`/tenants/${id}/suspension`, body),
+    addOverride: (id: string, body: AddOverrideInput) => post(`/tenants/${id}/overrides`, body),
+    endOverride: (id: string, overrideId: string, reason: string) =>
+      post(`/tenants/${id}/overrides/${overrideId}/end`, { reason }),
+
+    licences: () => get<PlatformLicence[]>('/licences'),
+    licenceFile: (id: string) => get<{ url: string }>(`/licences/${id}/file`),
+    decideLicence: (id: string, body: LicenceDecisionInput) =>
+      post(`/licences/${id}/decision`, body),
+
+    settings: () => get<PlatformSettings>('/settings'),
+    saveCompany: (body: CompanySettings) => call<void>('PUT', '/settings/company', body),
+    addVatRate: (body: { rateBp: number; from: string; reason: string }) =>
+      post('/settings/vat-rates', body),
+    addMinAppVersion: (body: { version: string | null; from?: string; reason: string }) =>
+      post('/settings/min-app-versions', body),
+    log: () => get<PlatformLogEntry[]>('/log'),
+  };
+}
+
+/** An empty filter is left out. */
+export const given = (filters: TenantListFilters): Record<string, string> =>
+  Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
+
+export const api = createApi(process.env.API_URL ?? '');
