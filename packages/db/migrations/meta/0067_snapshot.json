@@ -1,5 +1,5 @@
 {
-  "id": "a584d900-a513-4b27-adc0-c04d777dd8bd",
+  "id": "46133ebd-cfee-45e1-99ad-611dd9678ad4",
   "prevId": "fc9de08d-461f-43fa-a002-fe0a1065bcfd",
   "version": "7",
   "dialect": "postgresql",
@@ -2468,60 +2468,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "audit_log_action_idx": {
-          "name": "audit_log_action_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "action",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "server_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "audit_log_device_person_idx": {
-          "name": "audit_log_device_person_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "device_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -3260,28 +3206,6 @@
           ],
           "isUnique": true,
           "where": "\"sync_uploads\".\"op\" = 'PUT' AND \"sync_uploads\".\"status\" IN ('applied', 'held')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sync_uploads_attention_idx": {
-          "name": "sync_uploads_attention_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "received_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"sync_uploads\".\"status\" IN ('held', 'rejected') OR \"sync_uploads\".\"code\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -5529,29 +5453,7 @@
           "default": false
         }
       },
-      "indexes": {
-        "shift_closing_segments_shift_idx": {
-          "name": "shift_closing_segments_shift_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "shift_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "shift_closing_segments_tenant_id_tenants_id_fk": {
           "name": "shift_closing_segments_tenant_id_tenants_id_fk",
@@ -6157,27 +6059,6 @@
         }
       },
       "indexes": {
-        "shift_nozzles_shift_idx": {
-          "name": "shift_nozzles_shift_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "shift_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "shift_nozzles_open_key": {
           "name": "shift_nozzles_open_key",
           "columns": [
@@ -16875,6 +16756,79 @@
           "nullsNotDistinct": false,
           "columns": [
             "anonymous_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.sample_tenants": {
+      "name": "sample_tenants",
+      "schema": "",
+      "columns": {
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "real_tenant_id": {
+          "name": "real_tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "sample_tenants_tenant_id_tenants_id_fk": {
+          "name": "sample_tenants_tenant_id_tenants_id_fk",
+          "tableFrom": "sample_tenants",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "sample_tenants_owner_user_id_users_id_fk": {
+          "name": "sample_tenants_owner_user_id_users_id_fk",
+          "tableFrom": "sample_tenants",
+          "tableTo": "users",
+          "columnsFrom": [
+            "owner_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sample_tenants_owner_user_id_unique": {
+          "name": "sample_tenants_owner_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "owner_user_id"
           ]
         }
       },

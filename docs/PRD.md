@@ -576,7 +576,7 @@ A new business signs up, sets up its first station and runs a first shift withou
 2. **ONB-02** After verification, the tenant is created on a 30-day trial (BR-SUB-01) and the owner lands in the setup wizard.
 3. **ONB-03** The wizard steps, each savable and resumable: business details (RC number, TIN, address, logo); stations; tanks with calibration chart import; pumps and nozzles with starting meters; fuel products and prices; mart catalogue import (optional); staff invites with roles (a station manager's phone number for calls is required, the WhatsApp number optional); device registration; first shift checklist.
 4. **ONB-04** A progress checklist shows on the dashboard until every step is done or dismissed; each step links to a short guide (text and a video link).
-5. **ONB-05** "Load sample data" creates a sample station with a week of shifts, dips and mart sales, clearly labelled; "remove sample data" deletes it completely and is the only bulk delete in the product.
+5. **ONB-05** "Load sample data" creates a sample business with one station with a week of shifts, dips and mart sales, clearly labelled; "remove sample data" deletes it completely and is the only bulk delete in the product.
 6. **ONB-06** Business verification: the owner uploads the NMDPRA retail outlet licence (PDF or image, max 10 MB) per station; status is unverified, pending, verified or rejected (with reason). Verification never blocks the trial or paid use.
 7. **ONB-07** A first-time user on the Android app sees a 4-screen walkthrough of their role's main tasks, skippable.
 8. **ONB-08** Time from sign-up to first test shift closed is measured in PostHog; target median under 2 hours.

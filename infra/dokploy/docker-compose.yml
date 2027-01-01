@@ -13,6 +13,7 @@ x-server-env: &server-env
   DATABASE_URL: postgresql://app_user:${DB_APP_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
   DATABASE_CONSOLE_URL: postgresql://app_console:${DB_CONSOLE_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
   DATABASE_KEYS_URL: postgresql://app_keys:${DB_KEYS_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+  DATABASE_ERASER_URL: postgresql://app_sample_eraser:${DB_ERASER_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
   REDIS_URL: redis://${APP_ENVIRONMENT}-redis:6379
   API_URL: https://${API_HOST:?}
   APP_URL: https://${APP_HOST:?}
@@ -104,6 +105,7 @@ services:
       DATABASE_URL: postgresql://app_user:${DB_APP_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
       DATABASE_CONSOLE_URL: postgresql://app_console:${DB_CONSOLE_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
       DATABASE_KEYS_URL: postgresql://app_keys:${DB_KEYS_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
+      DATABASE_ERASER_URL: postgresql://app_sample_eraser:${DB_ERASER_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
       DATABASE_REPLICATION_URL: postgresql://powersync_replicator:${DB_REPLICATION_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
       SYNC_STORAGE_DATABASE_URL: postgresql://powersync_storage:${DB_SYNC_STORAGE_PASSWORD:?}@${APP_ENVIRONMENT}-postgres:5432/powersync_storage
     depends_on: { postgres: { condition: service_healthy } }
@@ -298,7 +300,7 @@ services:
     image: dip-ledger-powersync:${APP_ENVIRONMENT}
     mem_limit: 1200m
     command: ['start', '-r', 'unified']
-    environment:
+    environment: &sync-environment
       POWERSYNC_CONFIG_PATH: /config/config.yaml
       NODE_OPTIONS: --max-old-space-size=768
       PS_DATA_SOURCE_URI: postgresql://powersync_replicator:${DB_REPLICATION_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
@@ -337,6 +339,30 @@ services:
       - traefik.http.middlewares.${APP_ENVIRONMENT}-sync-https.redirectscheme.scheme=https
       - traefik.http.middlewares.${APP_ENVIRONMENT}-sync-https.redirectscheme.permanent=true
       - traefik.http.services.${APP_ENVIRONMENT}-sync.loadbalancer.server.port=8080
+
+  # Once a day, takes out of PowerSync's storage what newer changes have replaced. Without it that storage only grows, and a
+  # sample that was erased (ADR 0034) would stay in it.
+  powersync-compact:
+    <<: *service
+    image: dip-ledger-powersync:${APP_ENVIRONMENT}
+    pull_policy: never
+    mem_limit: 1g
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        trap exit TERM
+        while :; do
+          if node service/lib/entry.js compact; then touch /tmp/compacted; next=86400
+          else echo 'powersync-compact: failed, again in a minute'; next=60; fi
+          sleep $$next & wait $$!
+        done
+    environment: *sync-environment
+    depends_on: { powersync: { condition: service_healthy } }
+    # Healthy means that the last good one is younger than 26 hours.
+    healthcheck:
+      test: ['CMD-SHELL', 'find /tmp/compacted -mmin -1560 | grep -q .']
+      interval: 10s
+      start_period: 5m
 
   # NFR-11: a backup each night. Healthy means that the last good one is younger than 26 hours.
   backup:

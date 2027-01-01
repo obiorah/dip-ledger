@@ -13,6 +13,7 @@ import { EntitlementController } from './entitlement.controller.js';
 import { EntitlementService } from './entitlement.service.js';
 import { MeController } from './me.controller.js';
 import { ReadOnlyGuard } from '../billing/read-only.guard.js';
+import { SampleGuard } from '../onboarding/sample/sample.guard.js';
 import {
   CONSOLE_DATABASE,
   ConsoleDatabaseLifecycle,
@@ -55,6 +56,7 @@ import { EntitlementGuard, PermissionGuard } from './permission.guard.js';
     { provide: APP_GUARD, useClass: PermissionGuard },
     { provide: APP_GUARD, useClass: EntitlementGuard },
     { provide: APP_GUARD, useClass: ReadOnlyGuard },
+    { provide: APP_GUARD, useClass: SampleGuard },
   ],
   exports: [
     AUTH,

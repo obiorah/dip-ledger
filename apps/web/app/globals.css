@@ -2513,6 +2513,28 @@ main.auth {
   border-left-color: var(--dl-status-over);
 }
 
+/* ONB-05: the line above every page of sample data. */
+.plan-banner.sample {
+  border-color: var(--dl-amber);
+  border-left-color: var(--dl-amber);
+}
+
+.sample-actions,
+.sample-sure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan-tag {
+  padding: 0 7px;
+  border: 1px solid currentcolor;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .news-list {
   display: grid;
   gap: 10px;
