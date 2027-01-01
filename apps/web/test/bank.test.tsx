@@ -74,6 +74,8 @@ describe('RPT-09 the Bank page', () => {
     expect(html).toContain('Over ₦500.00');
     expect(html).toContain('Not final');
     expect(html).toContain('Nothing counted');
+    expect(html).toContain('Nothing lodged');
+    expect(html).not.toContain('₦0.00');
     expect(html).not.toContain('30 December');
     expect(html).not.toContain('Ikeja');
   });
