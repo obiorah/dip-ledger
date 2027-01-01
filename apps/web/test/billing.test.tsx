@@ -10,9 +10,12 @@ import {
   Invoices,
   methodsFor,
   OpenBill,
+  OverPlan,
+  overPlan,
   PlanNow,
   Support,
 } from '../components/billing';
+import { AnnouncementLine } from '../components/announcements';
 import { bannerFor, planText } from '../components/plan-hint';
 import { pageFor } from '../components/notifications';
 import { PAGES } from '../lib/session';
@@ -56,6 +59,7 @@ const view = (over: Partial<BillingOverview> = {}): BillingOverview => ({
     totalKobo: '8600000',
   },
   features: { 'forecourt.shifts': true, 'mart.pos': false },
+  viewOnly: [],
   limits: [
     { key: 'stations', allowed: null, used: '2' },
     { key: 'users', allowed: '30', used: '7' },
@@ -268,6 +272,44 @@ describe('the plan outside the billing page', () => {
     const text = html(<PlanNow view={view({ overrides })} />);
     expect(text).toContain('Users: 60 a station, until 31 Mar 2027 (Agreed)');
     expect(text).toContain('Mart till (Pilot)');
+  });
+
+  it('BR-SUB-09 the owner sees what is over the plan and how to solve it, and what can only be looked at', () => {
+    const over = view({
+      viewOnly: ['mart.pos'],
+      limits: [
+        { key: 'users', allowed: '15', used: '18' },
+        { key: 'devices', allowed: '3', used: '3' },
+        { key: 'stations', allowed: null, used: '4' },
+      ],
+    });
+    expect(overPlan(over).limits.map(({ key }) => key)).toEqual(['users']);
+    const text = html(<OverPlan view={over} />);
+    for (const part of [
+      'Users: 18 now, 15 in your plan',
+      'All of them go on working',
+      'Deactivate people who have left',
+      'Mart till: not in your plan any more',
+      'you can look at it and export it',
+    ])
+      expect(text).toContain(part);
+    const plan = { ...at('active'), over: [{ key: 'users', used: '18', allowed: '15' }] };
+    expect(bannerFor(plan, true, now)?.text).toContain('includes less than your business has');
+    expect(bannerFor(plan, false, now)).toBeNull();
+  });
+
+  it('ADM-08 a banner stays and a release note can be put away; both are plain text', () => {
+    const line = (kind: 'banner' | 'release_note') =>
+      html(
+        <AnnouncementLine
+          item={{ id: '1', kind, title: 'Offices closed', body: 'On <b>Monday</b>.' }}
+          onPutAway={() => undefined}
+        />,
+      );
+    expect(line('banner')).toContain('Offices closed');
+    expect(line('banner')).not.toContain('Put away');
+    expect(line('release_note')).toContain('New in Dip Ledger: Offices closed');
+    expect(line('release_note')).toContain('Put away');
   });
 
   it('BIL-05 the trial line comes in its last 7 days', () => {

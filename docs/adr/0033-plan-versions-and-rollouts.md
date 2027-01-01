@@ -53,6 +53,22 @@ transaction, and a worker that stops halfway goes on where it was.
   stopped on the same page.
 - The limits of an add-on are not added to the plan's: the most generous one counts (BR-SUB-11).
 
+## When there is less than before (BR-SUB-09)
+
+- A feature the plan lacks is closed, as BIL-08 says. If the business has records of it, **reading** is open: the
+  entitlement guard lets GET through, and every other method is refused. "Has records" is asked of the tables named in
+  `RECORDS_OF`, so a new feature has to name its own.
+- Above a lowered limit nothing is switched off. The check at creation (BR-SUB-04) already refuses one more. The owner
+  sees a line above the pages, and on _Plan and billing_ what is over and how to solve it.
+
+## Metrics and announcements (ADM-07, ADM-08)
+
+- Metrics are not stored. Each month is worked out from the paid bills (`monthMetrics` in `packages/domain`), so they
+  need no new reading right for the console's role. MRR is what was paid for a period, without VAT and after discounts,
+  divided by its months. A missed renewal counts for the 7 days of grace.
+- The PRD does not define "active": here it is paying or on trial, and not suspended.
+- An announcement's words never change: it is stopped and written again. `app_user` can only read the table.
+
 ## Open questions for the product owner
 
 The PRD does not say whether the yearly, volume and coupon discounts count for add-ons. Default: they do

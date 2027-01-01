@@ -1,6 +1,7 @@
 'use client';
 
 // BIL-03, BIL-09, BIL-14: the parts of the billing page. Prices are shown without VAT and say so (Obiorah, 1 Jan 2027).
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type {
   BillAmounts,
@@ -312,6 +313,58 @@ export function OpenBill({
 }
 
 const NotOpen = () => <p className="muted">Online payment is not set up yet.</p>;
+
+const MAKE_ROOM: Record<string, { href: string; what: string }> = {
+  stations: { href: '/stations', what: 'Archive a station' },
+  users: { href: '/staff', what: 'Deactivate people who have left' },
+  devices: { href: '/devices', what: 'Remove a device' },
+};
+
+/** BR-SUB-09: what is above the plan, and what was taken out of it. Empty when everything fits. */
+export function overPlan(view: Pick<BillingOverview, 'limits' | 'viewOnly'>) {
+  return {
+    limits: view.limits.filter(
+      ({ allowed, used }) => allowed !== null && used !== null && BigInt(used) > BigInt(allowed),
+    ),
+    features: view.viewOnly,
+  };
+}
+
+/** BR-SUB-09: nothing is deleted or switched off; the owner sees what is over and how to solve it. */
+export function OverPlan({ view }: { view: BillingOverview }) {
+  const { limits, features } = overPlan(view);
+  return (
+    <ul className="over-plan">
+      {limits.map(({ key, used, allowed }) => {
+        const name = LIMIT_NAMES[key as keyof typeof LIMIT_NAMES] ?? key;
+        const room = MAKE_ROOM[key];
+        return (
+          <li key={key}>
+            <strong>
+              {name}: {used} now, {allowed} in your plan
+            </strong>
+            <p>
+              All of them go on working, but you can’t add more until you are within the plan.{' '}
+              {room ? <Link href={room.href}>{room.what}</Link> : null}
+              {room ? ', or choose a plan with more below.' : 'Choose a plan with more below.'}
+            </p>
+          </li>
+        );
+      })}
+      {features.map((key) => (
+        <li key={key}>
+          <strong>
+            {FEATURE_NAMES[key as keyof typeof FEATURE_NAMES] ?? key}: not in your plan any more
+          </strong>
+          <p>
+            Everything you recorded is kept, and you can look at it and export it. Nothing new can
+            be recorded until you choose a plan or an add-on that has it.
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** BIL-14: every feature and limit, with what is used now. */
 export function Included({ view }: { view: BillingOverview }) {

@@ -415,6 +415,12 @@ export const ROUTES: Record<string, RouteEntry> = {
     crossTenant: async (env) => clean(await env.ownerA.get('/me'), env.b, 'GET /me'),
   },
 
+  // ADM-08: Dip Ledger's own words, the same for every business on a plan.
+  'GET /announcements': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/announcements'), env.b, 'GET /announcements'),
+  },
   'GET /entitlements': {
     access: 'tenant',
     crossTenant: async (env) =>

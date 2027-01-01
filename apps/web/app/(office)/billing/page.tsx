@@ -14,6 +14,8 @@ import {
   Included,
   Invoices,
   OpenBill,
+  OverPlan,
+  overPlan,
   PlanNow,
   Support,
 } from '../../../components/billing';
@@ -151,6 +153,11 @@ export default function BillingPage() {
         >
           <PlanNow view={data} />
         </Card>
+        {[overPlan(data).limits, overPlan(data).features].some((list) => list.length > 0) ? (
+          <Card title="More than your plan includes">
+            <OverPlan view={data} />
+          </Card>
+        ) : null}
         {data.toPay.length > 0 && !choosing && !adding && !data.suspended ? (
           <Card title="To pay">
             {data.toPay.map((bill) => (

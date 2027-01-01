@@ -2,6 +2,12 @@ import { Module } from '@nestjs/common';
 import { BillingModule } from '../billing/billing.module.js';
 import { PlatformAddonsController } from './addons.controller.js';
 import { PlatformAddonsService } from './addons.service.js';
+import {
+  AnnouncementsController,
+  PlatformAnnouncementsController,
+} from './announcements.controller.js';
+import { AnnouncementsService } from './announcements.service.js';
+import { MetricsService } from './metrics.service.js';
 import { PlansController } from './plans.controller.js';
 import { PlansService } from './plans.service.js';
 import { PlatformAuthController } from './platform-auth.controller.js';
@@ -29,6 +35,8 @@ import { TenantActionsService } from './tenant-actions.service.js';
     ProviderSettingsController,
     PlansController,
     PlatformAddonsController,
+    AnnouncementsController,
+    PlatformAnnouncementsController,
     PlatformSupportController,
     SupportController,
   ],
@@ -40,6 +48,8 @@ import { TenantActionsService } from './tenant-actions.service.js';
     StepUp,
     PlansService,
     PlatformAddonsService,
+    AnnouncementsService,
+    MetricsService,
     TenantActionsService,
     SupportService,
   ],

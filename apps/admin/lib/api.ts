@@ -19,6 +19,9 @@ import type {
   PlatformLogEntry,
   PlatformMe,
   PlatformAddons,
+  PlatformAnnouncements,
+  PlatformMetrics,
+  AnnouncementInput,
   PlatformPlans,
   PlatformSettings,
   PlatformTenantDetail,
@@ -141,6 +144,10 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
     previewAiCap: (body: Omit<AiCapInput, 'reason'>) =>
       post<RolloutPreview>('/ai-cap/preview', body),
     setAiCap: (body: AiCapInput) => post('/ai-cap', body),
+    metrics: () => get<PlatformMetrics>('/metrics'),
+    announcements: () => get<PlatformAnnouncements>('/announcements'),
+    publishAnnouncement: (body: AnnouncementInput) => post('/announcements', body),
+    stopAnnouncement: (id: string) => post(`/announcements/${id}/stop`),
     addCoupon: (body: CreateCouponInput) => post('/coupons', body),
     endCoupon: (id: string) => post(`/coupons/${id}/end`),
 

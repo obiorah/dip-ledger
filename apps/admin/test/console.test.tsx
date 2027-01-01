@@ -10,6 +10,8 @@ import type {
 } from '@dip-ledger/contracts';
 import { Scan, SignIn } from '../components/sign-in';
 import { AddonsView } from '../components/addons';
+import { AnnouncementsView } from '../components/announcements';
+import { MetricsView } from '../components/metrics';
 import { ContactList } from '../components/contacts';
 import { PlansView, Preview, termsOfCoupon } from '../components/plans';
 import { ProvidersView } from '../components/providers';
@@ -409,6 +411,58 @@ describe('ADM-05 ADM-10 the plans page', () => {
     ])
       expect(page).toContain(part);
     expect(page).not.toMatch(/Publish version/);
+  });
+
+  it('ADM-07 shows each month with what its rates are counted from, and nothing where there is nothing', () => {
+    const month = {
+      month: '2027-02',
+      running: true,
+      mrrKobo: '14000000',
+      payingBusinesses: 2,
+      activeBusinesses: 5,
+      activeStations: 7,
+      trialsEnded: 4,
+      trialsConverted: 1,
+      conversionBp: 2500,
+      lostBusinesses: 1,
+      logoChurnBp: 3333,
+      lostKobo: '7000000',
+      revenueChurnBp: 3333,
+    };
+    const january = { ...month, month: '2027-01', running: false, conversionBp: null };
+    const page = text(<MetricsView data={{ months: [month, january] }} />);
+    for (const part of [
+      '₦140,000.00',
+      'February 2027, so far',
+      '25% (1 of 4)',
+      '33.33% (1)',
+      '33.33% (₦70,000.00)',
+      'January 2027 ',
+    ])
+      expect(page).toContain(part);
+  });
+
+  it('ADM-08 lists the announcements with their days; only one that is not over can be stopped', () => {
+    const row = {
+      id: '1',
+      kind: 'banner' as const,
+      title: 'Offices closed',
+      body: 'On Monday.',
+      plan: null,
+      startsAt: '2027-01-31T23:00:00.000Z',
+      endsAt: '2027-02-03T23:00:00.000Z',
+      state: 'shown' as const,
+    };
+    const shown = (state: 'shown' | 'ended') =>
+      text(
+        <AnnouncementsView
+          data={{ plans: [{ id: 'p1', name: 'Growth' }], announcements: [{ ...row, state }] }}
+          onChange={() => undefined}
+        />,
+      );
+    for (const part of ['Every business', '1 Feb 2027 to 3 Feb 2027', 'Stop it', 'on Growth'])
+      expect(shown('shown')).toContain(part);
+    expect(shown('ended')).not.toContain('Stop it');
   });
 
   it('BIL-13 reads the form of an add-on: what is empty gives nothing, and a plan must be ticked', () => {

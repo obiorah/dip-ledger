@@ -13,6 +13,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { plans } from './plans.js';
 import { stations } from './staff.js';
 import { tenants } from './tenants.js';
 
@@ -177,6 +178,32 @@ export const tenantOverrides = pgTable(
   (table) => [
     unique('tenant_overrides_tenant_id_id_key').on(table.tenantId, table.id),
     index('tenant_overrides_tenant_idx').on(table.tenantId, table.createdAt),
+  ],
+);
+
+/**
+ * ADM-08: what Dip Ledger tells the businesses in the back office: a banner or a release note, to all or to those on
+ * one plan, between two days. The words never change; one with a mistake is stopped and written again.
+ */
+export const announcements = pgTable(
+  'announcements',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind').$type<'banner' | 'release_note'>().notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    /** null = every business. */
+    planId: uuid('plan_id').references(() => plans.id),
+    startsAt: at('starts_at').notNull(),
+    endsAt: at('ends_at').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+    stoppedBy: uuid('stopped_by'),
+    stoppedAt: at('stopped_at'),
+  },
+  () => [
+    check('announcements_kind', sql`kind IN ('banner', 'release_note')`),
+    check('announcements_dates', sql`ends_at > starts_at`),
   ],
 );
 

@@ -131,6 +131,8 @@ export interface BillingOverview {
   nextPayment: (BillAmounts & { at: string }) | null;
   /** BIL-14: what the business may use now, from its plan, add-ons and overrides together. */
   features: Record<string, boolean>;
+  /** BR-SUB-09: features the plan no longer has, whose records can still be seen. */
+  viewOnly: string[];
   limits: { key: string; allowed: string | null; used: string | null }[];
   /** ADM-11: what Dip Ledger gave on top of the plan. */
   overrides: { text: string; reason: string; expiresAt: string | null }[];
