@@ -9,5 +9,7 @@ import { StatementsService } from './statements.service.js';
 @Module({
   controllers: [BankingController],
   providers: [BankAccountsService, LodgementsService, StatementsService, MatchingService],
+  // ONB-05: sample data goes through them too.
+  exports: [BankAccountsService, LodgementsService, StatementsService],
 })
 export class BankingModule {}

@@ -35,7 +35,7 @@ if [ "$target" != --open ]; then
   read -rp "Type $environment to go on: " answer
   [ "$answer" = "$environment" ] || { echo "Nothing was done."; exit 1; }
 
-  stack stop api worker powersync backup
+  stack stop api worker powersync-compact powersync backup
   # For the comparison below; a database that is broken has none.
   figures >$before 2>/dev/null || echo "The present database gives no figures." >&2
   stack stop postgres

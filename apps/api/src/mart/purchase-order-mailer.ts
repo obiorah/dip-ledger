@@ -11,6 +11,7 @@ import { eq, purchaseOrderEmails, sql, type TenantDatabase, type TenantTx } from
 import { formatNaira } from '@dip-ledger/domain';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { MailService } from '../mail/mail.service.js';
+import { isSample, SAMPLE_SENDS_NOTHING } from '../onboarding/sample/is-sample.js';
 import { jobsCaptured, redisUrl } from '../notifications/job-queue.js';
 import {
   PURCHASE_ORDER_EMAIL_TRIES,
@@ -45,6 +46,13 @@ export class PurchaseOrderMailer {
     const [row] = await tx.select().from(purchaseOrderEmails).where(eq(purchaseOrderEmails.id, id));
     if (!row) return 'missing';
     if (row.status !== 'pending') return 'done';
+    if (await isSample(tx)) {
+      await tx
+        .update(purchaseOrderEmails)
+        .set({ status: 'failed', lastError: SAMPLE_SENDS_NOTHING })
+        .where(eq(purchaseOrderEmails.id, id));
+      return 'done';
+    }
     const order = await orderDocument(tx, row.orderId);
     const bytes = await purchaseOrderPdf(order);
     const sign = order.currency === 'code' ? 'NGN ' : '₦';

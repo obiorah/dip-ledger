@@ -52,7 +52,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    `@RequirePermission('shift.close')` lets the request in if the caller holds the permission anywhere; the
    service then limits the work to `stationsWithPermission(auth.assignments, 'shift.close')` (`'all'` for a
    company-wide role) from `packages/domain`.
-6. `audit_log` is append-only: `app_user` has INSERT and SELECT only. Write audit entries in the same transaction
+6. Every append-only table refuses through `app_private.refuse_change()`. Its one exception is a `DELETE` by `app_sample_eraser` of
+   a row whose business is in `sample_tenants` (ADR 0034). A new table gets the policy that holds the eraser to samples from
+   `enable_tenant_rls`. Never add a second exception. `audit_log` is append-only: `app_user` has INSERT and SELECT only. Write audit entries in the same transaction
    as the change.
 7. The cross-tenant test suite (`apps/api/test/tenancy`) must cover every new table and endpoint. CI fails if a
    tenant table lacks an RLS policy (`packages/db/scripts/check-rls.ts`).

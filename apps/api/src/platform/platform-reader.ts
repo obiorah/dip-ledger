@@ -12,6 +12,7 @@ import {
   platformAdminLog,
   plans,
   sql,
+  sampleTenants,
   supportGrants,
   tenantOverrides,
   type ConsoleDatabase,
@@ -252,6 +253,10 @@ export class PlatformReader {
         .from(supportGrants)
         .where(and(eq(supportGrants.tenantId, id), gt(supportGrants.expiresAt, now)));
       const support = supportAccess(grants, now);
+      const [sample] = await tx
+        .select({ since: sampleTenants.createdAt })
+        .from(sampleTenants)
+        .where(eq(sampleTenants.realTenantId, id));
       return {
         ...tenant,
         support: { read: iso(support.read), write: iso(support.write) },
@@ -260,6 +265,7 @@ export class PlatformReader {
         suspended: row.suspended_at
           ? { at: iso(date(row.suspended_at))!, reason: row.suspended_reason ?? '' }
           : null,
+        sampleSince: iso(sample?.since ?? null),
         interval: row.billing_interval,
         paidStations: row.paid_stations,
         periodEndsAt: iso(date(row.current_period_ends_at)),
