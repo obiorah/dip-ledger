@@ -235,6 +235,14 @@ describe('RPT-13 the daily figures of a seeded month', () => {
     }
   });
 
+  it('RPT-01 Sales by day tells a day with no shift from a day that sold nothing', async () => {
+    const { days } = await json<OverviewTrend>(
+      await month.owner.get(`/overview/trend?tradingDay=${month.from}`),
+    );
+    expect(days.at(-1)!.recorded).toBe(true);
+    expect(days.at(-2)).toMatchObject({ recorded: false, total: { valueKobo: '0' } });
+  });
+
   it('RPT-13 RPT-01 Sales by day, the week and last week’s same day are the book’s days', async () => {
     const trend = await json<OverviewTrend>(
       await month.owner.get(`/overview/trend?tradingDay=${month.to}`),
