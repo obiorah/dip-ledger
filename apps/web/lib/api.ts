@@ -23,11 +23,19 @@ import type {
   UpdateSettingsInput,
   VarianceDecisionInput,
 } from '@dip-ledger/contracts';
-import type { Permission, RoleAssignment, RoleKey, RowProblem } from '@dip-ledger/domain';
+import type {
+  Permission,
+  RoleAssignment,
+  RoleKey,
+  RowProblem,
+  SetupProgress,
+  SetupStepKey,
+} from '@dip-ledger/domain';
 import {
   historyQuery,
   type CatalogueOptions,
   type CataloguePage,
+  type CompanyDetails,
   type CurrentPrices,
   type FuelProduct,
   type ImportCheck,
@@ -411,6 +419,25 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
           Pick<UpdateSettingsInput, 'varianceTier1Kobo' | 'varianceTier2Kobo' | 'tradingDayStart'>
         >
       >('GET', '/settings'),
+    setupProgress: () => json<SetupProgress>('GET', '/setup/progress'),
+    dismissSetupStep: (step: SetupStepKey, dismissed: boolean) =>
+      json<SetupProgress>('POST', '/setup/dismiss', { step, dismissed }),
+    companyDetails: () => json<CompanyDetails>('GET', '/settings'),
+    /** PLT-14: uploads the image to storage, then makes it the logo. */
+    uploadLogo: async (image: File): Promise<void> => {
+      const { key, uploadUrl } = await json<{ key: string; uploadUrl: string }>(
+        'POST',
+        '/settings/logo-upload',
+        { contentType: image.type },
+      );
+      const stored = await fetchImpl(uploadUrl, {
+        method: 'PUT',
+        headers: { 'content-type': image.type },
+        body: image,
+      });
+      if (!stored.ok) throw new ApiError(stored.status, 'The logo could not be uploaded.');
+      await json<void>('POST', '/settings/logo', { key });
+    },
     updateSettings: (input: UpdateSettingsInput) => json<unknown>('PATCH', '/settings', input),
 
     // SET-01, SET-03 to SET-06, SET-14.

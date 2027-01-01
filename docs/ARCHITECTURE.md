@@ -75,6 +75,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   `POST /sign-up/verify` makes anything: tenant, owner, trial and audit entry in one `withTenant` transaction; the
   presets come from the `tenants` triggers. Before the code is right, no answer tells whether the address has an
   account. Someone who has one gets the business added to it and keeps their password (PLT-08).
+- **Setup progress (ONB-03, ONB-04):** `setupProgress` in `packages/domain` works out which steps are done from the
+  records that exist (`GET /setup/progress`). Only a step the owner put away is stored (`setup_dismissals`). The
+  wizard (`/setup`) uses the same forms and endpoints as the pages. Guide videos: `SETUP_GUIDE_VIDEOS`.
 - **Identity is global, membership is per tenant.** `users`, `accounts`, `sessions` and `verifications` have no
   `tenant_id`. Two narrow RLS policies let a signed-in person read, with no tenant set, only their own
   memberships (`own_memberships`) and the tenants they belong to (`member_tenants`), so they can choose a business

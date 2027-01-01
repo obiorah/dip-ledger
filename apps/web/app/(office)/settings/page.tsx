@@ -2,6 +2,7 @@
 
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
+import { BusinessDetails } from '../../../components/BusinessForm';
 import { PageHead } from '../../../components/PageHead';
 import {
   choicesFor,
@@ -11,7 +12,7 @@ import {
 } from '../../../components/settings';
 import { Card, Loading, LoadError } from '../../../components/ui';
 import { Outcome, useData } from '../../../components/useData';
-import { roleText } from '../../../lib/session';
+import { can, roleText } from '../../../lib/session';
 
 /**
  * NOT-02, NOT-07: the person's own settings, for everyone signed in, so it needs no permission.
@@ -68,6 +69,7 @@ export default function SettingsPage() {
           <Loading lines={6} label="Loading your notification choices" />
         )}
       </Card>
+      {can(me, 'company.settings.manage') ? <BusinessDetails /> : null}
     </>
   );
 }
