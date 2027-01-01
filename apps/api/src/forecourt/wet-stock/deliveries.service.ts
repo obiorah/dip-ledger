@@ -21,7 +21,6 @@ import {
   gte,
   inArray,
   lte,
-  ne,
   nozzles,
   or,
   products,
@@ -32,14 +31,12 @@ import {
   type TenantTx,
 } from '@dip-ledger/db';
 import {
-  averageCosts,
   deliveredUnitCostMillikobo,
   deliveryCheck,
   effectiveGrant,
   formatVolume,
-  landedCostKobo,
+  fuelSteps,
   soldDuringMilli,
-  type CostEvent,
 } from '@dip-ledger/domain';
 import {
   deliveryUpload,
@@ -60,7 +57,7 @@ import {
   type SyncContext,
 } from '../../sync/sync-handlers.js';
 import { namesOf, newRecord, tradingDayAt } from '../shifts/shift-records.js';
-import { asCounted } from './tank-ledger-moves.js';
+import { fuelMoves } from './fuel-costs.js';
 
 type Upload = (typeof deliveryUpload)['_output'];
 type CostInput = (typeof deliveryCostInput)['_output'];
@@ -568,99 +565,32 @@ export class DeliveriesService implements OnModuleInit {
    */
   private async costsOf(tx: TenantTx, stationId: string, productIds: string[]) {
     const out = new Map<string, NonNullable<DeliveryItem['cost']>>();
-    const all = await tx
-      .select({
-        id: deliveries.id,
-        productId: deliveries.productId,
-        waybillMilli: deliveries.waybillMilli,
-        receivedMilli: deliveries.receivedMilli,
-        at: deliveries.dischargeEndedAt,
-      })
-      .from(deliveries)
-      .where(and(eq(deliveries.stationId, stationId), inArray(deliveries.productId, productIds)));
-    const entries = await tx
-      .select({
-        deliveryId: deliveryCosts.deliveryId,
-        productCostPerUnitKobo: deliveryCosts.productCostPerUnitKobo,
-        freightKobo: deliveryCosts.freightKobo,
-        otherCostsKobo: deliveryCosts.otherCostsKobo,
-        enteredAt: deliveryCosts.enteredAt,
-      })
-      .from(deliveryCosts)
-      .where(eq(deliveryCosts.stationId, stationId))
-      .orderBy(desc(deliveryCosts.enteredAt), desc(deliveryCosts.receivedAt));
-    const latestOf = new Map<string, (typeof entries)[number]>();
-    for (const entry of entries)
-      if (!latestOf.has(entry.deliveryId)) latestOf.set(entry.deliveryId, entry);
-    const movements = await asCounted(
-      tx,
-      await tx
-        .select({
-          productId: tankLedger.productId,
-          quantityMilli: tankLedger.quantityMilli,
-          occurredAt: tankLedger.occurredAt,
-          tradingDay: tankLedger.tradingDay,
-          reversesId: tankLedger.reversesId,
-        })
-        .from(tankLedger)
-        .where(
-          and(
-            eq(tankLedger.stationId, stationId),
-            inArray(tankLedger.productId, productIds),
-            ne(tankLedger.sourceType, 'delivery'),
-          ),
-        ),
-    );
-
-    for (const productId of productIds) {
-      const landed = new Map<string, bigint>();
-      const timeline: { at: Date; order: number; event: CostEvent }[] = [];
-      for (const delivery of all.filter((row) => row.productId === productId)) {
-        const latest = latestOf.get(delivery.id);
-        const landedKobo = latest ? landedCostKobo(latest, delivery.waybillMilli) : null;
-        if (landedKobo !== null) landed.set(delivery.id, landedKobo);
-        timeline.push({
-          at: delivery.at,
-          order: 1,
-          event: {
-            kind: 'delivery',
-            id: delivery.id,
-            receivedMilli: delivery.receivedMilli,
-            landedKobo,
-          },
-        });
-      }
-      for (const movement of movements.filter((row) => row.productId === productId))
-        timeline.push({
-          at: movement.occurredAt,
-          order: 0,
-          event: { kind: 'movement', quantityMilli: movement.quantityMilli },
-        });
-      timeline.sort((a, b) => a.at.getTime() - b.at.getTime() || a.order - b.order);
-      for (const after of averageCosts(timeline.map((item) => item.event))) {
-        const latest = latestOf.get(after.deliveryId);
-        const delivery = all.find((row) => row.id === after.deliveryId)!;
-        const landedKobo = landed.get(after.deliveryId);
-        out.set(after.deliveryId, {
+    const fuel = await fuelMoves(tx, stationId, productIds);
+    const deliveryOf = new Map(fuel.deliveries.map((delivery) => [delivery.id, delivery]));
+    for (const productId of productIds)
+      for (const step of fuelSteps(fuel.moves.filter((move) => move.productId === productId))) {
+        const delivery = deliveryOf.get(step.event.id);
+        if (!delivery) continue;
+        const { cost, landedKobo } = delivery;
+        out.set(delivery.id, {
           latest:
-            latest && landedKobo !== undefined
+            cost && landedKobo !== null
               ? {
-                  productCostPerUnitKobo: latest.productCostPerUnitKobo.toString(),
-                  freightKobo: latest.freightKobo.toString(),
-                  otherCostsKobo: latest.otherCostsKobo.toString(),
+                  productCostPerUnitKobo: cost.productCostPerUnitKobo.toString(),
+                  freightKobo: cost.freightKobo.toString(),
+                  otherCostsKobo: cost.otherCostsKobo.toString(),
                   landedKobo: landedKobo.toString(),
                   deliveredUnitCostMillikobo:
                     delivery.receivedMilli > 0n
                       ? deliveredUnitCostMillikobo(landedKobo, delivery.receivedMilli).toString()
                       : '0',
-                  enteredAt: latest.enteredAt.toISOString(),
+                  enteredAt: cost.enteredAt.toISOString(),
                 }
               : null,
-          averageAfterMillikobo: after.averageMillikobo?.toString() ?? null,
-          costMissing: after.costMissing,
+          averageAfterMillikobo: step.after.averageMillikobo?.toString() ?? null,
+          costMissing: step.unitCostMillikobo === null,
         });
       }
-    }
     return out;
   }
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  averageCosts,
   dayBefore,
   daysEndingOn,
   dayDips,
@@ -22,6 +21,7 @@ import {
   ullageMilli,
   type DayMovements,
 } from './wet-stock.js';
+import { fuelSteps } from './margin.js';
 
 const L = (litres: number) => BigInt(litres) * 1000n;
 const naira = (n: number) => BigInt(n) * 100n;
@@ -32,6 +32,32 @@ const chart = [
   { dipMm: 1100, volumeMilli: L(10000) },
   { dipMm: 1103, volumeMilli: L(10001) },
 ];
+
+type CostEvent =
+  | { kind: 'delivery'; id: string; receivedMilli: bigint; landedKobo: bigint | null }
+  | { kind: 'movement'; quantityMilli: bigint };
+
+/** BR-WET-06: the average after each delivery, from fuelSteps (margin.ts), for events in the order they happened. */
+const averageCosts = (events: readonly CostEvent[]) =>
+  fuelSteps(
+    events.map((event, n) =>
+      event.kind === 'delivery'
+        ? {
+            id: event.id,
+            type: 'delivery',
+            at: new Date(n),
+            quantityMilli: event.receivedMilli,
+            landedKobo: event.landedKobo,
+          }
+        : { id: `move ${n}`, type: 'sale', at: new Date(n), quantityMilli: event.quantityMilli },
+    ),
+  )
+    .filter((step) => step.event.type === 'receipt')
+    .map((step) => ({
+      deliveryId: step.event.id,
+      averageMillikobo: step.after.averageMillikobo,
+      costMissing: step.unitCostMillikobo === null,
+    }));
 
 describe('dips (BR-WET-01)', () => {
   it('BR-WET-01 reads an exact chart row', () => {

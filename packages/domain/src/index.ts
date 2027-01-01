@@ -23,6 +23,7 @@ export * from './wet-stock.js';
 export * from './receipt.js';
 export * from './tank-alerts.js';
 export * from './documents.js';
+export * from './margin.js';
 export * from './mart-stock.js';
 export * from './unit-names.js';
 export * from './expenses.js';

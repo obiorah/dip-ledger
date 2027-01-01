@@ -364,7 +364,7 @@ export async function workOutWhole(tx: TenantTx, productIds: readonly string[]):
 }
 
 /** Works out the items of a station that an entry reached some other way than `postStock`. Almost always none. */
-async function freshen(
+export async function freshen(
   tx: TenantTx,
   stationId: string,
   productIds?: readonly string[],
