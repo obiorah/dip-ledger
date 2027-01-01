@@ -22,6 +22,7 @@ import {
   DEFAULT_TRADING_DAY_START,
   fuelSteps,
   reportDays,
+  soldFuelCost,
   stockValueKobo,
   tradingDayBounds,
   tradingDayOf,
@@ -413,10 +414,9 @@ export async function fuelFigures(
       const line = at(sales, productId, () => noSales(productId));
       const value = BigInt(row.valueKobo);
       line.quantityMilli += BigInt(row.soldMilli);
-      const entries = costOf.get(row.closingId) ?? [];
-      const costed = entries.every((step) => step.valueKobo !== null);
-      line[costed ? 'costedSalesKobo' : 'uncostedSalesKobo'] += value;
-      if (costed) for (const step of entries) line.costKobo -= step.valueKobo!;
+      const cost = soldFuelCost(BigInt(row.soldMilli), costOf.get(row.closingId) ?? []);
+      line[cost === null ? 'uncostedSalesKobo' : 'costedSalesKobo'] += value;
+      line.costKobo += cost ?? 0n;
     }
     const sentAt = from('transfer_out', 'transfer');
     for (const arrival of arrivals.filter((each) => each.productId === productId)) {

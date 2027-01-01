@@ -99,6 +99,9 @@ import { saveCountEntry } from './stock/count-saves';
 import { useStock } from './stock/stock-store';
 import { usePhotos, type TakenPhoto } from './photos/photo-store';
 import { PhotoNotice } from './photos/PhotoNotice';
+import { walkthroughCards } from './walkthrough/cards';
+import type { WalkthroughSeen } from './walkthrough/seen';
+import { WalkthroughScreen } from './walkthrough/WalkthroughScreen';
 
 // The station app shell: register the device once (DEV-01), then staff sign in with their PIN
 // (PLT-05), change a reset PIN (PLT-06), lock when idle and hand over (PLT-07). A removed device
@@ -128,6 +131,8 @@ export interface StationServices {
   sharePdf?: (html: string, title: string, fileName?: string) => Promise<void>;
   /** NOT-01: push messages. Without it the inbox still works. */
   push?: PushMessages;
+  /** ONB-07: who has seen the walkthrough here. Without it, it opens only from Settings. */
+  walkthrough?: WalkthroughSeen;
   now?: () => number;
   /** NFR-16: the first screen is ready (the device record is read), so the splash can go. */
   onReady?: () => void;
@@ -233,6 +238,8 @@ type Phase =
   | { kind: 'notifications'; device: RegisteredDevice; session: StaffSession }
   /** NFR-16: the home's settings button. */
   | { kind: 'settings'; device: RegisteredDevice; session: StaffSession }
+  /** ONB-07: the walkthrough, opened again from Settings. */
+  | { kind: 'walkthrough'; device: RegisteredDevice; session: StaffSession }
   /** PLT-07: an attendant closed their shift; it uploads, then they are signed out. */
   | { kind: 'ending'; device: RegisteredDevice; session: StaffSession }
   | { kind: 'locked'; device: RegisteredDevice; session: StaffSession }
@@ -256,6 +263,7 @@ const OPEN_KINDS = [
   'report-sales',
   'notifications',
   'settings',
+  'walkthrough',
   'till',
   'dips',
   'deliveries',
@@ -321,6 +329,7 @@ export function StationApp({
   syncRefusals,
   sharePdf,
   push,
+  walkthrough,
   now = Date.now,
   onReady,
 }: StationServices) {
@@ -350,6 +359,7 @@ export function StationApp({
   const onRemoved = useCallback(() => {
     void store.clear();
     void vault.clear();
+    void walkthrough?.clear();
     // Then the local database: one last upload with the device credential (the server keeps
     // what was made before removal for a manager), then every local table is deleted.
     const current = phaseRef.current;
@@ -365,7 +375,7 @@ export function StationApp({
             tenantName: 'device' in latest ? latest.device.tenantName : 'the business',
           },
     );
-  }, [store, vault, local]);
+  }, [store, vault, local, walkthrough]);
   const staff = useMemo(
     () =>
       createStaffSignIn(
@@ -615,6 +625,44 @@ export function StationApp({
     return local.save(table, values, session.userId);
   };
   const data = sync ?? EMPTY_SNAPSHOT;
+
+  // ONB-07: a person's first time on this phone. Only on Home, and never over an open shift or till of
+  // theirs: one that comes down while it shows puts it away, and it comes back another time.
+  const personId = signedInAs?.session.userId ?? null;
+  const [firstTime, setFirstTime] = useState<string | null>(null);
+  useEffect(() => {
+    setFirstTime(null);
+    if (!walkthrough || !personId) return;
+    let live = true;
+    void walkthrough
+      .has(personId)
+      .then((seen) => live && !seen && setFirstTime(personId))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [walkthrough, personId]);
+  const mayBeShown = firstTime !== null && firstTime === personId;
+  const [tillOpen, setTillOpen] = useState<boolean | null>(null);
+  const tillStore = local?.till;
+  useEffect(() => {
+    setTillOpen(tillStore ? null : false);
+    if (!mayBeShown || !tillStore) return;
+    return tillStore.watch(({ tills }) =>
+      setTillOpen(tills.some((till) => till.cashierId === personId)),
+    );
+  }, [mayBeShown, tillStore, personId]);
+  const showWalkthrough =
+    phase.kind === 'home' &&
+    mayBeShown &&
+    tillOpen === false &&
+    (!local || sync !== null) &&
+    !data.shifts.some((shift) => shift.status === 'open' && shift.attendantId === personId);
+  const walkthroughDone = (userId: string) => {
+    setFirstTime(null);
+    void walkthrough?.add(userId).catch(() => undefined);
+  };
+
   const wetStock = useWetStock(local?.wetStock);
   const stock = useStock(local?.stock);
   const expenses = useExpenses(local?.expenses);
@@ -952,6 +1000,13 @@ export function StationApp({
           />
         );
       case 'home':
+        if (showWalkthrough)
+          return (
+            <WalkthroughScreen
+              cards={walkthroughCards(phase.session.permissions ?? [], data.recordingMode)}
+              onDone={() => walkthroughDone(phase.session.userId)}
+            />
+          );
         return (
           <HomeScreen
             device={phase.device}
@@ -1067,7 +1122,19 @@ export function StationApp({
             device={phase.device}
             session={phase.session}
             stationName={sync?.stationName ?? undefined}
+            onWalkthrough={() => setPhase({ ...phase, kind: 'walkthrough' })}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'walkthrough':
+        return (
+          <WalkthroughScreen
+            cards={walkthroughCards(phase.session.permissions ?? [], data.recordingMode)}
+            onDone={() => {
+              walkthroughDone(phase.session.userId);
+              setPhase({ ...phase, kind: 'home' });
+            }}
+            onLeave={() => setPhase({ ...phase, kind: 'settings' })}
           />
         );
       case 'notifications': {
@@ -1882,7 +1949,7 @@ export function StationApp({
             ? 'reports'
             : null;
   let bar: ReactNode = null;
-  if (barAt && isOpen(phase) && !keyboardOpen) {
+  if (barAt && isOpen(phase) && !keyboardOpen && !showWalkthrough) {
     const { device, session } = phase;
     const manages = may(session, MANAGES_SHIFTS);
     const items = barItems({

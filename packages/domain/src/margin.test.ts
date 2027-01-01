@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { addMarginSales, fuelSteps, marginOf, stationProfit, type FuelMove } from './margin.js';
+import {
+  addMarginSales,
+  fuelSteps,
+  marginOf,
+  stationProfit,
+  type FuelMove,
+  soldFuelCost,
+} from './margin.js';
 
 const naira = (n: number) => BigInt(n) * 100n;
 const L = (litres: number) => BigInt(litres) * 1000n;
@@ -163,5 +170,14 @@ describe('the station’s profit and loss (EXP1-05)', () => {
     const add = (part: typeof lines) => part.reduce((all, line) => all + line.amountKobo, 0n);
     expect(add(lines.slice(0, at))).toBe(amount('gross_margin'));
     expect(amount('gross_margin') + add(lines.slice(at + 1, -1))).toBe(amount('profit'));
+  });
+});
+
+describe('RPT-05 what the fuel of a shift cost', () => {
+  it('RPT-05 litres sold without an entry in the tank ledger have no cost, never ₦0', () => {
+    expect(soldFuelCost(1000n, [])).toBeNull();
+    expect(soldFuelCost(0n, [])).toBe(0n);
+    expect(soldFuelCost(1000n, [{ valueKobo: -700n }, { valueKobo: -50n }])).toBe(750n);
+    expect(soldFuelCost(1000n, [{ valueKobo: -700n }, { valueKobo: null }])).toBeNull();
   });
 });
