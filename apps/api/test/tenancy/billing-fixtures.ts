@@ -121,6 +121,16 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
       uploaded_by: refs!.userId,
     }),
   },
+  support_grants: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      access: 'read',
+      granted_by: refs!.userId,
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    }),
+  },
   tenant_overrides: {
     column: 'tenant_id',
     appendOnly: true,

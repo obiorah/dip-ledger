@@ -45,6 +45,7 @@ const detail = (over: Partial<PlatformTenantDetail> = {}): PlatformTenantDetail 
   invoices: [],
   payments: [],
   coupon: null,
+  support: { read: null, write: null },
   overrides: [],
   log: [],
   ...over,
@@ -106,6 +107,13 @@ it('ADM-04 a suspended business shows why and can be taken back; a paying one ha
   expect(text(<TenantView tenant={detail()} onChange={() => undefined} />)).toContain(
     'Extend the trial',
   );
+});
+
+it('ADM-06 the back office opens only while the owner lets support in', () => {
+  const page = (support: PlatformTenantDetail['support']) =>
+    text(<TenantView tenant={detail({ support })} onChange={() => undefined} />);
+  expect(page({ read: null, write: null })).not.toContain('Open the back office');
+  expect(page({ read: '2027-01-05T09:00:00Z', write: null })).toContain('Open the back office');
 });
 
 it('BIL-03 a transfer that is waited for shows its amount and reference', () => {

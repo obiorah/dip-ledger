@@ -33,6 +33,12 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'PUT /platform/settings/company': 'allowed',
   'POST /platform/settings/vat-rates': 'allowed',
   'POST /platform/settings/min-app-versions': 'allowed',
+  'POST /platform/tenants/:id/support': 'allowed',
+  // ADM-06: help is needed most when something is wrong. What support writes goes through this table too.
+  'POST /support/grants': 'allowed',
+  'POST /support/grants/:id/end': 'allowed',
+  'POST /support/page-views': 'allowed',
+  'POST /support/leave': 'allowed',
   // ONB-06: verification never stands in anybody's way.
   'POST /stations/:id/licence/upload': 'allowed',
   'POST /stations/:id/licence': 'allowed',
