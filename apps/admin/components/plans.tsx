@@ -24,7 +24,7 @@ import { ActionForm, Card, Chip, Field, Problem, Reason, Table, useLoad } from '
 
 type Version = PlatformPlan['versions'][number];
 
-const STATUS = {
+export const STATUS = {
   draft: { name: 'Draft', look: 'wait' },
   active: { name: 'Offered', look: 'closed' },
   retired: { name: 'Retired', look: '' },
@@ -160,16 +160,7 @@ function PlanCard({
           send={(input, reason) => api.publishVersion(plan.id, { ...input, reason })}
         >
           <TermsFields terms={latest} />
-          <fieldset className="choices">
-            <legend>If businesses lose something or pay more</legend>
-            <label>
-              <input type="radio" name="mode" value="renewal" defaultChecked /> It applies at their
-              first renewal 30 days after we tell them
-            </label>
-            <label>
-              <input type="radio" name="mode" value="grandfather" /> They keep the version they have
-            </label>
-          </fieldset>
+          <ModeField />
         </WithPreview>
       </details>
       <details>
@@ -215,6 +206,20 @@ function PlanCard({
     </Card>
   );
 }
+
+/** BR-SUB-08. */
+export const ModeField = () => (
+  <fieldset className="choices">
+    <legend>If businesses lose something or pay more</legend>
+    <label>
+      <input type="radio" name="mode" value="renewal" defaultChecked /> It applies at their first
+      renewal 30 days after we tell them
+    </label>
+    <label>
+      <input type="radio" name="mode" value="grandfather" /> They keep the version they have
+    </label>
+  </fieldset>
+);
 
 const limitValue = (value: string | null | undefined) =>
   value === null ? null : BigInt(value ?? '0');
@@ -281,7 +286,7 @@ function TermsFields({
 }
 
 /** ADM-05: who is affected is shown before anything can be saved, and again after each change of the form. */
-function WithPreview<T>({
+export function WithPreview<T>({
   button,
   read,
   preview,

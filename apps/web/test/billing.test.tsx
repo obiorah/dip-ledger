@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { BillingOverview } from '@dip-ledger/contracts';
 import {
+  AddAddon,
+  Addons,
   Amounts,
   ComparePlans,
   Included,
@@ -59,6 +61,7 @@ const view = (over: Partial<BillingOverview> = {}): BillingOverview => ({
     { key: 'users', allowed: '30', used: '7' },
   ],
   addons: [],
+  addonOffers: [],
   suspended: null,
   overrides: [],
   plans: [plan('starter', 'Starter', '4000000', '15'), plan('growth', 'Growth', '7000000', '40')],
@@ -81,6 +84,56 @@ describe('the billing page', () => {
       '₦86,000.00 with VAT, on 1 Feb 2027',
     ])
       expect(text).toContain(part);
+  });
+
+  it('BIL-13 BIL-14 lists the add-ons: what each gives and costs, what is coming, and what can be added', () => {
+    const offer = { id: 'a1', name: 'AI', pricePerStationKobo: '2500000', gives: ['Reads papers'] };
+    const held = {
+      id: 'a2',
+      name: 'Dispatch',
+      version: 1,
+      pricePerStationKobo: '1000000',
+      gives: ['Trucks'],
+      endsAt: null,
+      change: {
+        at: '2027-02-28T23:00:00.000Z',
+        gains: [],
+        losses: ['Price: ₦10,000.00 to ₦12,000.00 a station a month'],
+      },
+    };
+    const shown = (over: Partial<BillingOverview>) =>
+      html(
+        <Addons
+          view={view({ addons: [held], addonOffers: [offer], ...over })}
+          onAdd={() => undefined}
+          onStop={() => undefined}
+        />,
+      );
+    for (const part of [
+      'Dispatch Added',
+      'Stop Dispatch',
+      'Changes on 1 Mar 2027: Price: ₦10,000.00 to ₦12,000.00',
+      'Reads papers',
+      '₦25,000.00 plus VAT',
+      'Add AI',
+    ])
+      expect(shown({})).toContain(part);
+    expect(shown({ addons: [{ ...held, endsAt: '2027-01-31T23:00:00.000Z' }] })).toContain(
+      'Keep Dispatch',
+    );
+    expect(shown({ status: 'trialing', interval: null })).toContain('Pay for a plan first');
+    const adding = (ready: boolean) =>
+      html(
+        <AddAddon
+          addon={offer}
+          view={view({ ready })}
+          busy={false}
+          onPay={() => undefined}
+          onClose={() => undefined}
+        />,
+      );
+    expect(adding(true)).toContain('Saved card or account');
+    expect(adding(false)).toContain('Online payment is not set up yet');
   });
 
   it('BIL-14 BR-SUB-05 shows a scheduled change with its date', () => {

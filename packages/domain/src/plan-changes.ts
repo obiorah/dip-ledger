@@ -178,3 +178,62 @@ export function rolloutFor(rollout: RolloutRef, business: SubscriberRef): Rollou
     return { ...decision, outcome, dropPending: !!pending };
   return decision.setCurrent ? { ...decision, outcome: 'now' } : decision;
 }
+
+// ---- BIL-13: add-ons, versioned like plans (BR-SUB-06 to BR-SUB-08)
+
+export interface AddonVersionRef {
+  id: string;
+  version: number;
+  mode: Exclude<RolloutMode, 'move'>;
+  /** What it costs and gives on the plan the business is on; null = it cannot be had on that plan. */
+  terms: PlanTerms | null;
+}
+
+const NO_ADDON: PlanTerms = { pricePerStationKobo: 0n, features: {}, limits: {} };
+
+/** What a newer version of an add-on means for a business that pays for an older one. */
+export function addonStep(
+  held: AddonVersionRef,
+  newer: AddonVersionRef,
+): { outcome: RolloutOutcome; change: TermsChange } {
+  const change = compareTerms(held.terms ?? NO_ADDON, newer.terms ?? NO_ADDON);
+  // It costs nothing either once it is gone, which is no gain to name.
+  if (!newer.terms) change.gains = change.gains.filter((each) => !each.startsWith('Price: '));
+  const taken = newer.terms ? change : { ...change, losses: ['The add-on', ...change.losses] };
+  return { outcome: rolloutOutcome(newer.mode, taken, true), change: taken };
+}
+
+/**
+ * BR-SUB-07, BR-SUB-08: the version a period that starts at `startsAt` is on. `toldAt` says when the owner was told
+ * of a version that takes value away; without it, that version does not apply.
+ */
+export function addonVersionAt<T extends AddonVersionRef>(
+  held: T,
+  versions: readonly T[],
+  startsAt: Date,
+  toldAt: (versionId: string) => Date | null,
+): T {
+  let current = held;
+  for (const newer of versions
+    .filter((each) => each.version > held.version)
+    .sort((a, b) => a.version - b.version)) {
+    const { outcome } = addonStep(current, newer);
+    const told = toldAt(newer.id);
+    if (outcome === 'now' || (outcome === 'renewal' && told && appliesFrom(told) <= startsAt))
+      current = newer;
+  }
+  return current;
+}
+
+/** What an add-on gives on one plan, in words. */
+export function termsGive({ features, limits }: Pick<PlanTerms, 'features' | 'limits'>): string[] {
+  return [
+    ...FEATURE_KEYS.filter((key) => features[key]).map((key) => FEATURE_NAMES[key]),
+    ...LIMIT_KEYS.flatMap((key) => {
+      const value = limits[key];
+      return value === undefined || value === 0n
+        ? []
+        : [`${LIMIT_NAMES[key]}: ${limitAmount(key, value)}`];
+    }),
+  ];
+}

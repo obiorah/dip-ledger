@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addonStep,
+  addonVersionAt,
   appliesFrom,
   compareTerms,
   renewalFor,
@@ -160,5 +162,45 @@ describe('ADM-05 ADM-10 what a rollout means for one business', () => {
     const move = rollout(starter, { mode: 'move', fromVersionId: v1.id });
     expect(rolloutFor(move, on(v1))).toMatchObject({ outcome: 'renewal', setCurrent: false });
     expect(rolloutFor(move, on(dearer))).toBeNull();
+  });
+});
+
+describe('BIL-13 a newer version of an add-on', () => {
+  const addon = (
+    version: number,
+    price: bigint,
+    over: Partial<{ mode: 'renewal' | 'grandfather'; gone: boolean }> = {},
+  ) => ({
+    id: `v${version}`,
+    version,
+    mode: over.mode ?? ('renewal' as const),
+    terms: over.gone
+      ? null
+      : { pricePerStationKobo: price, features: { 'mart.pos': true }, limits: {} },
+  });
+  const first = addon(1, 2_500_000n);
+
+  it('BR-SUB-07 a lower price counts at once, a higher one at a renewal 30 days after notice', () => {
+    expect(addonStep(first, addon(2, 2_000_000n)).outcome).toBe('now');
+    const dearer = addon(2, 3_000_000n);
+    expect(addonStep(first, dearer).outcome).toBe('renewal');
+    const on = (told: Date | null) =>
+      addonVersionAt(first, [first, dearer], at('2027-03-01'), () => told).version;
+    expect([on(null), on(at('2027-01-31')), on(at('2027-01-30')), on(at('2027-01-01'))]).toEqual([
+      1, 1, 2, 2,
+    ]);
+  });
+
+  it('BR-SUB-08 a grandfathered one is passed over, and a later better one is not', () => {
+    const versions = [first, addon(2, 3_000_000n, { mode: 'grandfather' }), addon(3, 2_400_000n)];
+    const told = () => at('2026-01-01');
+    expect(addonVersionAt(first, versions.slice(0, 2), at('2027-03-01'), told).version).toBe(1);
+    expect(addonVersionAt(first, versions, at('2027-03-01'), told).version).toBe(3);
+  });
+
+  it('BR-SUB-08 an add-on that leaves the plan is a loss, also though nothing is paid for it', () => {
+    const { outcome, change } = addonStep(first, addon(2, 0n, { gone: true }));
+    expect(outcome).toBe('renewal');
+    expect(change).toEqual({ gains: [], losses: ['The add-on', 'Mart till'] });
   });
 });

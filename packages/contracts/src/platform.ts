@@ -443,6 +443,71 @@ export type PlanVersionChange = z.output<typeof planVersionPreviewInput>;
 export const planMovePreviewInput = z.object({ fromVersionId: z.uuid(), toVersionId: z.uuid() });
 export const planMoveInput = planMovePreviewInput.extend({ reason });
 
+// ---- BIL-13, ADM-05, ADM-12: add-ons, and the AI cap they can follow
+
+/** What an add-on gives on each plan it goes on. 'platform': the AI cap follows the platform-wide one. */
+export const addonTermsInput = z
+  .object({
+    pricePerStationKobo: digits,
+    plans: z
+      .array(
+        z
+          .object({
+            planId: z.uuid(),
+            features: z.array(z.string().max(60)).max(200),
+            limits: z.record(
+              z.string().max(60),
+              z.union([digits, z.literal('platform')]).nullable(),
+            ),
+          })
+          .strict(),
+      )
+      .min(1, 'Choose at least one plan it goes on')
+      .max(100),
+  })
+  .strict();
+export type AddonTermsInput = z.infer<typeof addonTermsInput>;
+export const createAddonInput = z.object({ name: planName, terms: addonTermsInput });
+export const addonVersionPreviewInput = planVersionPreviewInput.extend({ terms: addonTermsInput });
+export const addonVersionInput = addonVersionPreviewInput.extend({ reason });
+export type AddonVersionInput = z.input<typeof addonVersionInput>;
+export type AddonVersionChange = z.output<typeof addonVersionPreviewInput>;
+export const aiCapPreviewInput = z.object({
+  valueKobo: digits,
+  /** BR-SUB-08: when it is lower than now. */
+  mode: z.enum(['renewal', 'grandfather']).default('renewal'),
+});
+export const aiCapInput = aiCapPreviewInput.extend({ reason });
+export type AiCapInput = z.input<typeof aiCapInput>;
+export type AiCapChange = z.output<typeof aiCapPreviewInput>;
+
+export interface PlatformAddon {
+  id: string;
+  name: string;
+  status: 'draft' | 'active' | 'retired';
+  /** Newest first. */
+  versions: {
+    id: string;
+    version: number;
+    createdAt: string;
+    terms: AddonTermsInput;
+    /** Businesses that have it. */
+    subscribers: number;
+  }[];
+}
+export interface PlatformAddons {
+  addons: PlatformAddon[];
+  plans: { id: string; name: string }[];
+  /** Newest first. */
+  aiCaps: {
+    id: string;
+    valueKobo: string;
+    grandfather: boolean;
+    reason: string | null;
+    createdAt: string;
+  }[];
+}
+
 export interface RolloutPreview {
   /** Against the version before it, or the one that is moved. */
   gains: string[];

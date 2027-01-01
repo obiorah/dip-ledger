@@ -147,11 +147,7 @@ export class PlansService {
     const checked = termsOf(terms);
     return this.database!.tx(async (tx) => {
       const all = await tx.select().from(plans);
-      const key = name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
-      if (!key) throw invalid('Use letters or digits in the name.');
+      const key = keyOf(name);
       if (all.some((plan) => plan.key === key)) throw taken();
       const [plan] = await tx
         .insert(plans)
@@ -412,12 +408,10 @@ export class PlansService {
 
   /** The worker looks at the businesses it is about within a minute; at the others when they are due. */
   private async wake(tx: ConsoleTx, versions: Versions, rollout: RolloutRef): Promise<void> {
-    const ids = (await concerned(tx, versions, rollout)).map(({ row }) => row.tenantId);
-    if (ids.length > 0)
-      await tx
-        .update(billingSchedule)
-        .set({ nextAt: new Date() })
-        .where(inArray(billingSchedule.tenantId, ids));
+    await wakeNow(
+      tx,
+      (await concerned(tx, versions, rollout)).map(({ row }) => row.tenantId),
+    );
   }
 }
 
@@ -481,23 +475,49 @@ async function preview(
       ...decision.change,
     };
   });
-  const count = (outcome: string) => businesses.filter((each) => each.outcome === outcome).length;
   return {
     ...compareTerms(before, rollout.to.terms),
-    now: count('now'),
-    renewal: count('renewal'),
-    stays: count('stays'),
+    ...countOutcomes(businesses),
     businesses,
   };
 }
 
-/** BIL-12: only keys that the code knows, and every limit said, so that none is zero by mistake. */
-function termsOf({ pricePerStationKobo, features, limits }: PlanTermsInput): PlanTerms {
+/** The fixed key a plan or an add-on gets from its first name. */
+export function keyOf(name: string): string {
+  const key = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  if (!key) throw invalid('Use letters or digits in the name.');
+  return key;
+}
+
+/** The worker looks at these businesses within a minute. */
+export async function wakeNow(tx: ConsoleTx, tenantIds: string[]): Promise<void> {
+  if (tenantIds.length > 0)
+    await tx
+      .update(billingSchedule)
+      .set({ nextAt: new Date() })
+      .where(inArray(billingSchedule.tenantId, tenantIds));
+}
+
+export const countOutcomes = (businesses: RolloutPreview['businesses']) => {
+  const count = (outcome: string) => businesses.filter((each) => each.outcome === outcome).length;
+  return { now: count('now'), renewal: count('renewal'), stays: count('stays') };
+};
+
+/** BIL-12: only keys that the code knows. */
+export function knownKeys(features: readonly string[], limits: object): void {
   const wrong = [
     ...features.filter((key) => !isFeatureKey(key)),
     ...Object.keys(limits).filter((key) => !isLimitKey(key)),
   ];
   if (wrong.length > 0) throw invalid(`There is no feature or limit called ${wrong.join(', ')}.`);
+}
+
+/** BIL-12: every limit said, so that none is zero by mistake. */
+function termsOf({ pricePerStationKobo, features, limits }: PlanTermsInput): PlanTerms {
+  knownKeys(features, limits);
   const missing = LIMIT_KEYS.filter((key) => limits[key] === undefined);
   if (missing.length > 0) throw invalid(`Enter a number, or unlimited, for ${missing.join(', ')}.`);
   return {
@@ -520,7 +540,8 @@ const wire = (terms: PlanTerms) => ({
   ),
 });
 
-const invalid = (message: string) => new BadRequestException({ code: 'INVALID_PLAN', message });
+export const invalid = (message: string) =>
+  new BadRequestException({ code: 'INVALID_PLAN', message });
 const noPlan = () =>
   new NotFoundException({ code: 'PLAN_NOT_FOUND', message: 'There is no such plan or version.' });
 const taken = () =>

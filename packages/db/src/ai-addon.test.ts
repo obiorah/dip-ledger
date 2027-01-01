@@ -16,6 +16,7 @@ it('BIL-13 seeds the AI add-on at 2,500,000 kobo per station on Starter and Grow
         FROM addons a
         JOIN addon_versions v ON v.addon_id = a.id
         JOIN addon_version_limits l ON l.addon_version_id = v.id
+                                     AND l.plan_id = (SELECT id FROM plans WHERE key = 'growth')
        WHERE a.key = 'ai'`),
   );
   expect(rows).toEqual([

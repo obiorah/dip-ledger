@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type {
+  PlatformAddons,
   PlatformPlans,
   PlatformTenant,
   PlatformTenantDetail,
@@ -8,6 +9,7 @@ import type {
   ProviderSettings,
 } from '@dip-ledger/contracts';
 import { Scan, SignIn } from '../components/sign-in';
+import { AddonsView } from '../components/addons';
 import { ContactList } from '../components/contacts';
 import { PlansView, Preview, termsOfCoupon } from '../components/plans';
 import { ProvidersView } from '../components/providers';
@@ -15,7 +17,7 @@ import { PlatformSettingsView } from '../components/settings';
 import { TenantView } from '../components/tenant';
 import { TenantList } from '../components/tenants';
 import { ApiError, createApi, given } from '../lib/api';
-import { termsFrom } from '../lib/plans';
+import { addonTermsFrom, termsFrom } from '../lib/plans';
 import { basisPoints, changeText, lastDayText, percent } from '../lib/text';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }) }));
@@ -359,6 +361,79 @@ describe('ADM-05 ADM-10 the plans page', () => {
     'feature:mart.pos': 'on',
     ...Object.fromEntries(Object.keys(limits).map((key) => [`limit:${key}`, 'unlimited'])),
   };
+
+  it('BIL-13 ADM-12 shows what each add-on gives on each plan, and the cap it follows', () => {
+    const addons: PlatformAddons = {
+      plans: [
+        { id: 'p1', name: 'Starter' },
+        { id: 'p2', name: 'Growth' },
+      ],
+      addons: [
+        {
+          id: 'a1',
+          name: 'AI',
+          status: 'draft',
+          versions: [
+            {
+              id: 'v1',
+              version: 1,
+              createdAt: '2027-01-01T09:00:00Z',
+              subscribers: 0,
+              terms: {
+                pricePerStationKobo: '2500000',
+                plans: [
+                  { planId: 'p1', features: [], limits: { ai_monthly_cap_kobo: 'platform' } },
+                  { planId: 'p2', features: ['mart.pos'], limits: { users: '5' } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      aiCaps: [
+        {
+          id: 'c1',
+          valueKobo: '1000000',
+          grandfather: false,
+          reason: 'First',
+          createdAt: '2027-01-01T09:00:00Z',
+        },
+      ],
+    };
+    const page = text(<AddonsView data={addons} onChange={() => undefined} />);
+    for (const part of [
+      'Starter AI use a month: the platform’s cap',
+      'Growth Mart till · Users: 5 a station',
+      '₦10,000.00 a station a month.',
+      'Offer this add-on',
+    ])
+      expect(page).toContain(part);
+    expect(page).not.toMatch(/Publish version/);
+  });
+
+  it('BIL-13 reads the form of an add-on: what is empty gives nothing, and a plan must be ticked', () => {
+    const plans = [{ id: 'p1' }, { id: 'p2' }];
+    const typed = {
+      price: '25,000',
+      'on:p2': 'on',
+      'p1:limit:users': '9',
+      'p2:feature:mart.pos': 'on',
+      'p2:limit:users': '5',
+      'p2:limit:ai_monthly_cap_kobo': 'Platform',
+      'p2:limit:devices': '',
+    };
+    expect(addonTermsFrom(typed, plans)).toEqual({
+      pricePerStationKobo: '2500000',
+      plans: [
+        {
+          planId: 'p2',
+          features: ['mart.pos'],
+          limits: { users: '5', ai_monthly_cap_kobo: 'platform' },
+        },
+      ],
+    });
+    expect(() => addonTermsFrom({ price: '1' }, plans)).toThrow('at least one plan');
+  });
 
   it('ADM-05 BIL-09 shows each plan with its versions, who is on it, and the coupons', () => {
     const page = text(<PlansView data={data} onChange={() => undefined} />);

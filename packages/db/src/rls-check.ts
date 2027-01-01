@@ -142,7 +142,16 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'suspended_reason',
     'created_at',
   ],
-  subscription_addons: ['tenant_id', 'addon_version_id', 'status', 'started_at', 'ends_at'],
+  subscription_addons: [
+    'tenant_id',
+    'addon_version_id',
+    'status',
+    'started_at',
+    'current_period_started_at',
+    'ends_at',
+  ],
+  // ADM-12: which AI cap counts for a business hangs on the day it was told.
+  addon_change_notices: ['tenant_id', 'ai_cap_version_id', 'noticed_at'],
   stations: [
     'id',
     'tenant_id',
