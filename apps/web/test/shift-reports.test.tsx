@@ -10,6 +10,7 @@ import {
   PrintHeader,
   terminalKobo,
 } from '../components/shift-reports';
+import { CashExpenseList } from '../components/cash-expenses';
 
 const none: CardCheckItem = {
   terminals: [],
@@ -402,5 +403,47 @@ describe('shift reports', () => {
         '2026-12-20',
       ),
     ).toBe('http://localhost:3000/shift-reports?station=lekki&day=2026-12-20#shift-s1');
+  });
+});
+
+describe('cash expenses of a shift or till (CTO, 1 Jan 2027)', () => {
+  const item = {
+    id: 'e-1',
+    categoryName: 'Generator diesel',
+    amountKobo: '2000000',
+    payee: 'Tunde Fuels',
+    status: 'approved' as const,
+    madeAt: '2027-01-01T09:00:00Z',
+    madeByName: 'Kemi Adebayo',
+  };
+  const list = (more: object = {}, items: object[] = [item]) =>
+    renderToStaticMarkup(
+      <CashExpenseList
+        expenses={{
+          approvedKobo: '8000000',
+          pendingKobo: '0',
+          rejectedKobo: '0',
+          items: items as never,
+          ...more,
+        }}
+      />,
+    );
+
+  it('EXP1-03 marks an expense that arrived after the count, with the time it arrived', () => {
+    const page = list({}, [{ ...item, arrivedAfterCountAt: '2027-01-01T11:30:00Z' }]);
+    expect(page).toContain('Arrived after the count');
+    expect(page).toContain('12:30');
+    expect(list()).not.toContain('Arrived after the count');
+  });
+
+  it('EXP1-02 shows small expenses approved automatically together when they pass the limit', () => {
+    const page = list({ automaticTogether: { count: 4, totalKobo: '8000000' } });
+    expect(page).toContain('4 expenses approved automatically, ₦80,000.00 together.');
+    expect(list({ automaticTogether: null })).not.toContain('together');
+  });
+
+  it('EXP1-03 labels a sole owner’s reversal of their own expense', () => {
+    const page = list({}, [{ ...item, status: 'reversed', ownerSelfReversed: true }]);
+    expect(page).toContain('Owner self-reversed');
   });
 });

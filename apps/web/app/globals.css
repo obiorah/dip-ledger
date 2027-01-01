@@ -1520,10 +1520,29 @@ a:not([class]):visited {
 }
 
 .tick input {
+  flex: none;
   width: 20px;
   height: 20px;
   margin: 0;
   accent-color: var(--dl-ink);
+}
+
+/* ONB-03: one line on Home that asks for a number. */
+.ask-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--dl-line-soft);
+  border-radius: 10px;
+  background: var(--dl-surface);
+}
+
+.ask-line span {
+  flex: 1 1 260px;
 }
 
 .pref-block {
@@ -2205,4 +2224,78 @@ main.auth {
   width: 7.5rem;
   text-align: right;
   font-family: var(--dl-font-figures);
+}
+
+/* ONB-03, ONB-04: the setup wizard and its checklist. */
+.setup-wizard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+/* On a phone the step itself comes first, and the list of steps after it. */
+.setup-body {
+  order: -1;
+}
+@media (min-width: 1131px) {
+  .setup-wizard {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+  .setup-body {
+    order: 0;
+  }
+}
+.setup-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.setup-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 0;
+}
+.setup-steps li + li {
+  border-top: 1px solid var(--line);
+}
+.setup-steps .muted {
+  flex-basis: 100%;
+}
+.setup-steps a[aria-current] {
+  font-weight: 700;
+}
+.setup-station {
+  max-width: 360px;
+}
+.logo-now {
+  max-width: 160px;
+  max-height: 80px;
+}
+
+/* BR-SUB-02, BR-SUB-03: the line above every page while the plan needs the owner. */
+.plan-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--dl-line-strong);
+  border-left: 4px solid var(--dl-status-short);
+  border-radius: 10px;
+  background: var(--dl-surface);
+}
+
+.plan-banner.bad {
+  border-left-color: var(--dl-status-over);
+}
+
+.plan-hint {
+  margin: 6px 0 0;
 }

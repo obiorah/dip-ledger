@@ -14,6 +14,10 @@ export const APP_ROLE = 'app_user';
 // the API or the worker.
 export const REPLICATION_ROLE = 'powersync_replicator';
 export const SYNC_STORAGE_ROLE = 'powersync_storage';
+/** The platform console (ADR 0031): reads the platform's tables and named columns of a tenant's, nothing else. */
+export const CONSOLE_ROLE = 'app_console';
+/** ADR 0032: reads the Paystack and ZeptoMail settings, nothing else. */
+export const KEYS_ROLE = 'app_keys';
 export const SYNC_PUBLICATION = 'powersync';
 
 export interface MigrateUrls {
@@ -23,6 +27,10 @@ export interface MigrateUrls {
   ownerUrl: string;
   /** Connects as app_user. Only its password is read, to set the role up. */
   appUrl: string;
+  /** Optional: connects as app_console. Without it the role is made, for the grants, but cannot log in. */
+  consoleUrl?: string | undefined;
+  /** Optional: connects as app_keys, with the same rule. */
+  keysUrl?: string | undefined;
   /** Optional: connects as powersync_replicator. Set where PowerSync runs; only its password is read. */
   replicationUrl?: string | undefined;
   /** Optional: connects as powersync_storage to PowerSync's storage database, which is created if missing. */
@@ -62,6 +70,8 @@ async function bootstrapRoles({
   adminUrl,
   ownerUrl,
   appUrl,
+  consoleUrl,
+  keysUrl,
   replicationUrl,
   syncStorageUrl,
 }: MigrateUrls & { adminUrl: string }): Promise<void> {
@@ -95,6 +105,18 @@ async function bootstrapRoles({
     await client.query(`ALTER SCHEMA public OWNER TO ${OWNER_ROLE}`);
     await client.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC`);
     await client.query(`GRANT USAGE ON SCHEMA public TO ${APP_ROLE}`);
+    // ADR 0031, ADR 0032. The migrations grant to these two, so they exist even where nothing connects as them.
+    const attributes = 'NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOINHERIT';
+    for (const [role, url] of [
+      [CONSOLE_ROLE, consoleUrl],
+      [KEYS_ROLE, keysUrl],
+    ] as const) {
+      if (url) await ensureRole(client, role, parseRoleUrl(url, role).password, attributes);
+      else if (!(await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role])).rowCount)
+        await client.query(`CREATE ROLE ${role} NOLOGIN ${attributes}`);
+      await client.query(`GRANT CONNECT ON DATABASE ${quotedDb} TO ${role}`);
+      await client.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
+    }
     if (replicationUrl) {
       // ADR 0003: REPLICATION to stream changes, BYPASSRLS so the initial copy sees every tenant's
       // rows (FORCE RLS would hide them all). Which rows reach which device is decided by the sync

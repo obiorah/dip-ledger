@@ -2,29 +2,49 @@
 // (CORS with credentials; in staging and production the cookie is shared across *.dipledger.com).
 // Every check here is for the user's convenience only: the API checks permissions on every call.
 import type {
+  ContactNumbersInput,
+  CreateInvitationInput,
   DocumentInput,
   DocumentList,
   DocumentUpload,
+  LicenceUpload,
+  LicenceUploadInput,
   NotificationInbox,
   NotificationPreference,
   NotificationPreferenceInput,
   Overview,
   OverviewShiftDetail,
+  OwnNumbers,
+  OwnNumbersInput,
   PushSettings,
   PushTokenInput,
   ShiftApproval,
   ShiftCorrectionInput,
   ShiftDay,
   ShiftSales,
+  SignUpDone,
+  StationLicence,
+  SupportGrantInput,
+  SupportOverview,
+  SignUpInput,
+  SignUpStarted,
   TerminalTotalInput,
   UpdateSettingsInput,
   VarianceDecisionInput,
 } from '@dip-ledger/contracts';
-import type { Permission, RoleAssignment, RoleKey, RowProblem } from '@dip-ledger/domain';
+import type {
+  Permission,
+  RoleAssignment,
+  RoleKey,
+  RowProblem,
+  SetupProgress,
+  SetupStepKey,
+} from '@dip-ledger/domain';
 import {
   historyQuery,
   type CatalogueOptions,
   type CataloguePage,
+  type CompanyDetails,
   type CurrentPrices,
   type FuelProduct,
   type ImportCheck,
@@ -43,6 +63,7 @@ import {
 import { martApi } from './mart-api';
 import { stockApi } from './stock-api';
 import { expensesApi } from './expenses-api';
+import { billingApi } from './billing-api';
 import { wetStockApi } from './wet-stock-api';
 
 export type Fetch = typeof fetch;
@@ -60,6 +81,8 @@ export interface Me {
   businesses: Business[];
   roles: RoleAssignment[];
   permissions: Partial<Record<Permission, 'all' | string[]>>;
+  /** ADM-06: a platform admin looking in with the owner's consent. */
+  support?: { until: string; mayWrite: boolean };
 }
 
 export interface Station {
@@ -75,6 +98,8 @@ export interface StaffMember {
   staffNumber: string | null;
   deactivatedAt: string | null;
   roles: { id: string; role: RoleKey; stationId: string | null }[];
+  /** ONB-03: a manager's numbers, only when an owner looks. */
+  numbers?: ContactNumbersInput;
 }
 
 export interface Invitation {
@@ -288,6 +313,13 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
   }
 
   return {
+    // ONB-01, ONB-02.
+    signUp: (input: SignUpInput) => json<SignUpStarted>('POST', '/sign-up', input),
+    resendSignUpCode: (signUpId: string) =>
+      json<SignUpStarted>('POST', '/sign-up/resend', { signUpId }),
+    verifySignUp: (signUpId: string, code: string) =>
+      json<SignUpDone>('POST', '/sign-up/verify', { signUpId, code }),
+
     // PLT-03: password or a 6-digit email code.
     signInWithPassword: (email: string, password: string) =>
       json<unknown>('POST', '/auth/sign-in/email', { email, password }),
@@ -307,7 +339,12 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     // PLT-04 to PLT-10, ROLE-01 to ROLE-04.
     staff: () => json<StaffMember[]>('GET', '/staff'),
     invitations: () => json<Invitation[]>('GET', '/staff/invitations'),
-    invite: (input: { name: string; email?: string; roles: RoleAssignment[] }) =>
+    ownNumbers: () => json<OwnNumbers>('GET', '/me/contact'),
+    saveOwnNumbers: (input: OwnNumbersInput) => json<OwnNumbers>('PUT', '/me/contact', input),
+    putNumbersAway: () => json<void>('POST', '/me/contact/put-away'),
+    saveManagerNumbers: (membershipId: string, input: ContactNumbersInput) =>
+      json<void>('PUT', `/staff/${membershipId}/contact`, input),
+    invite: (input: CreateInvitationInput) =>
       json<CreatedInvitation>('POST', '/staff/invitations', input),
     revokeInvitation: (id: string) => json<void>('POST', `/staff/invitations/${id}/revoke`),
     deactivate: (membershipId: string, reason: string) =>
@@ -385,6 +422,27 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       }
       await json<void>('POST', '/documents/stored', input);
     },
+    // ADM-06.
+    supportAccess: () => json<SupportOverview>('GET', '/support/grants'),
+    openSupport: (input: SupportGrantInput) => json<void>('POST', '/support/grants', input),
+    endSupport: (id: string) => json<void>('POST', `/support/grants/${id}/end`, {}),
+    supportPage: (page: string) => json<void>('POST', '/support/page-views', { page }),
+    leaveSupport: () => json<void>('POST', '/support/leave', {}),
+    // ONB-06.
+    stationLicence: (stationId: string) =>
+      json<StationLicence>('GET', `/stations/${stationId}/licence`),
+    sendLicence: async (
+      stationId: string,
+      file: Blob,
+      contentType: LicenceUploadInput['contentType'],
+    ): Promise<void> => {
+      const input = { contentType, sizeBytes: file.size };
+      const path = `/stations/${stationId}/licence`;
+      const { id, uploadUrl, headers } = await json<LicenceUpload>('POST', `${path}/upload`, input);
+      const sent = await fetchImpl(uploadUrl, { method: 'PUT', headers, body: file });
+      if (!sent.ok) throw new ApiError(sent.status, 'The file could not be sent. Try again.');
+      await json<StationLicence>('POST', path, { ...input, id });
+    },
     /** NFR-22: the photos of a record, each with a short-lived link. */
     documents: (docType: DocumentInput['docType'], entityId: string) =>
       json<DocumentList>(
@@ -401,6 +459,25 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
           Pick<UpdateSettingsInput, 'varianceTier1Kobo' | 'varianceTier2Kobo' | 'tradingDayStart'>
         >
       >('GET', '/settings'),
+    setupProgress: () => json<SetupProgress>('GET', '/setup/progress'),
+    dismissSetupStep: (step: SetupStepKey, dismissed: boolean) =>
+      json<SetupProgress>('POST', '/setup/dismiss', { step, dismissed }),
+    companyDetails: () => json<CompanyDetails>('GET', '/settings'),
+    /** PLT-14: uploads the image to storage, then makes it the logo. */
+    uploadLogo: async (image: File): Promise<void> => {
+      const { key, uploadUrl } = await json<{ key: string; uploadUrl: string }>(
+        'POST',
+        '/settings/logo-upload',
+        { contentType: image.type },
+      );
+      const stored = await fetchImpl(uploadUrl, {
+        method: 'PUT',
+        headers: { 'content-type': image.type },
+        body: image,
+      });
+      if (!stored.ok) throw new ApiError(stored.status, 'The logo could not be uploaded.');
+      await json<void>('POST', '/settings/logo', { key });
+    },
     updateSettings: (input: UpdateSettingsInput) => json<unknown>('PATCH', '/settings', input),
 
     // SET-01, SET-03 to SET-06, SET-14.
@@ -524,6 +601,8 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     wetStock: wetStockApi(json),
     // EXP1-01, EXP1-02, EXP1-05.
     expenses: expensesApi(json),
+    // BIL-02 to BIL-14.
+    billing: billingApi(json, call),
   };
 }
 

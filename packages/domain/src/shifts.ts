@@ -280,6 +280,17 @@ export function varianceBand(varianceKobo: bigint, limits: VarianceThresholds): 
   return size <= limits.tier2Kobo ? 'manager' : 'owner';
 }
 
+const BAND_ORDER: readonly VarianceBand[] = ['automatic', 'manager', 'owner'];
+
+/**
+ * EXP1-03 (CTO, 1 Jan 2027): of two bands, the one that needs the more senior person. An expense approved
+ * automatically after the count never lowers who must decide the count.
+ */
+export function stricterBand(one: string, other: string): VarianceBand {
+  const rank = (band: string) => Math.max(0, BAND_ORDER.indexOf(band as VarianceBand));
+  return BAND_ORDER[Math.max(rank(one), rank(other))]!;
+}
+
 /** BR-SHF-09: alert above this; a difference of exactly this much does not. */
 export const CARD_DIFFERENCE_ALERT_KOBO = 500_00n;
 

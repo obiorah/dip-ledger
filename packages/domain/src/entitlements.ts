@@ -8,6 +8,11 @@
  */
 export const FEATURE_KEYS = ['forecourt.shifts', 'mart.pos'] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
+/** BIL-14: what people read for each key. */
+export const FEATURE_NAMES: Readonly<Record<FeatureKey, string>> = {
+  'forecourt.shifts': 'Fuel shifts',
+  'mart.pos': 'Mart till',
+};
 
 /** Numeric limit keys (BIL-12). A null value means unlimited. */
 export const LIMIT_KEYS = [
@@ -19,6 +24,14 @@ export const LIMIT_KEYS = [
   'api_calls_per_day',
 ] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
+export const LIMIT_NAMES: Readonly<Record<LimitKey, string>> = {
+  stations: 'Stations',
+  users: 'Users',
+  devices: 'Devices',
+  ai_monthly_cap_kobo: 'AI use a month',
+  storage_gb: 'Storage',
+  api_calls_per_day: 'API calls a day',
+};
 
 export function isFeatureKey(value: string): value is FeatureKey {
   return (FEATURE_KEYS as readonly string[]).includes(value);
@@ -32,7 +45,17 @@ export interface EntitlementSource {
   features: Partial<Record<FeatureKey, boolean>>;
   /** null = unlimited; an absent key grants nothing. */
   limits: Partial<Record<LimitKey, bigint | null>>;
+  /**
+   * The most this source may give, whatever its limits say. BR-SUB-01: a trial takes its features and limits
+   * from Growth, whose stations are unlimited, but gives 3. Another source (an override) can still give more.
+   */
+  caps?: Partial<Record<LimitKey, bigint>>;
 }
+
+/** BR-SUB-01: a new business tries Growth for 30 days, with up to 3 stations. */
+export const TRIAL_DAYS = 30;
+export const TRIAL_PLAN_KEY = 'growth';
+export const TRIAL_CAPS = { stations: 3n } as const satisfies EntitlementSource['caps'];
 
 export interface EffectiveEntitlements {
   features: Record<FeatureKey, boolean>;
@@ -42,7 +65,8 @@ export interface EffectiveEntitlements {
 
 /**
  * BR-SUB-11: plan version + active add-ons + unexpired overrides. A feature is on if any source
- * turns it on; for each limit the most generous value wins, and unlimited beats any number.
+ * turns it on; for each limit the most generous value wins, and unlimited beats any number. A source's
+ * own caps (a trial, BR-SUB-01) hold that source back before the sources are compared.
  */
 export function effectiveEntitlements(
   sources: readonly EntitlementSource[],
@@ -61,9 +85,11 @@ export function effectiveEntitlements(
     }
     for (const key of LIMIT_KEYS) {
       if (!Object.hasOwn(source.limits, key)) continue;
-      const value = source.limits[key];
+      const given = source.limits[key];
       const current = limits[key];
-      if (value === undefined || current === null) continue;
+      if (given === undefined || current === null) continue;
+      const cap = source.caps?.[key];
+      const value = cap !== undefined && (given === null || given > cap) ? cap : given;
       limits[key] = value === null || value > current ? value : current;
     }
   }

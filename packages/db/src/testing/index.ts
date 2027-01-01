@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { loadRootEnv, requireEnv } from '../env.js';
-import { migrateDatabase } from '../migrate.js';
+import { CONSOLE_ROLE, KEYS_ROLE, migrateDatabase } from '../migrate.js';
 
 /** A connected superuser or role client, for test setup. */
 export type AdminClient = pg.Client;
@@ -17,6 +17,10 @@ export interface TestDatabase {
   ownerUrl: string;
   /** app_user on the test database: what every isolation assertion must use. */
   appUrl: string;
+  /** app_console on the test database (ADR 0031). */
+  consoleUrl: string;
+  /** app_keys on the test database (ADR 0032). */
+  keysUrl: string;
   drop(): Promise<void>;
 }
 
@@ -44,6 +48,11 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     adminUrl: withDatabase(server.adminUrl, name),
     ownerUrl: withDatabase(server.ownerUrl, name),
     appUrl: withDatabase(server.appUrl, name),
+    consoleUrl: withDatabase(
+      roleUrl(server.appUrl, CONSOLE_ROLE, process.env.DATABASE_CONSOLE_URL),
+      name,
+    ),
+    keysUrl: withDatabase(roleUrl(server.appUrl, KEYS_ROLE, process.env.DATABASE_KEYS_URL), name),
     drop: async () => {
       await withClient(server.adminUrl, (client) =>
         client.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`),
@@ -57,6 +66,18 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     throw error;
   }
   return database;
+}
+
+/**
+ * app_console or app_keys on the same server. Roles are shared by every database of a server, so where the tests share it with
+ * the app they keep the app's password.
+ */
+function roleUrl(appUrl: string, role: string, configured: string | undefined): string {
+  if (configured && !process.env.TEST_DATABASE_ADMIN_URL) return configured;
+  const url = new URL(appUrl);
+  url.username = role;
+  url.password = `${role}_test`;
+  return url.toString();
 }
 
 /** The server the test databases live on: the test server when .env names one, else the main one. */

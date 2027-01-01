@@ -53,6 +53,11 @@ export class StaffService {
 
   async list(auth: TenantAuth) {
     const where = stationsWithPermission(auth.assignments, 'staff.edit');
+    // ONB-03: an owner sees their managers' numbers, and nobody else in the business does. Support has the console.
+    const seesNumbers =
+      stationsWithPermission(auth.assignments, 'company.settings.manage') === 'all' &&
+      !auth.deviceId &&
+      !auth.support;
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       const people = await tx
         .select({
@@ -60,6 +65,8 @@ export class StaffService {
           userId: memberships.userId,
           name: users.name,
           email: users.email,
+          phone: users.phone,
+          whatsapp: users.whatsapp,
           staffNumber: memberships.staffNumber,
           deactivatedAt: memberships.deactivatedAt,
         })
@@ -76,14 +83,21 @@ export class StaffService {
         .from(roleAssignments)
         .where(isNull(roleAssignments.revokedAt));
       return people
-        .map((person) => ({
-          ...person,
-          email: person.email.endsWith(`@${NO_EMAIL_DOMAIN}`) ? null : person.email,
-          deactivatedAt: person.deactivatedAt?.toISOString() ?? null,
-          roles: roles
+        .map(({ phone, whatsapp, ...person }) => {
+          const own = roles
             .filter((role) => role.membershipId === person.membershipId)
-            .map(({ id, role, stationId }) => ({ id, role, stationId })),
-        }))
+            .map(({ id, role, stationId }) => ({ id, role, stationId }));
+          const manager =
+            own.some(({ role }) => role === 'station_manager') &&
+            !own.some(({ role }) => role === 'owner');
+          return {
+            ...person,
+            email: person.email.endsWith(`@${NO_EMAIL_DOMAIN}`) ? null : person.email,
+            deactivatedAt: person.deactivatedAt?.toISOString() ?? null,
+            roles: own,
+            ...(seesNumbers && manager ? { numbers: { phone, whatsapp } } : {}),
+          };
+        })
         .filter(
           (person) =>
             where === 'all' ||

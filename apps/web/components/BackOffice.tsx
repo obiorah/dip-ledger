@@ -16,6 +16,8 @@ import { NotificationsPanel } from './NotificationsPanel';
 import { PageHead } from './PageHead';
 import { Sheet } from './Sheet';
 import { NoAccess } from './ui';
+import { PlanBanner } from './plan-hint';
+import { SupportBar } from './support';
 import { SideMenu } from './SideMenu';
 import { useInbox } from './useInbox';
 import { usePush } from './usePush';
@@ -54,6 +56,8 @@ type State =
   | { kind: 'error'; message: string }
   | { kind: 'choose'; me: Me; message: string | null }
   | { kind: 'none' }
+  /** ADM-06: the owner took it back, the time is up, or the admin signed out of the console. */
+  | { kind: 'support-ended' }
   | { kind: 'ready'; me: Me; stations: Station[]; tradingDayStart: string | null };
 
 /** PLT-08: loads the session, makes sure a business is active, then shows the back office. */
@@ -61,7 +65,10 @@ export function BackOffice({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [state, setState] = useState<State>({ kind: 'loading' });
-  const { inbox, reload } = useInbox(state.kind === 'ready' ? state.me.activeTenantId : null);
+  const { inbox, reload } = useInbox(
+    state.kind === 'ready' ? state.me.activeTenantId : null,
+    !(state.kind === 'ready' && state.me.support),
+  );
   const { push, turnPush } = usePush(state.kind === 'ready' ? state.me : null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -126,7 +133,15 @@ export function BackOffice({ children }: { children: ReactNode }) {
     }
   };
 
+  // Nothing of the business stays on the screen once support access is over.
+  const supportEnded = useCallback(() => void load(), [load]);
+  const leaveSupport = async () => {
+    await api.leaveSupport().catch(() => undefined);
+    router.replace('/sign-in');
+  };
+
   const signOut = async () => {
+    if (state.kind === 'ready' && state.me.support) return leaveSupport();
     try {
       await Promise.allSettled([forgetPush(thisBrowser())]);
       await api.signOut();
@@ -154,6 +169,21 @@ export function BackOffice({ children }: { children: ReactNode }) {
           <div className="auth-actions">
             <button type="button" className="btn" onClick={() => void load()}>
               Try again
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+  if (state.kind === 'support-ended') {
+    return (
+      <main className="auth">
+        <div className="card auth-card">
+          <h1>Support access has ended</h1>
+          <p>The owner can open it again under Settings. Then go in from the platform console.</p>
+          <div className="auth-actions">
+            <button type="button" className="btn" onClick={() => void leaveSupport()}>
+              Leave
             </button>
           </div>
         </div>
@@ -255,6 +285,13 @@ export function BackOffice({ children }: { children: ReactNode }) {
         </Sheet>
         <main className="main">
           <div className="wrap">
+            <SupportBar
+              me={me}
+              pathname={pathname}
+              onEnded={supportEnded}
+              onLeave={() => void leaveSupport()}
+            />
+            <PlanBanner me={me} pathname={pathname} />
             {/* W150: a page opened by its address without its permission. The API refuses its data anyway. */}
             {barred ? (
               <>
@@ -298,6 +335,8 @@ async function resolveState(message: string | null): Promise<State | 'signed-out
     ]);
     return { kind: 'ready', me, stations, tradingDayStart: settings?.tradingDayStart ?? null };
   } catch (error) {
+    if (error instanceof ApiError && error.code === 'SUPPORT_ENDED')
+      return { kind: 'support-ended' };
     if (error instanceof ApiError && error.status === 401) return 'signed-out';
     return {
       kind: 'error',

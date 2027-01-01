@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   effectiveEntitlements,
   platformAiCapFor,
+  TRIAL_CAPS,
   tenantLimit,
   tenantLimits,
   withinLimit,
@@ -33,6 +34,24 @@ describe('effective entitlements', () => {
       { features: {}, limits: { users: 5n } },
     ]);
     expect(result.limits.users).toBeNull();
+  });
+
+  it('BR-SUB-01 a trial gives 3 stations although its plan gives unlimited ones', () => {
+    const growth = { features: { 'mart.pos': true }, limits: { stations: null, users: 40n } };
+    const trial = effectiveEntitlements([{ ...growth, caps: TRIAL_CAPS }]);
+    expect(trial.limits.stations).toBe(3n);
+    expect(trial.limits.users).toBe(40n);
+    expect(trial.features['mart.pos']).toBe(true);
+    expect(effectiveEntitlements([growth]).limits.stations).toBeNull();
+  });
+
+  it('BR-SUB-01 BR-SUB-11 a cap never raises a smaller limit, and an override can still give more', () => {
+    const small = { features: {}, limits: { stations: 2n }, caps: TRIAL_CAPS };
+    expect(effectiveEntitlements([small]).limits.stations).toBe(2n);
+    const trial = { features: {}, limits: { stations: null }, caps: TRIAL_CAPS };
+    const override = { features: {}, limits: { stations: 5n } };
+    expect(effectiveEntitlements([trial, override]).limits.stations).toBe(5n);
+    expect(effectiveEntitlements([override, trial]).limits.stations).toBe(5n);
   });
 
   it('BIL-08 allows creating up to the limit and none past it', () => {

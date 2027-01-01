@@ -1,5 +1,6 @@
 'use client';
 
+import { SUPPORT_NAME, SUPPORT_USER_ID } from '@dip-ledger/domain';
 import { PageHead } from '../../../components/PageHead';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { AuditPage, AuditPageAt, StaffMember } from '../../../lib/api';
@@ -63,7 +64,11 @@ export default function AuditPage() {
 
   const names = new Map(people.map((person) => [person.userId, person.name]));
   const userName = (id: string | null) =>
-    id === null ? 'System' : (names.get(id) ?? id.slice(0, 8));
+    id === null
+      ? 'System'
+      : id === SUPPORT_USER_ID
+        ? SUPPORT_NAME
+        : (names.get(id) ?? id.slice(0, 8));
 
   const set = (key: keyof AuditForm) => (event: { target: { value: string } }) =>
     setForm((current) => ({ ...current, [key]: event.target.value }));

@@ -31,7 +31,7 @@ export interface AuthSettings {
   secret: string;
   /** Public URL of this API, e.g. https://api.dipledger.com. */
   apiUrl: string;
-  /** Origins allowed to call /auth with cookies: the web app and the admin console. */
+  /** Origins allowed to call /auth with cookies: the web app. The admin console has its own (ADR 0031). */
   trustedOrigins: string[];
   /** e.g. ".dipledger.com" in staging and production so app. and api. share the session cookie. */
   cookieDomain: string | undefined;
@@ -56,7 +56,7 @@ export function authSettingsFromEnv(env: NodeJS.ProcessEnv = process.env): AuthS
   return {
     secret,
     apiUrl: required('API_URL'),
-    trustedOrigins: [required('APP_URL'), env.ADMIN_URL].filter((url): url is string => !!url),
+    trustedOrigins: [required('APP_URL')],
     cookieDomain: env.AUTH_COOKIE_DOMAIN || undefined,
   };
 }

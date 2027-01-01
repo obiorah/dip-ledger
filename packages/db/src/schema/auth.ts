@@ -1,4 +1,13 @@
-import { boolean, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 // Identity tables used by Better Auth (PLT-03, PLT-08). They are global, not tenant data: one person
 // has one login across every tenant they belong to (PLT-S5), and a sign-in has to find the user before
@@ -23,12 +32,38 @@ export const users = pgTable('users', {
   email: text('email').notNull().unique(),
   emailVerified: boolean('email_verified').notNull().default(false),
   image: text('image'),
+  /**
+   * ONB-01, ONB-03: for calls, in the form +2348031234567; not proved, and never messaged by the system. One kept
+   * from before that could not be read stays as it was typed, and is asked for again.
+   */
+  phone: text('phone'),
+  whatsapp: text('whatsapp'),
+  /** ONB-03: the line on Home asking for the numbers was put away, or answered. */
+  numbersAskClosedAt: timestamp('numbers_ask_closed_at', { withTimezone: true }),
   /** PLT-03: failed sign-ins since the last success or lock. */
   failedSignInCount: integer('failed_sign_in_count').notNull().default(0),
   /** PLT-03: sign-in is refused until this time. */
   lockedUntil: timestamp('locked_until', { withTimezone: true }),
   ...timestamps,
 });
+
+/**
+ * NFR-08: whether a person may be called or messaged about offers: each answer a new row, with the words they saw.
+ * The newest counts; none is a no. It belongs to the person, as their numbers do (NON_TENANT_TABLES).
+ */
+export const marketingAnswers = pgTable(
+  'marketing_answers',
+  {
+    seq: bigint('seq', { mode: 'bigint' }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    agreed: boolean('agreed').notNull(),
+    wording: text('wording').notNull(),
+    answeredAt: timestamp('answered_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('marketing_answers_user_idx').on(table.userId, table.seq)],
+);
 
 export const sessions = pgTable('sessions', {
   id: uuid('id').primaryKey().defaultRandom(),

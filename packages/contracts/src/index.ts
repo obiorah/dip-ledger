@@ -15,3 +15,6 @@ export * from './mart-office.js';
 export * from './documents.js';
 export * from './mart-stock.js';
 export * from './expenses.js';
+export * from './onboarding.js';
+export * from './billing.js';
+export * from './platform.js';

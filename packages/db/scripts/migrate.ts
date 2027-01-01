@@ -8,6 +8,9 @@ await migrateDatabase({
   adminUrl: process.env.DATABASE_ADMIN_URL,
   ownerUrl: requireEnv('DATABASE_OWNER_URL'),
   appUrl: requireEnv('DATABASE_URL'),
+  // Optional: the platform console (ADR 0031), where the API serves it.
+  consoleUrl: process.env.DATABASE_CONSOLE_URL,
+  keysUrl: process.env.DATABASE_KEYS_URL,
   // Optional: the PowerSync roles and storage database (DEV-02, ADR 0003), where PowerSync runs.
   replicationUrl: process.env.DATABASE_REPLICATION_URL,
   syncStorageUrl: process.env.SYNC_STORAGE_DATABASE_URL,

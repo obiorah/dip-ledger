@@ -44,3 +44,9 @@ export const MAX_FAILED_PINS = 5;
 
 /** PLT-07: default idle time before a shared-device session ends (a tenant setting). */
 export const DEFAULT_DEVICE_IDLE_MINUTES = 5;
+
+/** ONB-01: wrong tries at one sign-up code before a new one is needed. */
+export const MAX_SIGN_UP_CODE_TRIES = 5;
+/** ONB-01: codes sent to one address in an hour, over all its sign-ups, and the wait between two. */
+export const MAX_SIGN_UP_CODES_PER_HOUR = 5;
+export const SIGN_UP_RESEND_SECONDS = 60;

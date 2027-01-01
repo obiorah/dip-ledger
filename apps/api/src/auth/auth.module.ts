@@ -1,6 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import type { TenantDatabase } from '@dip-ledger/db';
+import type { ConsoleDatabase, TenantDatabase } from '@dip-ledger/db';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { MailService } from '../mail/mail.service.js';
@@ -11,10 +11,18 @@ import { AUTH } from './auth.tokens.js';
 import { EntitlementController } from './entitlement.controller.js';
 import { EntitlementService } from './entitlement.service.js';
 import { MeController } from './me.controller.js';
+import { ReadOnlyGuard } from '../billing/read-only.guard.js';
+import {
+  CONSOLE_DATABASE,
+  ConsoleDatabaseLifecycle,
+  consoleDatabaseFromEnv,
+} from '../platform/console-database.js';
+import { createPlatformAuth, PLATFORM_AUTH } from '../platform/platform-auth.js';
+import { SupportAccess } from '../platform/support-access.js';
 import { EntitlementGuard, PermissionGuard } from './permission.guard.js';
 
 // PLT-03 to PLT-08, ROLE-02, BIL-08. The guards are global and run in this order on every route:
-// who is calling, may they do this, does the plan include it.
+// who is calling, may they do this, does the plan include it, is the business read-only.
 @Global()
 @Module({
   controllers: [AuthController, MeController, EntitlementController],
@@ -28,10 +36,24 @@ import { EntitlementGuard, PermissionGuard } from './permission.guard.js';
       useFactory: (database: TenantDatabase, mail: MailService) =>
         createAuth(authSettingsFromEnv(), database, mail),
     },
+    // ADM-01, ADM-06 (ADR 0031): here because AuthGuard lets a platform admin in with the owner's consent.
+    { provide: CONSOLE_DATABASE, useFactory: consoleDatabaseFromEnv },
+    ConsoleDatabaseLifecycle,
+    {
+      provide: PLATFORM_AUTH,
+      inject: [CONSOLE_DATABASE, MailService],
+      useFactory: (database: ConsoleDatabase | null, mail: MailService) => {
+        const adminUrl = process.env.ADMIN_URL;
+        if (!database || !adminUrl) return null;
+        return createPlatformAuth({ ...authSettingsFromEnv(), adminUrl }, database, mail);
+      },
+    },
+    SupportAccess,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: PermissionGuard },
     { provide: APP_GUARD, useClass: EntitlementGuard },
+    { provide: APP_GUARD, useClass: ReadOnlyGuard },
   ],
-  exports: [AUTH, MailService, AuditService, EntitlementService],
+  exports: [AUTH, CONSOLE_DATABASE, PLATFORM_AUTH, MailService, AuditService, EntitlementService],
 })
 export class AuthModule {}

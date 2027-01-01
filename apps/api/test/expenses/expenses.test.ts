@@ -282,6 +282,67 @@ describe('expenses from the station app (EXP1-01, EXP1-02)', () => {
     expect(await told(saved.id)).toEqual([]);
   });
 
+  it('EXP1-03 BR-APR-04 a sole owner reverses their own expense with a reason, labelled Owner self-reversed and audited', async () => {
+    const saved = await put(
+      'expenses',
+      5,
+      spend({ amount_kobo: naira(90_000) }),
+      world.owner,
+      ownerDevice,
+    );
+    const reverse = (reason?: string) =>
+      owner.post(`/expenses/${saved.id}/decision`, {
+        decision: 'reversed',
+        ...(reason ? { reason } : {}),
+      });
+    expect((await reverse()).status).toBe(400);
+    expect((await reverse('Entered twice')).status).toBe(204);
+    expect(await decisions(saved.id)).toEqual([
+      { step: 1, decision: 'self_approved', decided_by: world.owner.userId },
+      { step: 2, decision: 'reversed', decided_by: world.owner.userId },
+    ]);
+    const [audit] = await rows<{ after: Record<string, unknown>; reason: string }>(
+      `SELECT after, reason FROM audit_log WHERE action = 'expense.reversed' AND entity_id = $1`,
+      [saved.id],
+    );
+    expect(audit).toMatchObject({
+      after: { status: 'reversed', label: 'Owner self-reversed' },
+      reason: 'Entered twice',
+    });
+    expect(await told(saved.id)).toEqual([]);
+  });
+
+  it('EXP1-03 BR-APR-04 an owner may not reverse their own expense when someone else could decide it', async () => {
+    const saved = await put(
+      'expenses',
+      5,
+      spend({ amount_kobo: naira(90_000) }),
+      world.owner,
+      ownerDevice,
+    );
+    expect(await decisions(saved.id)).toEqual([
+      expect.objectContaining({ decision: 'self_approved' }),
+    ]);
+    // Now the manager is the station's named approver, so they could decide it.
+    await setting(20_000, at(10), world.manager.userId);
+    const refused = await owner.post(`/expenses/${saved.id}/decision`, {
+      decision: 'reversed',
+      reason: 'Entered twice',
+    });
+    expect([refused.status, await refused.text()]).toEqual([
+      403,
+      expect.stringContaining('OWN_EXPENSE'),
+    ]);
+    expect(await decisions(saved.id)).toHaveLength(1);
+  });
+
+  it('EXP1-01 a spent day after today is refused', async () => {
+    const tomorrow = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const later = await put('expenses', 5, spend({ spent_on: tomorrow }), world.manager, manager);
+    expect(later).toMatchObject({ status: 'rejected', code: 'INVALID_RECORD' });
+    expect(later.reason).toContain('after today');
+  });
+
   it('EXP1-01 ROLE-02 an attendant pays only from their own shift, and a category archived before is refused', async () => {
     const managersShift = await openShift(world.manager, manager);
     const other = await put(
@@ -380,14 +441,17 @@ describe('receipt photos (EXP1-06)', () => {
   });
 });
 
-/** Moves the tenant to a new Starter version with these features. */
+/**
+ * Moves the tenant to a new Starter version with these features.
+ * Numbered below the real ones: the highest number is the version on sale, for every test on this database.
+ */
 async function plan(features: Record<string, boolean>) {
   await withClient(adminUrl, async (admin) => {
     const version = randomUUID();
     await admin.query(
       `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
        VALUES ($1, '00000000-0000-4000-8000-000000000001',
-               (SELECT max(version) + 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
+               (SELECT min(version) - 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
       [version],
     );
     for (const [key, enabled] of Object.entries(features))

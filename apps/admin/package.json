@@ -12,15 +12,18 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@dip-ledger/contracts": "workspace:*",
     "@dip-ledger/domain": "workspace:*",
     "@dip-ledger/ui": "workspace:^",
     "next": "^16.5.1",
+    "qrcode": "^1.5.4",
     "react": "catalog:",
     "react-dom": "catalog:"
   },
   "devDependencies": {
     "@dip-ledger/config": "workspace:*",
     "@types/node": "catalog:",
+    "@types/qrcode": "^1.5.5",
     "@types/react": "catalog:",
     "@types/react-dom": "^19.3.0",
     "eslint": "catalog:",
