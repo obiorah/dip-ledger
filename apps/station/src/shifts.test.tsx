@@ -388,6 +388,32 @@ describe('SHF-03 recording a sale on the device', () => {
     expect(isDisabled('button', 'Save sale')).toBe(true);
   });
 
+  it('DEV-03 a sale is called saved only once the device has it, and not at all when that fails', async () => {
+    const { local } = await signedIn(ATTENDANT, { shifts: [shift()] });
+    let keep!: () => void;
+    let fail!: (error: Error) => void;
+    const disk = jest
+      .spyOn(local, 'save')
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+      .mockImplementationOnce(() => new Promise((resolve) => (keep = () => resolve(uuid(90)))));
+    await press('Sell');
+    await choose('Pump 1 A');
+    await fireEvent.changeText(screen.getByLabelText('Amount in ₦'), '5000');
+    await choose('Cash');
+
+    await press('Save sale · ₦5,000.00');
+    await act(async () => fail(new Error('The phone is full.')));
+    expect(screen.getByText('The phone is full.')).toBeTruthy();
+    expect(screen.queryByText(/^Saved: /)).toBeNull();
+    expect(screen.getByLabelText('Amount in ₦').props.value).toBe('5000');
+
+    await press('Save sale · ₦5,000.00');
+    expect(disk).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/^Saved: /)).toBeNull();
+    await act(async () => keep());
+    expect(screen.getByText(/^Saved: Pump 1 A, 5\.263 litres, ₦5,000\.00, Cash\.$/)).toBeTruthy();
+  });
+
   it('NFR-16 the worked-out litres and naira on Sell are in IBM Plex Mono', async () => {
     await signedIn(ATTENDANT, { shifts: [shift()] });
     await press('Sell');

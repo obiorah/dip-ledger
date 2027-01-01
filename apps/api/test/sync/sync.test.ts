@@ -777,6 +777,31 @@ describe('device clock and last sync (DEV-04, DEV-S3)', () => {
     expect(Date.parse(row.lastSyncedAt!)).toBeGreaterThanOrEqual(before - 1000);
   });
 
+  it('DEV-04 the last sync moves only with a sync token or an upload, not with other requests', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-clock-only' });
+    const lastSync = async () => {
+      const [row] = (await withClient(adminUrl, async (admin) => {
+        const result = await admin.query('SELECT last_synced_at FROM devices WHERE id = $1', [
+          world.device.id,
+        ]);
+        return result.rows;
+      })) as { last_synced_at: Date | null }[];
+      return row!.last_synced_at?.toISOString() ?? null;
+    };
+    const before = await lastSync();
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    for (const path of ['/me', '/settings', '/stations', '/notifications'])
+      expect([path, (await device.get(path)).status]).toEqual([path, 200]);
+    await device.post('/sync/decisions', { opIds: ['op-not-held'] });
+    expect(await lastSync()).toBe(before);
+
+    await device.post('/sync/token');
+    const atToken = await lastSync();
+    expect(atToken).not.toBe(before);
+    expect((await upload(device, [entry(world)])).status).toBe(200);
+    expect(await lastSync()).not.toBe(atToken);
+  });
+
   it('DEV-04 keeps the last known offset when a device sends no clock', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-clock-none' });
     const device = await deviceClient(baseUrl, world, world.attendant);

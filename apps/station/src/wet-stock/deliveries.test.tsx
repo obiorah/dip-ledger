@@ -102,6 +102,17 @@ async function afterDischarge(mm: string, meterA = '1100.00') {
 }
 
 describe('receiving a delivery', () => {
+  it('SET-14 an archived tank is not offered for a delivery', async () => {
+    const snapshot = snapshotWith();
+    await deliveryScreen({
+      ...snapshot,
+      tanks: [tank, { ...tank, id: uuid(11), name: 'Old tank', archived: true }],
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Receive a delivery' }));
+    expect(screen.getByRole('checkbox', { name: 'Tank 1' })).toBeTruthy();
+    expect(screen.queryByText('Old tank')).toBeNull();
+  });
+
   it('WET-03 BR-WET-04 takes the waybill, then the dips and meters before the discharge', async () => {
     const { started } = await deliveryScreen(snapshotWith());
     await fireEvent.press(screen.getByRole('button', { name: 'Receive a delivery' }));

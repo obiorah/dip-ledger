@@ -379,6 +379,36 @@ describe('mart_returns', () => {
     ).toMatchObject({ status: 'applied' });
   });
 
+  it('PLT-11 POS-09 a return is audited: who, why, the receipt and the money back', async () => {
+    await managerOnDevice();
+    const { tillId, saleId, waters } = await soldTill();
+    const result = await put(
+      'mart_returns',
+      3,
+      returnOf(tillId, saleId, [back(waters.id, '1000')], '107500', {
+        approved_by: world.manager.userId,
+      }),
+    );
+    expect(result).toMatchObject({ status: 'applied' });
+    const entries = await rows(
+      `SELECT user_id, entity_id, reason, after FROM audit_log
+        WHERE tenant_id = $1 AND action = 'mart.return'`,
+    );
+    expect(entries).toEqual([
+      {
+        user_id: world.attendant.userId,
+        entity_id: saleId,
+        reason: 'faulty',
+        after: expect.objectContaining({
+          returnId: result.id,
+          refundKobo: '107500',
+          refundMethod: 'cash',
+          approvedBy: world.manager.userId,
+        }),
+      },
+    ]);
+  });
+
   it('POS-09 a refund that does not add up, or in a way the sale was not paid, is refused', async () => {
     await managerOnDevice();
     const { tillId, saleId, waters } = await soldTill();

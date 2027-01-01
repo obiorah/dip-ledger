@@ -327,6 +327,19 @@ describe('opening a shift', () => {
     });
   });
 
+  it('SET-14 an archived nozzle, and the nozzles of an archived pump, cannot be opened', async () => {
+    const open = (minute: number, id: string, meter: string) =>
+      put('shifts', minute, opening([nozzle(id, meter)]));
+    const gone = { status: 'rejected', code: 'NOT_FOUND' };
+    expect((await owner.patch(`/nozzles/${nozzleA}`, { archived: true })).ok).toBe(true);
+    expect(await open(0, nozzleA, '1000.50')).toMatchObject(gone);
+    expect((await owner.patch(`/pumps/${pumpId}`, { archived: true })).ok).toBe(true);
+    expect(await open(1, nozzleB, '2000')).toMatchObject(gone);
+    // Brought back, it is offered again: only the archiving kept it out.
+    expect((await owner.patch(`/pumps/${pumpId}`, { archived: false })).ok).toBe(true);
+    expect(await open(2, nozzleB, '2000')).toMatchObject({ status: 'applied' });
+  });
+
   it('SHF-01 refuses a shift without nozzles, with one twice, or changed after it is opened', async () => {
     for (const nozzles of [[], [nozzle(nozzleA, '1000.50'), nozzle(nozzleA, '1000.50')]])
       expect(await put('shifts', 0, opening(nozzles))).toMatchObject({

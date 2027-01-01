@@ -146,6 +146,18 @@ describe('transfers between tanks', () => {
     ).toBeTruthy();
   });
 
+  it('SET-14 an archived tank is offered neither to send from nor to send to', async () => {
+    const snapshot = snapshotWith();
+    await transferScreen({
+      ...snapshot,
+      tanks: [...snapshot.tanks, { ...tankOf(uuid(14), 'Old tank'), archived: true }],
+    });
+    await press('Send fuel to another tank');
+    await choose('Tank 1');
+    expect(screen.getAllByRole('radio', { name: 'Tank 2' })).toHaveLength(2);
+    expect(screen.queryByText('Old tank')).toBeNull();
+  });
+
   it("WET-13 a transfer to another station's tank needs the truck and the driver", async () => {
     const { sent } = await transferScreen(snapshotWith());
     await press('Send fuel to another tank');

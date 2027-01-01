@@ -34,6 +34,38 @@ describe('check-rls', () => {
     });
   });
 
+  it('BR-NUM-01 no column of any table is floating point, and every amount, volume and quantity is a bigint', async () => {
+    const columns = await withClient(database.ownerUrl, async (c) => {
+      const result = await c.query<{ name: string; type: string }>(
+        `SELECT format('%I.%I.%I', table_schema, table_name, column_name) AS name, data_type AS type
+           FROM information_schema.columns
+          WHERE table_schema NOT IN ('pg_catalog', 'information_schema')`,
+      );
+      return result.rows;
+    });
+    const inUnits = columns.filter(({ name }) => /_(kobo|ml|milli)$/.test(name));
+    expect(inUnits.length).toBeGreaterThan(50);
+    expect(inUnits.filter(({ type }) => type !== 'bigint')).toEqual([]);
+    expect(
+      columns.filter(({ type }) => ['real', 'double precision', 'money'].includes(type)),
+    ).toEqual([]);
+  });
+
+  it('BR-NUM-04 every moment in any table is kept in UTC: no time without its zone', async () => {
+    // drizzle: the migration tool's own list, which counts milliseconds.
+    const times = await withClient(database.ownerUrl, async (c) => {
+      const result = await c.query<{ name: string; type: string }>(
+        `SELECT format('%I.%I.%I', table_schema, table_name, column_name) AS name, data_type AS type
+           FROM information_schema.columns
+          WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'drizzle')
+            AND (data_type LIKE 'timestamp%' OR column_name LIKE '%\\_at')`,
+      );
+      return result.rows;
+    });
+    expect(times.length).toBeGreaterThan(50);
+    expect(times.filter(({ type }) => type !== 'timestamp with time zone')).toEqual([]);
+  });
+
   describe('fails CI on', () => {
     // Each case builds its bad table in a scratch schema that is dropped afterwards.
     beforeAll(() => asOwner('CREATE SCHEMA IF NOT EXISTS probe'));
