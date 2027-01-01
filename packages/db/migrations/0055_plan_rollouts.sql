@@ -61,7 +61,7 @@ GRANT UPDATE (active) ON coupons TO app_console;
 GRANT SELECT, INSERT ON plan_rollouts TO app_console;
 --> statement-breakpoint
 -- So that the worker looks at the businesses a change is about right away.
-GRANT SELECT, UPDATE (next_at) ON billing_schedule TO app_console;
+GRANT SELECT (tenant_id), UPDATE (next_at) ON billing_schedule TO app_console;
 --> statement-breakpoint
 ALTER TABLE plans ADD CONSTRAINT plans_status_known CHECK (status IN ('draft', 'active', 'retired'));
 --> statement-breakpoint

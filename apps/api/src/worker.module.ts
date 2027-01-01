@@ -11,7 +11,6 @@ import { Redis } from 'ioredis';
 import { AuditService } from './audit/audit.service.js';
 import { EntitlementService } from './auth/entitlement.service.js';
 import { BillingService } from './billing/billing.service.js';
-import { PlanChangesService } from './billing/plan-changes.service.js';
 import { BillingWorker } from './billing/billing-worker.js';
 import { Paystack } from './billing/paystack.js';
 import { PlanChangesService } from './billing/plan-changes.service.js';
@@ -74,7 +73,6 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     EntitlementService,
     Paystack,
     BillingService,
-    PlanChangesService,
     PlanChangesService,
     BillingWorker,
   ],

@@ -377,7 +377,7 @@ describe('ADM-05 BIL-09 the trial and coupons', () => {
     });
     expect([refused.status, await refused.json()]).toMatchObject([
       404,
-      { code: 'COUPON_NOT_FOUND' },
+      { code: 'COUPON_NOT_VALID' },
     ]);
     await billing.run(business.world.tenantId, inDays(10));
     expect(await renewals(business)).toEqual(['5000000']);

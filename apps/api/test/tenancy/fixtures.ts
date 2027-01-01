@@ -704,14 +704,13 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
   return refs;
 }
 
-/** On a draft plan of its own, so that no other test's business is concerned. */
+/** From a version of Starter far below the real one, which no business is on, so that no other test is concerned. */
 async function createRollout(admin: AdminClient): Promise<TenantRefs['rollout']> {
-  const key = `battery-${randomUUID()}`;
   const versionId = randomUUID();
   await admin.query(
-    `WITH plan AS (INSERT INTO plans (key, name, status, display_order) VALUES ($1, $1, 'draft', 99) RETURNING id)
-     INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo) SELECT $2, id, 1, 0 FROM plan`,
-    [key, versionId],
+    `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
+     VALUES ($1, '00000000-0000-4000-8000-000000000001', $2, 0)`,
+    [versionId, -1000 - Math.floor(Math.random() * 1_000_000_000)],
   );
   const { rows } = await admin.query<{ seq: string }>(
     `INSERT INTO plan_rollouts (mode, from_version_id, to_version_id, reason, created_by)
