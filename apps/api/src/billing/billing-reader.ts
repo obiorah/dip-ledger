@@ -154,7 +154,10 @@ export class BillingReader {
             monthsLeft: coupon.monthsLeft,
           }
         : null,
-      nextPayment: next && { ...amounts(next), at: next.startsAt.toISOString() },
+      nextPayment:
+        next && !subscription.suspendedAt
+          ? { ...amounts(next), at: next.startsAt.toISOString() }
+          : null,
       features: entitlements.features,
       limits,
       addons: addonRows.map((row) => ({ ...row, endsAt: iso(row.endsAt) })),

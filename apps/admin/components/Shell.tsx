@@ -1,6 +1,5 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
@@ -20,7 +19,7 @@ const Me = createContext<PlatformMe | null>(null);
 export const useMe = () => useContext(Me)!;
 
 /** ADM-01: the frame of every page but sign-in, and the way there when nobody is signed in. */
-export function Shell({ children }: { children: ReactNode }) {
+export function Shell({ brand, children }: { brand: ReactNode; children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const signingIn = path === '/sign-in';
@@ -50,21 +49,14 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     await api.signOut().catch(() => undefined);
-    window.location.assign('/sign-in');
+    setMe(null);
+    router.push('/sign-in');
   };
 
   return (
     <>
       <header className="topbar">
-        <Image
-          className="logo"
-          src="/brand/dipledger-logo.svg"
-          alt="Dip Ledger"
-          width={95}
-          height={28}
-          priority
-          unoptimized
-        />
+        {brand}
         <span className="muted">Platform console</span>
         {me && !signingIn ? (
           <>

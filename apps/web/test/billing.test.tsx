@@ -56,6 +56,8 @@ const view = (over: Partial<BillingOverview> = {}): BillingOverview => ({
     { key: 'users', allowed: '30', used: '7' },
   ],
   addons: [],
+  suspended: null,
+  overrides: [],
   plans: [plan('starter', 'Starter', '4000000', '15'), plan('growth', 'Growth', '7000000', '40')],
   toPay: [],
   invoices: [],
@@ -165,6 +167,25 @@ describe('the plan outside the billing page', () => {
     expect(bannerFor(at('past_due'), true, now)?.text).toContain('Pay before 1 Feb 2027');
     expect(bannerFor(at('past_due'), false, now)).toBeNull();
     expect(bannerFor(at('active'), true, now)).toBeNull();
+  });
+
+  it('ADM-04 a suspension is named as one, with its reason for the owner', () => {
+    const suspended = { ...at('active', true), suspended: true };
+    expect(bannerFor(suspended, false, now)?.text).toContain('has suspended this business');
+    expect(bannerFor(suspended, false, now)?.text).not.toContain('pay');
+    const text = html(<PlanNow view={view({ suspended: { reason: 'Fraud check' } })} />);
+    expect(text).toContain('Suspended');
+    expect(text).toContain('suspended this business: Fraud check.');
+  });
+
+  it('ADM-11 BR-SUB-11 the owner sees what Dip Ledger gives on top, until its last day', () => {
+    const overrides = [
+      { text: 'Users: 60 a station', reason: 'Agreed', expiresAt: '2027-03-31T23:00:00.000Z' },
+      { text: 'Mart till', reason: 'Pilot', expiresAt: null },
+    ];
+    const text = html(<PlanNow view={view({ overrides })} />);
+    expect(text).toContain('Users: 60 a station, until 31 Mar 2027 (Agreed)');
+    expect(text).toContain('Mart till (Pilot)');
   });
 
   it('BIL-05 the trial line comes in its last 7 days', () => {

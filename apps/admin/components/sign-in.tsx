@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { api, ApiError } from '../lib/api';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../lib/api';
 import { QrCode } from './QrCode';
 import { ActionForm, Field } from './ui';
 
@@ -15,13 +16,15 @@ type Step =
 
 /** ADM-01: email and password, then the code of the admin's phone; the first time, setting that up. */
 export function SignIn() {
+  const router = useRouter();
+  const enter = useCallback(() => router.push('/'), [router]);
   const [step, setStep] = useState<Step>({ at: 'password' });
   useEffect(() => {
     api.me().then(
       (me) => (me.ready ? enter() : setStep({ at: 'set_up' })),
       () => undefined,
     );
-  }, []);
+  }, [enter]);
 
   return (
     <div className="narrow card">
@@ -103,12 +106,10 @@ export function SignIn() {
         </ActionForm>
       ) : null}
 
-      {step.at === 'scan' ? <Scan uri={step.uri} codes={step.codes} /> : null}
+      {step.at === 'scan' ? <Scan uri={step.uri} codes={step.codes} onDone={enter} /> : null}
     </div>
   );
 }
-
-const enter = () => window.location.assign('/');
 
 async function begin(password: string, setStep: (step: Step) => void) {
   const { totpURI, backupCodes } = await api.setUpCodes(password);
@@ -130,7 +131,7 @@ const CodeField = () => (
   </Field>
 );
 
-export function Scan({ uri, codes }: { uri: string; codes: string[] }) {
+export function Scan({ uri, codes, onDone }: { uri: string; codes: string[]; onDone: () => void }) {
   return (
     <>
       <p>1. Scan this with a code app on your phone, such as Google Authenticator or 1Password.</p>
@@ -150,14 +151,8 @@ export function Scan({ uri, codes }: { uri: string; codes: string[] }) {
       <ActionForm
         button="Finish"
         send={async ({ code }) => {
-          try {
-            await api.enterCode(code!);
-          } catch (error) {
-            // The codes on the screen stay good; the session may have ended meanwhile.
-            if (error instanceof ApiError && error.code === 'CODE_USED') return enter();
-            throw error;
-          }
-          enter();
+          await api.enterCode(code!);
+          onDone();
         }}
       >
         <CodeField />

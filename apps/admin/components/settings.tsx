@@ -204,7 +204,7 @@ function Account() {
         <div>
           <h3>Another phone</h3>
           {phone ? (
-            <Scan uri={phone.totpURI} codes={phone.backupCodes} />
+            <Scan uri={phone.totpURI} codes={phone.backupCodes} onDone={() => setPhone(null)} />
           ) : (
             <ActionForm
               button="Set up another phone"

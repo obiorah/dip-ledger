@@ -23,6 +23,7 @@ import {
   NozzleFields,
   TankForm,
 } from '../../../../components/station-forms';
+import { LicenceCard } from '../../../../components/licence';
 import { pumpStatus, PumpTable, TankTable } from '../../../../components/stations';
 import { Card, Chip, LoadError, Loading } from '../../../../components/ui';
 import { errorText, Outcome, useData, type Act } from '../../../../components/useData';
@@ -168,6 +169,7 @@ export default function StationPage({ params }: { params: Promise<{ id: string }
           </Card>
         ) : null}
 
+        <LicenceCard stationId={id} />
         {mayEdit ? (
           <Card title="Station details">
             <StationForm

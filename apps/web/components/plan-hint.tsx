@@ -17,10 +17,17 @@ const DAY = 86_400_000;
 
 /** What the line above the pages says, or null. Only the owner is told about money; everyone about read-only. */
 export function bannerFor(
-  plan: Pick<Entitlements, 'status' | 'readOnly' | 'readOnlyAt'>,
+  plan: Pick<Entitlements, 'status' | 'readOnly' | 'readOnlyAt' | 'suspended'>,
   owner: boolean,
   now: Date,
 ): { text: string; tone: 'bad' | 'warn' } | null {
+  if (plan.suspended)
+    return {
+      tone: 'bad',
+      text: `Dip Ledger has suspended this business. New shifts, tills, orders and price changes are stopped; what is open can close.${
+        owner ? '' : ' The owner has an email with the reason.'
+      }`,
+    };
   if (plan.readOnly)
     return {
       tone: 'bad',

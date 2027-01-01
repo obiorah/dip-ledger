@@ -86,7 +86,7 @@ const tenantRows = (where: SQL) => sql<TenantRow>`
    WHERE ${where}
    ORDER BY t.created_at DESC, t.id`;
 
-const tenantView = (row: TenantRow, now: Date): PlatformTenant & { planKey: string } => {
+const tenantView = (row: TenantRow, now: Date): PlatformTenant => {
   const state = subscriptionState(
     {
       status: row.status,
@@ -99,7 +99,6 @@ const tenantView = (row: TenantRow, now: Date): PlatformTenant & { planKey: stri
   return {
     id: row.id,
     name: row.name,
-    planKey: row.plan_key,
     plan: row.plan,
     planVersion: row.version,
     status: state.suspended ? 'suspended' : state.status,
@@ -125,10 +124,13 @@ export class PlatformReader {
     return this.tx(async (tx) => {
       const { rows } = await tx.execute<TenantRow>(tenantRows(sql`true`));
       // Status and verification are worked out by the domain's rules, so the filters run here and not in SQL.
-      const found = rows.map((row) => tenantView(row, now)).filter((tenant) => fits(tenant, query));
+      const found = rows
+        .filter((row) => !query.plan || row.plan_key === query.plan)
+        .map((row) => tenantView(row, now))
+        .filter((tenant) => fits(tenant, query));
       const page = found.slice((query.page - 1) * PAGE_SIZE, query.page * PAGE_SIZE);
       return {
-        tenants: page.map(({ planKey: _, ...tenant }) => tenant),
+        tenants: page,
         total: found.length,
         page: query.page,
         pageSize: PAGE_SIZE,
@@ -145,7 +147,7 @@ export class PlatformReader {
       const { rows } = await tx.execute<TenantRow>(tenantRows(sql`t.id = ${id}`));
       const row = rows[0];
       if (!row) throw noTenant();
-      const { planKey: _, ...tenant } = tenantView(row, now);
+      const tenant = tenantView(row, now);
       const owners = await tx.execute<{
         name: string;
         email: string;
@@ -356,7 +358,7 @@ export const noTenant = () =>
   new NotFoundException({ code: 'TENANT_NOT_FOUND', message: 'There is no such business.' });
 
 /** ADM-02: every filter given has to fit. A day counts whole, as in Lagos. */
-function fits(tenant: PlatformTenant & { planKey: string }, query: TenantListQuery): boolean {
+function fits(tenant: PlatformTenant, query: TenantListQuery): boolean {
   const within = <T extends string | number>(
     value: T | null,
     from: T | undefined,
@@ -368,7 +370,6 @@ function fits(tenant: PlatformTenant & { planKey: string }, query: TenantListQue
   const dayOf = (at: string | null) => at && lagosDate(new Date(at));
   return (
     (!query.q || tenant.name.toLowerCase().includes(query.q.toLowerCase())) &&
-    (!query.plan || tenant.planKey === query.plan) &&
     (!query.status || tenant.status === query.status) &&
     (!query.verification || tenant.verification === query.verification) &&
     within(tenant.stations, query.stationsMin, query.stationsMax) &&

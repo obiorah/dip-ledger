@@ -41,12 +41,16 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
     const text = await response.text();
     const answer = (text ? JSON.parse(text) : undefined) as unknown;
     if (response.ok) return answer as T;
-    const { message, code } = (answer ?? {}) as { message?: string | string[]; code?: string };
-    throw new ApiError(
-      response.status,
-      [message ?? 'Something went wrong. Try again.'].flat().join('. '),
-      code,
-    );
+    const { message, code, issues } = (answer ?? {}) as {
+      message?: string | string[];
+      code?: string;
+      issues?: { message: string }[];
+    };
+    // A refused form: say which values are wrong.
+    const told = issues?.map((issue) => issue.message) ?? [
+      message ?? 'Something went wrong. Try again.',
+    ];
+    throw new ApiError(response.status, [...new Set(told.flat())].join('. '), code);
   }
   const get = <T>(path: string) => call<T>('GET', path);
   const post = <T = void>(path: string, body: unknown = {}) => call<T>('POST', path, body);

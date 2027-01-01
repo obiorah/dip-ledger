@@ -17,7 +17,7 @@ export const timeText = (iso: string) => `${dayText(iso)}, ${clock.format(new Da
 /** Something that ends at midnight still works on the day before. */
 export const lastDayText = (iso: string | null) =>
   iso ? day.format(new Date(Date.parse(iso) - 1)) : 'No end';
-export const naira = (kobo: string) => formatNaira(BigInt(kobo));
+export const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
 /** 750 is 7.5%. */
 export const percent = (bp: number) => `${Math.floor(bp / 100)}${decimals(bp % 100)}%`;
 const decimals = (rest: number) =>
