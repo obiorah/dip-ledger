@@ -116,7 +116,7 @@ export class BillingWorker implements OnApplicationBootstrap, OnModuleDestroy {
       text: [
         `Thank you. We received your payment of ₦${formatNaira(invoice!.totalKobo)}.`,
         '',
-        `Your invoice ${number} is attached. You can find all your invoices under Settings, Billing.`,
+        `Your invoice ${number} is attached. You can find all your invoices under Plan and billing.`,
       ].join('\n'),
       attachments: [
         {

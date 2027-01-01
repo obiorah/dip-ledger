@@ -42,6 +42,8 @@ export interface TenantEntitlements {
   status: string | null;
   /** BR-SUB-03: nothing new can be started. ReadOnlyGuard and SyncUploadService enforce it. */
   readOnly: boolean;
+  /** When it becomes read-only if nothing is paid. */
+  readOnlyAt: Date | null;
   /**
    * Limits are the tenant-wide allowance: per-station limits (users, devices, AI cap) are already
    * multiplied by the tenant's non-archived stations (BIL-12, CTO decision 17 Dec 2026).
@@ -84,6 +86,7 @@ export class EntitlementService {
         plan: null,
         status: null,
         readOnly: false,
+        readOnlyAt: null,
         entitlements: none,
         planLimits: none.limits,
         stationCount: await this.usage(tx, 'stations'),
@@ -120,6 +123,7 @@ export class EntitlementService {
       plan: { key: subscription.key, name: subscription.name, version: subscription.version },
       status: state.status,
       readOnly: state.readOnly,
+      readOnlyAt: state.readOnlyAt,
       entitlements: {
         features: effective.features,
         limits: tenantLimits(effective.limits, stationCount),

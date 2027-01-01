@@ -24,6 +24,8 @@ export function pageFor(
   me: Me,
   { type, stationId, entityType, entityId, tradingDay }: NotificationItem,
 ): string | null {
+  // BIL-05: about the plan; opens the billing page.
+  if (entityType === 'subscription') return can(me, 'subscription.manage') ? '/billing' : null;
   if (entityType === 'sync_upload')
     return can(me, 'sync.attention.decide', stationId) ? '/attention' : null;
   // INV-04: goods received above their order open Shop stock, where they are approved.

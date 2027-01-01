@@ -56,6 +56,17 @@ export function billingRoutes({
           ),
         ),
     },
+    'POST /billing/quote': {
+      access: 'tenant',
+      crossTenant: (env) =>
+        unchanged(env, STATE, [env.b.tenantId], async () =>
+          refused(
+            await env.ownerA.post('/billing/quote', { planKey: 'none', interval: 'monthly' }),
+            env.b,
+            'POST /billing/quote',
+          ),
+        ),
+    },
     'POST /billing/pay': {
       access: 'tenant',
       crossTenant: (env) =>

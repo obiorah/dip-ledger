@@ -34,6 +34,18 @@ export async function invoiceSeller(tx: TenantTx): Promise<InvoiceParty | null> 
   };
 }
 
+/** BIL-03: where a yearly plan can be paid by transfer; null until all of it is set. */
+export async function transferAccount(tx: TenantTx) {
+  const settings = await readPlatformSettings(tx);
+  const { bank_name, bank_account_name, bank_account_number } = settings;
+  if (!bank_name || !bank_account_name || !bank_account_number) return null;
+  return {
+    bankName: bank_name,
+    accountName: bank_account_name,
+    accountNumber: bank_account_number,
+  };
+}
+
 /** The VAT rate in force (BIL-07, ADM-09): the platform's dated rates, the same the shops use. */
 export async function vatRateNow(tx: TenantTx, now: Date): Promise<number> {
   const [row] = await tx
