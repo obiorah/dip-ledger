@@ -67,9 +67,20 @@ export const syncTokenInput = z
     status: deviceStatus.optional(),
     /** BR-SUB-03: what this app build acts on. Without 'read_only' the device is not counted as told. */
     understands: z.array(z.string().max(50)).max(20).default([]),
+    /**
+     * BR-SUB-03, BR-SUB-09: what the device has kept of the last answer it got. An answer can be lost on the way, so only
+     * from here does the server count the device as told of something that was taken away. Left out by an older build.
+     */
+    stored: z
+      .object({
+        readOnly: z.boolean(),
+        features: z.record(z.string().max(100), z.boolean()).default({}),
+      })
+      .optional(),
   })
   .default({ understands: [] });
 export type SyncTokenInput = z.infer<typeof syncTokenInput>;
+export type StoredAnswer = NonNullable<SyncTokenInput['stored']>;
 
 /** One local change, as the PowerSync upload queue hands it over. */
 export const syncUploadEntry = z.object({

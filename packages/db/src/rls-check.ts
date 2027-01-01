@@ -82,6 +82,10 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     "When the worker must next look at which business's subscription (BIL-04, BIL-05): an id and a time, no business data. The worker has to find due work before it can set a tenant.",
   ],
   [
+    'first_steps',
+    'ONB-08: a random id for a business that signed up, and the names of the steps told to PostHog under it; no business data. The worker has to find what is due before it can set a tenant.',
+  ],
+  [
     'billing_invoice_counter',
     'The last invoice number given out (BIL-07). One series for the whole platform, so it belongs to no tenant; a trigger lets it go up by one and nothing else.',
   ],

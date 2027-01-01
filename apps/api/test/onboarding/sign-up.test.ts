@@ -55,6 +55,27 @@ const waitAnHour = (email: string) =>
   ]);
 
 describe('the emailed code', () => {
+  it('ONB-01 ten requests for a code at the same moment send one code and never fail', async () => {
+    const email = address();
+    const started = await Promise.all(
+      Array.from({ length: 10 }, () => client(baseUrl).post('/sign-up', form(email))),
+    );
+    expect(started.map((answer) => answer.status).sort()).toEqual([202, ...Array(9).fill(429)]);
+    const { signUpId } = await json<{ signUpId: string }>(
+      started.find((answer) => answer.status === 202)!,
+    );
+    await waitAnHour(email);
+    const again = await Promise.all(
+      Array.from({ length: 10 }, () => client(baseUrl).post('/sign-up/resend', { signUpId })),
+    );
+    expect(again.filter((answer) => answer.status >= 500)).toEqual([]);
+    expect(again.filter((answer) => answer.ok)).toHaveLength(1);
+    expect(mail.filter((each) => each.to === email)).toHaveLength(2);
+    expect((await web.post('/sign-up/verify', { signUpId, code: codeFor(email) })).status).toBe(
+      201,
+    );
+  });
+
   it('ONB-01 makes no account and no business before the code is right', async () => {
     const email = address();
     const signUpId = await start(email);
