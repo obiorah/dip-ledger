@@ -29,6 +29,7 @@ import type {
   SignUpInput,
   SignUpStarted,
   TerminalTotalInput,
+  StockRecordLayoutSettings,
   UpdateSettingsInput,
   VarianceDecisionInput,
 } from '@dip-ledger/contracts';
@@ -481,6 +482,9 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       if (!stored.ok) throw new ApiError(stored.status, 'The logo could not be uploaded.');
       await json<void>('POST', '/settings/logo', { key });
     },
+    stockRecordLayout: () => json<StockRecordLayoutSettings>('GET', '/stock-record-layout'),
+    setStockRecordLayout: (input: StockRecordLayoutSettings) =>
+      json<StockRecordLayoutSettings>('PUT', '/stock-record-layout', input),
     updateSettings: (input: UpdateSettingsInput) => json<unknown>('PATCH', '/settings', input),
 
     // SET-01, SET-03 to SET-06, SET-14.

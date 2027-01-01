@@ -39,3 +39,4 @@ export * from './metrics.js';
 export * from './lodgements.js';
 export * from './bank-statement.js';
 export * from './transfer-matches.js';
+export * from './stock-record.js';

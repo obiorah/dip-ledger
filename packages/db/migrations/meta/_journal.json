@@ -442,6 +442,13 @@
       "when": 1798828807600,
       "tag": "0062_bank_statements",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798829623360,
+      "tag": "0063_stock_record_layout",
+      "breakpoints": true
     }
   ]
 }

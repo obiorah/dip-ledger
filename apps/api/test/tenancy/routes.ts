@@ -867,6 +867,31 @@ export const ROUTES: Record<string, RouteEntry> = {
     crossTenant: async (env) => clean(await env.ownerA.get('/settings'), env.b, 'GET /settings'),
   },
 
+  'GET /stock-record-layout': {
+    access: 'tenant',
+    crossTenant: async (env) =>
+      clean(await env.ownerA.get('/stock-record-layout'), env.b, 'GET /stock-record-layout'),
+  },
+
+  'PUT /stock-record-layout': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT row_to_json(t)::text AS value FROM tenants t WHERE id = $1',
+        [env.b.tenantId],
+        async () => {
+          const column = (key: string) => [{ key, label: key, shown: true }];
+          const body = { daily: column('day'), monthly: column('month'), monthStartDay: 1 };
+          return clean(
+            await env.ownerA.request('PUT', '/stock-record-layout', body),
+            env.b,
+            'PUT /stock-record-layout',
+          );
+        },
+      ),
+  },
+
   'PATCH /settings': {
     access: 'tenant',
     crossTenant: (env) =>

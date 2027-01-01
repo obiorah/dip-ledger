@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, integer, pgTable, text, time, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, integer, jsonb, pgTable, text, time, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 // The tenant root (PLT-01). A tenant is one business; every tenant-owned table carries its id.
 // RLS on this table keys on `id`: a transaction sees only the tenant it is set to. A signed-in user
@@ -51,6 +51,8 @@ export const tenants = pgTable('tenants', {
     .default(sql`0`),
   /** INV-09: batches expiring within this many days are near expiry (a tenant setting, 30 by default). */
   nearExpiryDays: integer('near_expiry_days').notNull().default(30),
+  /** RPT-10: the columns and the reporting month of the NMDPRA records (domain StockRecordLayout); null = as they come. */
+  stockRecordLayout: jsonb('stock_record_layout'),
   /** ONB-01: how many stations the owner said they have at sign-up; null for a business made otherwise. */
   plannedStations: integer('planned_stations'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

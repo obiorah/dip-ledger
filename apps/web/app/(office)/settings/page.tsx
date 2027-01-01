@@ -11,6 +11,7 @@ import {
   PreferenceTable,
   PushSwitch,
 } from '../../../components/settings';
+import { StockRecordLayoutCard } from '../../../components/stock-record-layout';
 import { SupportAccessCard } from '../../../components/support';
 import { Card, Loading, LoadError } from '../../../components/ui';
 import { Outcome, useData } from '../../../components/useData';
@@ -73,6 +74,7 @@ export default function SettingsPage() {
       </Card>
       {me.support ? null : <MyNumbers />}
       {can(me, 'company.settings.manage') ? <BusinessDetails /> : null}
+      {can(me, 'company.settings.manage') ? <StockRecordLayoutCard /> : null}
       {can(me, 'company.settings.manage') && !me.support ? <SupportAccessCard /> : null}
     </>
   );
