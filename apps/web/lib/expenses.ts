@@ -133,7 +133,6 @@ export function limitText(setting: ExpenseSettingSummary): string {
   return `${limit}; ${who}.`;
 }
 
-/** EXP1-02: the form of a station's limit, checked, as the API takes it. */
 /** EXP1-01 (CTO, 1 Jan 2027): the web form, checked before it is sent. The API checks it again. */
 export interface RecordForm {
   stationId: string;
@@ -178,6 +177,7 @@ export function recordStations<T extends { id: string }>(
   });
 }
 
+/** EXP1-02: the form of a station's limit, checked, as the API takes it. */
 export function settingInputOf(form: { limit: string; approverId: string }): {
   auto_approve_limit_kobo: string;
   approver_id: string | null;

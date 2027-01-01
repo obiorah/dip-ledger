@@ -319,7 +319,7 @@ export function RecordExpenseForm({
   const [id, setId] = useState(() => crypto.randomUUID());
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const inUse = sortedCategories(categories.filter((each) => !each.archivedAt));
+  const inUse = sortedCategories(categories.filter((each) => !each.archived));
   const set = <K extends keyof RecordForm>(key: K, value: RecordForm[K]) =>
     setForm((was) => ({ ...was, [key]: value }));
   const submit = async (event: FormEvent) => {
