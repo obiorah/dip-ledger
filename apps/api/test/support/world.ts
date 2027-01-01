@@ -209,6 +209,7 @@ export function client(
   auth: { bearer?: string } = {},
 ): ApiClient & { cookies: Map<string, string> } {
   const cookies = new Map<string, string>();
+  const address = `10.${randomBytes(3).join('.')}`;
   const request = async (
     method: string,
     path: string,
@@ -219,6 +220,7 @@ export function client(
       origin: process.env.APP_URL ?? 'http://localhost:3000',
       // DEV-12: a current app build, whatever minimum another test file sets in the shared database.
       'x-app-version': '99.0.0',
+      'x-forwarded-for': address,
       ...headers,
     };
     if (cookies.size > 0) all.cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');

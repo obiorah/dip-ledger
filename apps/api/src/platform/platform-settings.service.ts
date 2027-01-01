@@ -16,7 +16,12 @@ import {
   type CompanySettings,
   type PlatformSettings,
 } from '@dip-ledger/contracts';
-import { TRIAL_DAYS_KEY, trialDaysOf } from '../billing/platform-settings.js';
+import {
+  SIGN_UP_EMAILS_KEY,
+  signUpEmailsOf,
+  TRIAL_DAYS_KEY,
+  trialDaysOf,
+} from '../billing/platform-settings.js';
 import { logAdmin, type PlatformAdmin } from './admin-log.js';
 import { CONSOLE_DATABASE } from './console-database.js';
 
@@ -40,6 +45,7 @@ export class PlatformSettingsService {
       const version = versions.find((row) => row.effectiveAt <= now);
       return {
         trialDays: trialDaysOf(rows),
+        signUpEmailsPerHour: signUpEmailsOf(rows),
         company: Object.fromEntries(
           KEYS.map((key) => [key, value.get(key) ?? '']),
         ) as CompanySettings,
@@ -94,20 +100,44 @@ export class PlatformSettingsService {
   /** ADM-05: for businesses that sign up from now on; a trial that runs keeps its end (ADM-04 extends one). */
   async setTrialDays(admin: PlatformAdmin, days: number): Promise<void> {
     const { trialDays: before } = await this.read();
-    if (before === days) return;
+    await this.setNumber(admin, TRIAL_DAYS_KEY, 'settings.trial_days', 'days', before, days);
+  }
+
+  /** ONB-01: how many sign-up codes may go out in an hour, over all sign-ups. */
+  async setSignUpEmails(admin: PlatformAdmin, perHour: number): Promise<void> {
+    const { signUpEmailsPerHour: before } = await this.read();
+    await this.setNumber(
+      admin,
+      SIGN_UP_EMAILS_KEY,
+      'settings.sign_up_emails',
+      'perHour',
+      before,
+      perHour,
+    );
+  }
+
+  private async setNumber(
+    admin: PlatformAdmin,
+    key: string,
+    action: string,
+    name: string,
+    before: number,
+    after: number,
+  ): Promise<void> {
+    if (before === after) return;
     await this.database!.tx(async (tx) => {
       await tx
         .insert(platformSettings)
-        .values({ key: TRIAL_DAYS_KEY, value: String(days) })
+        .values({ key, value: String(after) })
         .onConflictDoUpdate({
           target: platformSettings.key,
-          set: { value: String(days), updatedAt: new Date() },
+          set: { value: String(after), updatedAt: new Date() },
         });
       await logAdmin(tx, admin, {
-        action: 'settings.trial_days',
+        action,
         entityType: 'platform_settings',
-        before: { days: before },
-        after: { days },
+        before: { [name]: before },
+        after: { [name]: after },
       });
     });
   }

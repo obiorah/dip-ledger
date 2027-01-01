@@ -72,7 +72,22 @@ interface TenantRow extends Record<string, unknown> {
   users: number;
   last_activity_at: Stamp;
   verifications: VerificationStatus[] | null;
+  trials_before: number;
 }
+
+/**
+ * ONB-02: the trials an owner of this business had before it, in businesses they own or owned. Shown, and nothing is
+ * refused for it. TODO(PRD-GAP): may one owner have one trial only?
+ */
+const TRIALS_BEFORE = sql`(SELECT count(DISTINCT old.id)::int
+  FROM role_assignments mine
+  JOIN memberships me ON me.tenant_id = mine.tenant_id AND me.id = mine.membership_id
+  JOIN memberships them ON them.user_id = me.user_id AND them.tenant_id <> t.id
+  JOIN role_assignments theirs ON theirs.tenant_id = them.tenant_id AND theirs.membership_id = them.id
+                              AND theirs.role = 'owner'
+  JOIN tenants old ON old.id = them.tenant_id AND old.created_at < t.created_at
+  JOIN subscriptions os ON os.tenant_id = old.id AND os.trial_ends_at IS NOT NULL
+ WHERE mine.tenant_id = t.id AND mine.role = 'owner' AND mine.revoked_at IS NULL AND me.deactivated_at IS NULL)`;
 
 /** The latest licence of a station says where its verification stands (ONB-06). */
 const STATION_VERIFICATION = sql`coalesce((SELECT l.status FROM station_licences l
@@ -86,7 +101,8 @@ const tenantRows = (where: SQL) => sql<TenantRow>`
          (SELECT count(*)::int FROM memberships m WHERE m.tenant_id = t.id AND m.deactivated_at IS NULL) AS users,
          (SELECT max(a.server_at) FROM audit_log a WHERE a.tenant_id = t.id) AS last_activity_at,
          (SELECT array_agg(${STATION_VERIFICATION}) FROM stations st
-           WHERE st.tenant_id = t.id AND st.archived_at IS NULL) AS verifications
+           WHERE st.tenant_id = t.id AND st.archived_at IS NULL) AS verifications,
+         ${TRIALS_BEFORE} AS trials_before
     FROM tenants t
     JOIN subscriptions s ON s.tenant_id = t.id
     JOIN plan_versions v ON v.id = s.plan_version_id
@@ -115,6 +131,7 @@ const tenantView = (row: TenantRow, now: Date): PlatformTenant => {
     createdAt: iso(date(row.created_at))!,
     lastActivityAt: iso(date(row.last_activity_at)),
     trialEndsAt: iso(date(row.trial_ends_at)),
+    trialsBefore: row.trials_before,
     verification: businessVerification(row.verifications ?? []),
   };
 };

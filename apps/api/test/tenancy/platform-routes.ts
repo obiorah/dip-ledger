@@ -75,6 +75,7 @@ export const PLATFORM_ROUTES: Record<string, RouteEntry> = {
     write('/platform/coupons/:id/end'),
     get('/platform/settings'),
     write('/platform/settings/trial', 'PUT'),
+    write('/platform/settings/sign-up-emails', 'PUT'),
     write('/platform/settings/company', 'PUT'),
     get('/platform/settings/providers'),
     write('/platform/settings/providers/paystack', 'PUT'),

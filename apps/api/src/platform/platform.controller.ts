@@ -28,6 +28,7 @@ import {
   suspensionInput,
   tenantListQuery,
   transferReceivedInput,
+  signUpEmailsInput,
   trialDaysInput,
 } from '@dip-ledger/contracts';
 import { BillingService } from '../billing/billing.service.js';
@@ -194,6 +195,12 @@ export class PlatformSettingsController {
   @HttpCode(204)
   trial(@CurrentAdmin() admin: PlatformAdmin, @Body() body: unknown) {
     return this.settings.setTrialDays(admin, parse(trialDaysInput, body).days);
+  }
+
+  @Put('sign-up-emails')
+  @HttpCode(204)
+  signUpEmails(@CurrentAdmin() admin: PlatformAdmin, @Body() body: unknown) {
+    return this.settings.setSignUpEmails(admin, parse(signUpEmailsInput, body).perHour);
   }
 
   @Post('vat-rates')

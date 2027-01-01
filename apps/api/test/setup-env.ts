@@ -15,6 +15,8 @@ process.env.DATABASE_KEYS_URL = inject('testDatabase').keysUrl;
 process.env.MAIL_CAPTURE = 'true';
 // Jobs and live messages stay in this process (JobQueue.captured); queue.test.ts uses the real Redis.
 process.env.JOBS_CAPTURE = 'true';
+// ONB-01: the tests call as if through a proxy on this machine, each test client from an address of its own (client()).
+process.env.TRUSTED_PROXIES = '127.0.0.1';
 process.env.PUSH_CAPTURE = 'true';
 process.env.VAPID_PUBLIC_KEY = 'test-public-key';
 process.env.VAPID_PRIVATE_KEY = 'test-private-key';

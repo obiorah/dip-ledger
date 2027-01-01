@@ -40,6 +40,7 @@ const tenant: PlatformTenant = {
   createdAt: '2027-01-01T09:00:00Z',
   lastActivityAt: '2027-01-02T09:00:00Z',
   trialEndsAt: '2027-01-31T23:00:00Z',
+  trialsBefore: 0,
   verification: 'pending',
 };
 const detail = (over: Partial<PlatformTenantDetail> = {}): PlatformTenantDetail => ({
@@ -124,6 +125,15 @@ it('ADM-03 shows the owner, the use in counts and the billing of one business', 
     expect(page).toContain(part);
 });
 
+it('ONB-02 a trial whose owner had trials before says so; nobody else is marked', () => {
+  const marked = (over: Partial<PlatformTenantDetail>) =>
+    text(<TenantView tenant={detail(over)} onChange={() => undefined} />);
+  expect(marked({ trialsBefore: 2 })).toContain('This owner had 2 trials before');
+  expect(marked({ trialsBefore: 1 })).toContain('This owner had 1 trial before');
+  expect(marked({})).not.toContain('This owner had');
+  expect(marked({ status: 'active', trialsBefore: 2 })).not.toContain('trials before');
+});
+
 it('ADM-02 ADM-03 contacts show both numbers as links a person presses, and never as verified', () => {
   const [owner] = detail().contacts;
   const manager = {
@@ -198,6 +208,7 @@ it('BIL-03 a transfer that is waited for shows its amount and reference', () => 
 it('ADM-09 says that nobody can pay while Dip Ledger’s own details are missing', () => {
   const settings: PlatformSettings = {
     trialDays: 45,
+    signUpEmailsPerHour: 200,
     company: {
       legal_name: '',
       legal_address: '',
