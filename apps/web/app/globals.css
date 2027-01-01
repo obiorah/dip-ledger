@@ -2541,3 +2541,16 @@ main.auth {
 .plan-hint {
   margin: 6px 0 0;
 }
+
+/* NOT-04: the time of the daily summary: the field and its button on one line, its words under them. */
+.summary-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.summary-time > p {
+  flex: 1 1 100%;
+  margin: 0;
+}

@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { OverviewTrend } from '@dip-ledger/contracts';
 import {
-  alertsText,
   DayPicker,
   LastWeek,
   pickedDay,
@@ -11,6 +10,7 @@ import {
   SalesByDay,
   ShortThisWeek,
 } from '../components/dashboard';
+import { alertsText } from '@dip-ledger/domain';
 import { axisSteps, axisText } from '../lib/axis';
 import { dayFigures } from './support-overview';
 

@@ -2,10 +2,10 @@
 // station picker that narrows Home to one station. Pure, so the tests render them.
 import Link from 'next/link';
 import type { Overview, OverviewStation, OverviewTotals } from '@dip-ledger/contracts';
-import { formatQuantity, formatVolume, litresSplit } from '@dip-ledger/domain';
+import { alertsText, formatQuantity, formatVolume, litresSplit } from '@dip-ledger/domain';
 import { naira } from '../lib/setup';
 import { whenText } from './needs';
-import { alertsText, CardDay, ExpensesDay, WetStockDay } from './dashboard';
+import { CardDay, ExpensesDay, WetStockDay } from './dashboard';
 import { Card, Chip, DataTable, Difference, differenceOf, Mark, type Column } from './ui';
 
 /**

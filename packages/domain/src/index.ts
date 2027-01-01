@@ -32,6 +32,7 @@ export * from './cash-to-lodge.js';
 export * from './daily-figures.js';
 export * from './report-periods.js';
 export * from './dashboard.js';
+export * from './daily-summary.js';
 export * from './billing.js';
 export * from './platform.js';
 export * from './support.js';

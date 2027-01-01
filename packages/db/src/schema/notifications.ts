@@ -68,6 +68,8 @@ export const notificationDeliveries = pgTable(
     notificationId: uuid('notification_id').notNull(),
     channel: text('channel').notNull(),
     status: text('status').notNull().default('pending'),
+    /** NOT-04: the daily summary's email as worked out when it was raised, so a retry says the same. Not synced to devices. */
+    emailText: text('email_text'),
     attempts: integer('attempts').notNull().default(0),
     lastError: text('last_error'),
     updatedAt: at('updated_at').notNull().defaultNow(),

@@ -47,6 +47,22 @@ export function openAlerts(of: {
   }));
 }
 
+const ALERT_WORDS: Record<AlertKind, [one: string, many: string]> = {
+  waiting: ['count to decide', 'counts to decide'],
+  card: ['card difference', 'card differences'],
+  tank: ['tank beyond its limit', 'tanks beyond their limits'],
+  expense: ['expense to decide', 'expenses to decide'],
+  sync: ['late sync', 'late syncs'],
+};
+
+/** RPT-01, NOT-04: the open alerts in words, "2 counts to decide, 1 late sync", or "None". */
+export function alertsText(alerts: readonly OpenAlert[]): string {
+  if (alerts.length === 0) return 'None';
+  return alerts
+    .map(({ kind, count }) => `${count} ${ALERT_WORDS[kind][count === 1 ? 0 : 1]}`)
+    .join(', ');
+}
+
 /** The alerts of several stations together. */
 export function addAlerts(each: readonly (readonly OpenAlert[])[]): OpenAlert[] {
   return ALERT_KINDS.map((kind) => ({

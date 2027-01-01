@@ -882,6 +882,35 @@ export const ROUTES: Record<string, RouteEntry> = {
       ),
   },
 
+  'GET /settings/daily-summary': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      // NOT-04: an owner's only.
+      const path = '/settings/daily-summary';
+      const refused = await env.managerA.get(path);
+      return [
+        ...(await clean(await env.ownerA.get(path), env.b, `GET ${path}`)),
+        ...(refused.status === 403 ? [] : [`GET ${path}: a manager got ${refused.status}`]),
+      ];
+    },
+  },
+
+  'PUT /settings/daily-summary': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT row_to_json(t)::text AS value FROM tenants t WHERE id = $1',
+        [env.b.tenantId],
+        async () =>
+          clean(
+            await env.ownerA.request('PUT', '/settings/daily-summary', { time: '21:15' }),
+            env.b,
+            'PUT /settings/daily-summary',
+          ),
+      ),
+  },
+
   'POST /settings/logo-upload': {
     access: 'tenant',
     crossTenant: async (env) => {

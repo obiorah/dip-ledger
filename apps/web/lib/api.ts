@@ -15,6 +15,7 @@ import type {
   Overview,
   OverviewShiftDetail,
   OverviewTrend,
+  SummaryTime,
   OwnNumbers,
   OwnNumbersInput,
   PushSettings,
@@ -488,6 +489,9 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       if (!stored.ok) throw new ApiError(stored.status, 'The logo could not be uploaded.');
       await json<void>('POST', '/settings/logo', { key });
     },
+    // NOT-04: when the daily owner summary goes out.
+    summaryTime: () => json<SummaryTime>('GET', '/settings/daily-summary'),
+    setSummaryTime: (time: string) => json<SummaryTime>('PUT', '/settings/daily-summary', { time }),
     updateSettings: (input: UpdateSettingsInput) => json<unknown>('PATCH', '/settings', input),
 
     // SET-01, SET-03 to SET-06, SET-14.

@@ -28,7 +28,12 @@ describe('notifications', () => {
     ];
     for (const type of NOTIFICATION_TYPES)
       expect(channelsFor(type, off(type)), type).toEqual(
-        type === 'approval_requested' ? ['in_app', 'email'] : ['in_app'],
+        // NOT-04: an owner who turns the daily summary off gets none at all.
+        type === 'daily_summary'
+          ? []
+          : type === 'approval_requested'
+            ? ['in_app', 'email']
+            : ['in_app'],
       );
   });
 
@@ -45,6 +50,7 @@ describe('notifications', () => {
       'plan_read_only',
       // ADM-11
       'plan_extra_ending',
+      'daily_summary',
     ]);
   });
 
@@ -71,6 +77,7 @@ describe('notifications', () => {
       tanks: 'Tank 1, Tank 2',
       device: 'Forecourt tablet',
       items: 'Milo 400g 2 short',
+      figures: 'Fuel sales ₦6,850.25.',
     };
     for (const type of NOTIFICATION_TYPES)
       for (const decision of ['approve', 'reject'] as const) {
@@ -78,8 +85,8 @@ describe('notifications', () => {
         const pushed = `${title} ${body}`;
         expect(pushed).not.toMatch(/Musa|Tunde|6,850|Coins|1400|3,200|120\.0|66\.0|WB-20417/);
         // BIL-05: a notice about the plan is about the whole business, not one station.
-        if (NOTIFICATION_RULES[type].needs !== 'subscription.manage')
-          expect(pushed).toContain('Ikeja');
+        // NOT-04: so is the daily summary.
+        if (!NOTIFICATION_RULES[type].needs) expect(pushed).toContain('Ikeja');
         expect(detail).not.toBe('');
         expect(NOTIFICATION_RULES[type].name).not.toBe('');
       }
