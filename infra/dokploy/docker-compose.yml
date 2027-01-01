@@ -119,7 +119,7 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
-      minio-setup: { condition: service_completed_successfully }
+      files: { condition: service_healthy }
     # The names on the shared network must differ between staging and production, or one could answer for the other.
     networks: { default: { aliases: ['${APP_ENVIRONMENT}-api'] }, dokploy-network: {} }
     # NFR-05, the same for each host: TLS only (http is sent on to https), and a browser that has been here once never
@@ -235,29 +235,37 @@ services:
     networks: { default: { aliases: ['${APP_ENVIRONMENT}-redis'] } }
     healthcheck: { test: ['CMD', 'redis-cli', 'ping'], interval: 10s, timeout: 5s, retries: 6 }
 
-  minio:
+  # NFR-12: SeaweedFS (ADR 0035). It makes the bucket by itself, and has one user, the API's, who reaches nothing else. Of
+  # all its ports only the S3 port answers, also to the other containers; CI checks that.
+  files:
     <<: *service
-    build: ../minio
-    image: dip-ledger-minio:${APP_ENVIRONMENT}
+    build: ../file-store
+    image: dip-ledger-file-store:${APP_ENVIRONMENT}
     mem_limit: 1g
-    command: ['server', '/data']
     environment:
-      MINIO_ROOT_USER: dip-ledger-root
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
-      # There is no console at all, and only our own pages may fetch files from a browser.
-      MINIO_BROWSER: 'off'
-      MINIO_API_CORS_ALLOW_ORIGIN: https://${APP_HOST},https://${ADMIN_HOST}
-    volumes: [minio_data:/data]
-    networks: { default: { aliases: ['${APP_ENVIRONMENT}-minio'] }, dokploy-network: {} }
+      S3_BUCKET: ${S3_BUCKET}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      # Only our own pages may fetch files from a browser.
+      S3_CORS_ORIGINS: https://${APP_HOST},https://${ADMIN_HOST}
+    volumes: [files_data:/data]
+    networks: { default: { aliases: ['${APP_ENVIRONMENT}-files'] }, dokploy-network: {} }
     healthcheck:
-      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:9000/minio/health/live']
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:9000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
       interval: 10s
       timeout: 5s
       retries: 6
+      start_period: 2m
     labels:
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
-      # Only the bucket: MinIO's own administration, under /minio, is not reachable from outside.
+      # Only the bucket: nothing else of the store is reachable from outside.
       - traefik.http.routers.${APP_ENVIRONMENT}-files.rule=Host(`${FILES_HOST}`) && PathPrefix(`/${S3_BUCKET}`)
       - traefik.http.routers.${APP_ENVIRONMENT}-files.entrypoints=websecure
       - traefik.http.routers.${APP_ENVIRONMENT}-files.tls.certresolver=letsencrypt
@@ -274,19 +282,6 @@ services:
       - traefik.http.services.${APP_ENVIRONMENT}-files.loadbalancer.server.port=9000
       # The largest file is a licence of 10 MB (ONB-06).
       - traefik.http.middlewares.${APP_ENVIRONMENT}-file-size.buffering.maxRequestBodyBytes=11000000
-
-  # Makes the bucket, and a user for the API that reaches this bucket and nothing else.
-  minio-setup:
-    <<: *service
-    restart: 'no'
-    build: ../minio-setup
-    image: dip-ledger-minio-setup:${APP_ENVIRONMENT}
-    environment:
-      MC_HOST_store: http://dip-ledger-root:${MINIO_ROOT_PASSWORD}@${APP_ENVIRONMENT}-minio:9000
-      S3_BUCKET: ${S3_BUCKET}
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
-    depends_on: { minio: { condition: service_healthy } }
 
   powersync:
     <<: *service
@@ -413,8 +408,8 @@ services:
     environment:
       HOME: /tmp
       RCLONE_CONFIG_FILES_TYPE: s3
-      RCLONE_CONFIG_FILES_PROVIDER: Minio
-      RCLONE_CONFIG_FILES_ENDPOINT: http://${APP_ENVIRONMENT}-minio:9000
+      RCLONE_CONFIG_FILES_PROVIDER: SeaweedFS
+      RCLONE_CONFIG_FILES_ENDPOINT: http://${APP_ENVIRONMENT}-files:9000
       RCLONE_CONFIG_FILES_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       RCLONE_CONFIG_FILES_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
       RCLONE_CONFIG_B2_TYPE: s3
@@ -428,7 +423,7 @@ services:
       FROM: files:${S3_BUCKET}
       TO: b2:${B2_BUCKET}/${APP_ENVIRONMENT}/files
       FILES_BACKUP_PING_URL: ${FILES_BACKUP_PING_URL:-}
-    depends_on: { minio-setup: { condition: service_completed_successfully } }
+    depends_on: { files: { condition: service_healthy } }
     healthcheck:
       test: ['CMD-SHELL', 'test -n "$$(find /tmp/last-copy-ok -mmin -1560 2>/dev/null)"']
       interval: 1m
@@ -493,7 +488,7 @@ volumes:
   # Used only where BACKUP_STORE is posix: backups on this server itself, to try things out without Backblaze.
   backup_local:
   redis_data:
-  minio_data:
+  files_data:
   kuma_data:
 
 networks:
