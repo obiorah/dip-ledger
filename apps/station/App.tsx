@@ -25,6 +25,7 @@ import { createPowerSyncLocal } from './src/sync/powersync';
 import { secureStaffVault } from './src/staff-vault';
 import { StationApp } from './src/StationApp';
 import { Screen } from './src/ui';
+import { secureWalkthroughSeen } from './src/walkthrough/seen';
 
 // The API's URL comes from configuration, never from code: EXPO_PUBLIC_API_URL, inlined by Expo at
 // build time. On a USB phone with `adb reverse` it is http://localhost:4000 (docs/station-device.md).
@@ -86,6 +87,7 @@ export default function App() {
         syncRefusals={refusals}
         sharePdf={sharePdf}
         push={phonePush}
+        walkthrough={secureWalkthroughSeen}
         onReady={hideSplash}
       />
       <StatusBar style="dark" />
