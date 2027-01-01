@@ -37,18 +37,18 @@ export function WalkthroughScreen({
       }
     >
       <Steps count={cards.length} at={at} />
-      <View style={{ alignItems: 'center', paddingVertical: 24 }}>
+      <View style={{ alignItems: 'center', paddingVertical: 12 }}>
         <View
           style={{
-            width: 152,
-            height: 152,
-            borderRadius: 76,
+            width: 136,
+            height: 136,
+            borderRadius: 68,
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: colors.paper,
           }}
         >
-          <MaterialCommunityIcons name={card.icon} size={84} color={colors.ink} />
+          <MaterialCommunityIcons name={card.icon} size={76} color={colors.ink} />
         </View>
       </View>
       <Text style={[styles.note, { fontSize: 20, lineHeight: 30, color: colors.ink }]}>
