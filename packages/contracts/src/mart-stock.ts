@@ -665,7 +665,12 @@ export interface StockAdjustmentLimitRow {
 // ---------------------------------------------------------------------------------------------------
 // Transfers between stations (INV-10)
 
-export const STOCK_TRANSFER_STATUSES = ['sent', 'received', 'received_with_differences'] as const;
+export const STOCK_TRANSFER_STATUSES = [
+  'sent',
+  'received',
+  'received_with_differences',
+  'taken_back',
+] as const;
 export type StockTransferStatus = (typeof STOCK_TRANSFER_STATUSES)[number];
 
 /** INV-10: the items sent, in each one's base unit, each item once. */
@@ -724,6 +729,16 @@ export const stockTransferArrivalInput = z.object({
 });
 export type StockTransferArrivalInput = z.infer<typeof stockTransferArrivalInput>;
 
+/**
+ * INV-10 (CTO, 1 Jan 2027): taking back a transfer sent by mistake, while it is on the way, from the
+ * sending station's back office. A reason is required.
+ * TODO(PRD-GAP): the PRD names no way to cancel a transfer.
+ */
+export const stockTransferTakeBackInput = z.object({
+  reason: z.string().trim().min(1, 'Say why it is taken back').max(500),
+});
+export type StockTransferTakeBackInput = z.infer<typeof stockTransferTakeBackInput>;
+
 /** INV-10: a row of `stock_transfer_arrivals` from the receiving station's phone, dated when it was made. */
 export const stockTransferArrivalUpload = z.object({
   transfer_id: id,
@@ -763,6 +778,12 @@ export interface StockTransferRow {
   lines: StockTransferLineRow[];
   /** Whether the person asking may record its arrival now: stock.transfer at the receiver, still on the way. */
   mayReceive: boolean;
+  /** INV-10: whether they may take it back now: stock.transfer at the sender, still on the way. */
+  mayTakeBack: boolean;
+  /** INV-10: when it was taken back, by whom and why; null while not taken back. */
+  takenBackAt: string | null;
+  takenBackByName: string | null;
+  takeBackReason: string | null;
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1021,6 +1042,7 @@ export const STOCK_MOVEMENT_LABEL = {
   write_off: 'Write-off',
   transfer_out: 'Sent to another station',
   transfer_in: 'Received from another station',
+  transfer_back: 'Transfer taken back',
   reversal: 'Reversed',
 } as const;
 export type StockMovementType = keyof typeof STOCK_MOVEMENT_LABEL;

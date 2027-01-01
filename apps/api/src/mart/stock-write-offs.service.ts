@@ -18,7 +18,6 @@ import {
   DEFAULT_ADJUSTMENT_LIMIT_KOBO,
   effectiveGrant,
   isSelfApproval,
-  positionAt,
   stationsWithPermission,
   withinApprovalLimit,
   writeOffNeedsApproval,
@@ -45,7 +44,7 @@ import { assertActiveStation, assertInScope, plain, refuse } from '../setup/setu
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import { auditActorFor, SyncHandlerRegistry, type SyncContext } from '../sync/sync-handlers.js';
 import { lockStationStock, postStock } from './stock-ledger.js';
-import { stationEvents } from './stock-levels.service.js';
+import { positionsAtMoments } from './stock-positions.js';
 
 type WriteOff = typeof stockWriteOffs.$inferSelect;
 type Decision = GoodsReceiptDecision;
@@ -162,12 +161,11 @@ export class StockWriteOffsService implements OnModuleInit {
       .where(eq(products.id, input.productId));
     if (!item || item.kind !== 'mart') throw new NotFoundException('No such shop item');
     await lockStationStock(tx, [input.stationId]);
-    const events = await stationEvents(tx, input.stationId, [input.productId]);
-    const position = positionAt(
-      events.get(input.productId) ?? [],
-      input.stationId,
-      input.requestedAt,
-    );
+    const position = (
+      await positionsAtMoments(tx, input.stationId, [
+        { productId: input.productId, at: input.requestedAt },
+      ])
+    )(input.productId, input.requestedAt);
     const value = adjustmentValue([
       { quantityMilli: input.quantityMilli, averageMillikobo: position.averageMillikobo },
     ]);

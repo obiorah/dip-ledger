@@ -18,6 +18,7 @@ export const TRANSFER_STATUS_LABEL: Record<StockTransferStatus, string> = {
   sent: 'On the way',
   received: 'Arrived',
   received_with_differences: 'Arrived with differences',
+  taken_back: 'Taken back',
 };
 
 export interface TransferFormLine {

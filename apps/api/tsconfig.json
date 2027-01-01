@@ -1,5 +1,13 @@
 {
   "extends": "@dip-ledger/config/tsconfig/nest.json",
   "compilerOptions": { "noEmit": true },
-  "include": ["src", "test", "test-sync", "vitest.config.ts", "vitest.sync.config.ts"]
+  "include": [
+    "src",
+    "test",
+    "test-sync",
+    "test-speed",
+    "vitest.config.ts",
+    "vitest.sync.config.ts",
+    "vitest.speed.config.ts"
+  ]
 }

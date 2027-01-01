@@ -50,6 +50,10 @@ const row = (more: Partial<StockTransferRow> = {}): StockTransferRow => ({
     },
   ],
   mayReceive: false,
+  mayTakeBack: false,
+  takenBackAt: null,
+  takenBackByName: null,
+  takeBackReason: null,
   ...more,
 });
 const noop = async () => true;
@@ -203,6 +207,35 @@ describe('goods on the way and their arrival', () => {
     expect(arrived).toContain('recorded by Ngozi');
   });
 
+  it('INV-10 the sender may take back a transfer on the way, with why; once taken back, it says who and why', () => {
+    const sender = (more: Partial<StockTransferRow>) =>
+      renderToStaticMarkup(
+        <TransferPanel
+          transfer={row({ fromStationId: HERE, toStationId: IKEJA, ...more })}
+          onClose={() => undefined}
+          onArrive={noop}
+          onTakeBack={noop}
+        />,
+      );
+    expect(sender({ mayTakeBack: true })).toContain('Take the stock back');
+    expect(sender({ mayTakeBack: true })).toContain('Why is it taken back?');
+    expect(sender({})).not.toContain('Take the stock back');
+    // Someone who may act at both stations, such as the owner, gets both forms.
+    const both = sender({ mayTakeBack: true, mayReceive: true });
+    expect(both).toContain('Save what arrived');
+    expect(both).toContain('Take the stock back');
+    const back = sender({
+      status: 'taken_back',
+      takenBackAt: '2026-12-30T10:00:00Z',
+      takenBackByName: 'Chidi',
+      takeBackReason: 'Wrong station',
+    });
+    expect(back).toContain('Taken back');
+    expect(back).toContain('by Chidi: Wrong station');
+    expect(back).not.toContain('Take the stock back');
+    expect(back).not.toContain('The receiving station records its arrival');
+  });
+
   it('INV-10 goods on the way show on the stock levels and on the counts, not to be counted', () => {
     const level = (more: Partial<StockLevelRow>): StockLevelRow => ({
       productId: WATER,
@@ -248,11 +281,13 @@ describe('transfers reach the API', () => {
     await api.transferDestinations(HERE);
     await api.transfer(uuid(60));
     await api.recordArrival(uuid(60), { id: uuid(80), note: '', lines: [] });
+    await api.takeBackTransfer(uuid(60), { reason: 'Wrong station' });
     expect(calls).toEqual([
       `GET /mart/transfers?stationId=${HERE}&status=sent`,
       `GET /mart/transfers/destinations?stationId=${HERE}`,
       `GET /mart/transfers/${uuid(60)}`,
       `POST /mart/transfers/${uuid(60)}/arrival {"id":"${uuid(80)}","note":"","lines":[]}`,
+      `POST /mart/transfers/${uuid(60)}/take-back {"reason":"Wrong station"}`,
     ]);
   });
 

@@ -33,14 +33,11 @@ import {
   withinApprovalLimit,
   effectiveGrant,
   isSelfApproval,
-  positionAt,
   stationsWithPermission,
-  stockAt,
   type AdjustmentValue,
   type CountEntry,
   type CountItemOutcome,
   type RoleAssignment,
-  type StockEvent,
 } from '@dip-ledger/domain';
 import type {
   StockCountDecision,
@@ -61,7 +58,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { assertActiveStation, assertInScope, plain, refuse } from '../setup/setup-access.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import { lockStationStock, postStock } from './stock-ledger.js';
-import { stationEvents } from './stock-levels.service.js';
+import { positionOf, positionsAt, positionsAtMoments } from './stock-positions.js';
 import { stockOverlaps, waitingGoods } from './stock-overlaps.js';
 import { adjustmentLimitAt } from './stock-write-offs.service.js';
 import {
@@ -201,13 +198,13 @@ export class StockCountsService implements OnModuleInit {
           tradingDay,
         })
         .returning();
-      const events = await stationEvents(tx, input.stationId);
+      const positions = await positionsAt(tx, input.stationId, { until: now });
       const rows = items.map((item) => ({
         tenantId: auth.tenantId,
         stationId: input.stationId,
         countId: id,
         productId: item.id,
-        startOnHandMilli: stockAt(events.get(item.id) ?? [], input.stationId, now),
+        startOnHandMilli: positionOf(positions, item.id).onHandMilli,
       }));
       for (let from = 0; from < rows.length; from += CHUNK)
         await tx.insert(stockCountItems).values(rows.slice(from, from + CHUNK));
@@ -624,21 +621,23 @@ export class StockCountsService implements OnModuleInit {
       .from(stockCountItems)
       .where(eq(stockCountItems.countId, count.id));
     const all = entries ?? (await this.entriesOf(tx, count.id));
-    const byItem = new Map<string, Entry[]>();
-    for (const entry of all) {
-      const list = byItem.get(entry.productId) ?? [];
-      list.push(entry);
-      byItem.set(entry.productId, list);
-    }
-    const events = await stationEvents(tx, count.stationId);
+    const byItem = byProduct(all);
+    const positionAt = await positionsAtMoments(
+      tx,
+      count.stationId,
+      all.map((entry) => ({ productId: entry.productId, at: entry.countedAt })),
+    );
     const options = {
       doubleCount: count.doubleCount,
       recountDifferences: count.recountDifferences,
     };
     return items.map(({ productId }) => {
       const own = byItem.get(productId) ?? [];
-      const itemEvents: StockEvent[] = events.get(productId) ?? [];
-      const outcome = countItemOutcome(own.map(asCountEntry), options, itemEvents, count.stationId);
+      const outcome = countItemOutcome(
+        own.map(asCountEntry),
+        options,
+        (at) => positionAt(productId, at).onHandMilli,
+      );
       const counters = new Set(own.filter((one) => one.round === 1).map((one) => one.countedBy))
         .size;
       const standing = outcome.entry;
@@ -652,7 +651,7 @@ export class StockCountsService implements OnModuleInit {
           openingCostMillikobo: null,
           averageMillikobo: null,
         };
-      const position = positionAt(itemEvents, count.stationId, standing.countedAt);
+      const position = positionAt(productId, standing.countedAt);
       // On an opening count, the cost typed with the figure that stands, else the latest one typed.
       const typed = count.opening
         ? (standing.unitCostKobo ??
@@ -840,6 +839,7 @@ export class StockCountsService implements OnModuleInit {
           .where(eq(stockCountItems.countId, count.id))
       : [];
     const nameOf = new Map(names.map((item) => [item.id, item]));
+    const entriesOf = byProduct(entries);
     // INV-05: an item is found by scanning its barcode as well as by its name.
     const codes = new Map<string, string[]>();
     if (withItems)
@@ -870,7 +870,7 @@ export class StockCountsService implements OnModuleInit {
       items = names.map((item) => {
         const line = lineOf.get(item.id);
         return {
-          ...itemBase(item, entries, auth.userId),
+          ...itemBase(item, entriesOf.get(item.id) ?? [], auth.userId),
           state: line ? 'ready' : 'not_counted',
           countedMilli: line ? line.countedMilli.toString() : null,
           countedAt: line ? line.countedAt.toISOString() : null,
@@ -890,7 +890,11 @@ export class StockCountsService implements OnModuleInit {
         ? worked.map((each) => {
             const standing = blind ? null : each.outcome.entry;
             return {
-              ...itemBase(nameOf.get(each.productId)!, entries, auth.userId),
+              ...itemBase(
+                nameOf.get(each.productId)!,
+                entriesOf.get(each.productId) ?? [],
+                auth.userId,
+              ),
               state: each.outcome.state,
               countedMilli: standing ? standing.countedMilli.toString() : null,
               countedAt: standing ? standing.countedAt.toISOString() : null,
@@ -997,6 +1001,16 @@ export class StockCountsService implements OnModuleInit {
   }
 }
 
+function byProduct(entries: readonly Entry[]): Map<string, Entry[]> {
+  const byItem = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    const own = byItem.get(entry.productId);
+    if (own) own.push(entry);
+    else byItem.set(entry.productId, [entry]);
+  }
+  return byItem;
+}
+
 function asCountEntry(entry: Entry): CountEntry {
   return {
     id: entry.id,
@@ -1053,13 +1067,12 @@ function costs(
 
 function itemBase(
   item: { id: string; name: string; unit: string },
-  entries: Entry[],
+  own: Entry[],
   userId: string,
 ): Pick<
   StockCountItemRow,
   'productId' | 'productName' | 'unit' | 'barcodes' | 'counters' | 'mine' | 'waitingMilli'
 > {
-  const own = entries.filter((one) => one.productId === item.id);
   return {
     productId: item.id,
     productName: item.name,

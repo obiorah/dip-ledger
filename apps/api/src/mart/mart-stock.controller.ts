@@ -39,6 +39,7 @@ import {
   stockWriteOffInput,
   stockWriteOffQuery,
   stockTransferArrivalInput,
+  stockTransferTakeBackInput,
   stockTransferInput,
   stockTransferQuery,
 } from '@dip-ledger/contracts';
@@ -525,6 +526,19 @@ export class MartStockController {
     @Body() body: unknown,
   ) {
     return this.transfers.arrive(auth, id, parse(stockTransferArrivalInput, body));
+  }
+
+  /** INV-10 (CTO, 1 Jan 2027): a transfer sent by mistake, taken back by its sender while on the way. */
+  @Post('transfers/:id/take-back')
+  @HttpCode(200)
+  @RequirePermission('stock.transfer')
+  @RequireEntitlement('mart.pos')
+  takeBackTransfer(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.transfers.takeBack(auth, id, parse(stockTransferTakeBackInput, body));
   }
 
   /** INV-06, INV-07: the station's adjustment limit, for whoever approves. */
