@@ -56,7 +56,8 @@ const WORDS: Record<'date' | 'amount' | 'credit' | 'debit' | 'narration' | 'refe
     reference: [/reference/, /^ref\b/, /instrument|cheque|session/],
   };
 
-const heading = (cell: string) => cell.trim().toLowerCase().replace(/\s+/g, ' ');
+const heading = (cell: string) =>
+  cell.trim().slice(0, LONGEST_HEADING).toLowerCase().replace(/\s+/g, ' ');
 
 /** The columns as the headings read, or null when they do not say enough. The person can change each of them. */
 export function guessColumns(rows: readonly (readonly string[])[]): StatementColumns | null {
@@ -105,6 +106,11 @@ export function rememberedColumns(
   return at < 0 ? null : { ...last.columns, headingRow: at + 1 };
 }
 
+/** More than any date or amount is written with. A longer cell is neither, and is not looked at further (NFR-03). */
+const LONGEST_VALUE = 64;
+/** More than any heading is written with. */
+const LONGEST_HEADING = 200;
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /**
@@ -112,7 +118,9 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
  * after it is left out. Null when it is none of these, or no day of the calendar.
  */
 export function statementDay(text: string): string | null {
-  const cell = text.trim().replace(/[ T]+\d{1,2}:\d{2}(:\d{2})?(\.\d+)?( ?[ap]m)?$/i, '');
+  const trimmed = text.trim();
+  if (trimmed.length > LONGEST_VALUE) return null;
+  const cell = trimmed.replace(/[ T]+\d{1,2}:\d{2}(:\d{2})?(\.\d+)?( ?[ap]m)?$/i, '');
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(cell);
   const dayFirst = /^(\d{1,2})[ /.-]+(\d{1,2}|[a-z]{3,9})[ /.,-]+(\d{4}|\d{2})$/i.exec(cell);
   const [year, month, day] = iso
@@ -136,7 +144,9 @@ export function statementDay(text: string): string | null {
  * Null when it is not an amount in naira and kobo.
  */
 export function statementAmount(text: string): bigint | null {
-  let cell = text.trim().replace(/\u2212/g, '-');
+  let cell = text.trim();
+  if (cell.length > LONGEST_VALUE) return null;
+  cell = cell.replace(/\u2212/g, '-');
   let below = false;
   const bracket = /^\((.*)\)$/.exec(cell);
   if (bracket) {
