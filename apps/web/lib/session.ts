@@ -56,7 +56,8 @@ export type IconName =
   | 'basket'
   | 'tank'
   | 'truck'
-  | 'box';
+  | 'box'
+  | 'chart';
 
 export interface Page {
   href: string;
@@ -91,6 +92,14 @@ export const PAGES: readonly Page[] = [
     permission: 'reports.station.view',
     group: 'operations',
     icon: 'truck',
+  },
+  // RPT-14 (P1.7): the reports the person may open, with Excel and PDF. Each report checks its station again.
+  {
+    href: '/reports',
+    label: 'Reports',
+    permission: 'reports.station.view',
+    group: 'records',
+    icon: 'chart',
   },
   // SHF-13, SHF-15: what each shift sold and how it was paid, and the card terminals.
   {
@@ -162,6 +171,14 @@ export const PAGES: readonly Page[] = [
     permission: 'expense.request',
     group: 'operations',
     icon: 'cash',
+  },
+  // BIL-14: the business's own plan, its bills and invoices.
+  {
+    href: '/billing',
+    label: 'Plan and billing',
+    permission: 'subscription.manage',
+    group: 'setup',
+    icon: 'card',
   },
 ];
 

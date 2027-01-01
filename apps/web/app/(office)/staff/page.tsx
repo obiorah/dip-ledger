@@ -3,13 +3,14 @@
 import { PageHead } from '../../../components/PageHead';
 import { useCallback, useState, type FormEvent } from 'react';
 import { isValidPin } from '@dip-ledger/domain';
-import type { CreatedInvitation, Device, StaffMember, Station } from '../../../lib/api';
+import type { Device, StaffMember } from '../../../lib/api';
 import { can } from '../../../lib/session';
 import { formatLagos } from '../../../lib/time';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { useConfirm } from '../../../components/Confirm';
-import { QrCode } from '../../../components/QrCode';
+import { InviteForm } from '../../../components/InviteForm';
+import { ManagerNumbers } from '../../../components/numbers';
 import {
   deactivatePersonQuestion,
   InvitationTable,
@@ -258,6 +259,18 @@ function ManagePerson({
           ) : null}
         </>
       ) : null}
+      {person.numbers && !inactive ? (
+        <ManagerNumbers
+          name={person.name}
+          numbers={person.numbers}
+          onSave={(numbers) =>
+            void run(
+              () => api.saveManagerNumbers(person.membershipId, numbers),
+              `The numbers of ${person.name} are saved.`,
+            )
+          }
+        />
+      ) : null}
       <StatusForm
         inactive={inactive}
         reason={reason}
@@ -265,91 +278,5 @@ function ManagePerson({
         onSubmit={inactive ? reactivate : (event) => void deactivate(event)}
       />
     </Card>
-  );
-}
-
-function InviteForm({ act: run, stations }: { act: Act; stations: Station[] }) {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [roleChoice, setRoleChoice] = useState('');
-  const [created, setCreated] = useState<(CreatedInvitation & { name: string }) | null>(null);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const role = parseRoleChoice(roleChoice);
-    if (!role) return;
-    const input = { name: name.trim(), roles: [role], ...(email ? { email } : {}) };
-    void run(
-      async () => {
-        const result = await api.invite(input);
-        setCreated({ ...result, name: input.name });
-      },
-      email ? `Invitation emailed to ${email}.` : 'Invitation created.',
-    ).then((ok) => {
-      if (ok) {
-        setName('');
-        setEmail('');
-      }
-    });
-  };
-
-  // PLT-04: a code is shown once, so it stays until Done is pressed, in place of the form.
-  if (created?.code) {
-    return (
-      <div className="one-time-code" aria-label="Invite code">
-        <p>
-          Code for {created.name}, shown only once. They enter it in the station app (or scan it) to
-          choose their PIN. It expires {formatLagos(created.expiresAt)}.
-        </p>
-        <p className="code">{created.code}</p>
-        <QrCode value={created.code} label={`Invite code ${created.code}`} />
-        <button type="button" className="btn" onClick={() => setCreated(null)}>
-          Done
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <form onSubmit={submit} className="setup-form">
-      <label className="form-field">
-        Name
-        <input
-          className="field"
-          required
-          maxLength={120}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </label>
-      <label className="form-field">
-        Email (leave empty to get a code for the station app instead)
-        <input
-          className="field"
-          type="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-      </label>
-      <label className="form-field">
-        Role
-        <select
-          className="field"
-          value={roleChoice}
-          onChange={(event) => setRoleChoice(event.target.value)}
-          required
-        >
-          <option value="">Choose a role…</option>
-          {roleChoices(stations).map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button type="submit" className="btn">
-        Send invitation
-      </button>
-    </form>
   );
 }

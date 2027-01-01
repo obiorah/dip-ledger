@@ -92,6 +92,10 @@ export class SyncHandlerRegistry {
     this.handlers.set(table, handler);
   }
 
+  tables(): string[] {
+    return [...this.handlers.keys()];
+  }
+
   get(table: string): SyncHandler | undefined {
     return this.handlers.get(table);
   }

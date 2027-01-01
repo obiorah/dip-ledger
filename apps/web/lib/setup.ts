@@ -14,6 +14,15 @@ import {
   type VatStatus,
 } from '@dip-ledger/domain';
 
+/** PLT-14: what the owner says about the business, as GET /settings answers it. */
+export interface CompanyDetails {
+  name: string;
+  address: string | null;
+  rcNumber: string | null;
+  tin: string | null;
+  logoUrl: string | null;
+}
+
 /** BR-SHF-11: how the station records its sales. */
 export type RecordingMode = 'per_transaction' | 'totals';
 

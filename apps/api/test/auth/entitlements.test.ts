@@ -36,14 +36,17 @@ beforeAll(async () => {
 
 afterAll(() => app?.close());
 
-/** A new version of the Starter plan with the given feature switch and user limit, for one tenant. */
+/**
+ * A new version of the Starter plan with the given feature switch and user limit, for one tenant.
+ * Numbered below the real ones: the highest number is the version on sale, for every test on this database.
+ */
 async function customPlan(tenantId: string, feature: boolean, users: number | null): Promise<void> {
   await withClient(adminUrl, async (admin) => {
     const version = randomUUID();
     await admin.query(
       `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
        VALUES ($1, '00000000-0000-4000-8000-000000000001',
-               (SELECT max(version) + 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
+               (SELECT min(version) - 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
       [version],
     );
     await admin.query(
@@ -237,8 +240,14 @@ async function buyAddon(
       [versionId, addonId],
     );
     await admin.query(
-      `INSERT INTO addon_version_limits (addon_version_id, limit_key, value, follows_platform)
-       VALUES ($1, 'ai_monthly_cap_kobo', $2, $3)`,
+      `INSERT INTO addon_version_plans (addon_version_id, plan_id)
+       SELECT $1, v.plan_id FROM subscriptions s JOIN plan_versions v ON v.id = s.plan_version_id
+        WHERE s.tenant_id = $2`,
+      [versionId, tenantId],
+    );
+    await admin.query(
+      `INSERT INTO addon_version_limits (addon_version_id, plan_id, limit_key, value, follows_platform)
+       SELECT $1, plan_id, 'ai_monthly_cap_kobo', $2, $3 FROM addon_version_plans WHERE addon_version_id = $1`,
       'followsPlatform' in cap ? [versionId, null, true] : [versionId, cap.value, false],
     );
     await admin.query(
@@ -313,7 +322,8 @@ describe('ADM-12 AI monthly cap', () => {
       'append-only',
     );
     expect(await refused('DELETE FROM platform_ai_cap_versions')).toContain('append-only');
-    expect(await refused('TRUNCATE platform_ai_cap_versions')).toContain('append-only');
+    // CASCADE, as other tables point at it: without it Postgres refuses before the trigger is asked.
+    expect(await refused('TRUNCATE platform_ai_cap_versions CASCADE')).toContain('append-only');
   });
 
   it('ADM-12 only the AI cap can follow the platform, and a following row has no value of its own', async () => {
@@ -330,7 +340,13 @@ describe('ADM-12 AI monthly cap', () => {
           [versionId, addonId],
         );
         await admin.query(
-          `INSERT INTO addon_version_limits (addon_version_id, limit_key, value, follows_platform) VALUES ($1, $2, $3, true)`,
+          `INSERT INTO addon_version_plans (addon_version_id, plan_id)
+           SELECT $1, id FROM plans WHERE key = 'growth'`,
+          [versionId],
+        );
+        await admin.query(
+          `INSERT INTO addon_version_limits (addon_version_id, plan_id, limit_key, value, follows_platform)
+           SELECT $1, plan_id, $2, $3, true FROM addon_version_plans WHERE addon_version_id = $1`,
           [versionId, limitKey, value],
         );
       }).then(

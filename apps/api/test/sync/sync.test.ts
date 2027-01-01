@@ -449,6 +449,17 @@ describe('uploads from a registered device (DEV-05, DEV-09)', () => {
     ]);
   });
 
+  it('DEV-05 takes a full batch of 100 shop sales of ten lines each in one upload', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-full' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const changes = Array.from({ length: 100 }, () =>
+      entry(world, { data: { lines: 'x'.repeat(3_000) } }),
+    );
+    expect(JSON.stringify(changes).length).toBeGreaterThan(300_000);
+    const { body } = await upload(device, changes);
+    expect(body.results).toEqual(changes.map(({ opId }) => ({ opId, status: 'applied' })));
+  });
+
   it('DEV-02 refuses an upload that is not a list of changes', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-invalid' });
     const device = await deviceClient(baseUrl, world, world.attendant);
@@ -1283,14 +1294,17 @@ describe('deciding held uploads (DEV-09, DEV-02, DEV-03)', () => {
   });
 });
 
-/** Moves the tenant to a new Starter version with mart.pos switched on or off. */
+/**
+ * Moves the tenant to a new Starter version with mart.pos switched on or off.
+ * Numbered below the real ones: the highest number is the version on sale, for every test on this database.
+ */
 async function martInPlan(world: World, enabled: boolean) {
   await withClient(adminUrl, async (admin) => {
     const version = randomUUID();
     await admin.query(
       `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
        VALUES ($1, '00000000-0000-4000-8000-000000000001',
-               (SELECT max(version) + 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
+               (SELECT min(version) - 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
       [version],
     );
     await admin.query(

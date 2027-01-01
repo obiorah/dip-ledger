@@ -32,6 +32,7 @@ import {
   deviceRevoked,
   findDevice,
 } from '../device/device.service.js';
+import { SupportAccess } from '../platform/support-access.js';
 import { AUTH } from './auth.tokens.js';
 import type { Auth } from './auth.config.js';
 import {
@@ -60,6 +61,7 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     @Inject(AUTH) private readonly auth: Auth,
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
+    private readonly support: SupportAccess,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -71,6 +73,12 @@ export class AuthGuard implements CanActivate {
     if (flag(IS_PUBLIC)) return true;
 
     const request = context.switchToHttp().getRequest<ApiRequest>();
+    // ADM-06: before any session of this browser's own.
+    const support = await this.support.enter(request);
+    if (support) {
+      request.auth = support;
+      return true;
+    }
     const device = flag(DEVICE_CREDENTIAL_ALLOWED) ? await this.credentialDevice(request) : null;
     if (device && isRevoked(device)) {
       request.revokedDevice = device;

@@ -25,6 +25,7 @@ const PATHS: Record<IconName, string> = {
   truck:
     'M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
   box: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5 12 12l9-4.5M12 12v9',
+  chart: 'M4 20h16M7 16v-5M12 16V6M17 16v-8',
 };
 
 export function Icon({ name, size = 19 }: { name: IconName; size?: number }) {

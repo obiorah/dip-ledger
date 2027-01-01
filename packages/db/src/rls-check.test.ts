@@ -22,7 +22,9 @@ describe('check-rls', () => {
   it('PLT-01 knows the exact expression enable_tenant_rls writes', async () => {
     const policy = await withClient(database.ownerUrl, async (c) => {
       const result = await c.query<{ qual: string; with_check: string }>(
-        `SELECT qual, with_check FROM pg_policies WHERE tablename = 'tenants'`,
+        // The console's own policy (ADR 0031) is on this table too.
+        `SELECT qual, with_check FROM pg_policies
+          WHERE tablename = 'tenants' AND policyname = 'tenant_isolation'`,
       );
       return result.rows[0];
     });

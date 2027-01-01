@@ -1,0 +1,57 @@
+import { randomUUID } from 'node:crypto';
+import { withClient } from '@dip-ledger/db/testing';
+import { FAKE_SECRET_KEY, FAKE_WEBHOOK_SECRET, type FakePaystack } from './fake-paystack.js';
+
+/** Points the app at the fake, before it starts. */
+export function useFakePaystack(fake: FakePaystack): void {
+  process.env.PAYSTACK_URL = fake.url;
+  process.env.PAYSTACK_SECRET_KEY = FAKE_SECRET_KEY;
+  process.env.PAYSTACK_WEBHOOK_SECRETS = FAKE_WEBHOOK_SECRET;
+  process.env.BILLING_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
+}
+
+/** ADM-09, with test values: nothing can be paid before these are set. */
+export const setPlatformDetails = (adminUrl: string) =>
+  withClient(adminUrl, (admin) =>
+    admin.query(
+      `INSERT INTO platform_settings (key, value) VALUES
+         ('legal_name', 'Test Platform Ltd'), ('legal_address', '1 Test Street, Lagos'), ('tin', 'TEST-TIN-1')
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    ),
+  );
+
+/** Puts a business on a paid period, without paying for it. */
+export const setPeriod = (
+  adminUrl: string,
+  tenantId: string,
+  period: { startsAt: Date; endsAt: Date; stations?: number; interval?: string },
+) =>
+  withClient(adminUrl, (admin) =>
+    admin.query(
+      `UPDATE subscriptions SET status = 'active', billing_interval = $2, paid_stations = $3,
+              anchor_day = extract(day FROM $4::timestamptz AT TIME ZONE 'Africa/Lagos'),
+              current_period_started_at = $4, current_period_ends_at = $5
+        WHERE tenant_id = $1`,
+      [
+        tenantId,
+        period.interval ?? 'monthly',
+        period.stations ?? 2,
+        period.startsAt,
+        period.endsAt,
+      ],
+    ),
+  );
+
+/** A station as the back office sends it. */
+export const newStation = (code = 'NEW') => ({
+  name: `Station ${code}`,
+  code,
+  address: '1 Test Road',
+  state: 'Lagos',
+  lga: 'Ikeja',
+});
+
+export const addStation = (adminUrl: string, tenantId: string, name = `S ${randomUUID()}`) =>
+  withClient(adminUrl, (admin) =>
+    admin.query('INSERT INTO stations (tenant_id, name) VALUES ($1, $2)', [tenantId, name]),
+  );

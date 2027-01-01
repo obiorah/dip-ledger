@@ -8,6 +8,7 @@ import type { AdminClient } from '@dip-ledger/db/testing';
 import { createMartRefs, MART_FIXTURES, type MartRefs } from './mart-fixtures.js';
 import { createWetStockRefs, WET_STOCK_FIXTURES, type WetStockRefs } from './wet-stock-fixtures.js';
 import { DOCUMENT_FIXTURES } from './documents-fixtures.js';
+import { BILLING_FIXTURES } from './billing-fixtures.js';
 import { createExpenseRefs, EXPENSE_FIXTURES, type ExpenseRefs } from './expense-fixtures.js';
 
 /** Rows each test tenant has before the battery runs, for fixtures to point at. */
@@ -23,6 +24,10 @@ export interface TenantRefs {
   subscriptionId: string;
   /** A platform add-on version (BIL-13) for subscription_addons. */
   addonVersionId: string;
+  /** A platform coupon (BIL-09) for billing_coupons. */
+  couponId: string;
+  /** A move (ADM-10) from a plan version nobody is on, for scheduled_plan_changes. */
+  rollout: { seq: string; versionId: string };
   /** Station setup at `stationId` (SET-01 to SET-07). */
   fuelProductId: string;
   itemId: string;
@@ -137,6 +142,14 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       device_id: need(refs).deviceId,
     }),
   },
+  setup_dismissals: {
+    column: 'tenant_id',
+    values: (tenantId) => ({
+      tenant_id: tenantId,
+      step: 'catalogue',
+      dismissed_by: '00000000-0000-4000-8000-00000000d15a',
+    }),
+  },
   audit_log: {
     column: 'tenant_id',
     appendOnly: true,
@@ -152,6 +165,8 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       status: 'trialing',
     }),
   },
+  // After subscriptions too.
+  ...BILLING_FIXTURES,
   // After subscriptions: its row points at the one the subscriptions fixture made (BIL-11, BIL-13).
   subscription_addons: {
     column: 'tenant_id',
@@ -617,6 +632,8 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     deviceId: randomUUID(),
     subscriptionId: randomUUID(),
     addonVersionId: randomUUID(),
+    couponId: randomUUID(),
+    rollout: await createRollout(admin),
     attendantId: randomUUID(),
     shiftId: randomUUID(),
     saleId: randomUUID(),
@@ -677,10 +694,30 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     'INSERT INTO addon_versions (id, addon_id, version, price_per_station_kobo) VALUES ($1, $2, 1, 0)',
     [refs.addonVersionId, addonId],
   );
+  await admin.query(
+    "INSERT INTO coupons (id, code, kind, percent_bp, months) VALUES ($1, $2, 'percent', 5000, 6)",
+    [refs.couponId, `BATTERY-${refs.couponId.slice(0, 8).toUpperCase()}`],
+  );
   refs.mart = await createMartRefs(admin, tenantId, refs);
   refs.wetStock = await createWetStockRefs(admin, tenantId, refs);
   refs.expenses = await createExpenseRefs(admin, tenantId, refs);
   return refs;
+}
+
+/** From a version of Starter far below the real one, which no business is on, so that no other test is concerned. */
+async function createRollout(admin: AdminClient): Promise<TenantRefs['rollout']> {
+  const versionId = randomUUID();
+  await admin.query(
+    `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
+     VALUES ($1, '00000000-0000-4000-8000-000000000001', $2, 0)`,
+    [versionId, -1000 - Math.floor(Math.random() * 1_000_000_000)],
+  );
+  const { rows } = await admin.query<{ seq: string }>(
+    `INSERT INTO plan_rollouts (mode, from_version_id, to_version_id, reason, created_by)
+     VALUES ('move', $1, $1, 'Battery', $2) RETURNING seq`,
+    [versionId, randomUUID()],
+  );
+  return { seq: rows[0]!.seq, versionId };
 }
 
 /** A tank with a pump and nozzle at the station, and a mart item. Also used by the route suite. */

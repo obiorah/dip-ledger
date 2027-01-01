@@ -8,6 +8,11 @@
  */
 export const FEATURE_KEYS = ['forecourt.shifts', 'mart.pos'] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
+/** BIL-14: what people read for each key. */
+export const FEATURE_NAMES: Readonly<Record<FeatureKey, string>> = {
+  'forecourt.shifts': 'Fuel shifts',
+  'mart.pos': 'Mart till',
+};
 
 /** Numeric limit keys (BIL-12). A null value means unlimited. */
 export const LIMIT_KEYS = [
@@ -19,6 +24,14 @@ export const LIMIT_KEYS = [
   'api_calls_per_day',
 ] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
+export const LIMIT_NAMES: Readonly<Record<LimitKey, string>> = {
+  stations: 'Stations',
+  users: 'Users',
+  devices: 'Devices',
+  ai_monthly_cap_kobo: 'AI use a month',
+  storage_gb: 'Storage',
+  api_calls_per_day: 'API calls a day',
+};
 
 export function isFeatureKey(value: string): value is FeatureKey {
   return (FEATURE_KEYS as readonly string[]).includes(value);
@@ -89,6 +102,22 @@ export function effectiveEntitlements(
  */
 export function withinLimit(limit: bigint | null, currentUsage: bigint, adding = 1n): boolean {
   return limit === null || currentUsage + adding <= limit;
+}
+
+/** BR-SUB-09: a limit the business is above, as one that came down leaves it. */
+export interface OverLimit {
+  key: LimitKey;
+  used: bigint;
+  allowed: bigint;
+}
+export function overLimits(
+  limits: Readonly<Record<LimitKey, bigint | null>>,
+  usage: Readonly<Partial<Record<LimitKey, bigint>>>,
+): OverLimit[] {
+  return LIMIT_KEYS.flatMap((key) => {
+    const [used, allowed] = [usage[key], limits[key]];
+    return used !== undefined && allowed !== null && used > allowed ? [{ key, used, allowed }] : [];
+  });
 }
 
 /**

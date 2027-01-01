@@ -1,0 +1,61 @@
+# GlitchTip, the error tracker (NFR-13): a stack of its own, for staging only and only if the server has the memory
+# (docs/STAGING.md, "How large a server"). Nothing reports to it yet.
+services:
+  postgres:
+    image: docker.io/library/postgres:16-bookworm
+    # Do not remove (ADR 0013).
+    init: true
+    restart: unless-stopped
+    environment:
+      {
+        POSTGRES_USER: glitchtip,
+        POSTGRES_PASSWORD: '${GLITCHTIP_DB_PASSWORD:?}',
+        POSTGRES_DB: glitchtip,
+      }
+    volumes: [glitchtip_postgres:/var/lib/postgresql/data]
+    networks: { default: { aliases: [glitchtip-postgres] } }
+    healthcheck:
+      {
+        test: ['CMD', 'pg_isready', '-q', '-h', '127.0.0.1', '-U', 'glitchtip'],
+        interval: 10s,
+        timeout: 5s,
+        retries: 6,
+      }
+
+  valkey:
+    image: docker.io/valkey/valkey:8-alpine
+    init: true
+    restart: unless-stopped
+    networks: { default: { aliases: [glitchtip-valkey] } }
+
+  # One process: it migrates its own database at the start, serves the pages and runs its jobs.
+  glitchtip:
+    image: docker.io/glitchtip/glitchtip:7.0.3
+    init: true
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: 10m, max-file: '5' } }
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgresql://glitchtip:${GLITCHTIP_DB_PASSWORD}@glitchtip-postgres:5432/glitchtip
+      VALKEY_URL: redis://glitchtip-valkey:6379
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?}
+      GLITCHTIP_DOMAIN: https://${GLITCHTIP_HOST:?}
+      DEFAULT_FROM_EMAIL: ${MAIL_FROM:?}
+      EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}
+      ENABLE_USER_REGISTRATION: 'false'
+      GLITCHTIP_MAX_EVENT_LIFE_DAYS: '30'
+    networks: [default, dokploy-network]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.glitchtip.rule=Host(`${GLITCHTIP_HOST}`)
+      - traefik.http.routers.glitchtip.entrypoints=websecure
+      - traefik.http.routers.glitchtip.tls.certresolver=letsencrypt
+      - traefik.http.services.glitchtip.loadbalancer.server.port=8000
+
+volumes:
+  glitchtip_postgres:
+
+networks:
+  dokploy-network:
+    external: true

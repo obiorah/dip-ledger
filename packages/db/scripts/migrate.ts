@@ -1,15 +1,2 @@
-// pnpm db:migrate: creates the app_owner and app_user roles, then applies the SQL migrations as app_owner.
-import { loadRootEnv, requireEnv } from '../src/env.js';
-import { migrateDatabase } from '../src/migrate.js';
-
-loadRootEnv();
-await migrateDatabase({
-  // Optional where the roles are made by hand (a managed database); required for the local stack and CI.
-  adminUrl: process.env.DATABASE_ADMIN_URL,
-  ownerUrl: requireEnv('DATABASE_OWNER_URL'),
-  appUrl: requireEnv('DATABASE_URL'),
-  // Optional: the PowerSync roles and storage database (DEV-02, ADR 0003), where PowerSync runs.
-  replicationUrl: process.env.DATABASE_REPLICATION_URL,
-  syncStorageUrl: process.env.SYNC_STORAGE_DATABASE_URL,
-});
-console.log('Migrations applied.');
+// pnpm db:migrate. The server runs the same file built, without tsx (infra/docker/Dockerfile).
+import '../src/migrate-cli.js';

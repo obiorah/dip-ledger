@@ -337,6 +337,76 @@
       "when": 1798792412586,
       "tag": "0047_sign_up",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798792949982,
+      "tag": "0048_setup_dismissals",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798794339933,
+      "tag": "0049_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798794868795,
+      "tag": "0050_coupons",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798795608519,
+      "tag": "0051_platform_console",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798798229467,
+      "tag": "0052_support_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798799426352,
+      "tag": "0053_contact_numbers",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798800451233,
+      "tag": "0054_provider_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798801253084,
+      "tag": "0055_plan_rollouts",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798802133813,
+      "tag": "0056_addon_terms",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798802987697,
+      "tag": "0057_announcements",
+      "breakpoints": true
     }
   ]
 }

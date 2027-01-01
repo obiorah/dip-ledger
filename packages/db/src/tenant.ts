@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
-import pg from 'pg';
+import type pg from 'pg';
 import * as schema from './schema/index.js';
 import { APP_ROLE } from './migrate.js';
+import { openPool } from './pool.js';
 
 export type Schema = typeof schema;
 export type TenantTx = Parameters<Parameters<NodePgDatabase<Schema>['transaction']>[0]>[0];
@@ -54,7 +55,7 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
  * `withTenant` and nothing that can run a query without a tenant set.
  */
 export function createTenantDatabase(url: string, options: { max?: number } = {}): TenantDatabase {
-  const pool = new pg.Pool({ connectionString: url, max: options.max ?? 10 });
+  const pool = openPool(url, options.max ?? 10);
   const db = drizzle(pool, { schema });
   const current = new AsyncLocalStorage<TenantTx>();
 
@@ -131,7 +132,12 @@ export function createTenantDatabase(url: string, options: { max?: number } = {}
 }
 
 /** Why the current connection's role could see past row-level security, if it could. */
-export async function appRoleProblems(client: pg.Pool | pg.Client): Promise<string[]> {
+export const appRoleProblems = (client: pg.Pool | pg.Client) => roleProblems(client, APP_ROLE);
+
+export async function roleProblems(
+  client: pg.Pool | pg.Client,
+  expected: string,
+): Promise<string[]> {
   const { rows } = await client.query<{
     rolname: string;
     rolsuper: boolean;
@@ -148,8 +154,8 @@ export async function appRoleProblems(client: pg.Pool | pg.Client): Promise<stri
   const role = rows[0];
   if (!role) return ['current_user not found in pg_roles'];
   const problems: string[] = [];
-  if (role.rolname !== APP_ROLE)
-    problems.push(`connected as ${role.rolname}, expected ${APP_ROLE}`);
+  if (role.rolname !== expected)
+    problems.push(`connected as ${role.rolname}, expected ${expected}`);
   if (role.rolsuper) problems.push(`${role.rolname} is a superuser`);
   if (role.rolbypassrls) problems.push(`${role.rolname} has BYPASSRLS`);
   if (role.member_of.length > 0) {

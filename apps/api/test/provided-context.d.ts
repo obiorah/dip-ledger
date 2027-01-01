@@ -3,6 +3,12 @@ import 'vitest';
 
 declare module 'vitest' {
   export interface ProvidedContext {
-    testDatabase: { adminUrl: string; ownerUrl: string; appUrl: string };
+    testDatabase: {
+      adminUrl: string;
+      ownerUrl: string;
+      appUrl: string;
+      consoleUrl: string;
+      keysUrl: string;
+    };
   }
 }

@@ -15,9 +15,12 @@ export class EntitlementController {
 
   @Get()
   async get(@TenantCaller() auth: TenantAuth) {
-    const current = await this.db.withTenant(
+    const { reduced, ...current } = await this.db.withTenant(
       { tenantId: auth.tenantId, userId: auth.userId },
-      (tx) => this.entitlements.load(tx),
+      async (tx) => {
+        const loaded = await this.entitlements.load(tx);
+        return { ...loaded, reduced: await this.entitlements.reduced(tx, loaded.entitlements) };
+      },
     );
     // bigint as string (BR-NUM: no floats on the wire either); null = unlimited.
     const wire = (limits: Record<string, bigint | null>) =>
@@ -30,7 +33,18 @@ export class EntitlementController {
     return {
       plan: current.plan,
       status: current.status,
+      // BR-SUB-03: for the line the web shows above every page.
+      readOnly: current.readOnly,
+      suspended: current.suspended,
+      readOnlyAt: current.readOnlyAt?.toISOString() ?? null,
       features: current.entitlements.features,
+      // BR-SUB-09: what is above a lowered limit, and the features that are only left to look back at.
+      over: reduced.over.map(({ key, used, allowed }) => ({
+        key,
+        used: used.toString(),
+        allowed: allowed.toString(),
+      })),
+      viewOnly: reduced.viewOnly,
       // BIL-12: the tenant-wide allowance (per-station limits × stations) ...
       limits: wire(current.entitlements.limits),
       // ... and the plan's own values, per station where the limit is per station.

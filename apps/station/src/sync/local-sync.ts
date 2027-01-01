@@ -14,6 +14,7 @@ import type { ReportState, TerminalState } from './reports';
 import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './shifts';
 import type { SyncResult } from './sync-now';
 import { checkWritable } from './writable';
+import { ReadOnlyError, STARTS_SOMETHING, type AnnouncementState } from './from-dip-ledger';
 import type { TillStore } from '../till/till-store';
 import type { PhotoStore } from '../photos/photo-store';
 import type { ExpenseStore } from '../expenses/expense-store';
@@ -45,7 +46,7 @@ export type SaveValues =
   Readonly<Record<string, unknown>> | ((at: Date) => Readonly<Record<string, unknown>>);
 
 export interface SyncSnapshot {
-  /** Connected to the sync service now. */
+  /** The server can be reached now (reachesServer in server-reach.ts): connected, with no failed sync. */
   connected: boolean;
   /** DEV-06: uploading or downloading at this moment. */
   syncing: boolean;
@@ -64,6 +65,10 @@ export interface SyncSnapshot {
    * device until the app is updated. Null when this build may upload, or before the first contact.
    */
   updateRequired: string | null;
+  /** BR-SUB-03: the business is read-only, by the last sync token: no new shift or till. */
+  readOnly: boolean;
+  /** ADM-08: what Dip Ledger announces, newest first, by the last sync. */
+  announcements: AnnouncementState[];
   fuel: FuelPrices[];
   pumps: PumpState[];
   /** SET-04: how this station records sales; null before the first download. */
@@ -93,6 +98,8 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   stationName: null,
   clockOffsetMs: null,
   updateRequired: null,
+  readOnly: false,
+  announcements: [],
   fuel: [],
   pumps: [],
   recordingMode: null,
@@ -121,6 +128,7 @@ export interface LocalSync {
    * a screen that awaits it may confirm: the record survives the app being killed or the device
    * restarting, and uploads when there is a connection.
    * DEV-05: the record gets a new UUIDv7 id made on the device, which is returned.
+   * BR-SUB-03: a new shift or till is refused with ReadOnlyError while the business is read-only.
    */
   save(table: string, values: SaveValues, createdBy: string): Promise<string>;
   /**
@@ -129,6 +137,8 @@ export interface LocalSync {
    * returned stop. `onRemoved` is called when the server says the device was removed (DEV-02).
    */
   uploadWhileSignedOut(device: RegisteredDevice, onRemoved: () => void): () => void;
+  /** ADM-08: this person has read an announcement and does not want to see it again on this device. */
+  putAway(announcementId: string, userId: string): Promise<void>;
   /** PLT-10: whether this person was deactivated, by the list downloaded at the last sync. */
   isDeactivated(userId: string): Promise<boolean>;
   /**
@@ -210,9 +220,17 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
       const at = new Date(correctedTime(Date.now(), snapshot.clockOffsetMs));
       const values = typeof given === 'function' ? given(at) : given;
       checkWritable(table, values);
+      if (snapshot.readOnly && STARTS_SOMETHING.includes(table)) throw new ReadOnlyError();
       fake.saved.push({ table, id, values, createdBy });
       fake.set({ pending: snapshot.pending + 1 });
       return id;
+    },
+    async putAway(announcementId: string, userId: string) {
+      fake.set({
+        announcements: snapshot.announcements.map((each) =>
+          each.id === announcementId ? { ...each, putAwayBy: [...each.putAwayBy, userId] } : each,
+        ),
+      });
     },
     isDeactivated: async (userId: string) => fake.deactivated.has(userId),
     async wipe() {
