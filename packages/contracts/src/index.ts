@@ -21,3 +21,4 @@ export * from './reports.js';
 export * from './billing.js';
 export * from './platform.js';
 export * from './banking.js';
+export * from './stock-record.js';
