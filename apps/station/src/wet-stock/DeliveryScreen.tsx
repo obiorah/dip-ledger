@@ -160,10 +160,11 @@ export function DeliveryScreen({
               value={`${formatVolume(delivery.receivedMilli)} ${unitOf(delivery.productId)}`}
             />
           ) : null}
+          {/* WET-04: an over delivery reads "Over 3.2 L", as on step 3, never "Short −3.2 L" (walk, 30 Dec). */}
           {delivery.shortMilli !== null ? (
             <FigureRow
-              label={t('wet.delivery.short')}
-              value={`${formatVolume(delivery.shortMilli)} ${unitOf(delivery.productId)}`}
+              label={delivery.shortMilli < 0n ? t('wet.delivery.over') : t('wet.delivery.short')}
+              value={`${formatVolume(delivery.shortMilli < 0n ? -delivery.shortMilli : delivery.shortMilli)} ${unitOf(delivery.productId)}`}
             />
           ) : null}
         </Card>

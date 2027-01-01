@@ -23,6 +23,7 @@ export const expenseEn = {
   'expense.source.shift': 'Shift cash of {name}',
   'expense.source.myTill': 'My till cash',
   'expense.source.till': 'Till cash of {name}',
+  'expense.source.opened': '{title}, opened {at}',
   'expense.source.shift_cash': 'Shift cash',
   'expense.source.till_cash': 'Till cash',
   'expense.source.bank_transfer': 'Bank transfer',

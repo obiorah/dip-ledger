@@ -28,6 +28,8 @@ export interface OpenTill {
   cashierName: string | null;
   /** A forecourt till belongs to its shift. */
   shiftId: string | null;
+  /** Told apart by when it opened when two open tills read the same (walk, 30 Dec). */
+  openedAt?: Date | null;
 }
 
 export interface ExpenseState {
@@ -136,7 +138,7 @@ export async function readExpenses(db: WetStockDb): Promise<ExpenseSnapshot> {
       [stationId],
     ),
     db.getAll<Row>(
-      `SELECT t.id, t.cashier_id, t.cashier_name, t.shift_id
+      `SELECT t.id, t.cashier_id, t.cashier_name, t.shift_id, t.opened_at
          FROM till_sessions t
         WHERE t.station_id = ? AND ifnull(t.status, 'open') <> 'closed'
           AND NOT EXISTS (SELECT 1 FROM till_closings c WHERE c.till_session_id = t.id)
@@ -178,6 +180,7 @@ export async function readExpenses(db: WetStockDb): Promise<ExpenseSnapshot> {
       cashierId: text(row.cashier_id),
       cashierName: text(row.cashier_name),
       shiftId: text(row.shift_id),
+      openedAt: row.opened_at ? syncedTime(String(row.opened_at)) : null,
     })),
     expenses: expenseRows.map((row) => {
       const made = decisions.get(String(row.id)) ?? [];

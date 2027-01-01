@@ -136,6 +136,43 @@ describe('recording an expense on the phone', () => {
     ).toEqual(['shift_cash', 'shift_cash', 'till_cash', 'bank_transfer', 'card']);
   });
 
+  it('EXP1-01 two open shifts or tills that read alike also say when each opened (walk, 30 Dec)', () => {
+    const twice: OpenShift[] = [
+      {
+        id: SHIFT,
+        attendantId: KEMI,
+        attendantName: 'Kemi Adebayo',
+        openedAt: new Date('2026-12-28T05:05:00Z'),
+      },
+      {
+        id: OTHER_SHIFT,
+        attendantId: KEMI,
+        attendantName: 'Kemi Adebayo',
+        openedAt: new Date('2026-12-29T05:10:00Z'),
+      },
+      {
+        id: uuid(22),
+        attendantId: TUNDE,
+        attendantName: 'Tunde Bakare',
+        openedAt: new Date('2026-12-29T05:15:00Z'),
+      },
+    ];
+    const tills = snapshot().tills;
+    expect(
+      sourcesFor({ userId: uuid(9), manages: true, shifts: twice, tills }).map((s) => s.title),
+    ).toEqual([
+      'Shift cash of Kemi Adebayo, opened 28 Dec, 6:05 am',
+      'Shift cash of Kemi Adebayo, opened 29 Dec, 6:10 am',
+      'Shift cash of Tunde Bakare',
+      'Till cash of Tunde Bakare',
+      'Bank transfer',
+      'Card',
+    ]);
+    expect(
+      sourcesFor({ userId: KEMI, manages: false, shifts: twice, tills }).map((s) => s.title),
+    ).toEqual(['My shift cash, opened 28 Dec, 6:05 am', 'My shift cash, opened 29 Dec, 6:10 am']);
+  });
+
   it('EXP1-01 a cashier saves from their own till cash; without an open one it says to open it first', async () => {
     const saved = await expenseScreen(snapshot(), { userId: TUNDE });
     await fill('2500');
