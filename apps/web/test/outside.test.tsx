@@ -24,7 +24,7 @@ it('PLT-04 W144 accepting an invitation sits in the same card, before and after 
 });
 
 it('NFR-16 W145 W146 the error page and page not found are cards with real buttons', () => {
-  const failed = renderToStaticMarkup(<ErrorPage reset={() => undefined} />);
+  const failed = renderToStaticMarkup(<ErrorPage error={new Error('x')} reset={() => undefined} />);
   expect(failed).toContain('class="card auth-card"');
   expect(failed).toContain('class="btn">Try again</button>');
   expect(failed).toMatch(/class="btn alt" href="\/">Back to the start</);

@@ -1,5 +1,5 @@
 {
-  "id": "05199c63-f774-4780-9d76-73112756156c",
+  "id": "fc9de08d-461f-43fa-a002-fe0a1065bcfd",
   "prevId": "7710745d-997b-42be-b9d8-46fc3910f8b8",
   "version": "7",
   "dialect": "postgresql",
@@ -2468,60 +2468,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "audit_log_action_idx": {
-          "name": "audit_log_action_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "action",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "server_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "audit_log_device_person_idx": {
-          "name": "audit_log_device_person_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "device_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -3260,28 +3206,6 @@
           ],
           "isUnique": true,
           "where": "\"sync_uploads\".\"op\" = 'PUT' AND \"sync_uploads\".\"status\" IN ('applied', 'held')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sync_uploads_attention_idx": {
-          "name": "sync_uploads_attention_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "received_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"sync_uploads\".\"status\" IN ('held', 'rejected') OR \"sync_uploads\".\"code\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -5529,29 +5453,7 @@
           "default": false
         }
       },
-      "indexes": {
-        "shift_closing_segments_shift_idx": {
-          "name": "shift_closing_segments_shift_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "shift_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "shift_closing_segments_tenant_id_tenants_id_fk": {
           "name": "shift_closing_segments_tenant_id_tenants_id_fk",
@@ -6157,27 +6059,6 @@
         }
       },
       "indexes": {
-        "shift_nozzles_shift_idx": {
-          "name": "shift_nozzles_shift_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "shift_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "shift_nozzles_open_key": {
           "name": "shift_nozzles_open_key",
           "columns": [
@@ -16814,6 +16695,70 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.first_steps": {
+      "name": "first_steps",
+      "schema": "",
+      "columns": {
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "anonymous_id": {
+          "name": "anonymous_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "sent": {
+          "name": "sent",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "next_at": {
+          "name": "next_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "first_steps_next_at_idx": {
+          "name": "first_steps_next_at_idx",
+          "columns": [
+            {
+              "expression": "next_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "first_steps_anonymous_id_unique": {
+          "name": "first_steps_anonymous_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "anonymous_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

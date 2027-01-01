@@ -38,6 +38,10 @@ export interface Charge {
   message: string | null;
   email: string | null;
   authorization: SavedAuthorization | null;
+  /** What we sent along with it (charge-note.ts), still sealed. */
+  note: string | null;
+  /** When it was paid, or else made. */
+  at: Date | null;
 }
 
 export type Mandate =
@@ -72,6 +76,24 @@ function authorizationOf(value: unknown): SavedAuthorization | null {
   };
 }
 
+/** The metadata we send: Paystack takes it as text and gives it back as text or as an object. */
+const NOTE = 'dip_ledger';
+const withNote = (note: string) => JSON.stringify({ [NOTE]: note });
+function noteOf(metadata: unknown): string | null {
+  if (typeof metadata !== 'string') return text(object(metadata)[NOTE]);
+  try {
+    return text(object(JSON.parse(metadata))[NOTE]);
+  } catch {
+    return null;
+  }
+}
+function momentOf(...values: unknown[]): Date | null {
+  const first = values.find(
+    (value) => typeof value === 'string' && !Number.isNaN(Date.parse(value)),
+  );
+  return first ? new Date(first as string) : null;
+}
+
 /** The `data` of a verified transaction, a charge or a webhook event. Null when it is not one we can read. */
 export function chargeOf(value: unknown): Charge | null {
   const data = object(value);
@@ -92,6 +114,8 @@ export function chargeOf(value: unknown): Charge | null {
     message: text(data.gateway_response) ?? text(data.message),
     email: text(object(data.customer).email),
     authorization: authorizationOf(data.authorization),
+    note: noteOf(data.metadata),
+    at: momentOf(data.paid_at, data.paidAt, data.created_at, data.createdAt),
   };
 }
 
@@ -119,6 +143,7 @@ export class Paystack {
     amountKobo: bigint;
     reference: string;
     callbackUrl: string;
+    note: string;
   }): Promise<string> {
     const { body } = await this.call(input.mode, 'POST', '/transaction/initialize', {
       email: input.email,
@@ -127,6 +152,7 @@ export class Paystack {
       reference: input.reference,
       callback_url: input.callbackUrl,
       channels: ['card'],
+      metadata: withNote(input.note),
     });
     const url = text(object(body.data).authorization_url);
     if (!url) throw new PaystackUnclear('Paystack gave no page to pay on');
@@ -140,6 +166,7 @@ export class Paystack {
     amountKobo: bigint;
     reference: string;
     code: string;
+    note: string;
   }): Promise<Charge> {
     const { body } = await this.call(input.mode, 'POST', '/transaction/charge_authorization', {
       email: input.email,
@@ -147,6 +174,7 @@ export class Paystack {
       currency: 'NGN',
       reference: input.reference,
       authorization_code: input.code,
+      metadata: withNote(input.note),
     });
     const charge = chargeOf(body.data);
     if (!charge) throw new PaystackUnclear('Paystack gave an answer we cannot read');
@@ -164,6 +192,25 @@ export class Paystack {
     const charge = chargeOf(body.data);
     if (!charge) throw new PaystackUnclear('Paystack gave an answer we cannot read');
     return charge;
+  }
+
+  /** NFR-11: every payment made since a moment, oldest first; all there are without one. */
+  async listSince(mode: Mode, since: Date | null): Promise<Charge[]> {
+    const found = new Map<string, Charge>();
+    for (let page = 1; ; page++) {
+      const query = new URLSearchParams({ perPage: '100', page: String(page) });
+      if (since) query.set('from', since.toISOString());
+      const { body } = await this.call(mode, 'GET', `/transaction?${query.toString()}`);
+      if (!Array.isArray(body.data)) throw new PaystackUnclear('Paystack gave no list');
+      const before = found.size;
+      for (const each of body.data) {
+        const charge = chargeOf(each);
+        if (charge) found.set(charge.reference, charge);
+      }
+      // A page may be shorter than asked. The end is a page that is empty, or has nothing new.
+      if (body.data.length === 0 || found.size === before) break;
+    }
+    return [...found.values()].sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0));
   }
 
   /** Starts a direct debit mandate, which the customer approves at their bank. */

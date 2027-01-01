@@ -1,5 +1,5 @@
 # GlitchTip, the error tracker (NFR-13): a stack of its own, for staging only and only if the server has the memory
-# (docs/STAGING.md, "How large a server"). Nothing reports to it yet.
+# (docs/STAGING.md, "How large a server").
 services:
   postgres:
     image: docker.io/library/postgres:16-bookworm
