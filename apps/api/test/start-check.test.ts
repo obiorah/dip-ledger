@@ -16,6 +16,7 @@ const good: Record<string, string> = {
   DATABASE_URL: `postgresql://app_user:${long}@db:5432/dip_ledger`,
   DATABASE_CONSOLE_URL: `postgresql://app_console:${long}@db:5432/dip_ledger`,
   DATABASE_KEYS_URL: `postgresql://app_keys:${long}@db:5432/dip_ledger`,
+  DATABASE_ERASER_URL: `postgresql://app_sample_eraser:${long}@db:5432/dip_ledger`,
   BETTER_AUTH_SECRET: long,
   S3_ACCESS_KEY_ID: 'dip-ledger-api',
   S3_SECRET_ACCESS_KEY: long,

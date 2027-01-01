@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { SetupProgress, SetupStepKey } from '@dip-ledger/domain';
-import { can } from '../lib/session';
+import { activeSample, can } from '../lib/session';
 import { api } from './api-client';
 import { useOffice } from './BackOffice';
 import { Card, Chip } from './ui';
@@ -127,7 +127,8 @@ export function ChecklistCard({ progress }: { progress: SetupProgress | null }) 
 /** ONB-04: on Home, for whoever may set the business up. It says nothing when it cannot load. */
 export function SetupChecklist() {
   const { me } = useOffice();
-  return can(me, 'company.settings.manage') ? <LoadedChecklist /> : null;
+  // ONB-05: sample data is set up already.
+  return can(me, 'company.settings.manage') && !activeSample(me) ? <LoadedChecklist /> : null;
 }
 
 function LoadedChecklist() {

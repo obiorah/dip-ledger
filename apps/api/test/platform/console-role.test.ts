@@ -54,12 +54,19 @@ it('ADM-03 it can read no column of a tenant’s table that is not on the list',
     const own = new Set(['platform_admin_log']);
     // ADR 0033: to wake the worker for a business it must find the business's row, and sees no time on it.
     const wakes = 'billing_schedule.tenant_id';
+    // ONB-05 (ADR 0034): which businesses are samples, and for which business. Not for which person.
+    const allowed = new Set([
+      wakes,
+      'sample_tenants.tenant_id',
+      'sample_tenants.real_tenant_id',
+      'sample_tenants.created_at',
+    ]);
     const wrong: string[] = [];
     let refused = 0;
     for (const { table, column } of columns) {
       if (own.has(table)) continue;
       const answer = await code(role, `SELECT "${column}" FROM "${table}" LIMIT 1`);
-      const listed = reads[table]?.includes(column) ?? `${table}.${column}` === wakes;
+      const listed = reads[table]?.includes(column) ?? allowed.has(`${table}.${column}`);
       if (answer !== (listed ? 'allowed' : DENIED)) wrong.push(`${table}.${column}: ${answer}`);
       if (answer === DENIED) refused += 1;
     }

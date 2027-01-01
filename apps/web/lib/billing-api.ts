@@ -25,6 +25,8 @@ export interface Entitlements {
   /** BR-SUB-09: what is above a lowered limit, and features whose records can only be looked at. */
   over?: { key: string; used: string; allowed: string }[];
   viewOnly?: string[];
+  /** ONB-05: in sample data, the features of its plan that the owner's own plan lacks. */
+  sample?: { lacks: string[] };
 }
 
 export type PayMethod = NonNullable<ChoosePlanInput['method']>;
