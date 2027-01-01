@@ -145,6 +145,15 @@ function Report({ reportKey }: { reportKey: string }) {
     </div>
   );
 
+  if (stations.length === 0)
+    return (
+      <>
+        <PageHead title="Report" />
+        <Card>
+          <p className="muted">Add a station first: a report shows what a station recorded.</p>
+        </Card>
+      </>
+    );
   if (!today || (!list.data && !list.loadFailed))
     return (
       <>

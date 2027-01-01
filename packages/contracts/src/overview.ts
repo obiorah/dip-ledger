@@ -146,6 +146,8 @@ export interface OverviewTrend {
     other: OverviewFuelAmount;
     total: OverviewFuelAmount;
     shopKobo: string;
+    /** False when no shift of the day is recorded: its zeros say "Not recorded", as in the daily sales report. */
+    recorded: boolean;
   }[];
   /** The last 7 of the days, every station the caller may read, largest shortage first. */
   week: { stationId: string; name: string; differenceKobo: string | null }[];

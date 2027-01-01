@@ -150,7 +150,8 @@ export class OverviewService {
       });
       const nameOf = new Map(mine.map(({ id, name }) => [id, name]));
       return {
-        days: [...figures].map(([each, { fuel, shop }]) => {
+        days: [...figures].map(([each, ofDay]) => {
+          const { fuel, shop } = ofDay;
           const parts = fuelParts(
             fuel.fuels.map((line) => ({ ...about.get(line.productId)!, ...line })),
           );
@@ -161,6 +162,7 @@ export class OverviewService {
             other: amount(parts.other),
             total: amount(parts.total),
             shopKobo: shop.netKobo.toString(),
+            recorded: fuelRecorded(ofDay),
           };
         }),
         week: shortThisWeek(
