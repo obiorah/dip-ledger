@@ -78,19 +78,28 @@ export interface ReportListItem {
   kind: ReportKind;
 }
 
-/** RPT-12: an export too big to make at once: a link comes by email. */
+/** RPT-12: an export too big to make at once: the worker makes it and emails its page. */
 export interface ReportExportQueued {
-  queued: true;
   exportId: string;
-  rows: number;
+  /** False for someone without an email address: the page is where they find it. */
+  emailed: boolean;
 }
 
-/** RPT-12: an emailed export as its page shows it. */
+/** RPT-12: a background export as its page shows it. */
 export interface ReportExportStatus {
   id: string;
   title: string;
+  stationName: string;
+  from: string;
+  to: string;
   format: ReportFormat;
   status: 'pending' | 'ready' | 'failed' | 'expired';
   requestedAt: string;
-  expiresAt: string;
+  /** When the file is deleted; null until it is ready. */
+  expiresAt: string | null;
+}
+
+/** RPT-12: where the file is, for a few minutes. */
+export interface ReportExportFile {
+  url: string;
 }

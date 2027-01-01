@@ -36,7 +36,7 @@ export interface ReportFile {
   bytes: Buffer;
 }
 
-const CONTENT_TYPE: Record<ReportFormat, string> = {
+export const CONTENT_TYPE: Record<ReportFormat, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pdf: 'application/pdf',
 };
@@ -161,27 +161,42 @@ export class ReportsService {
     query: ReportQuery & { format: ReportFormat },
     now = new Date(),
   ): Promise<ReportFile> {
+    await this.exportable(auth, key, query.stationId ?? null);
+    const report = await this.document(auth, key, query, now);
+    if (report.rows.length > EXPORT_ROW_LIMIT) {
+      // The web then asks for it with POST /reports/:key/exports, which the worker makes (RPT-12).
+      throw new BadRequestException({
+        code: 'TOO_MANY_ROWS',
+        message: `This report has ${report.rows.length.toLocaleString('en-NG')} rows, more than ${EXPORT_ROW_LIMIT.toLocaleString('en-NG')}. It is made in the background and its link is emailed.`,
+      });
+    }
+    return this.draw(report, query.format);
+  }
+
+  /** RPT-12: whether the person may export this report for this station, or for every station (null). Throws if not. */
+  async exportable(
+    auth: TenantAuth,
+    key: string,
+    stationId: string | null,
+  ): Promise<ReportDefinition> {
     const definition = await this.definition(auth, key);
-    if (!mayExportReport(auth.assignments, definition.kind, query.stationId ?? null)) {
+    if (!mayExportReport(auth.assignments, definition.kind, stationId)) {
       throw new ForbiddenException({
         code: 'PERMISSION_DENIED',
-        message: query.stationId
+        message: stationId
           ? 'Your role does not include exporting this report.'
           : 'Your role does not include exporting the figures of every station. Choose a station.',
       });
     }
-    const report = await this.document(auth, key, query, now);
-    if (report.rows.length > EXPORT_ROW_LIMIT) {
-      // TODO(P1.7 PR 1b): make it in the background and email a link (RPT-12).
-      throw new BadRequestException({
-        code: 'TOO_MANY_ROWS',
-        message: `This report has ${report.rows.length.toLocaleString('en-NG')} rows, more than ${EXPORT_ROW_LIMIT.toLocaleString('en-NG')}. Choose a shorter period or one station.`,
-      });
-    }
-    const bytes = query.format === 'pdf' ? await reportPdf(report) : await reportXlsx(report);
+    return definition;
+  }
+
+  /** The report as a file, with the name it is saved under. */
+  async draw(report: ReportDocument, format: ReportFormat): Promise<ReportFile> {
+    const bytes = format === 'pdf' ? await reportPdf(report) : await reportXlsx(report);
     return {
-      filename: reportFilename(report, query.format),
-      contentType: CONTENT_TYPE[query.format],
+      filename: reportFilename(report, format),
+      contentType: CONTENT_TYPE[format],
       bytes,
     };
   }

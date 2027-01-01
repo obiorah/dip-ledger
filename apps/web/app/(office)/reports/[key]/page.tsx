@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Suspense, use, useCallback, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { ReportFormat } from '@dip-ledger/contracts';
+import type { ReportExportQueued, ReportFormat } from '@dip-ledger/contracts';
 import { tradingDayOf } from '@dip-ledger/domain';
 import { PageHead } from '../../../../components/PageHead';
 import { api } from '../../../../components/api-client';
@@ -19,6 +19,7 @@ import {
   periodText,
   type ReportSpan,
 } from '../../../../lib/reports';
+import { ApiError } from '../../../../lib/api';
 import { can } from '../../../../lib/session';
 
 /** RPT-07, RPT-12, RPT-14, NFR-15: one report: its station and days, the table, and Excel and PDF. */
@@ -192,15 +193,23 @@ function Figures({
   const { data, message, loadFailed, reload } = useData(load);
   const [saving, setSaving] = useState<ReportFormat | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [queued, setQueued] = useState<ReportExportQueued | null>(null);
 
   const save = async (format: ReportFormat) => {
     setSaving(format);
     setSaveError(null);
+    setQueued(null);
+    const asked = { stationId, from, to };
     try {
-      const { name, file } = await api.reports.export(reportKey, { stationId, from, to }, format);
+      const { name, file } = await api.reports.export(reportKey, asked, format);
       saveFile(name, file);
     } catch (error) {
-      setSaveError(errorText(error));
+      // RPT-12: too many rows to wait for. The worker makes the file and emails its page.
+      if (error instanceof ApiError && error.code === 'TOO_MANY_ROWS')
+        await api.reports.requestExport(reportKey, asked, format).then(setQueued, (refused) => {
+          setSaveError(errorText(refused));
+        });
+      else setSaveError(errorText(error));
     } finally {
       setSaving(null);
     }
@@ -259,6 +268,13 @@ function Figures({
         <ErrorNote>
           <p>{saveError}</p>
         </ErrorNote>
+      ) : null}
+      {queued ? (
+        <p className="warn-box" role="status">
+          This report is long, so its file is made in the background.{' '}
+          {queued.emailed ? 'We email you a link when it is ready. ' : ''}
+          <Link href={`/reports/exports/${queued.exportId}`}>Open its page</Link>
+        </p>
       ) : null}
       <Outcome message={message} />
       <ReportTable report={data} />

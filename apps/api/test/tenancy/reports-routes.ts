@@ -1,5 +1,6 @@
 // PLT-01 cross-tenant checks for the Reports list and the report frame (RPT-07, RPT-12, RPT-14). routes.ts
 // spreads them in. Tenant A's owner and manager ask for every station, and for B's station by id.
+import { withClient } from '@dip-ledger/db/testing';
 import { tradingDayOf } from '@dip-ledger/domain';
 import type { RouteChecks } from './mart-routes.js';
 import type { RouteEntry, TwoTenants } from './routes.js';
@@ -86,5 +87,55 @@ export function reportRoutes(
         return failures;
       },
     },
+
+    'POST /reports/:key/exports': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const day = today();
+        const what = 'POST /reports/:key/exports';
+        const ask = (stationId: string) =>
+          env.ownerA.post('/reports/payment-mix/exports', {
+            stationId,
+            from: day,
+            to: day,
+            format: 'xlsx',
+          });
+        return [
+          ...(await clean(await ask(env.a.stationId), env.b, what)),
+          ...(await refused(await ask(env.b.stationId), env.b, what)),
+        ];
+      },
+    },
+
+    'GET /reports/exports/:id': exportOfB((id) => `/reports/exports/${id}`),
+    'GET /reports/exports/:id/file': exportOfB((id) => `/reports/exports/${id}/file`),
   };
+
+  /** B's owner has an export ready; A's people cannot open it by its id. */
+  function exportOfB(path: (id: string) => string): RouteEntry {
+    return {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const [row] = await withClient(
+          env.adminUrl,
+          async (admin) =>
+            (
+              await admin.query<{ id: string }>(
+                `INSERT INTO report_exports (tenant_id, requested_by, report_key, station_id, from_day, to_day,
+                   format, status, filename, expires_at)
+                 VALUES ($1, $2, 'payment-mix', $3, $4, $4, 'pdf', 'ready', 'of-b.pdf', now() + interval '1 day')
+                 RETURNING id`,
+                [env.b.tenantId, env.b.owner.userId, env.b.stationId, today()],
+              )
+            ).rows,
+        );
+        const failures: string[] = [];
+        for (const caller of [env.ownerA, env.managerA])
+          failures.push(
+            ...(await refused(await caller.get(path(row!.id)), env.b, `GET ${path(':id')}`)),
+          );
+        return failures;
+      },
+    };
+  }
 }

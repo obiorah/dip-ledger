@@ -24,6 +24,11 @@ import { DeliveryService } from './notifications/delivery.service.js';
 import { JOBS_QUEUE, jobsCaptured, redisUrl, type Job } from './notifications/job-queue.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PushService } from './notifications/push.service.js';
+import { ShiftReportsService } from './forecourt/shifts/shift-reports.service.js';
+import { ReportExportQueue } from './reports/report-export-queue.js';
+import { ReportExporter, ReportExportRunner } from './reports/report-exporter.js';
+import { REPORT_PROVIDERS } from './reports/report-providers.js';
+import { StorageModule } from './storage/storage.module.js';
 import { TankAlertsService } from './notifications/tank-alerts.service.js';
 
 /** Takes jobs off the queue and runs them. */
@@ -58,7 +63,7 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
 
 /** The background jobs, for apps/worker: the same services as the API, without its HTTP routes. */
 @Module({
-  imports: [DatabaseModule, NotificationsModule],
+  imports: [DatabaseModule, NotificationsModule, StorageModule],
   providers: [
     MailService,
     PushService,
@@ -77,6 +82,12 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     AddonsService,
     PlanChangesService,
     BillingWorker,
+    // RPT-12: the big exports, made from the same reports as the API's.
+    ShiftReportsService,
+    ...REPORT_PROVIDERS,
+    ReportExportQueue,
+    ReportExporter,
+    ReportExportRunner,
   ],
   exports: [DeliveryService, BillingWorker],
 })

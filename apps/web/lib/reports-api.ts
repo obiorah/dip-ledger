@@ -1,5 +1,12 @@
 // RPT-07, RPT-12, RPT-14: the back office's calls for reports. createApi (api.ts) gives them its `json` and `call`.
-import type { ReportDocument, ReportFormat, ReportListItem } from '@dip-ledger/contracts';
+import type {
+  ReportDocument,
+  ReportExportFile,
+  ReportExportQueued,
+  ReportExportStatus,
+  ReportFormat,
+  ReportListItem,
+} from '@dip-ledger/contracts';
 
 type Json = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 type Call = (method: string, path: string) => Promise<Response>;
@@ -42,5 +49,18 @@ export function reportsApi(json: Json, call: Call) {
         file: await response.blob(),
       };
     },
+    /** RPT-12: has a report of more than 10,000 rows made in the background. */
+    requestExport: (key: string, asked: ReportAsked, format: ReportFormat) =>
+      json<ReportExportQueued>('POST', `/reports/${encodeURIComponent(key)}/exports`, {
+        ...(asked.stationId ? { stationId: asked.stationId } : {}),
+        from: asked.from,
+        to: asked.to,
+        format,
+      }),
+    exported: (id: string) =>
+      json<ReportExportStatus>('GET', `/reports/exports/${encodeURIComponent(id)}`),
+    /** An address of the file that works for a few minutes. */
+    exportedFile: (id: string) =>
+      json<ReportExportFile>('GET', `/reports/exports/${encodeURIComponent(id)}/file`),
   };
 }
