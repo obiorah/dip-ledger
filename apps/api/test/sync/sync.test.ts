@@ -1283,14 +1283,17 @@ describe('deciding held uploads (DEV-09, DEV-02, DEV-03)', () => {
   });
 });
 
-/** Moves the tenant to a new Starter version with mart.pos switched on or off. */
+/**
+ * Moves the tenant to a new Starter version with mart.pos switched on or off.
+ * Numbered below the real ones: the highest number is the version on sale, for every test on this database.
+ */
 async function martInPlan(world: World, enabled: boolean) {
   await withClient(adminUrl, async (admin) => {
     const version = randomUUID();
     await admin.query(
       `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
        VALUES ($1, '00000000-0000-4000-8000-000000000001',
-               (SELECT max(version) + 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
+               (SELECT min(version) - 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
       [version],
     );
     await admin.query(
