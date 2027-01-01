@@ -13,6 +13,7 @@ import type {
   ToleranceList,
   WetStockDay,
   WetStockDayTank,
+  WetStockToday,
   WetStockTrend,
 } from '@dip-ledger/contracts';
 import {
@@ -567,6 +568,43 @@ describe('the 30-day trend (WET-12)', () => {
     expect((await ask(world.stationId)).status).toBe(200);
     expect((await ask(world.otherStationId)).status).toBe(404);
     expect((await ask(world.stationId, '27-12-2026')).status).toBe(400);
+  });
+});
+
+describe('the tanks on Home', () => {
+  it('WET-07 WET-08 has every station’s tanks at once: the day as the Tanks page has it, and the day before', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    await closedShift();
+    await dip(tank1, 'closing', 1987, 40);
+    const day = await tradingDay();
+    const ask = async (on: string, caller = owner) =>
+      read<WetStockToday>(await caller.get(`/wet-stock/today?tradingDay=${on}`));
+    const { tanks } = await ask(day);
+    const mine = tanks.filter((each) => each.stationId === world.stationId);
+    expect(mine.map((each) => each.tank.tankId)).toEqual(expect.arrayContaining([tank1, tank2]));
+    const line = await tankDay(tank1);
+    expect(mine.find((each) => each.tank.tankId === tank1)!.tank).toEqual(line);
+    // The day after, today's result is yesterday's.
+    const next = new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
+    const after = await ask(next);
+    expect(after.tanks.find((each) => each.tank.tankId === tank1)!.yesterday).toEqual({
+      tradingDay: day,
+      varianceMilli: '-9500',
+      varianceBp: '-788',
+      status: 'loss',
+      final: true,
+    });
+    // ROLE-02: a storekeeper of one station has that station's only.
+    await rows(`UPDATE role_assignments SET role = 'storekeeper' WHERE id = $1`, [
+      world.manager.assignmentIds[0],
+    ]);
+    const storekeeper = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const theirs = (await ask(day, storekeeper)).tanks;
+    expect(new Set(theirs.map((each) => each.stationId))).toEqual(new Set([world.stationId]));
+    const other = `/wet-stock/today?tradingDay=${day}&stationId=${world.otherStationId}`;
+    expect((await storekeeper.get(other)).status).toBe(404);
+    const attendant = await deviceClient(baseUrl, world, world.attendant);
+    expect((await attendant.get(`/wet-stock/today?tradingDay=${day}`)).status).toBe(403);
   });
 });
 

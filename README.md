@@ -60,6 +60,13 @@ If a port is taken, change it in `.env`, and change the same port in the URLs th
 `REDIS_URL`, `S3_ENDPOINT`, `SMTP_URL`). `pnpm infra:up` warns when they disagree, or when `.env` is missing a key
 that `.env.example` has.
 
+### Measure it on a year of data
+
+`pnpm db:seed-year` makes a second database, `dip_ledger_year`, on your own machine: a business of 20 stations with a
+year of work and 199 small ones (about 5 minutes and 6 GB of disk; it replaces the one from before). It never touches the
+demo data. Run the API with the `DATABASE_*` addresses pointed at that database, then
+`node apps/api/test-speed/year/load.mjs people`. The targets and the last results are in `docs/adr/0028`.
+
 ### Run it for a demo or rehearsal
 
 `pnpm dev` watches files and restarts the API when it thinks one changed, which can fail a save mid-shift. For a
