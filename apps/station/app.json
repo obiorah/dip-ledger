@@ -8,6 +8,7 @@
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.dipledger.station",
+      "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",

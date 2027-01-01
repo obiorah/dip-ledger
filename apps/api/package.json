@@ -15,6 +15,7 @@
     "start": "node dist/main.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
+    "security:table": "SECURITY_TABLE=write node ../../scripts/with-env.mjs vitest run test/security/table.test.ts",
     "test": "vitest run",
     "test:sync": "vitest run --config vitest.sync.config.ts",
     "test:speed": "vitest run --config vitest.speed.config.ts",
@@ -62,6 +63,7 @@
     "eslint": "catalog:",
     "typescript": "catalog:",
     "unplugin-swc": "^2.0.0",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "zod": "^4.6.7"
   }
 }

@@ -8,6 +8,20 @@ const nextConfig: NextConfig = {
     : {}),
   // Stops `next dev` writing an AGENTS.md here: CLAUDE.md is the only agent instruction file.
   agentRules: false,
+  // NFR-04: no page of ours stands in another's, takes its addresses from elsewhere or sends a form anywhere else.
+  headers: () =>
+    Promise.resolve([
+      {
+        source: '/:path*',
+        headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+          },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+        ],
+      },
+    ]),
   // The browser calls the API directly, so its public URL is built into the client bundle.
   env: {
     API_URL: process.env.API_URL ?? '',
