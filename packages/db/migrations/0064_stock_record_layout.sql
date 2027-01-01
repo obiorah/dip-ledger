@@ -1,0 +1,1 @@
+ALTER TABLE "tenants" ADD COLUMN "stock_record_layout" jsonb;

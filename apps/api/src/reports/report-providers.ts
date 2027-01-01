@@ -5,6 +5,8 @@ import { CardCheckReport } from './bank/card-check.report.js';
 import { LodgementsReport } from './bank/lodgements.report.js';
 import { GrossMarginReport } from './margin/gross-margin.report.js';
 import { StationProfitReport } from './margin/station-profit.report.js';
+import { StationLogReports } from './nmdpra/station-logs.report.js';
+import { StockRecordReports } from './nmdpra/stock-records.report.js';
 import { OverviewService } from './overview.service.js';
 import { PaymentMixReport } from './payment-mix.report.js';
 import { ReportRegistry } from './report-registry.js';
@@ -35,4 +37,6 @@ export const REPORT_PROVIDERS: Provider[] = [
   ShopLossReports,
   LodgementsReport,
   CardCheckReport,
+  StockRecordReports,
+  StationLogReports,
 ];
