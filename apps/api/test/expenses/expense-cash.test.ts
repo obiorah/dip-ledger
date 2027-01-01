@@ -264,6 +264,153 @@ describe('an expense from shift cash (EXP1-03)', () => {
   });
 });
 
+describe('an expense approved automatically after the count (EXP1-03, CTO 1 Jan 2027)', () => {
+  const afterCount = (entityId: string) =>
+    rows<{ user_id: string; type: string; amount: string }>(
+      `SELECT user_id, type, params->>'amountKobo' AS amount FROM notifications
+        WHERE tenant_id = $1 AND entity_id = $2 AND type = 'expense_after_count' ORDER BY user_id`,
+      [world.tenantId, entityId],
+    );
+
+  it('EXP1-03 an expense approved automatically after the count never closes a waiting shift; it keeps the count’s band', async () => {
+    const shiftId = await openShift();
+    // ₦20,000 short at the count: an owner decides it.
+    const closed = await closeShift(shiftId, naira(75_000));
+    expect(await status(shiftId)).toBe('pending_approval');
+    // Made at minute 20, before the count, sent after it, and approved automatically.
+    const late = await spend(20, { shift_id: shiftId, amount_kobo: naira(19_500) });
+    expect(late).toMatchObject({ status: 'applied' });
+    expect(await changes(shiftId)).toEqual([
+      {
+        change_kobo: `-${naira(19_500)}`,
+        expected_cash_kobo: naira(75_500),
+        variance_kobo: `-${naira(500)}`,
+        band: 'owner',
+      },
+    ]);
+    expect(await status(shiftId)).toBe('pending_approval');
+    const shown = await report(shiftId);
+    expect(shown.declarations.at(-1)).toMatchObject({
+      afterExpenses: { varianceKobo: `-${naira(500)}`, band: 'owner' },
+    });
+    const item = shown.expenses!.items.find((each) => each.id === late.id)!;
+    expect(item.arrivedAfterCountAt).toEqual(expect.any(String));
+    // Nothing is closed or decided yet, so nobody is told it arrived after the count.
+    expect(await afterCount(shiftId)).toEqual([]);
+
+    // A manager may not decide an owner-band count; the owner may, as now.
+    const decision = { decision: 'approve', comment: 'Counted' };
+    const byManager = await managerWeb.post(`/shifts/approvals/${closed.id}/decision`, decision);
+    expect([byManager.status, await byManager.text()]).toEqual([
+      403,
+      expect.stringContaining('OWNER_REQUIRED'),
+    ]);
+    expect((await owner.post(`/shifts/approvals/${closed.id}/decision`, decision)).status).toBe(
+      204,
+    );
+    expect(await status(shiftId)).toBe('closed');
+  });
+
+  it('EXP1-03 an approval by a person may still close a waiting shift', async () => {
+    const shiftId = await openShift();
+    const expense = await spend(5, { shift_id: shiftId, amount_kobo: naira(25_000) });
+    await closeShift(shiftId, naira(70_000));
+    expect((await decide(owner, expense.id, 'approved')).status).toBe(204);
+    expect(await status(shiftId)).toBe('closed');
+    expect((await report(shiftId)).expenses!.items[0]!.arrivedAfterCountAt ?? null).toBeNull();
+  });
+
+  it('EXP1-03 a closed shift stays closed, and the station’s managers and the owners are told an expense arrived after the count', async () => {
+    const shiftId = await openShift();
+    expect(await closeShift(shiftId, naira(95_000))).toMatchObject({ status: 'applied' });
+    expect(await status(shiftId)).toBe('closed');
+    const late = await spend(20, { shift_id: shiftId, amount_kobo: naira(5_000) });
+    expect(late).toMatchObject({ status: 'applied' });
+    expect(await status(shiftId)).toBe('closed');
+    expect(await changes(shiftId)).toEqual([
+      expect.objectContaining({ change_kobo: `-${naira(5_000)}`, band: 'manager' }),
+    ]);
+    expect(await afterCount(shiftId)).toEqual(
+      [world.manager.userId, world.owner.userId].sort().map((user_id) => ({
+        user_id,
+        type: 'expense_after_count',
+        amount: naira(5_000),
+      })),
+    );
+    expect(
+      (await report(shiftId)).expenses!.items.find((each) => each.id === late.id),
+    ).toMatchObject({ arrivedAfterCountAt: expect.any(String) });
+  });
+
+  it('EXP1-03 BR-MRT-04 the same goes for a mart till: it keeps waiting with the band its count had', async () => {
+    const tillId = await openTill(0, '0');
+    expect(
+      await put(
+        'mart_sales',
+        1,
+        sale(tillId, 1, [line(water, '1000', '107500')], [cash('107500')], '107500'),
+      ),
+    ).toMatchObject({ status: 'applied' });
+    // ₦1,075 expected and nothing counted: ₦1,075 short, above tier 1 (₦1,000), so a manager decides it.
+    const counted = await put('till_closings', 10, {
+      till_session_id: tillId,
+      attempt: 1,
+      declared_cash_kobo: '0',
+      cash_count: null,
+    });
+    expect(counted).toMatchObject({ status: 'applied' });
+    const [before] = await rows<{ status: string; band: string }>(
+      `SELECT s.status, c.band FROM till_sessions s JOIN till_closings c ON c.till_session_id = s.id
+        WHERE s.id = $1`,
+      [tillId],
+    );
+    expect(before).toEqual({ status: 'pending_approval', band: 'manager' });
+    const late = await spend(5, {
+      source: 'till_cash',
+      till_session_id: tillId,
+      amount_kobo: '107500',
+    });
+    expect(late).toMatchObject({ status: 'applied' });
+    const [after] = await rows<{ status: string }>(
+      'SELECT status FROM till_sessions WHERE id = $1',
+      [tillId],
+    );
+    expect(after!.status).toBe(before!.status);
+    expect(
+      await rows('SELECT band FROM expense_cash_changes WHERE till_session_id = $1', [tillId]),
+    ).toEqual([{ band: before!.band }]);
+    const [day] = await rows<{ day: string }>(
+      'SELECT trading_day::text AS day FROM till_sessions WHERE id = $1',
+      [tillId],
+    );
+    const tills = await read<TillSummary[]>(
+      await managerWeb.get(`/mart/tills?stationId=${world.stationId}&tradingDay=${day!.day}`),
+    );
+    expect(
+      tills.find((till) => till.id === tillId)!.expenses!.items.find((each) => each.id === late.id),
+    ).toMatchObject({ arrivedAfterCountAt: expect.any(String) });
+  });
+
+  it('EXP1-02 automatic expenses that add up to more than the limit are shown together; the rule does not change', async () => {
+    const shiftId = await openShift();
+    for (const minute of [2, 3, 4, 5])
+      expect(await spend(minute, { shift_id: shiftId, amount_kobo: naira(20_000) })).toMatchObject({
+        status: 'applied',
+      });
+    // ₦95,000 of fuel less the ₦80,000 paid out.
+    expect(await closeShift(shiftId, naira(15_000))).toMatchObject({ status: 'applied' });
+    expect(await status(shiftId)).toBe('closed');
+    const shown = await report(shiftId);
+    expect(shown.expenses!.items.map((each) => each.status)).toEqual([
+      'approved',
+      'approved',
+      'approved',
+      'approved',
+    ]);
+    expect(shown.expenses!.automaticTogether).toEqual({ count: 4, totalKobo: naira(80_000) });
+  });
+});
+
 describe('who decides (EXP1-02, BR-APR-04)', () => {
   it('EXP1-02 only its maker withdraws an expense, before a decision', async () => {
     const shiftId = await openShift();
