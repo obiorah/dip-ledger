@@ -72,7 +72,11 @@ export function LodgementDaysTable({
       figure: true,
       cell: only((row) => (row.toLodgeKobo === null ? 'Nothing counted' : naira(row.toLodgeKobo))),
     },
-    { label: 'Lodged', figure: true, cell: only((row) => naira(row.lodgedKobo)) },
+    {
+      label: 'Lodged',
+      figure: true,
+      cell: only((row) => (row.lodgedKobo === '0' ? 'Nothing lodged' : naira(row.lodgedKobo))),
+    },
     {
       label: 'Difference',
       figure: true,
