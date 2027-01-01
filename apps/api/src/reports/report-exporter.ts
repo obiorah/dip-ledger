@@ -118,6 +118,8 @@ export class ReportExporter {
           .where(and(eq(reportExports.id, row.id), eq(reportExports.status, 'pending')))
           .returning({ id: reportExports.id });
         if (done.length === 0) return;
+        // ONB-05: the page shows when it is ready; a sample sends no email.
+        if (report.sample) return;
         await this.mail.deliver({
           to: member.email,
           subject: `Your export is ready: ${report.title}`,

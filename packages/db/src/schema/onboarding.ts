@@ -1,4 +1,4 @@
-import { index, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { users } from './auth.js';
 import { tenants } from './tenants.js';
 
@@ -49,4 +49,18 @@ export const sampleTenants = pgTable('sample_tenants', {
   /** The owner's real business, where it is written down who loaded and removed the sample. */
   realTenantId: uuid('real_tenant_id').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * ONB-05 (ADR 0034): samples the owner asked to remove, until nothing of them is left: first the rows, then the files. The
+ * worker takes them up and tries again until it is done; then the row goes. Not called tenant_id, as the business itself is
+ * gone while its files still wait.
+ */
+export const sampleRemovals = pgTable('sample_removals', {
+  sampleId: uuid('sample_id').primaryKey(),
+  ownerUserId: uuid('owner_user_id').notNull(),
+  askedAt: timestamp('asked_at', { withTimezone: true }).notNull().defaultNow(),
+  nextAt: timestamp('next_at', { withTimezone: true }).notNull().defaultNow(),
+  tries: integer('tries').notNull().default(0),
+  lastError: text('last_error'),
 });

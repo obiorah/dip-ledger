@@ -23,6 +23,7 @@ import {
 import { EntitlementService } from '../auth/entitlement.service.js';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
+import { isSample } from '../onboarding/sample/is-sample.js';
 import { tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import { tenantContext } from '../staff/staff-access.js';
 import { reportPdf } from './report-pdf.js';
@@ -107,7 +108,7 @@ export class ReportsService {
         message: `Choose ${REPORT_MAX_DAYS} days or fewer.`,
       });
     }
-    const { businessName, listed, today } = await this.db.withTenant(
+    const { businessName, sample, listed, today } = await this.db.withTenant(
       tenantContext(auth),
       async (tx) => {
         const [tenant] = await tx.select({ name: tenants.name }).from(tenants);
@@ -116,7 +117,12 @@ export class ReportsService {
           .from(stations)
           .where(stationId === null ? isNull(stations.archivedAt) : eq(stations.id, stationId))
           .orderBy(asc(stations.name), asc(stations.id));
-        return { businessName: tenant!.name, listed, today: await tradingDayAt(tx, now) };
+        return {
+          businessName: tenant!.name,
+          sample: await isSample(tx),
+          listed,
+          today: await tradingDayAt(tx, now),
+        };
       },
     );
     if (stationId !== null && listed.length === 0) {
@@ -150,6 +156,7 @@ export class ReportsService {
       key: definition.key,
       title: definition.title,
       businessName,
+      ...(sample ? { sample } : {}),
       stationName: stationId === null ? ALL_STATIONS : mine[0]!.name,
       stationId,
       from: query.from,

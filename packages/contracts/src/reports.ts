@@ -70,6 +70,8 @@ export interface ReportDocument {
   title: string;
   /** NFR-25: the business that issues it heads every copy. */
   businessName: string;
+  /** ONB-05: made from sample data, and every copy says so. */
+  sample?: true;
   /** The station's name, or "All stations" (those the person may open). */
   stationName: string;
   stationId: string | null;

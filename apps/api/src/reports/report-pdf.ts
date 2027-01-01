@@ -9,6 +9,7 @@ import {
   type ReportSection,
 } from '@dip-ledger/contracts';
 import { color } from '@dip-ledger/ui';
+import { stampSample } from '../common/sample-stamp.js';
 
 // RPT-12, NFR-15, NFR-25 (P1.7): any report as a PDF, drawn from the same description as the screen and the
 // Excel file. It is the tenant's document: headed by the business, in the brand's colours and faces (ADR 0022),
@@ -281,6 +282,7 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
     const bottom = doc.page.height - doc.page.margins.bottom + 12;
     // The foot is in the bottom margin, where pdfkit would begin a new page instead.
     doc.page.margins.bottom = 0;
+    if (report.sample) stampSample(doc, 'display');
     doc.font('body').fontSize(7).fillColor(color['line-strong']);
     doc.text(`${report.title} · page ${page + 1} of ${range.count}`, left, bottom, {
       width: width / 2,

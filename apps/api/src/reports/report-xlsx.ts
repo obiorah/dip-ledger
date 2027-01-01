@@ -7,6 +7,7 @@ import {
   type ReportDocument,
   type ReportRow,
 } from '@dip-ledger/contracts';
+import { SAMPLE_MARK } from '../common/sample-stamp.js';
 import { color } from '@dip-ledger/ui';
 import { reportAsAtText, reportPeriodText } from './report-pdf.js';
 
@@ -62,6 +63,7 @@ export function reportSheet(report: ReportDocument): Row[] {
     fontWeight: bold ? 'bold' : undefined,
   });
   const rows: Row[] = [
+    ...(report.sample ? [[text(SAMPLE_MARK, true)]] : []),
     [text(report.businessName, true)],
     [text(report.title, true)],
     [text(`${report.stationName} · ${reportPeriodText(report)}`)],

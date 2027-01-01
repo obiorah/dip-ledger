@@ -23,6 +23,7 @@ import { StockDigestsService } from './mart/stock-alerts.service.js';
 import { DeliveryService } from './notifications/delivery.service.js';
 import { JOBS_QUEUE, jobsCaptured, redisUrl, type Job } from './notifications/job-queue.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { SampleEraserWorker } from './onboarding/sample/sample-eraser.worker.js';
 import { FirstStepsWorker } from './onboarding/first-steps.js';
 import { PushService } from './notifications/push.service.js';
 import { ShiftReportsService } from './forecourt/shifts/shift-reports.service.js';
@@ -86,6 +87,7 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     PlanChangesService,
     BillingWorker,
     FirstStepsWorker,
+    SampleEraserWorker,
     // RPT-12: the big exports, made from the same reports as the API's.
     ShiftReportsService,
     ...REPORT_PROVIDERS,
