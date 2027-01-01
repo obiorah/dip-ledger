@@ -3,7 +3,15 @@ import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { withClient } from '@dip-ledger/db/testing';
 import type { MailMessage } from '../../src/mail/mail.service.js';
-import { bootApp, client, createWorld, PASSWORD, signIn, type World } from '../support/world.js';
+import {
+  bootApp,
+  client,
+  createWorld,
+  deviceClient,
+  PASSWORD,
+  signIn,
+  type World,
+} from '../support/world.js';
 
 let app: INestApplication;
 let baseUrl: string;
@@ -120,6 +128,51 @@ describe('PLT-03 email sign-in', () => {
     expect(
       (await api.post('/auth/sign-in/email', { email: target.email, password: PASSWORD })).status,
     ).toBe(200);
+  });
+
+  it('PLT-03 NFR-04 a new password ends the person’s other sessions, and not one on a station device', async () => {
+    const own = await createWorld(adminUrl, { label: 'new-password' });
+    const { manager } = own;
+    const [here, there] = [
+      await signIn(baseUrl, manager.email, own.tenantId),
+      await signIn(baseUrl, manager.email, own.tenantId),
+    ];
+    const phone = await deviceClient(baseUrl, own, manager);
+    const sees = async () =>
+      Promise.all([here, there, phone].map(async (each) => (await each.get('/me')).status));
+    const changed = await here.post('/auth/change-password', {
+      currentPassword: PASSWORD,
+      newPassword: 'another-long-one',
+    });
+    expect(changed.status).toBe(200);
+    expect(await sees()).toEqual([200, 401, 200]);
+
+    const api = client(baseUrl);
+    await api.post('/auth/forget-password/email-otp', { email: manager.email });
+    const otp = /\b(\d{6})\b/.exec(mailTo(manager.email).at(-1)!.text)![1];
+    const reset = await api.post('/auth/email-otp/reset-password', {
+      email: manager.email,
+      otp,
+      password: PASSWORD,
+    });
+    expect(reset.status).toBe(200);
+    expect(await sees()).toEqual([401, 401, 200]);
+  });
+
+  it('PLT-03 NFR-04 takes ten tries an hour at the present password', async () => {
+    const own = await createWorld(adminUrl, { label: 'password-tries' });
+    const person = await signIn(baseUrl, own.manager.email, own.tenantId);
+    const answers: number[] = [];
+    for (let attempt = 1; attempt <= 11; attempt++)
+      answers.push(
+        (
+          await person.post('/auth/change-password', {
+            currentPassword: 'wrong-password',
+            newPassword: 'another-long-one',
+          })
+        ).status,
+      );
+    expect(answers).toEqual([...Array<number>(10).fill(400), 429]);
   });
 
   it('PLT-03 a successful sign-in resets the failure count', async () => {
