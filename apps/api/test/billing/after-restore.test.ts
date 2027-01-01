@@ -1,9 +1,9 @@
 // NFR-11, BIL-02, BIL-04: a backup is put back to a moment before a payment. Paystack still knows the payment; the database
 // does not. Nobody may be charged for it a second time, and it must count again.
 import type { INestApplication } from '@nestjs/common';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BillingOverview } from '@dip-ledger/contracts';
-import { withClient } from '@dip-ledger/db/testing';
+import { createTestDatabase, withClient, type TestDatabase } from '@dip-ledger/db/testing';
 import type { BillingWorker } from '../../src/billing/billing-worker.js';
 import {
   addStation,
@@ -29,6 +29,8 @@ const TABLES = [
   'billing_schedule',
 ];
 
+// Its own database: while payments are being checked, nobody on the whole platform is charged.
+let database: TestDatabase;
 let app: INestApplication;
 let baseUrl: string;
 let adminUrl: string;
@@ -38,9 +40,11 @@ let world: World;
 let owner: ApiClient;
 
 beforeAll(async () => {
-  const database = inject('testDatabase');
+  database = await createTestDatabase();
   adminUrl = database.adminUrl;
+  process.env.DATABASE_URL = database.appUrl;
   process.env.DATABASE_CONSOLE_URL = database.consoleUrl;
+  process.env.DATABASE_KEYS_URL = database.keysUrl;
   fake = await new FakePaystack().start();
   useFakePaystack(fake);
   await setPlatformDetails(adminUrl);
@@ -48,9 +52,9 @@ beforeAll(async () => {
   worker = billingWorkerOf(app);
 });
 afterAll(async () => {
-  await rows(`DELETE FROM platform_settings WHERE key = 'paystack_unchecked_since'`, []);
   await app?.close();
   await fake?.stop();
+  await database?.drop();
 });
 
 const rows = <T extends object>(text: string, values: unknown[] = [world.tenantId]) =>

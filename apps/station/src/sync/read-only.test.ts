@@ -1,4 +1,9 @@
-import type { Announcement, RegisteredDevice, StoredAnswer, SyncToken } from '@dip-ledger/contracts';
+import type {
+  Announcement,
+  RegisteredDevice,
+  StoredAnswer,
+  SyncToken,
+} from '@dip-ledger/contracts';
 import { NetworkError, type StaffSession, type StationApi } from '../api';
 import { forgetFiles } from '../testing/powersync-fake';
 import { announcementFor, ReadOnlyError } from './from-dip-ledger';
