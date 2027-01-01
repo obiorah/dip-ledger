@@ -113,6 +113,15 @@ nav a[aria-current] {
   border-radius: var(--dl-radius-md);
 }
 
+.card > .columns {
+  margin-top: 1rem;
+  row-gap: 1rem;
+}
+
+.facts + .btn {
+  margin-top: 1rem;
+}
+
 .columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
@@ -138,6 +147,7 @@ nav a[aria-current] {
 }
 
 .fields {
+  align-items: start;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
 
@@ -255,7 +265,10 @@ legend {
   padding: 3px 9px;
   border-radius: 7px;
   background: var(--dl-line-soft);
-  font: 600 0.8125rem/1.4 var(--dl-font-body);
+  font-family: var(--dl-font-body);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  line-height: 1.4;
   white-space: nowrap;
 }
 
@@ -342,10 +355,12 @@ td {
 th {
   color: var(--dl-slate);
   font-size: 0.8125rem;
+  white-space: nowrap;
 }
 
 .r {
   text-align: right;
+  white-space: nowrap;
 }
 
 .sr-only {
@@ -396,6 +411,9 @@ th {
   td::before {
     content: attr(data-label);
     color: var(--dl-slate);
-    font: 600 0.8125rem/1.5 var(--dl-font-body);
+    font-family: var(--dl-font-body);
+    font-weight: 600;
+    font-size: 0.8125rem;
+    line-height: 1.5;
   }
 }

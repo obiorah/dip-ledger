@@ -67,7 +67,7 @@ export function Table<T>({
           <tr key={rowKey(row)}>
             {columns.map(({ label, figure, cell }) => (
               <td key={label} data-label={label} className={figure ? 'r num' : undefined}>
-                {cell(row)}
+                <div>{cell(row)}</div>
               </td>
             ))}
           </tr>

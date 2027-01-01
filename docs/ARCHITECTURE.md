@@ -36,10 +36,10 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
    Extra policies are allowed only where `packages/db/src/rls-check.ts` lists them by name with a reason (for
    example a user reading their own memberships to pick a tenant); the RLS check fails on any other.
 2. The API connects as role `app_user` (NOSUPERUSER, NOBYPASSRLS, NOINHERIT, member of no role). Migrations run
-   as `app_owner`. Only the platform-admin metadata service may use `platform_reader`, and never on a tenant
+   as `app_owner`. Only the platform console's reads use `app_console` (ADR 0031), and never on a tenant
    request path. The API refuses to start if its role could bypass RLS.
    **Role bootstrap in production:** Postgres is self-hosted on the VPS, so a superuser exists. Creating and
-   updating `app_owner` and `app_user` (and later `platform_reader`) is a one-off migration job: a container that
+   updating `app_owner`, `app_user` and `app_console` (the platform console's, ADR 0031) is a one-off migration job: a container that
    runs `pnpm db:migrate` with `DATABASE_ADMIN_URL` (superuser), `DATABASE_OWNER_URL` and `DATABASE_URL` set,
    before each release. The bootstrap is idempotent and takes an advisory lock. `DATABASE_ADMIN_URL` is given
    only to that job, never to the api or worker at runtime; they get `DATABASE_URL` (app_user) only.

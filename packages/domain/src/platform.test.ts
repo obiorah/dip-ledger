@@ -9,7 +9,7 @@ import {
 } from './platform.js';
 
 const at = (day: string) => new Date(`${day}T00:00:00+01:00`);
-const bytes = (text: string) => new Uint8Array(Buffer.from(text, 'latin1'));
+const bytes = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0));
 
 describe('ONB-06 the licence file', () => {
   it('ONB-06 knows a file by its first bytes and takes only a PDF, a JPEG or a PNG', () => {
