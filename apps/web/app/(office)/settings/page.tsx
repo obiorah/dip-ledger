@@ -10,6 +10,7 @@ import {
   PreferenceTable,
   PushSwitch,
 } from '../../../components/settings';
+import { SupportAccessCard } from '../../../components/support';
 import { Card, Loading, LoadError } from '../../../components/ui';
 import { Outcome, useData } from '../../../components/useData';
 import { can, roleText } from '../../../lib/session';
@@ -70,6 +71,7 @@ export default function SettingsPage() {
         )}
       </Card>
       {can(me, 'company.settings.manage') ? <BusinessDetails /> : null}
+      {can(me, 'company.settings.manage') && !me.support ? <SupportAccessCard /> : null}
     </>
   );
 }

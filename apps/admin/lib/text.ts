@@ -59,6 +59,7 @@ const ACTIONS: Record<string, string> = {
   'tenant.licence_opened': 'Opened a licence',
   'tenant.licence_verified': 'Verified a licence',
   'tenant.licence_rejected': 'Rejected a licence',
+  'tenant.support_entered': 'Went into the back office',
   'tenant.override_added': 'Added an override',
   'tenant.override_ended': 'Ended an override',
   'settings.company': 'Changed the company details',

@@ -197,6 +197,8 @@ export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
     'uploaded_at',
     'decided_at',
   ],
+  // ADM-06: whether support may look, and until when.
+  support_grants: ['id', 'tenant_id', 'access', 'expires_at', 'ended_at'],
   tenant_overrides: [
     'id',
     'tenant_id',

@@ -148,6 +148,8 @@ export interface PlatformTenantDetail extends PlatformTenant {
     startedAt: string;
   }[];
   coupon: { code: string; monthsLeft: number } | null;
+  /** ADM-06: until when the owner lets support look, and change things. */
+  support: { read: string | null; write: string | null };
   overrides: {
     id: string;
     text: string;
@@ -233,4 +235,31 @@ export interface PlatformMe {
   email: string;
   /** False until the code app is set up; until then every other page answers 403. */
   ready: boolean;
+}
+
+// ---- ADM-06
+
+export const supportGrantInput = z.object({
+  access: z.enum(['read', 'write']),
+  hours: z.union([z.literal(1), z.literal(4), z.literal(24)], { error: 'Choose 1, 4 or 24 hours' }),
+});
+export type SupportGrantInput = z.infer<typeof supportGrantInput>;
+/** A page of the back office: its path, without what follows a question mark. */
+export const supportPageInput = z.object({
+  page: z
+    .string()
+    .max(200)
+    .regex(/^\/[\w\-/]*$/, 'Not a page'),
+});
+export interface SupportOverview {
+  /** Until when, for each that is open now. */
+  read: string | null;
+  write: string | null;
+  grants: {
+    id: string;
+    access: 'read' | 'write';
+    grantedAt: string;
+    expiresAt: string;
+    endedAt: string | null;
+  }[];
 }
