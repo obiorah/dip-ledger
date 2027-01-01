@@ -1,6 +1,6 @@
 {
-  "id": "9666e824-b1f9-4335-8852-714930ee5484",
-  "prevId": "38646636-0cc9-4976-afd5-6741df71baec",
+  "id": "fc9de08d-461f-43fa-a002-fe0a1065bcfd",
+  "prevId": "7710745d-997b-42be-b9d8-46fc3910f8b8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2286,6 +2286,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'per_transaction'"
+        },
+        "lodgements_start": {
+          "name": "lodgements_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
         },
         "archived_at": {
           "name": "archived_at",
@@ -16750,79 +16756,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "anonymous_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sample_tenants": {
-      "name": "sample_tenants",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "owner_user_id": {
-          "name": "owner_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "real_tenant_id": {
-          "name": "real_tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "sample_tenants_tenant_id_tenants_id_fk": {
-          "name": "sample_tenants_tenant_id_tenants_id_fk",
-          "tableFrom": "sample_tenants",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "sample_tenants_owner_user_id_users_id_fk": {
-          "name": "sample_tenants_owner_user_id_users_id_fk",
-          "tableFrom": "sample_tenants",
-          "tableTo": "users",
-          "columnsFrom": [
-            "owner_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "sample_tenants_owner_user_id_unique": {
-          "name": "sample_tenants_owner_user_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "owner_user_id"
           ]
         }
       },

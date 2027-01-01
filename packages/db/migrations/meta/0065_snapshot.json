@@ -1,5 +1,5 @@
 {
-  "id": "38646636-0cc9-4976-afd5-6741df71baec",
+  "id": "7710745d-997b-42be-b9d8-46fc3910f8b8",
   "prevId": "b921ec4f-77ad-4693-9ec1-b8ebd48aadcc",
   "version": "7",
   "dialect": "postgresql",
@@ -2286,6 +2286,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'per_transaction'"
+        },
+        "lodgements_start": {
+          "name": "lodgements_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
         },
         "archived_at": {
           "name": "archived_at",
@@ -16689,70 +16695,6 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.first_steps": {
-      "name": "first_steps",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "anonymous_id": {
-          "name": "anonymous_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "sent": {
-          "name": "sent",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
-        },
-        "next_at": {
-          "name": "next_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "first_steps_next_at_idx": {
-          "name": "first_steps_next_at_idx",
-          "columns": [
-            {
-              "expression": "next_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "first_steps_anonymous_id_unique": {
-          "name": "first_steps_anonymous_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "anonymous_id"
-          ]
-        }
-      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

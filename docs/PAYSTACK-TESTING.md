@@ -54,8 +54,11 @@ With `DATABASE_KEYS_URL` and `PROVIDER_KEYS_ENCRYPTION_KEY` in `.env`, and test 
 Going live happens on production only. End every business that paid with a test card first: its plan would run on to the
 end of the period it got for a test payment.
 
-Write down what Paystack really answers for these three, which its documentation leaves open. Note too whether it accepts `GET /transaction?perPage=1`, which the console's check uses:
+Write down what Paystack really answers for these four, which its documentation leaves open. Note too whether it accepts `GET /transaction?perPage=1`, which the console's check uses:
 
+- `GET /transaction?perPage=100&page=1&from=<a moment>` (the check after a restore): whether `from` counts from when a payment was
+  made, whether each has our `metadata`, and what a page after the last one holds. We expect an empty list. Six or more payments
+  in test mode are enough, with `perPage=5`.
 - `GET /transaction/verify/<a reference that does not exist>`: the HTTP status and `code`. We expect 400 with
   `transaction_not_found`, or 404.
 - `POST /customer/authorization/initialize`: the name of the field with the page's address. We expect `redirect_url`.

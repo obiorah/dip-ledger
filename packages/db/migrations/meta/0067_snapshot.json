@@ -1,6 +1,6 @@
 {
-  "id": "5dbe18c3-62cc-4ae4-8f68-a2a97c8638f0",
-  "prevId": "9666e824-b1f9-4335-8852-714930ee5484",
+  "id": "46133ebd-cfee-45e1-99ad-611dd9678ad4",
+  "prevId": "fc9de08d-461f-43fa-a002-fe0a1065bcfd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2286,6 +2286,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'per_transaction'"
+        },
+        "lodgements_start": {
+          "name": "lodgements_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
         },
         "archived_at": {
           "name": "archived_at",
@@ -16753,58 +16759,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sample_removals": {
-      "name": "sample_removals",
-      "schema": "",
-      "columns": {
-        "sample_id": {
-          "name": "sample_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "owner_user_id": {
-          "name": "owner_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "asked_at": {
-          "name": "asked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "next_at": {
-          "name": "next_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "tries": {
-          "name": "tries",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

@@ -74,13 +74,13 @@ export class SyncTokenService {
           .where(eq(devices.id, deviceId));
         const current = await this.entitlements.load(tx);
         const features: Record<string, boolean> = { ...current.entitlements.features };
-        // BR-SUB-03: a device counts as told only if its app says it can show it. An older build ignores the
-        // field, so what it records stays accepted and flagged.
-        const told = current.readOnly && input.understands.includes('read_only');
-        await this.recordHandOver(tx, auth.tenantId, deviceId, {
-          ...features,
-          ...(told ? { [READ_ONLY_KEY]: true } : {}),
-        });
+        // BR-SUB-03: a device counts as told only if its app says it can show it, and has kept it: this answer may
+        // never arrive. What a device records before that stays accepted and flagged.
+        const told =
+          current.readOnly &&
+          input.understands.includes('read_only') &&
+          input.stored?.readOnly === true;
+        await this.recordHandOver(tx, auth.tenantId, deviceId, features, told, input.stored);
         return {
           stationId: row.stationId,
           features,
@@ -120,14 +120,17 @@ export class SyncTokenService {
   }
 
   /**
-   * BR-SUB-09: notes the entitlements this device is being handed when they differ from what it was
-   * last handed, so an upload can tell whether the device knew a feature was gone.
+   * BR-SUB-09: notes what this device knows of the entitlements when that differs from what it last knew, so an
+   * upload can tell whether the device knew a feature was gone. A feature counts as gone once the device says it has
+   * kept that; an older build says nothing of what it keeps, and counts as told with the answer.
    */
   private async recordHandOver(
     tx: TenantTx,
     tenantId: string,
     deviceId: string,
-    features: Record<string, boolean>,
+    current: Record<string, boolean>,
+    readOnly: boolean,
+    stored: SyncTokenInput['stored'],
   ): Promise<void> {
     const [last] = await tx
       .select({ features: deviceEntitlementSyncs.features })
@@ -135,6 +138,12 @@ export class SyncTokenService {
       .where(eq(deviceEntitlementSyncs.deviceId, deviceId))
       .orderBy(desc(deviceEntitlementSyncs.syncedAt))
       .limit(1);
+    const features = { ...current };
+    if (stored)
+      for (const key of Object.keys(features))
+        if (!features[key] && last?.features[key] && stored.features[key] !== false)
+          features[key] = true;
+    if (readOnly) features[READ_ONLY_KEY] = true;
     if (last && sameFeatures(last.features, features)) return;
     await tx.insert(deviceEntitlementSyncs).values({ tenantId, deviceId, features });
   }

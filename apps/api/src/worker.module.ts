@@ -12,11 +12,13 @@ import { AuditService } from './audit/audit.service.js';
 import { EntitlementService } from './auth/entitlement.service.js';
 import { BillingService } from './billing/billing.service.js';
 import { BillingWorker } from './billing/billing-worker.js';
+import { AfterRestore } from './billing/after-restore.js';
 import { Paystack } from './billing/paystack.js';
 import { AddonsService } from './billing/addons.service.js';
 import { PlanChangesService } from './billing/plan-changes.service.js';
 import { DatabaseModule } from './database/database.module.js';
 import { MailService } from './mail/mail.service.js';
+import { CONSOLE_DATABASE, consoleDatabaseFromEnv } from './platform/console-database.js';
 import { PurchaseOrderEmailRunner, PurchaseOrderMailer } from './mart/purchase-order-mailer.js';
 import { ReceiptEmailRunner, ReceiptMailer } from './mart/receipt-mailer.js';
 import { StockDigestsService } from './mart/stock-alerts.service.js';
@@ -85,6 +87,8 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     BillingService,
     AddonsService,
     PlanChangesService,
+    { provide: CONSOLE_DATABASE, useFactory: consoleDatabaseFromEnv },
+    AfterRestore,
     BillingWorker,
     FirstStepsWorker,
     SampleEraserWorker,

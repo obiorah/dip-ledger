@@ -42,10 +42,23 @@ for (const [file, template] of stacks)
     expect(service.init === true, `${where} has no \`init: true\` (ADR 0013)`);
     for (const port of service.ports ?? [])
       expect(port.host_ip === '127.0.0.1', `${where} opens port ${port.published} to the internet`);
-    expect(!service.privileged, `${where} is privileged`);
-    const inside = ['postgres', 'redis', 'worker', 'migrate', 'backup', 'backup-files'].includes(
-      name,
+    expect(
+      file !== 'docker-compose.yml' ||
+        service.mem_limit ||
+        service.restart === 'no' ||
+        name === 'postgres',
+      `${where} has no memory limit`,
     );
+    expect(!service.privileged, `${where} is privileged`);
+    const inside = [
+      'postgres',
+      'redis',
+      'worker',
+      'migrate',
+      'backup',
+      'backup-files',
+      'disk',
+    ].includes(name);
     expect(
       !inside || !('dokploy-network' in (service.networks ?? {})),
       `${where} is on Traefik's network`,

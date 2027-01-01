@@ -32,7 +32,8 @@ import {
   readAnnouncements,
   ReadOnlyError,
   rememberAnnouncements,
-  rememberReadOnly,
+  rememberEntitlements,
+  storedAnswer,
   STARTS_SOMETHING,
 } from './from-dip-ledger';
 import {
@@ -455,7 +456,10 @@ const device_clock = new Table(
 const signed_out_upload = new Table({ uploaded_at: column.text }, { localOnly: true });
 
 /** BR-SUB-03: whether the business is read-only, by the last sync token. One row; local only. */
-const subscription_state = new Table({ read_only: column.integer }, { localOnly: true });
+const subscription_state = new Table(
+  { read_only: column.integer, features: column.text },
+  { localOnly: true },
+);
 /** ADM-08: what Dip Ledger announces, by the last sync, and who has put it away here; local only. */
 const announcements = new Table(
   {
@@ -631,6 +635,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         api,
         sessionToken,
         await readDeviceStatus(await countPending(db)),
+        await storedAnswer(db),
       );
       offsetMs = clockOffsetMs;
       updateRequired = appVersionSupported(APP_VERSION, token.minimumAppVersion)
@@ -644,7 +649,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
           clockOffsetMs,
           token.serverTime,
         ]);
-        await rememberReadOnly(tx, token.readOnly);
+        await rememberEntitlements(tx, token);
       });
       // POS-08: the device's receipt numbering and the VAT rates.
       await rememberTillDevice(db, token.mart);

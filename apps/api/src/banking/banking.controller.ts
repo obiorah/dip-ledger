@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import {
@@ -17,6 +18,7 @@ import {
   lodgementInput,
   lodgementReversalInput,
   lodgementsQuery,
+  lodgementStartInput,
   statementImportInput,
   statementPreviewInput,
   type BankAccount,
@@ -89,6 +91,14 @@ export class BankingController {
     @Body() body: unknown,
   ): Promise<void> {
     return this.lodgements.reverse(auth, id, parse(lodgementReversalInput, body).reason);
+  }
+
+  /** Where a station's running total starts. */
+  @Put('lodgements/start')
+  @HttpCode(204)
+  @RequirePermission('company.settings.manage')
+  setStart(@TenantCaller() auth: TenantAuth, @Body() body: unknown): Promise<void> {
+    return this.lodgements.setStart(auth, parse(lodgementStartInput, body));
   }
 
   @Get('statements')
