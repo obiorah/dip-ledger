@@ -250,7 +250,8 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   `packages/domain/entitlements.ts`; plans, add-ons and overrides only assign them. A new key ships with a migration
   that sets it off on existing plan versions.
 - Plans and add-ons are versioned and immutable once published; subscriptions point at a version. Value-removing
-  changes create `scheduled_plan_changes` that apply at renewal after 30 days' notice, or are grandfathered.
+  changes create `scheduled_plan_changes` that apply at renewal after 30 days' notice, or are grandfathered. The console
+  only adds a version and a `plan_rollouts` row; the worker carries it out for each business (ADR 0033).
 - Effective entitlements = plan version + active add-ons + unexpired tenant overrides (BR-SUB-11), computed by one
   `EntitlementService`, cached per tenant and invalidated on any change.
 - A trial is the Growth plan source with `caps` (`TRIAL_CAPS`, 3 stations; BR-SUB-01): a cap holds one source back

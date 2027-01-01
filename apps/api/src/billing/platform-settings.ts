@@ -1,5 +1,6 @@
 import { desc, lte, platformSettings, vatRates, type TenantTx } from '@dip-ledger/db';
 import type { InvoiceParty } from '@dip-ledger/db';
+import { TRIAL_DAYS } from '@dip-ledger/domain';
 
 // ADM-09: Dip Ledger's own details, entered by the platform admin. None has a default: an invoice never shows a
 // made-up name, address or TIN.
@@ -71,3 +72,10 @@ export async function vatRateNow(tx: TenantTx, now: Date): Promise<number> {
   if (!row) throw new Error('No VAT rate is set');
   return row.rateBp;
 }
+
+export const TRIAL_DAYS_KEY = 'trial_days';
+/** ADM-05: how long a new trial runs; BR-SUB-01's 30 days until the platform admin sets another number. */
+export const trialDaysOf = (rows: readonly { key: string; value: string }[]): number =>
+  Number(rows.find((row) => row.key === TRIAL_DAYS_KEY)?.value ?? TRIAL_DAYS);
+export const trialDays = async (tx: TenantTx): Promise<number> =>
+  trialDaysOf(await tx.select().from(platformSettings));

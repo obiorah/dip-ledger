@@ -28,6 +28,7 @@ import {
   suspensionInput,
   tenantListQuery,
   transferReceivedInput,
+  trialDaysInput,
 } from '@dip-ledger/contracts';
 import { BillingService } from '../billing/billing.service.js';
 import { parse, type ApiRequest } from '../common/http.js';
@@ -187,6 +188,12 @@ export class PlatformSettingsController {
   @HttpCode(204)
   company(@CurrentAdmin() admin: PlatformAdmin, @Body() body: unknown) {
     return this.settings.setCompany(admin, parse(companySettingsInput, body));
+  }
+
+  @Put('trial')
+  @HttpCode(204)
+  trial(@CurrentAdmin() admin: PlatformAdmin, @Body() body: unknown) {
+    return this.settings.setTrialDays(admin, parse(trialDaysInput, body).days);
   }
 
   @Post('vat-rates')

@@ -32,6 +32,7 @@ export const NOTIFICATION_TYPES = [
   'plan_payment_failed',
   'plan_read_only',
   'plan_extra_ending',
+  'plan_changed',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -187,6 +188,14 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
     forApprovers: false,
     needs: 'subscription.manage',
   },
+  // BR-SUB-07, BR-SUB-08: what changes, with its amounts, is on the billing page and in the email about it.
+  plan_changed: {
+    name: 'Dip Ledger changes your plan',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: false,
+    needs: 'subscription.manage',
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -224,6 +233,9 @@ export interface NotificationParams {
   failure?: string;
   /** ADM-11: what the override gives. */
   extra?: string;
+  /** BR-SUB-07, BR-SUB-08: the plan that changes, or the add-on. */
+  plan?: string;
+  addon?: string;
   station?: string;
   /** Whose shift it is. */
   person?: string;
@@ -490,6 +502,7 @@ export function notificationText(
     case 'plan_payment_failed':
     case 'plan_read_only':
     case 'plan_extra_ending':
+    case 'plan_changed':
       return billingNotificationText(type, params);
   }
 }

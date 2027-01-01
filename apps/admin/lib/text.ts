@@ -18,6 +18,11 @@ export const timeText = (iso: string) => `${dayText(iso)}, ${clock.format(new Da
 export const lastDayText = (iso: string | null) =>
   iso ? day.format(new Date(Date.parse(iso) - 1)) : 'No end';
 export const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
+/** "2027-01" as January 2027. */
+export const monthText = (month: string) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(
+    new Date(`${month}-01T00:00:00Z`),
+  );
 /** 750 is 7.5%. */
 export const percent = (bp: number) => `${Math.floor(bp / 100)}${decimals(bp % 100)}%`;
 const decimals = (rest: number) =>
@@ -63,6 +68,21 @@ const ACTIONS: Record<string, string> = {
   'tenant.override_added': 'Added an override',
   'tenant.override_ended': 'Ended an override',
   'contacts.exported': 'Made a file of contacts',
+  'plan.created': 'Added a plan',
+  'plan.updated': 'Changed a plan',
+  'plan.reordered': 'Changed the order of the plans',
+  'plan.version': 'Made a new version of a plan',
+  'plan.moved': 'Moved businesses to another plan',
+  'addon.created': 'Added an add-on',
+  'addon.updated': 'Changed an add-on',
+  'addon.reordered': 'Changed the order of the add-ons',
+  'addon.version': 'Made a new version of an add-on',
+  'ai_cap.changed': 'Changed the platform’s AI cap',
+  'announcement.published': 'Published an announcement',
+  'announcement.stopped': 'Stopped an announcement',
+  'coupon.created': 'Added a coupon',
+  'coupon.ended': 'Ended a coupon',
+  'settings.trial_days': 'Changed the length of the trial',
   'settings.company': 'Changed the company details',
   'settings.paystack': 'Changed the payment settings',
   'settings.paystack_back': 'Went back to the payment settings before',

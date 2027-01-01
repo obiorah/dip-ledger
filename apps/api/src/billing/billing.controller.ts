@@ -14,9 +14,12 @@ import {
 } from '@nestjs/common';
 import { billingInvoices, eq, type TenantDatabase } from '@dip-ledger/db';
 import {
+  buyAddonInput,
+  cancelAddonInput,
   cancelPlanInput,
   choosePlanInput,
   payBillInput,
+  quoteAddonInput,
   quotePlanInput,
 } from '@dip-ledger/contracts';
 import { RequirePermission, TenantCaller } from '../auth/decorators.js';
@@ -55,6 +58,26 @@ export class BillingController {
   @HttpCode(200)
   quote(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     return this.billing.quote(caller(auth), parse(quotePlanInput, body));
+  }
+
+  /** BIL-13. */
+  @Post('addons')
+  @HttpCode(200)
+  buyAddon(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.billing.buyAddon(caller(auth), parse(buyAddonInput, body));
+  }
+
+  @Post('addons/quote')
+  @HttpCode(200)
+  quoteAddon(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    return this.billing.quoteAddon(caller(auth), parse(quoteAddonInput, body).addonId);
+  }
+
+  @Post('addons/cancel')
+  @HttpCode(200)
+  async cancelAddon(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
+    await this.billing.setAddonCancelled(caller(auth), parse(cancelAddonInput, body));
+    return this.reader.overview(caller(auth));
   }
 
   @Post('pay')

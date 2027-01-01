@@ -100,6 +100,28 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
     appendOnly: true,
     values: (tenantId) => ({ tenant_id: tenantId, event_key: `charge.success:${randomUUID()}` }),
   },
+  // ADR 0033: what a business was told is kept, only how it ended can be written.
+  scheduled_plan_changes: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      rollout_seq: refs!.rollout.seq,
+      from_version_id: refs!.rollout.versionId,
+      to_version_id: refs!.rollout.versionId,
+      status: 'kept',
+    }),
+  },
+  // BR-SUB-08: the 30 days are counted from it, so it never changes.
+  addon_change_notices: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      addon_version_id: refs!.addonVersionId,
+      outcome: 'stays',
+    }),
+  },
   billing_notices: {
     column: 'tenant_id',
     appendOnly: true,

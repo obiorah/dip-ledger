@@ -1,23 +1,36 @@
 // The console's client for apps/api (ADR 0031). The browser sends the console's own session cookie; every check is
 // the API's, and what this hides or shows is only for convenience.
 import type {
+  AddonTermsInput,
+  AddonVersionInput,
+  AiCapInput,
   AddOverrideInput,
   CompanySettings,
   ContactExportInput,
   ContactFilters,
+  CreateCouponInput,
   EmailSettingsInput,
   LicenceDecisionInput,
   PaystackSettingsInput,
+  PlanTermsInput,
+  PlanVersionInput,
   PlatformContactList,
   PlatformLicence,
   PlatformLogEntry,
   PlatformMe,
+  PlatformAddons,
+  PlatformAnnouncements,
+  PlatformMetrics,
+  AnnouncementInput,
+  PlatformPlans,
   PlatformSettings,
   PlatformTenantDetail,
   PlatformTenantList,
   ProviderBackInput,
   ProviderSettings,
+  RolloutPreview,
   TenantListFilters,
+  UpdatePlanInput,
 } from '@dip-ledger/contracts';
 
 export class ApiError extends Error {
@@ -110,8 +123,37 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
     decideLicence: (id: string, body: LicenceDecisionInput) =>
       post(`/licences/${id}/decision`, body),
 
+    plans: () => get<PlatformPlans>('/plans'),
+    addPlan: (body: { name: string; terms: PlanTermsInput }) => post('/plans', body),
+    updatePlan: (id: string, body: UpdatePlanInput) => call<void>('PATCH', `/plans/${id}`, body),
+    orderPlans: (ids: string[]) => call<void>('PUT', '/plans/order', { ids }),
+    previewVersion: (id: string, body: Omit<PlanVersionInput, 'reason'>) =>
+      post<RolloutPreview>(`/plans/${id}/versions/preview`, body),
+    publishVersion: (id: string, body: PlanVersionInput) => post(`/plans/${id}/versions`, body),
+    previewMove: (body: { fromVersionId: string; toVersionId: string }) =>
+      post<RolloutPreview>('/plan-moves/preview', body),
+    movePlan: (body: { fromVersionId: string; toVersionId: string; reason: string }) =>
+      post('/plan-moves', body),
+    addons: () => get<PlatformAddons>('/addons'),
+    addAddon: (body: { name: string; terms: AddonTermsInput }) => post('/addons', body),
+    updateAddon: (id: string, body: UpdatePlanInput) => call<void>('PATCH', `/addons/${id}`, body),
+    orderAddons: (ids: string[]) => call<void>('PUT', '/addons/order', { ids }),
+    previewAddon: (id: string, body: Omit<AddonVersionInput, 'reason'>) =>
+      post<RolloutPreview>(`/addons/${id}/versions/preview`, body),
+    publishAddon: (id: string, body: AddonVersionInput) => post(`/addons/${id}/versions`, body),
+    previewAiCap: (body: Omit<AiCapInput, 'reason'>) =>
+      post<RolloutPreview>('/ai-cap/preview', body),
+    setAiCap: (body: AiCapInput) => post('/ai-cap', body),
+    metrics: () => get<PlatformMetrics>('/metrics'),
+    announcements: () => get<PlatformAnnouncements>('/announcements'),
+    publishAnnouncement: (body: AnnouncementInput) => post('/announcements', body),
+    stopAnnouncement: (id: string) => post(`/announcements/${id}/stop`),
+    addCoupon: (body: CreateCouponInput) => post('/coupons', body),
+    endCoupon: (id: string) => post(`/coupons/${id}/end`),
+
     settings: () => get<PlatformSettings>('/settings'),
     saveCompany: (body: CompanySettings) => call<void>('PUT', '/settings/company', body),
+    setTrialDays: (days: number) => call<void>('PUT', '/settings/trial', { days }),
     providers: () => get<ProviderSettings>('/settings/providers'),
     savePaystack: (body: PaystackSettingsInput) =>
       call<void>('PUT', '/settings/providers/paystack', body),

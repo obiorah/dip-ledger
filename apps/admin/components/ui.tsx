@@ -136,6 +136,8 @@ export function ActionForm({
   button,
   done,
   danger,
+  look,
+  keep,
   send,
   onDone,
 }: {
@@ -143,6 +145,9 @@ export function ActionForm({
   button: string;
   done?: string;
   danger?: boolean;
+  look?: 'alt';
+  /** The fields stay as typed after it worked. */
+  keep?: boolean;
   send: (fields: Record<string, string>) => Promise<unknown>;
   onDone?: () => void;
 }) {
@@ -159,7 +164,7 @@ export function ActionForm({
     try {
       await send(fields);
       if (done) setOutcome({ ok: true, text: done });
-      form.reset();
+      if (!keep) form.reset();
       onDone?.();
     } catch (error) {
       setOutcome({ ok: false, text: textOf(error) });
@@ -171,7 +176,7 @@ export function ActionForm({
     <form className="action" onSubmit={(event) => void submit(event)}>
       {children}
       <div className="row">
-        <button className={danger ? 'btn danger' : 'btn'} disabled={busy}>
+        <button className={danger ? 'btn danger' : look ? `btn ${look}` : 'btn'} disabled={busy}>
           {button}
         </button>
         {outcome?.ok ? (

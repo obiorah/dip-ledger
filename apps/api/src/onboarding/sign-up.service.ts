@@ -42,9 +42,9 @@ import {
   MAX_SIGN_UP_CODES_PER_HOUR,
   MAX_SIGN_UP_CODE_TRIES,
   SIGN_UP_RESEND_SECONDS,
-  TRIAL_DAYS,
   TRIAL_PLAN_KEY,
 } from '@dip-ledger/domain';
+import { trialDays } from '../billing/platform-settings.js';
 import { AuditService } from '../audit/audit.service.js';
 import { sameDigest } from '../auth/tokens.js';
 import {
@@ -215,7 +215,7 @@ export class SignUpService {
       .orderBy(desc(planVersions.version))
       .limit(1);
     if (!growth) throw new Error('The trial plan is missing');
-    const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * DAY_MS);
+    const trialEndsAt = new Date(Date.now() + (await trialDays(tx)) * DAY_MS);
     await tx
       .insert(subscriptions)
       .values({ tenantId, planVersionId: growth.id, status: 'trialing', trialEndsAt });
@@ -268,6 +268,11 @@ export class SignUpService {
     if (!existing) throw new Error('The account was not found');
     await fillNumbers(tx, existing.id, signUp);
     return { userId: existing.id, existingAccount: true };
+  }
+
+  /** What the sign-up page promises. */
+  terms(): Promise<{ trialDays: number }> {
+    return this.db.withUser(null, async (tx) => ({ trialDays: await trialDays(tx) }));
   }
 
   /** ONB-01: a minute between two codes and a few an hour to one address, over all its sign-ups. */

@@ -30,3 +30,5 @@ export * from './setup-progress.js';
 export * from './billing.js';
 export * from './platform.js';
 export * from './support.js';
+export * from './plan-changes.js';
+export * from './metrics.js';

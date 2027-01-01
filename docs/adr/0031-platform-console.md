@@ -23,7 +23,8 @@ no other role. The API refuses to start on a console URL of another kind of role
 | read and add                                                | `platform_admin_log`, `vat_rates`, `min_app_versions`; it can also change `platform_settings`                                                                                                                                                                                                                                                            |
 | read                                                        | the plan, add-on and coupon tables                                                                                                                                                                                                                                                                                                                       |
 
-It writes nothing in any table of a business. Row-level security stays forced: each readable table has a `console_read`
+It writes nothing in any table of a business, but for the time the worker looks at it next (`billing_schedule.next_at`).
+ADR 0033 lets it add plans, versions and coupons, rename, order and retire plans, and end a coupon. Row-level security stays forced: each readable table has a `console_read`
 policy for this role alone, and column grants decide what of a row it sees. So `SELECT *` on a business's table fails.
 
 The list is `CONSOLE_READS` in `packages/db/src/rls-check.ts`. CI compares it with what the database grants, in both

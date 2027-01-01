@@ -16,6 +16,7 @@ import { NotificationsPanel } from './NotificationsPanel';
 import { PageHead } from './PageHead';
 import { Sheet } from './Sheet';
 import { NoAccess } from './ui';
+import { Announcements } from './announcements';
 import { PlanBanner } from './plan-hint';
 import { SupportBar } from './support';
 import { SideMenu } from './SideMenu';
@@ -292,6 +293,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
               onLeave={() => void leaveSupport()}
             />
             <PlanBanner me={me} pathname={pathname} />
+            <Announcements key={me.activeTenantId} />
             {/* W150: a page opened by its address without its permission. The API refuses its data anyway. */}
             {barred ? (
               <>

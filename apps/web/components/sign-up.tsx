@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import type { SignUpInput } from '@dip-ledger/contracts';
-import { TRIAL_DAYS } from '@dip-ledger/domain';
 import { NO_NUMBERS, NumberFields, OffersTick, type TypedNumbers } from './numbers';
 
 type Texts = Omit<SignUpInput, 'stationCount' | 'phone' | 'whatsapp' | 'marketing'> & {
@@ -51,9 +50,12 @@ function Problem({ message }: { message: string | null }) {
 /** ONB-01: who is signing up, and for which business. */
 export function SignUpForm({
   initial,
+  trialDays,
   onSubmit,
 }: {
   initial: SignUpValues | null;
+  /** ADM-05; null until the server has said it. */
+  trialDays: number | null;
   onSubmit: (values: SignUpValues) => Promise<void>;
 }) {
   const [values, setValues] = useState(initial ?? EMPTY);
@@ -68,7 +70,9 @@ export function SignUpForm({
   return (
     <>
       <h1>Start your free trial</h1>
-      <p className="muted">{TRIAL_DAYS} days, up to 3 stations. No card needed.</p>
+      <p className="muted">
+        {trialDays === null ? 'Up' : `${trialDays} days, up`} to 3 stations. No card needed.
+      </p>
       <form
         className="setup-form"
         onSubmit={(event: FormEvent) => {

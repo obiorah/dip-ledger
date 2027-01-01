@@ -52,12 +52,14 @@ it('ADM-03 it can read no column of a tenant’s table that is not on the list',
     const reads = CONSOLE_READS as Record<string, readonly string[] | undefined>;
     // The console's own log names the tenant an entry is about.
     const own = new Set(['platform_admin_log']);
+    // ADR 0033: to wake the worker for a business it must find the business's row, and sees no time on it.
+    const wakes = 'billing_schedule.tenant_id';
     const wrong: string[] = [];
     let refused = 0;
     for (const { table, column } of columns) {
       if (own.has(table)) continue;
       const answer = await code(role, `SELECT "${column}" FROM "${table}" LIMIT 1`);
-      const listed = reads[table]?.includes(column) ?? false;
+      const listed = reads[table]?.includes(column) ?? `${table}.${column}` === wakes;
       if (answer !== (listed ? 'allowed' : DENIED)) wrong.push(`${table}.${column}: ${answer}`);
       if (answer === DENIED) refused += 1;
     }
