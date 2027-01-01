@@ -444,6 +444,9 @@ export const en = {
   'scan.starting': 'Starting the camera…',
   'scan.needsCamera': 'Dip Ledger needs the camera to read the code.',
   'scan.allow': 'Allow camera',
+  'camera.refused': 'The camera was not allowed. Tap Allow camera to ask again.',
+  'camera.blocked':
+    'The camera is turned off for Dip Ledger. Turn it on in the phone’s settings: Apps, Dip Ledger, Permissions, Camera.',
   'scan.typeInstead': 'Type the code instead',
   'scan.point': "Point the camera at the code on the manager's screen.",
 
@@ -484,7 +487,7 @@ export const en = {
   'sync.label': 'Sync status',
   'sync.syncing': 'Syncing…',
   'sync.online': 'Online',
-  'sync.offline': 'Offline: work is saved on this device',
+  'sync.offline': 'Cannot reach the server. Your work is saved on this phone.',
   'sync.update':
     'Update Dip Ledger: this is version {version}, and uploads need {needed} or later. Ask a manager for the new app and install it over this one. Your work stays saved on this device and uploads after the update.',
   'sync.last': 'Last synced {at}',
