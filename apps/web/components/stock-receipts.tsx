@@ -567,9 +567,12 @@ export function StockLevelTable({
   showsCost,
   openId = null,
   onMovements,
+  empty,
 }: {
   rows: readonly StockLevelRow[];
   showsCost: boolean;
+  /** What an empty table says instead. */
+  empty?: string;
   /** The item whose movements are open under the table. */
   openId?: string | null;
   /** INV-01: opens the item's ledger entries; not offered while its stock is hidden by a count. */
@@ -666,7 +669,7 @@ export function StockLevelTable({
         empty={
           words
             ? 'No item has that name.'
-            : "The station's shop items appear here once they are in the catalogue."
+            : (empty ?? "The station's shop items appear here once they are in the catalogue.")
         }
       />
       {found.length > LEVELS_PAGE ? (

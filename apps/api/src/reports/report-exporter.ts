@@ -94,7 +94,7 @@ export class ReportExporter {
         { stationId: row.stationId ?? undefined, from: row.fromDay, to: row.toDay },
         now,
       );
-      const file = await this.reports.draw(report, row.format as ReportFormat);
+      const file = await this.reports.draw(tenantId, report, row.format as ReportFormat);
       await this.storage.put(
         tenantId,
         exportPath(row.id, row.format),

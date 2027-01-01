@@ -76,20 +76,37 @@ export interface ShopFigures {
   /** Entries of a loss whose cost is missing: in no figure. */
   uncostedLosses: number;
   openTills: number;
+  /** What is null in a report when it is false, as a sum of nothing is not ₦0. */
+  recorded: {
+    /** A till of the period. */
+    sales: boolean;
+    /** Goods written off, or brought back damaged, at a known cost. */
+    writeOffs: boolean;
+    /** A count posted in the period, also one that found no difference; not when no cost is known. */
+    counts: boolean;
+    /** Anything that moved the shop's stock. */
+    moves: boolean;
+  };
 }
 
 export interface FuelFigures {
   sales: ProductSales[];
-  /** The tanks' loss or gain on the days whose dips and shifts are all in, at the average at the day's end. */
-  differenceKobo: bigint;
+  /**
+   * The tanks' loss or gain on the days whose dips and shifts are all in, at the average at the day's end. Null
+   * without such a day, or when no cost is known.
+   */
+  differenceKobo: bigint | null;
   /** Tank days with no final reconciliation: in no figure. */
   tankDaysOut: number;
   /** Loss or gain of a fuel with no cost: in no figure. */
   uncostedLosses: number;
-  lostOnTheWayKobo: bigint;
+  /** Null when nothing sent arrived in the period, or its cost is not known. */
+  lostOnTheWayKobo: bigint | null;
+  /** Shifts of the period that closed. */
+  closedShifts: number;
   openShifts: number;
   /** WET-11: deliveries up to the period's end with no cost yet, by product: costed at the last known average. */
-  deliveriesWithoutCost: { productId: string; count: number }[];
+  deliveriesWithoutCost: { productId: string; count: number; since: string }[];
 }
 
 export const TENANT = sql`nullif(current_setting('app.tenant_id', true), '')::uuid`;
@@ -185,11 +202,13 @@ export async function shopFigures(
     kind: string;
     value: string | null;
     missing: string;
+    known: string;
     corrected: string | null;
     first_priced: string | null;
   }>(sql`
     SELECT e.product_id, g.entry_type AS kind, sum(e.value_kobo)::text AS value,
            count(*) FILTER (WHERE e.happened AND e.value_kobo IS NULL)::text AS missing,
+           count(*) FILTER (WHERE e.happened AND e.value_kobo IS NOT NULL)::text AS known,
            sum(e.revalued_kobo) FILTER (WHERE NOT x.first_price)::text AS corrected,
            sum(e.revalued_kobo) FILTER (WHERE x.first_price)::text AS first_priced
       FROM stock_entry_positions e
@@ -211,6 +230,9 @@ export async function shopFigures(
   const saleOf = (productId: string) => at(sales, productId, () => noSales(productId));
   const stockOf = (productId: string) => at(stock, productId, () => noMoves(productId));
   let uncostedLosses = 0;
+  let writeOffs = false;
+  let countsKnown = false;
+  let countsMissing = false;
   for (const row of sold) {
     if (row.kind === 'void') {
       const item = stockOf(row.product_id);
@@ -234,8 +256,10 @@ export async function shopFigures(
       else item.firstPricedKobo += big(row.value);
     }
     // POS-09: damaged goods never come back into stock: what they cost is lost, whoever still has to approve it.
-    else if (row.damaged) item.writeOffsKobo += big(row.cost);
-    else item.correctionsKobo += big(row.value) - big(row.cost);
+    else if (row.damaged) {
+      item.writeOffsKobo += big(row.cost);
+      writeOffs = true;
+    } else item.correctionsKobo += big(row.value) - big(row.cost);
   }
   for (const row of moved) {
     const item = stockOf(row.product_id);
@@ -256,11 +280,14 @@ export async function shopFigures(
         break;
       case 'write_off':
         item.writeOffsKobo -= value;
+        writeOffs ||= row.known !== '0';
         uncostedLosses += Number(row.missing);
         break;
       case 'count':
       case 'count_correction':
         item.countDifferencesKobo += value;
+        countsKnown ||= row.known !== '0';
+        countsMissing ||= row.missing !== '0';
         uncostedLosses += Number(row.missing);
         break;
       // sale, sale_void, return: read above, by their till's day. A reversal did not happen (value 0).
@@ -277,23 +304,35 @@ export async function shopFigures(
         lte(tillSessions.tradingDay, period.to),
       ),
     );
+  const { rows: any } = await tx.execute<{ till: boolean; posted: boolean }>(sql`
+    SELECT EXISTS (${tills}) AS till,
+           EXISTS (SELECT 1 FROM stock_counts c
+                    WHERE c.tenant_id = ${TENANT} AND c.station_id = ${stationId} AND c.status = 'posted'
+                      AND c.posted_at >= ${moments.from.toISOString()}::timestamptz
+                      AND c.posted_at < ${moments.to.toISOString()}::timestamptz) AS posted`);
   return {
     sales: [...sales.values()],
     stock: [...stock.values()],
     uncostedLosses,
     openTills: open!.count,
+    recorded: {
+      sales: any[0]!.till,
+      writeOffs,
+      counts: countsKnown || (any[0]!.posted && !countsMissing),
+      moves: stock.size > 0,
+    },
   };
 }
 
 /**
  * INV-10: shop goods the station sent that did not all arrive, at the cost they left with, on the day the
- * arrival was recorded. TODO(PRD-GAP): whose loss is it? Meanwhile the sender's, as its stock went down.
+ * arrival was recorded. Null when nothing it sent arrived in the period, or no cost of what was lost is known. TODO(PRD-GAP): whose loss is it? Meanwhile the sender's, as its stock went down.
  */
 export async function goodsLostOnTheWay(
   tx: TenantTx,
   stationId: string,
   period: Period,
-): Promise<bigint> {
+): Promise<{ kobo: bigint | null; uncosted: number }> {
   const moments = await periodMoments(tx, period);
   const { rows } = await tx.execute<{ sent: string; arrived: string; cost: string | null }>(sql`
     SELECT l.quantity_milli::text AS sent, n.received_milli::text AS arrived,
@@ -304,16 +343,18 @@ export async function goodsLostOnTheWay(
       JOIN stock_transfer_arrival_lines n ON n.tenant_id = t.tenant_id AND n.arrival_id = a.id AND n.transfer_line_id = l.id
       LEFT JOIN stock_ledger g ON g.tenant_id = t.tenant_id AND g.entry_type = 'transfer_out' AND g.source_id = l.id
       LEFT JOIN stock_entry_positions e ON e.entry_id = g.id
-     WHERE t.tenant_id = ${TENANT} AND t.station_id = ${stationId} AND l.quantity_milli <> n.received_milli
+     WHERE t.tenant_id = ${TENANT} AND t.station_id = ${stationId}
        AND a.arrived_at >= ${moments.from.toISOString()}::timestamptz
        AND a.arrived_at < ${moments.to.toISOString()}::timestamptz`);
-  return rows.reduce(
-    (total, row) =>
-      row.cost === null
-        ? total
-        : total + stockValueKobo(BigInt(row.sent) - BigInt(row.arrived), BigInt(row.cost)),
-    0n,
-  );
+  let kobo: bigint | null = null;
+  let uncosted = 0;
+  for (const row of rows) {
+    const lost = BigInt(row.sent) - BigInt(row.arrived);
+    if (lost === 0n) kobo ??= 0n;
+    else if (row.cost === null) uncosted += 1;
+    else kobo = (kobo ?? 0n) + stockValueKobo(lost, BigInt(row.cost));
+  }
+  return { kobo, uncosted };
 }
 
 /**
@@ -391,10 +432,10 @@ export async function fuelFigures(
   const { moves, deliveries } = await fuelMoves(tx, stationId, productIds);
 
   const sales = new Map<string, ProductSales>();
-  let differenceKobo = 0n;
+  let differenceKobo: bigint | null = null;
   let tankDaysOut = 0;
   let uncostedLosses = 0;
-  let lostOnTheWayKobo = 0n;
+  let lostOnTheWayKobo: bigint | null = null;
   const today = tradingDayOf(new Date(), moments.dayStart);
   for (const productId of productIds) {
     const own = moves.filter((move) => move.productId === productId);
@@ -421,9 +462,10 @@ export async function fuelFigures(
     const sentAt = from('transfer_out', 'transfer');
     for (const arrival of arrivals.filter((each) => each.productId === productId)) {
       const cost = sentAt.get(arrival.transferId)?.[0]?.unitCostMillikobo ?? null;
-      if (cost !== null)
-        lostOnTheWayKobo += stockValueKobo(arrival.sentMilli - arrival.receivedMilli, cost);
-      else if (arrival.sentMilli !== arrival.receivedMilli) uncostedLosses += 1;
+      const lost = arrival.sentMilli - arrival.receivedMilli;
+      if (lost === 0n) lostOnTheWayKobo ??= 0n;
+      else if (cost === null) uncostedLosses += 1;
+      else lostOnTheWayKobo = (lostOnTheWayKobo ?? 0n) + stockValueKobo(lost, cost);
     }
     // WET-07: each tank day by its dips, at the average when the day ended.
     for (const [index, day] of reportDays(period.from, period.to).entries()) {
@@ -436,11 +478,14 @@ export async function fuelFigures(
           continue;
         }
         const variance = BigInt(reconciled.varianceMilli);
-        if (variance === 0n) continue;
+        if (variance === 0n) {
+          differenceKobo ??= 0n;
+          continue;
+        }
         const last = steps.findLast((step) => step.countsAt.getTime() < ends);
         const average = last?.after.averageMillikobo ?? null;
         if (average === null) uncostedLosses += 1;
-        else differenceKobo += stockValueKobo(variance, average);
+        else differenceKobo = (differenceKobo ?? 0n) + stockValueKobo(variance, average);
       }
     }
   }
@@ -454,16 +499,18 @@ export async function fuelFigures(
     tankDaysOut,
     uncostedLosses,
     lostOnTheWayKobo,
+    closedShifts: closings.length,
     openShifts: open!.count,
-    deliveriesWithoutCost: productIds
-      .map((productId) => ({
-        productId,
-        count: deliveries.filter(
+    deliveriesWithoutCost: productIds.flatMap((productId) => {
+      const days = deliveries
+        .filter(
           (each) =>
             each.productId === productId && each.landedKobo === null && each.at < moments.to,
-        ).length,
-      }))
-      .filter(({ count }) => count > 0),
+        )
+        .map((each) => each.tradingDay)
+        .sort();
+      return days.length === 0 ? [] : [{ productId, count: days.length, since: days[0]! }];
+    }),
   };
 }
 

@@ -473,8 +473,10 @@ export function DeliveryTable({
   seesCosts,
   onManage,
   selected,
+  empty = 'No delivery in these days. The station app records them as the truck discharges.',
 }: {
   deliveries: readonly DeliveryItem[];
+  empty?: string;
   seesCosts: boolean;
   onManage: ((delivery: DeliveryItem) => void) | null;
   selected: string | null;
@@ -539,7 +541,7 @@ export function DeliveryTable({
       columns={columns}
       rows={deliveries}
       rowKey={(row) => row.id}
-      empty="No delivery in these days. The station app records them as the truck discharges."
+      empty={empty}
       selected={(row) => row.id === selected}
     />
   );

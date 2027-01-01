@@ -9,7 +9,8 @@ import {
 } from '@dip-ledger/contracts';
 import { SAMPLE_MARK } from '../common/sample-stamp.js';
 import { color } from '@dip-ledger/ui';
-import { reportAsAtText, reportPeriodText } from './report-pdf.js';
+import { logoSize, type ReportLogo } from './report-logo.js';
+import { officeAddress, reportAsAtText, reportPeriodText } from './report-pdf.js';
 
 // RPT-12, NFR-15 (P1.7, ADR 0014): any report as an Excel file, drawn from the same description as the
 // screen and the PDF. Naira, litres and shares are number cells with their exact decimals, made from the
@@ -53,7 +54,7 @@ function cellOf(type: ReportColumnType, value: ReportRow[string] | undefined, bo
 }
 
 /**
- * The rows of the sheet: a heading of four lines, "Not final", then each table with its column labels, its rows and its
+ * The rows of the sheet: a heading of four lines, "Not final" and the warnings with their links, then each table with its column labels, its rows and its
  * total, and the notes.
  */
 export function reportSheet(report: ReportDocument): Row[] {
@@ -69,8 +70,20 @@ export function reportSheet(report: ReportDocument): Row[] {
     [text(`${report.stationName} · ${reportPeriodText(report)}`)],
     [text(`As at ${reportAsAtText(report.asAt)}`)],
   ];
-  const { notFinal, notes } = reportNotes(report);
+  const { notFinal, warnings, notes } = reportNotes(report);
   if (notFinal) rows.push([text(notFinal, true)]);
+  for (const warning of warnings) {
+    rows.push([text(warning.text, true)]);
+    for (const { label, path } of warning.links)
+      rows.push([
+        {
+          value: label,
+          type: String,
+          formula: `HYPERLINK(${quoted(officeAddress(path))},${quoted(label)})`,
+          textDecoration: { underline: true },
+        },
+      ]);
+  }
   for (const { title, columns, rows: lines, totals, empty, notes: own } of reportTables(report)) {
     rows.push([]);
     if (title !== null) rows.push([text(title, true)]);
@@ -98,11 +111,46 @@ const WIDTH: Record<ReportColumn['type'], number> = {
   share: 14,
 };
 
-/** The report as .xlsx bytes. */
-export function reportXlsx(report: ReportDocument): Promise<Buffer> {
+/** A text inside a formula. */
+const quoted = (text: string) => `"${text.replaceAll('"', '""')}"`;
+
+/** More rows than this on top would leave no room for the figures under them. */
+const MOST_STICKY = 12;
+
+/** The rows above the first figures of a report of one table, its labels among them. */
+function headRows(report: ReportDocument): number {
+  const { notFinal, warnings } = reportNotes(report);
+  return 6 + (notFinal ? 1 : 0) + warnings.reduce((sum, { links }) => sum + 1 + links.length, 0);
+}
+
+/** The logo's row, in points and in pixels. */
+const LOGO_ROW = 48;
+const LOGO_BOX = { width: 192, height: 60 };
+
+/** The report as .xlsx bytes, with the business's logo in a row of its own above its name. */
+export function reportXlsx(
+  report: ReportDocument,
+  logo: ReportLogo | null = null,
+): Promise<Buffer> {
+  const sticky = headRows(report) + (logo ? 1 : 0);
+  const sheet = reportSheet(report);
   const tables = reportTables(report);
   const across = Math.max(...tables.map(({ columns }) => columns.length));
-  return writeXlsxFile(reportSheet(report), {
+  return writeXlsxFile(logo ? [[{ value: '', type: String, height: LOGO_ROW }], ...sheet] : sheet, {
+    ...(logo
+      ? {
+          images: [
+            {
+              content: logo.png,
+              contentType: 'image/png',
+              ...rounded(logoSize(logo, LOGO_BOX)),
+              dpi: 96,
+              anchor: { row: 1, column: 1 },
+              title: report.businessName,
+            },
+          ],
+        }
+      : {}),
     sheet: report.title.slice(0, 31).replace(/[\\/?*[\]:]/g, ' '),
     // Tables under each other share the sheet's columns: each as wide as the widest needs.
     columns: Array.from({ length: across }, (_, index) => ({
@@ -111,6 +159,11 @@ export function reportXlsx(report: ReportDocument): Promise<Buffer> {
       ),
     })),
     // The labels of a report of one table stay in sight.
-    ...(report.sections ? {} : { stickyRowsCount: reportNotes(report).notFinal === null ? 6 : 7 }),
+    ...(report.sections || sticky > MOST_STICKY ? {} : { stickyRowsCount: sticky }),
   }).toBuffer();
 }
+
+const rounded = ({ width, height }: { width: number; height: number }) => ({
+  width: Math.max(1, Math.round(width)),
+  height: Math.max(1, Math.round(height)),
+});

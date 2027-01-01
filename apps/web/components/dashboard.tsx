@@ -16,6 +16,14 @@ import { formatClock, formatDay, formatShortDay } from '../lib/time';
 import { quantityText } from '../lib/wet-stock';
 import { Card, Difference, Mark, Switch } from './ui';
 
+/** RPT-13: what nobody recorded, in words; never ₦0.00. */
+export const NotRecorded = () => <span className="muted">Not recorded</span>;
+
+/** An amount, or "Not recorded". */
+export function Amount({ kobo }: { kobo: string | null }) {
+  return kobo === null ? <NotRecorded /> : <>{naira(kobo)}</>;
+}
+
 /** SHF-13: terminals less card sales; words, not ₦0.00, until a total is entered. */
 export function CardDay({ kobo }: { kobo: string | null }) {
   return kobo === null ? (
@@ -55,7 +63,9 @@ export function WetStockDay({ wetStock }: { wetStock: OverviewFigures['wetStock'
 export function ExpensesDay({ expenses }: { expenses: OverviewFigures['expenses'] }) {
   return (
     <>
-      <span className="nowrap">{naira(expenses.approvedKobo)}</span>
+      <span className="nowrap">
+        <Amount kobo={expenses.approvedKobo} />
+      </span>
       {expenses.pendingKobo === '0' ? null : (
         <small className="muted cell-more">{naira(expenses.pendingKobo)} waiting</small>
       )}
@@ -70,7 +80,9 @@ export function RestOfDay({ figures }: { figures: OverviewFigures }) {
       <dl className="facts">
         <div>
           <dt className="muted">Shop sales</dt>
-          <dd className="num">{naira(figures.shopKobo)}</dd>
+          <dd className="num">
+            <Amount kobo={figures.shopKobo} />
+          </dd>
         </div>
         <div>
           <dt className="muted">Card difference</dt>
@@ -92,7 +104,9 @@ export function RestOfDay({ figures }: { figures: OverviewFigures }) {
         </div>
         <div>
           <dt className="muted">Cash to lodge</dt>
-          <dd className="num">{naira(figures.toLodgeKobo)}</dd>
+          <dd className="num">
+            <Amount kobo={figures.toLodgeKobo} />
+          </dd>
         </div>
         <div>
           <dt className="muted">Open alerts</dt>
@@ -362,5 +376,8 @@ export function DayPicker({
 
 /** The shop sales of several stations, under the four cards' fuel figures. */
 export function shopNote(overview: Overview): string {
-  return `Shop sales: ${naira(overview.figures.shopKobo)}, not in this figure.`;
+  const { shopKobo } = overview.figures;
+  return shopKobo === null
+    ? 'Shop sales: Not recorded.'
+    : `Shop sales: ${naira(shopKobo)}, not in this figure.`;
 }

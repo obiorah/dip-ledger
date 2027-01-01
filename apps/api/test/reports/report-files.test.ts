@@ -1,9 +1,11 @@
 // RPT-12, NFR-15, NFR-25 (P1.7, ADR 0014, ADR 0022): a report as an Excel file and a PDF, drawn from one
 // description. No database: these check the files themselves.
 import { strFromU8, unzipSync } from 'fflate';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import type { ReportDocument } from '@dip-ledger/contracts';
 import { EXPORT_ROW_LIMIT } from '@dip-ledger/domain';
+import { logoOf, logoSize } from '../../src/reports/report-logo.js';
 import { reportPdf } from '../../src/reports/report-pdf.js';
 import { exactNumber, reportXlsx } from '../../src/reports/report-xlsx.js';
 import { reportFilename } from '../../src/reports/reports.service.js';
@@ -130,6 +132,74 @@ describe('RPT-12 the Excel file', () => {
     expect(exactNumber('1234567.89')).toBe(1234567.89);
     expect(exactNumber('0.3')).toBe(0.3);
     expect(() => exactNumber('12345678901234567.89')).toThrow(RangeError);
+  });
+});
+
+describe('RPT-10 NFR-25 the logo and the warnings in the files', () => {
+  const plain = (width: number, height: number) =>
+    sharp({ create: { width, height, channels: 3, background: '#0a5' } });
+
+  it('RPT-10 reads a logo by what it is, not by its name, and makes it small in its own shape', async () => {
+    for (const bytes of [
+      await plain(1200, 300).jpeg().toBuffer(),
+      await plain(1200, 300).webp().toBuffer(),
+      await plain(1200, 300).png().toBuffer(),
+    ])
+      expect(await logoOf(bytes)).toMatchObject({ width: 600, height: 150 });
+    // A small one is not blown up.
+    expect(await logoOf(await plain(40, 80).png().toBuffer())).toMatchObject({
+      width: 40,
+      height: 80,
+    });
+    expect(
+      logoSize({ png: Buffer.alloc(0), width: 600, height: 150 }, { width: 120, height: 120 }),
+    ).toEqual({ width: 120, height: 30 });
+  });
+
+  it('RPT-10 a broken picture, half of one, an SVG or a GIF is no logo', async () => {
+    const png = await plain(1200, 300).png().toBuffer();
+    for (const bytes of [
+      Buffer.from('not a picture'),
+      png.subarray(0, png.length >> 1),
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'),
+      await plain(20, 20).gif().toBuffer(),
+      Buffer.alloc(0),
+    ])
+      await expect(logoOf(bytes)).rejects.toThrow();
+  });
+
+  it('RPT-10 NFR-25 the logo is in both files, and the figures stay where they were under it', async () => {
+    const logo = await logoOf(await plain(1200, 300).png().toBuffer());
+    const files = unzipSync(await reportXlsx(report([]), logo));
+    expect(Object.keys(files).filter((name) => name.startsWith('xl/media/'))).toHaveLength(1);
+    // Seven rows stay in sight without a logo (a heading of four, "Not final", a gap, the labels), eight with one.
+    const frozen = (bytes: Uint8Array) => /ySplit="(\d+)"/.exec(sheetOf(bytes).sheet)?.[1];
+    expect(frozen(await reportXlsx(report([])))).toBe('7');
+    expect(frozen(await reportXlsx(report([]), logo))).toBe('8');
+    const pdf = await reportPdf(report([]), logo);
+    expect(pdf.includes('/Subtype /Image')).toBe(true);
+    expect((await reportPdf(report([]))).includes('/Subtype /Image')).toBe(false);
+  });
+
+  it('RPT-05 RPT-12 a warning is above the table in both files, with its links', async () => {
+    process.env.APP_URL ??= 'http://localhost:3000';
+    const warned: ReportDocument = {
+      ...report([{ day: '2027-01-05', payee: 'Kunle', amount: '30', litres: '1', share: '1' }]),
+      warnings: [
+        {
+          text: 'Cost missing: 49.45% of sales have no cost.',
+          links: [{ label: 'Deliveries at "Lekki"', path: '/deliveries?cost=missing&to=x' }],
+        },
+      ],
+    };
+    const { sheet, strings } = sheetOf(await reportXlsx(warned));
+    expect(strings + sheet).toContain('49.45% of sales have no cost');
+    expect(sheet).toContain(
+      `HYPERLINK("${process.env.APP_URL}/deliveries?cost=missing&amp;to=x","Deliveries at ""Lekki""")`,
+    );
+    expect(/ySplit="(\d+)"/.exec(sheet)?.[1]).toBe('9');
+    const pdf = (await reportPdf(warned)).toString('latin1');
+    expect(pdf).toContain(`${process.env.APP_URL}/deliveries?cost=missing&to=x`);
   });
 });
 
