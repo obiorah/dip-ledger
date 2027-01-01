@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nameInEmails } from './names.js';
 
 // PLT-14 tenant settings. Every field is optional in an update; null clears an optional field.
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional();
@@ -7,7 +8,7 @@ const kobo = z.string().regex(/^\d{1,15}$/, 'Use an amount of zero or more');
 
 export const updateSettingsInput = z
   .object({
-    name: z.string().trim().min(1).max(160).optional(),
+    name: nameInEmails(160).optional(),
     address: optionalText(500),
     rcNumber: optionalText(40),
     tin: optionalText(40),

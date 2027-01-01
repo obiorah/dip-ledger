@@ -37,6 +37,7 @@ describe('storage', () => {
     expect(upload.status).toBe(200);
     const download = await fetch(await storage.presignGet(tenantA, 'photos/pump.jpg'));
     expect(download.status).toBe(200);
+    expect(download.headers.get('content-type')).toBe('image/jpeg');
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(
       new Uint8Array([0xff, 0xd8, 0xff]),
     );
@@ -67,6 +68,24 @@ describe('storage', () => {
     expect(await put(late, 1000)).toBe(403);
     expect((await fetch(read)).status).toBe(403);
     expect((await fetch(read.split('?')[0]!)).status).toBe(403);
+  });
+
+  it('NFR-04 a file is shown as the type we know it has, and saved when it is no picture or PDF', async () => {
+    await storage.put(tenantA, 'photos/other.png', '<p>Hello</p>', 'text/html');
+    const picture = await fetch(await storage.presignGet(tenantA, 'photos/other.png'));
+    expect(picture.headers.get('content-type')).toBe('image/png');
+    await storage.put(tenantA, 'notes/page.html', '<p>Hello</p>', 'text/html');
+    const other = await fetch(await storage.presignGet(tenantA, 'notes/page.html'));
+    expect(other.headers.get('content-type')).toBe('application/octet-stream');
+    expect(other.headers.get('content-disposition')).toBe('attachment');
+  });
+
+  it('NFR-04 a link stops working after its time', async () => {
+    await storage.put(tenantA, 'notes/short.pdf', 'x', 'application/pdf');
+    const link = await storage.presignGet(tenantA, 'notes/short.pdf', 1);
+    expect((await fetch(link)).status).toBe(200);
+    await new Promise((done) => setTimeout(done, 2100));
+    expect((await fetch(link)).status).toBe(403);
   });
 
   it('rejects keys that could escape the tenant prefix', () => {

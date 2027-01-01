@@ -21,3 +21,9 @@ onlyBuiltDependencies:
   - '@swc/core'
   - esbuild
   - sharp
+
+# NFR-04: newer than what the packages that bring them ask for. Take a line out once they ask for it themselves.
+overrides:
+  ws@7: ^7.5.16
+  ws@8: ^8.23.4
+  node-forge: ^1.7.0

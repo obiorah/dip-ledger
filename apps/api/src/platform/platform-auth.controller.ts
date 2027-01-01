@@ -48,6 +48,9 @@ const CHECKS_A_SECRET = new Set([
   '/sign-in/email',
   '/two-factor/verify-totp',
   '/two-factor/verify-backup-code',
+  '/two-factor/enable',
+  '/two-factor/generate-backup-codes',
+  '/change-password',
 ]);
 const LOGGED: Record<string, string> = {
   '/two-factor/verify-totp': 'admin.sign_in',

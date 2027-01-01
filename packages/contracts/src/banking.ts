@@ -271,13 +271,24 @@ export interface BankLine {
   reference: string | null;
 }
 
+/** How many of each list are sent, and of the transfers a line may be: the same round amount is paid all day. */
+export const TRANSFERS_LISTED = 500;
+export const TRANSFER_CHOICES = 20;
+
+/** Each list has its first TRANSFERS_LISTED, oldest first; `counts` says how many there are. */
 export interface TransferMatching {
   /** One transfer and one line that fit each other and nothing else. */
   suggested: { record: TransferRecord; line: BankLine }[];
   /** "Recorded, not in the bank": `mayBe` are the lines that fit. */
   recordedOnly: (TransferRecord & { mayBe: string[] })[];
-  /** "In the bank, not recorded": money in only. `mayBe` are the records that fit, as "kind:id". */
-  bankOnly: (BankLine & { mayBe: string[] })[];
+  /**
+   * "In the bank, not recorded": money in only. `mayBe` are the records that fit, as "kind:id", and `others` those of
+   * the same amount on another day, or shifts recorded as totals with as much still open: the nearest first.
+   */
+  bankOnly: (BankLine & { mayBe: string[]; others: string[] })[];
+  /** The records named in `bankOnly`. */
+  choices: TransferRecord[];
+  counts: { suggested: number; recordedOnly: number; bankOnly: number; matched: number };
   matched: {
     id: string;
     line: BankLine;

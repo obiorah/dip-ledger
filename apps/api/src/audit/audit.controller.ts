@@ -14,7 +14,7 @@ import {
   type SQL,
   type TenantDatabase,
 } from '@dip-ledger/db';
-import { stationsWithPermission } from '@dip-ledger/domain';
+import { effectiveGrant, stationsWithPermission } from '@dip-ledger/domain';
 import { auditLogQuery } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { parse, type ApiResponse, type TenantAuth } from '../common/http.js';
@@ -72,7 +72,29 @@ function cursorSql(cursor: string): SQL {
 
 type Row = typeof auditLog.$inferSelect & { exact: string };
 
-function entryOf(row: Row) {
+/** What a cost is called in the entries that carry one (BR-MRT-01, WET-03). */
+const COSTS = new Set([
+  'valueKobo',
+  'productCostPerUnitKobo',
+  'freightKobo',
+  'otherCostsKobo',
+  'averageMillikobo',
+  'costMillikobo',
+]);
+
+/** Costs and what goods are worth are for holders of supplier.manage at the entry's station, here as everywhere. */
+function withoutCosts(values: unknown): unknown {
+  if (values === null || typeof values !== 'object' || Array.isArray(values)) return values;
+  return Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, COSTS.has(key) ? 'hidden' : value]),
+  );
+}
+
+function entryOf(row: Row, auth: TenantAuth) {
+  const shown = (values: unknown) =>
+    effectiveGrant(auth.assignments, 'supplier.manage', row.stationId)
+      ? values
+      : withoutCosts(values);
   return {
     seq: row.seq.toString(),
     serverAt: row.serverAt.toISOString(),
@@ -84,8 +106,8 @@ function entryOf(row: Row) {
     action: row.action,
     entityType: row.entityType,
     entityId: row.entityId,
-    before: row.before,
-    after: row.after,
+    before: shown(row.before),
+    after: shown(row.after),
     reason: row.reason,
   };
 }
@@ -135,7 +157,7 @@ export class AuditController {
               .limit(CSV_BATCH),
           );
           if (batch.length === 0) return;
-          yield batch.map((row) => csvLine(entryOf(row))).join('');
+          yield batch.map((row) => csvLine(entryOf(row, auth))).join('');
           if (batch.length < CSV_BATCH) return;
           after = cursorOf(batch[batch.length - 1]!);
         }
@@ -173,7 +195,7 @@ export class AuditController {
     const newer = first && (input.before || (input.after && more)) ? cursorOf(first) : null;
     // Older: there is an older page when more lie beyond this one, or when we came from it (Newer).
     const older = last && (input.after || more) ? cursorOf(last) : null;
-    return { entries: shown.map(entryOf), total, newer, older };
+    return { entries: shown.map((row) => entryOf(row, auth)), total, newer, older };
   }
 }
 

@@ -38,6 +38,7 @@ import {
   type RoleAssignment,
 } from '@dip-ledger/domain';
 import {
+  GOODS_RECEIPTS_LISTED,
   goodsReceiptUpload,
   type GoodsReceiptDecision,
   type GoodsReceiptInput,
@@ -48,6 +49,7 @@ import {
   type StockOverlap,
 } from '@dip-ledger/contracts';
 import { AuditService, type AuditActor } from '../audit/audit.service.js';
+import { groupBy } from '../common/group-by.js';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { newRecord, namesOf, tradingDayAt } from '../forecourt/shifts/shift-records.js';
@@ -150,9 +152,10 @@ export class GoodsReceiptsService implements OnModuleInit {
     auth: TenantAuth,
     stationId: string,
     status: GoodsReceiptStatus | undefined,
+    limit: number,
   ): Promise<GoodsReceiptRow[]> {
     assertInScope(auth, 'goods.receive', stationId);
-    return this.listAt(auth, stationId, status);
+    return this.listAt(auth, stationId, status, limit);
   }
 
   /**
@@ -351,6 +354,7 @@ export class GoodsReceiptsService implements OnModuleInit {
     auth: TenantAuth,
     stationId: string,
     status: GoodsReceiptStatus | undefined,
+    limit = GOODS_RECEIPTS_LISTED,
   ): Promise<GoodsReceiptRow[]> {
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       // PLT-01: another business's station is refused, not answered with an empty list.
@@ -369,7 +373,7 @@ export class GoodsReceiptsService implements OnModuleInit {
           ),
         )
         .orderBy(desc(goodsReceipts.receivedAt), desc(goodsReceipts.id))
-        .limit(300);
+        .limit(limit);
       return this.rows(
         tx,
         found.map((row) => row.id),
@@ -735,8 +739,9 @@ export class GoodsReceiptsService implements OnModuleInit {
         for (const overlap of await stockOverlaps(tx, { stationId, receiptIds }))
           overlaps.set(overlap.receiptId, [...(overlaps.get(overlap.receiptId) ?? []), overlap]);
     }
+    const linesOf = groupBy(lines, ({ line }) => line.receiptId);
     return receipts.map(({ receipt, stationName, supplierName, orderNo, orderStatus }) => {
-      const own = lines.filter(({ line }) => line.receiptId === receipt.id);
+      const own = linesOf.get(receipt.id) ?? [];
       const totals = own.map(({ line }) =>
         receiptLineTotalKobo(line.quantityMilli, line.unitCostKobo),
       );

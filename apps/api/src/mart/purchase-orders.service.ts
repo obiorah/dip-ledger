@@ -34,6 +34,7 @@ import type { TenantAuth } from '../common/http.js';
 import { AuditService } from '../audit/audit.service.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import { assertActiveStation, assertInScope, plain, refuse } from '../setup/setup-access.js';
+import { RateLimiter } from '../common/rate-limiter.js';
 import { PurchaseOrderEmailQueue } from './purchase-order-email-queue.js';
 import { purchaseOrderPdf, type PurchaseOrderDocument } from './purchase-order-pdf.js';
 
@@ -49,6 +50,7 @@ export class PurchaseOrdersService {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly audit: AuditService,
     private readonly emails: PurchaseOrderEmailQueue,
+    private readonly limits: RateLimiter,
   ) {}
 
   list(
@@ -186,6 +188,7 @@ export class PurchaseOrdersService {
       if (order.status !== 'draft' && !email) {
         refuse('ORDER_ALREADY_SENT', 'This order is already sent');
       }
+      if (email) await this.limits.perInbox('purchaseOrder', auth.tenantId, email);
       if (order.status === 'draft') {
         const [after] = await tx
           .update(purchaseOrders)

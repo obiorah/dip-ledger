@@ -339,6 +339,14 @@ describe('RPT-09 BR-SHF-10 matching transfers with the bank', () => {
     const record = page.recordedOnly.find((each) => each.id === shop.id)!;
     expect(record.mayBe).toHaveLength(2);
     expect(record.covered).toBe(true);
+    // The records a line may be come with the page, and the whole number of each list.
+    expect(page.choices.map((each) => each.id)).toContain(shop.id);
+    expect(page.counts).toEqual({
+      suggested: 0,
+      recordedOnly: page.recordedOnly.length,
+      bankOnly: 2,
+      matched: 0,
+    });
     expect(page.bankOnly.map((each) => each.mayBe)).toEqual([
       [`${shop.kind}:${shop.id}`],
       [`${shop.kind}:${shop.id}`],

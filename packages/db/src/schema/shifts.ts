@@ -102,6 +102,8 @@ export const shiftNozzles = pgTable(
       table.shiftId,
       table.nozzleId,
     ),
+    // ADR 0028: the nozzles of a shift, asked with every sale a phone uploads.
+    index('shift_nozzles_shift_idx').on(table.tenantId, table.shiftId),
     uniqueIndex('shift_nozzles_open_key')
       .on(table.tenantId, table.nozzleId)
       .where(sql`${table.releasedAt} IS NULL`),
@@ -386,6 +388,8 @@ export const shiftClosingSegments = pgTable(
         shiftNozzles.nozzleId,
       ],
     }),
+    // ADR 0028: the segments of a few shifts, without reading every segment of the business.
+    index('shift_closing_segments_shift_idx').on(table.tenantId, table.shiftId),
   ],
 );
 

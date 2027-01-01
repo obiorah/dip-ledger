@@ -272,6 +272,8 @@ services:
       - traefik.http.routers.${APP_ENVIRONMENT}-files.middlewares=${APP_ENVIRONMENT}-files-headers,${APP_ENVIRONMENT}-file-size
       - traefik.http.middlewares.${APP_ENVIRONMENT}-files-headers.headers.stsSeconds=31536000
       - traefik.http.middlewares.${APP_ENVIRONMENT}-files-headers.headers.contentTypeNosniff=true
+      # NFR-04: whatever a file is, nothing in it runs.
+      - traefik.http.middlewares.${APP_ENVIRONMENT}-files-headers.headers.contentSecurityPolicy=script-src 'none'; form-action 'none'; base-uri 'none'
       - traefik.http.middlewares.${APP_ENVIRONMENT}-files-headers.headers.referrerPolicy=strict-origin-when-cross-origin
       - traefik.http.middlewares.${APP_ENVIRONMENT}-files-headers.headers.customFrameOptionsValue=DENY
       - traefik.http.routers.${APP_ENVIRONMENT}-files-http.rule=Host(`${FILES_HOST}`)

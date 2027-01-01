@@ -82,11 +82,22 @@ describe('PLT-14 company settings', () => {
     ).json();
     expect(upload.key).toMatch(/^branding\/logo-[0-9a-f-]{36}\.png$/);
     expect(upload.uploadUrl).toContain(`${world.tenantId}/branding/`);
-    expect((await owner.post('/settings/logo', { key: upload.key })).status).toBe(204);
+    const send = (type: string, body: BodyInit) =>
+      fetch(upload.uploadUrl, { method: 'PUT', headers: { 'content-type': type }, body });
+    const use = async () => (await owner.post('/settings/logo', { key: upload.key })).status;
+    // NFR-04: nothing there yet, a file of another type, and one that only says it is a picture.
+    expect(await use()).toBe(400);
+    expect((await send('text/html', '<p>Hello</p>')).status).toBe(403);
+    expect((await send('image/png', '<p>Hello</p>')).status).toBe(200);
+    expect(await use()).toBe(400);
+    expect((await send('image/png', PNG)).status).toBe(200);
+    expect(await use()).toBe(204);
     expect((await owner.post('/settings/logo', { key: 'other/../../file.png' })).status).toBe(400);
     expect((await (await owner.get('/settings')).json()).logo).toBe(upload.key);
   });
 });
+
+const PNG = Buffer.from('89504e470d0a1a0a0000000d', 'hex');
 
 describe('PLT-11 PLT-12 audit entries', () => {
   it('PLT-11 a change writes who, when, where, what, before and after', async () => {

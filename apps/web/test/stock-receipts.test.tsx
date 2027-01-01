@@ -418,10 +418,10 @@ describe('the goods received page asks for one station', () => {
     };
     const api = stockApi(json, async () => new Response());
     await api.receiptsToApprove('station-1');
-    await api.receipts('station-1');
+    await api.receipts('station-1', 50);
     expect(paths).toEqual([
       '/mart/goods-receipts/to-approve?stationId=station-1',
-      '/mart/goods-receipts?stationId=station-1',
+      '/mart/goods-receipts?stationId=station-1&limit=50',
     ]);
   });
 });

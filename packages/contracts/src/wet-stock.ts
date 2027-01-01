@@ -400,6 +400,23 @@ export interface ToleranceList {
   }[];
 }
 
+/** Home: the tanks of every station the caller sees, or of one. */
+export const wetStockTodayQuery = z
+  .object({ tradingDay: z.iso.date('Choose a day'), stationId: id.optional() })
+  .strict();
+export type WetStockTodayQuery = z.infer<typeof wetStockTodayQuery>;
+
+/** WET-07, WET-08: each tank's day, and the result of the day before it; stations by name. */
+export interface WetStockToday {
+  tradingDay: string;
+  tanks: {
+    stationId: string;
+    stationName: string;
+    tank: WetStockDayTank;
+    yesterday: WetStockTrendDay;
+  }[];
+}
+
 /** WET-12: how many trading days the loss and gain trend shows. */
 export const TREND_DAYS = 30;
 

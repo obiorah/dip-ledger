@@ -484,6 +484,13 @@
       "when": 1798835109087,
       "tag": "0068_sample_removals",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798839872524,
+      "tag": "0069_year_of_data_indexes",
+      "breakpoints": true
     }
   ]
 }

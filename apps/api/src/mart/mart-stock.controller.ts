@@ -43,7 +43,12 @@ import {
   stockTransferInput,
   stockTransferQuery,
 } from '@dip-ledger/contracts';
-import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/decorators.js';
+import {
+  RequireEntitlement,
+  RequireCompanyPermission,
+  RequirePermission,
+  TenantCaller,
+} from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
 import { GoodsReceiptsService } from './goods-receipts.service.js';
 import { StockAlertsService } from './stock-alerts.service.js';
@@ -85,7 +90,7 @@ export class MartStockController {
 
   /** INV-12, INV-S6: what is owed to every supplier, with its ageing. */
   @Get('supplier-balances')
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   supplierBalances(@TenantCaller() auth: TenantAuth) {
     return this.supplierMoney.balances(auth, new Date());
@@ -93,7 +98,7 @@ export class MartStockController {
 
   /** INV-12: the supplier's invoices, payments, running balance and ageing. */
   @Get('suppliers/:id/statement')
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   supplierStatement(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
     return this.supplierMoney.statement(auth, id, new Date());
@@ -101,7 +106,7 @@ export class MartStockController {
 
   /** INV-12: the supplier's goods in stock that no invoice covers yet. */
   @Get('suppliers/:id/receipts-to-invoice')
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   receiptsToInvoice(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
     return this.supplierMoney.receiptsToInvoice(auth, id);
@@ -109,7 +114,7 @@ export class MartStockController {
 
   @Post('suppliers/:id/invoices')
   @HttpCode(200)
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   recordSupplierInvoice(
     @TenantCaller() auth: TenantAuth,
@@ -121,7 +126,7 @@ export class MartStockController {
 
   @Post('suppliers/:id/payments')
   @HttpCode(200)
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   recordSupplierPayment(
     @TenantCaller() auth: TenantAuth,
@@ -133,7 +138,7 @@ export class MartStockController {
 
   @Post('supplier-invoices/:id/void')
   @HttpCode(200)
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   voidSupplierInvoice(
     @TenantCaller() auth: TenantAuth,
@@ -145,7 +150,7 @@ export class MartStockController {
 
   @Post('supplier-payments/:id/reverse')
   @HttpCode(200)
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   reverseSupplierPayment(
     @TenantCaller() auth: TenantAuth,
@@ -161,21 +166,21 @@ export class MartStockController {
 
   /** INV-11: what the supplier charged, from goods in stock. */
   @Get('suppliers/:id/prices')
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   supplierPrices(@TenantCaller() auth: TenantAuth, @Param('id', ParseUUIDPipe) id: string) {
     return this.stock.prices(auth, id);
   }
 
   @Post('suppliers')
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   createSupplier(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
     return this.suppliers.create(auth, parse(supplierInput, body));
   }
 
   @Put('suppliers/:id')
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   updateSupplier(
     @TenantCaller() auth: TenantAuth,
@@ -187,7 +192,7 @@ export class MartStockController {
 
   @Post('suppliers/:id/archive')
   @HttpCode(200)
-  @RequirePermission('supplier.manage')
+  @RequireCompanyPermission('supplier.manage')
   @RequireEntitlement('mart.pos')
   archiveSupplier(
     @TenantCaller() auth: TenantAuth,
@@ -293,8 +298,8 @@ export class MartStockController {
   @RequirePermission('goods.receive')
   @RequireEntitlement('mart.pos')
   listReceipts(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
-    const { stationId, status } = parse(goodsReceiptQuery, query);
-    return this.receipts.list(auth, stationId, status);
+    const { stationId, status, limit } = parse(goodsReceiptQuery, query);
+    return this.receipts.list(auth, stationId, status, limit);
   }
 
   @Get('goods-receipts/recent')

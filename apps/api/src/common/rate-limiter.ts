@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { jobsCaptured, redisUrl } from '../notifications/job-queue.js';
+import { sha256 } from '../auth/tokens.js';
 import { clientAddress, connectionOf } from './client-address.js';
 import type { ApiRequest } from './http.js';
 
@@ -22,6 +23,14 @@ const ADDRESS_LIMITS = {
   consoleSecret: { most: 20, what: 'wrong tries' },
 } as const;
 export type AddressLimit = keyof typeof ADDRESS_LIMITS;
+
+/** Emails an hour, to one address and from one business. Receipts of days offline come all at once. */
+const INBOX_LIMITS = {
+  invitation: { toOne: 5, ofOne: 60, name: 'invitations' },
+  purchaseOrder: { toOne: 20, ofOne: 200, name: 'purchase orders' },
+  receipt: { toOne: 20, ofOne: 2000, name: 'receipts' },
+} as const;
+export type InboxLimit = keyof typeof INBOX_LIMITS;
 
 /** Counts in one step, and starts the hour with the first. */
 const COUNT = `local n = redis.call('INCR', KEYS[1])
@@ -75,9 +84,35 @@ export class RateLimiter implements OnModuleDestroy {
   }
 
   /** At most `most` an hour of something that has no address, such as codes to one email address. */
-  async perHour(name: string, most: number, message: string): Promise<void> {
+  async perHour(
+    name: string,
+    most: number,
+    message: string,
+    code = 'TOO_MANY_CODES',
+  ): Promise<void> {
     const { count, secondsLeft } = await this.count(name);
-    if (count > most) throw tooMany(message, secondsLeft, false);
+    if (count > most) throw tooMany(message, secondsLeft, code);
+  }
+
+  /**
+   * NFR-04: emails that somebody in a business has us send to an address they type. Limited for the address, whichever
+   * business asks, so nobody can fill a stranger's inbox with them, and for the business.
+   */
+  async perInbox(what: InboxLimit, tenantId: string, email: string): Promise<void> {
+    const { toOne, ofOne, name } = INBOX_LIMITS[what];
+    const inbox = sha256(email.trim().toLowerCase());
+    await this.perHour(
+      `${what}:${inbox}`,
+      toOne,
+      `We sent ${toOne} ${name} to this address`,
+      'TOO_MANY_EMAILS',
+    );
+    await this.perHour(
+      `${what}:${tenantId}`,
+      ofOne,
+      `Your business sent ${ofOne} ${name}`,
+      'TOO_MANY_EMAILS',
+    );
   }
 
   /** True the first time in an hour. */
@@ -121,11 +156,12 @@ export class RateLimiter implements OnModuleDestroy {
   }
 }
 
-function tooMany(what: string, secondsLeft: number, byAddress = true): HttpException {
+function tooMany(what: string, secondsLeft: number, code = 'TOO_MANY_FROM_ADDRESS'): HttpException {
+  const byAddress = code === 'TOO_MANY_FROM_ADDRESS';
   const minutes = Math.max(1, Math.ceil(secondsLeft / 60));
   return new HttpException(
     {
-      code: byAddress ? 'TOO_MANY_FROM_ADDRESS' : 'TOO_MANY_CODES',
+      code,
       message:
         `${what} in the last hour. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}` +
         (byAddress ? ', or use another connection, such as mobile data instead of Wi-Fi.' : '.'),

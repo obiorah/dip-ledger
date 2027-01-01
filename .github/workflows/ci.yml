@@ -73,6 +73,8 @@ jobs:
           timeout 90 sh -c 'until curl -fs http://127.0.0.1:9000/healthz; do sleep 1; done' \
             || { docker logs files; exit 1; }
       - run: pnpm install --frozen-lockfile
+      - name: No high or critical fault known in what runs in production (NFR-04)
+        run: pnpm audit:production
       - run: pnpm format:check
       - name: Check the Compose files for staging and production (ADR 0013, no open port)
         run: node infra/dokploy/check.mjs

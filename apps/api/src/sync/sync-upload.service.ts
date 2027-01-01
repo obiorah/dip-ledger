@@ -28,6 +28,7 @@ import {
   type SyncUploadResult,
 } from '@dip-ledger/contracts';
 import type { RevokedDevice, TenantAuth } from '../common/http.js';
+import { Turns } from '../common/turns.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
@@ -85,6 +86,12 @@ interface Creator {
  */
 @Injectable()
 export class SyncUploadService {
+  /**
+   * NFR-02, ADR 0028: when the phones of many stations come back together, the changes of a few are applied at a time.
+   * The others wait without a database connection, so the web keeps its own, and every phone gets on in turn.
+   */
+  private readonly turns = new Turns(3);
+
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly registry: SyncHandlerRegistry,
@@ -136,7 +143,7 @@ export class SyncUploadService {
     for (const entry of input.entries) {
       // One transaction per change: a committed change stays committed if a later one fails, and
       // the device's retry sees it as a duplicate.
-      const outcome = await this.db.withTenant(scope, async (tx) => {
+      const outcome = await this.inTurn(scope, async (tx) => {
         const uploadId = await this.claim(tx, uploader, entry, false);
         // DEV-06 (ADR 0010): a device with nobody signed in cannot ask what became of a change
         // whose answer it lost, so the answer to its write says it: the first outcome.
@@ -162,6 +169,13 @@ export class SyncUploadService {
     }
     this.notifications.announce(auth.tenantId);
     return { results, deviceRevoked: false };
+  }
+
+  private inTurn<T>(
+    scope: { tenantId: string; userId: string | null },
+    work: (tx: TenantTx) => Promise<T>,
+  ): Promise<T> {
+    return this.turns.take(() => this.db.withTenant(scope, work));
   }
 
   /**
@@ -194,31 +208,28 @@ export class SyncUploadService {
     const results: SyncUploadResult[] = [];
     const told = new Set<string>();
     for (const entry of input.entries) {
-      const outcome = await this.db.withTenant(
-        { tenantId: device.tenantId, userId: null },
-        async (tx) => {
-          const madeBefore = new Date(entry.createdAt) <= device.revokedAt;
-          // Decision (CTO, 18 Dec 2026; DEV-02): a removed device's records made before removal are
-          // accepted and kept, flagged "from revoked device" and held for a manager to approve. They
-          // are never applied here: the device has no session left to apply them under. Records made
-          // after removal are refused.
-          const result: Outcome = madeBefore
-            ? {
-                status: 'held',
-                code: FROM_REVOKED_DEVICE,
-                reason: 'Made on this device before it was removed. Kept for a manager to review.',
-              }
-            : {
-                status: 'rejected',
-                code: DEVICE_REVOKED,
-                reason: 'Made after this device was removed',
-              };
-          const uploadId = await this.claim(tx, context, entry, true, result);
-          if (!uploadId) return { status: 'duplicate' } as const;
-          if (madeBefore) await this.askToDecide(tx, device, entry, uploadId, told);
-          return result;
-        },
-      );
+      const outcome = await this.inTurn({ tenantId: device.tenantId, userId: null }, async (tx) => {
+        const madeBefore = new Date(entry.createdAt) <= device.revokedAt;
+        // Decision (CTO, 18 Dec 2026; DEV-02): a removed device's records made before removal are
+        // accepted and kept, flagged "from revoked device" and held for a manager to approve. They
+        // are never applied here: the device has no session left to apply them under. Records made
+        // after removal are refused.
+        const result: Outcome = madeBefore
+          ? {
+              status: 'held',
+              code: FROM_REVOKED_DEVICE,
+              reason: 'Made on this device before it was removed. Kept for a manager to review.',
+            }
+          : {
+              status: 'rejected',
+              code: DEVICE_REVOKED,
+              reason: 'Made after this device was removed',
+            };
+        const uploadId = await this.claim(tx, context, entry, true, result);
+        if (!uploadId) return { status: 'duplicate' } as const;
+        if (madeBefore) await this.askToDecide(tx, device, entry, uploadId, told);
+        return result;
+      });
       results.push({ opId: entry.opId, ...outcome });
     }
     this.notifications.announce(device.tenantId);

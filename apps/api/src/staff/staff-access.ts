@@ -13,6 +13,8 @@ import {
   effectiveGrant,
   PERMISSIONS,
   ROLE_KEYS,
+  ROLE_NAMES,
+  rolePermissions,
   stationsWithPermission,
   type Permission,
   type RoleAssignment,
@@ -39,7 +41,18 @@ export function assertMayGrant(
 ) {
   // ROLE-02: a station manager may grant station roles, Station manager included, at their own
   // stations (CTO decision, 16 Dec 2026).
-  if (effectiveGrant(auth.assignments, permission, assignment.stationId)) return;
+  if (effectiveGrant(auth.assignments, permission, assignment.stationId)) {
+    // ROLE-02: nobody hands out, or takes, what they may not do there themselves. A manager so grants the roles that
+    // work at the station; an accountant's, which opens costs and the bank, needs the owner.
+    const beyond = rolePermissions(assignment.role).some(
+      (each) => !effectiveGrant(auth.assignments, each, assignment.stationId),
+    );
+    if (!beyond) return;
+    throw new ForbiddenException({
+      code: 'PERMISSION_DENIED',
+      message: `Only an owner can give or take away the role ${ROLE_NAMES[assignment.role]}`,
+    });
+  }
   throw new ForbiddenException({
     code: 'PERMISSION_DENIED',
     message:

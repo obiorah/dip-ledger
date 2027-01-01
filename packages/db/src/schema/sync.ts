@@ -59,6 +59,10 @@ export const syncUploads = pgTable(
     uniqueIndex('sync_uploads_record_put_key')
       .on(table.tenantId, table.tableName, table.recordId)
       .where(sql`${table.op} = 'PUT' AND ${table.status} IN ('applied', 'held')`),
+    // ADR 0028: what "Needs attention" lists (held, refused or flagged), out of a year of applied uploads.
+    index('sync_uploads_attention_idx')
+      .on(table.tenantId, table.receivedAt)
+      .where(sql`${table.status} IN ('held', 'rejected') OR ${table.code} IS NOT NULL`),
     foreignKey({
       name: 'sync_uploads_device_fk',
       columns: [table.tenantId, table.deviceId],

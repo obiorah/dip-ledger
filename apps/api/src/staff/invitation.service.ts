@@ -39,6 +39,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
 import { MailService, NO_EMAIL_DOMAIN } from '../mail/mail.service.js';
 import type { TenantAuth } from '../common/http.js';
+import { RateLimiter } from '../common/rate-limiter.js';
 import { fillNumbers, readNumbers } from '../contact/contact-numbers.js';
 import { hashInviteCode, hashPin, randomInviteCode, randomToken, sha256 } from '../auth/tokens.js';
 import {
@@ -72,6 +73,7 @@ export class InvitationService {
     private readonly entitlements: EntitlementService,
     private readonly mail: MailService,
     private readonly devices: DeviceService,
+    private readonly limits: RateLimiter,
   ) {}
 
   async create(auth: TenantAuth, input: CreateInvitationInput): Promise<CreatedInvitation> {
@@ -85,6 +87,7 @@ export class InvitationService {
     const numbers = readNumbers(input, {
       phoneNeeded: roles.some(({ role }) => role === 'station_manager'),
     });
+    if (input.email) await this.limits.perInbox('invitation', auth.tenantId, input.email);
     const token = input.email ? randomToken() : null;
     const code = input.email ? null : randomInviteCode();
 
@@ -291,7 +294,9 @@ export class InvitationService {
     const [invitation] = await tx
       .select()
       .from(invitations)
-      .where(and(match, eq(invitations.status, 'pending'), gt(invitations.expiresAt, new Date())));
+      .where(and(match, eq(invitations.status, 'pending'), gt(invitations.expiresAt, new Date())))
+      // Used twice at the same moment, it counts once: the second waits here and then finds it used.
+      .for('update');
     // Expired, revoked, used and unknown look the same to the caller.
     if (!invitation) throw new NotFoundException('This invitation is no longer valid');
     return invitation;
