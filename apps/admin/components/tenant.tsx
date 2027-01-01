@@ -105,6 +105,32 @@ export function TenantView({
         </Card>
       </div>
 
+      <Card title="Support access">
+        {tenant.support.read ? (
+          <>
+            <p>
+              The owner lets you look at the back office until {timeText(tenant.support.read)}
+              {tenant.support.write
+                ? `, and change station setup until ${timeText(tenant.support.write)}`
+                : '. You can change nothing'}
+              . They see each page you open.
+            </p>
+            <ActionForm
+              button="Open the back office"
+              send={async () => {
+                const { url } = await api.openBackOffice(id);
+                window.location.assign(url);
+              }}
+              onDone={() => undefined}
+            >
+              {null}
+            </ActionForm>
+          </>
+        ) : (
+          <p>Closed. The owner opens it under Settings, for 1, 4 or 24 hours.</p>
+        )}
+      </Card>
+
       <Card title="Stations and licences">
         <Table
           caption="Stations"

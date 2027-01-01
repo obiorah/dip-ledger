@@ -15,8 +15,9 @@ export interface Inbox {
 /**
  * NOT-01: the signed-in person's inbox, fetched again whenever the API says it changed. While the live
  * connection is down the page still works; connecting again fetches what was missed.
+ * ADM-06: support has no inbox in the business, so nothing is `live` there.
  */
-export function useInbox(tenantId: string | null): Inbox {
+export function useInbox(tenantId: string | null, live = true): Inbox {
   const [held, setHeld] = useState<{ tenantId: string; inbox: NotificationInbox } | null>(null);
 
   const reload = useCallback(async () => {
@@ -29,11 +30,11 @@ export function useInbox(tenantId: string | null): Inbox {
   }, [tenantId]);
 
   useEffect(() => {
-    if (!tenantId) return;
+    if (!tenantId || !live) return;
     let socket: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let retry = FIRST_RETRY_MS;
-    let live = true;
+    let open = true;
     const connect = () => {
       socket = new WebSocket(api.liveUrl);
       socket.onopen = () => {
@@ -42,7 +43,7 @@ export function useInbox(tenantId: string | null): Inbox {
       // Sent once on connecting, and then for every change.
       socket.onmessage = () => void reload();
       socket.onclose = () => {
-        if (!live) return;
+        if (!open) return;
         timer = setTimeout(connect, retry);
         retry = Math.min(retry * 2, LAST_RETRY_MS);
       };
@@ -53,11 +54,11 @@ export function useInbox(tenantId: string | null): Inbox {
       connect();
     }, 0);
     return () => {
-      live = false;
+      open = false;
       clearTimeout(timer);
       socket?.close();
     };
-  }, [tenantId, reload]);
+  }, [tenantId, live, reload]);
 
   return { inbox: held && held.tenantId === tenantId ? held.inbox : null, reload };
 }

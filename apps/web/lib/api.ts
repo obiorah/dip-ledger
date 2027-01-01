@@ -20,6 +20,8 @@ import type {
   ShiftSales,
   SignUpDone,
   StationLicence,
+  SupportGrantInput,
+  SupportOverview,
   SignUpInput,
   SignUpStarted,
   TerminalTotalInput,
@@ -75,6 +77,8 @@ export interface Me {
   businesses: Business[];
   roles: RoleAssignment[];
   permissions: Partial<Record<Permission, 'all' | string[]>>;
+  /** ADM-06: a platform admin looking in with the owner's consent. */
+  support?: { until: string; mayWrite: boolean };
 }
 
 export interface Station {
@@ -407,6 +411,12 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       }
       await json<void>('POST', '/documents/stored', input);
     },
+    // ADM-06.
+    supportAccess: () => json<SupportOverview>('GET', '/support/grants'),
+    openSupport: (input: SupportGrantInput) => json<void>('POST', '/support/grants', input),
+    endSupport: (id: string) => json<void>('POST', `/support/grants/${id}/end`, {}),
+    supportPage: (page: string) => json<void>('POST', '/support/page-views', { page }),
+    leaveSupport: () => json<void>('POST', '/support/leave', {}),
     // ONB-06.
     stationLicence: (stationId: string) =>
       json<StationLicence>('GET', `/stations/${stationId}/licence`),

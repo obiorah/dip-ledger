@@ -83,6 +83,7 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
     ) => post(`/tenants/${id}/transfers/${billId}`, body),
     setSuspended: (id: string, body: { suspended: boolean; reason: string }) =>
       post(`/tenants/${id}/suspension`, body),
+    openBackOffice: (id: string) => post<{ url: string }>(`/tenants/${id}/support`),
     addOverride: (id: string, body: AddOverrideInput) => post(`/tenants/${id}/overrides`, body),
     endOverride: (id: string, overrideId: string, reason: string) =>
       post(`/tenants/${id}/overrides/${overrideId}/end`, { reason }),

@@ -65,6 +65,21 @@ lasts five minutes, and each opening is logged. The latest file of a station dec
 - An override is one more source for the one entitlement function. It only adds, and it stops counting at its end with no job.
   It is ended, never changed. The owners are told 14 days before.
 
+## Support access (ADM-06)
+
+- The owner opens it under Settings for 1, 4 or 24 hours (`support_grants`; the database refuses more than 24). Looking and
+  changing are separate grants, and ending the first ends the second.
+- **The console's role does not get a way in.** The admin uses the ordinary back office and API. Opening it from the console
+  sets a cookie that only names the business. On every request `AuthGuard` asks again for the admin's own console session and
+  for a grant in force, so access ends with the next request when the owner takes it back, the time is up, or the admin signs
+  out. An open page asks every 30 seconds and then closes.
+- While that cookie is there, the browser never falls back to another session: it would show another business unnoticed.
+- Every method but GET is refused. A grant to change opens the list `SUPPORT_WRITES`: business details, stations, tanks and
+  pumps. The PRD does not say what it covers, so money, stock, prices, people, devices and billing stay out.
+- **Logged in the business's audit log before the answer is given:** going in, each page opened, and each address read. The
+  same address within a minute is one entry, and the three reads of the page's frame (who am I, plan, notifications) are none.
+  The records name "Dip Ledger support" and the admin's email.
+
 ## Left open
 
-Support access (ADM-06) and the plan editor (ADM-05) come in the next PRs. The admin log has no export yet.
+The plan editor (ADM-05) comes in the next PR. The admin log has no export yet.

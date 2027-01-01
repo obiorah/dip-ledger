@@ -365,6 +365,13 @@
       "when": 1798795608519,
       "tag": "0051_platform_console",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798798229467,
+      "tag": "0052_support_access",
+      "breakpoints": true
     }
   ]
 }

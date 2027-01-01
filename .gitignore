@@ -23,3 +23,6 @@ apps/station/google-services.json
 
 # Written by `next dev`; not part of the repo
 apps/*/AGENTS.md
+
+# A Redis snapshot, when Redis was started inside the repository
+*.rdb

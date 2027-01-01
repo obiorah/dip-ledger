@@ -14,7 +14,7 @@ import { WET_STOCK_ROUTES } from './wet-stock-routes.js';
 import { DOCUMENT_ROUTES } from './documents-routes.js';
 import { EXPENSE_ROUTES } from './expenses-routes.js';
 import { billingRoutes } from './billing-routes.js';
-import { licenceRoutes, PLATFORM_ROUTES } from './platform-routes.js';
+import { licenceRoutes, supportRoutes, PLATFORM_ROUTES } from './platform-routes.js';
 import { martRoutes } from './mart-routes.js';
 import { martStockRoutes } from './mart-stock-routes.js';
 
@@ -1648,6 +1648,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   ...billingRoutes({ clean, refused, unchanged }),
   ...PLATFORM_ROUTES,
   ...licenceRoutes({ clean, refused, unchanged }),
+  ...supportRoutes({ clean, refused, unchanged }),
   ...martRoutes({ clean, refused, unchanged }),
   ...martStockRoutes({ clean, refused, unchanged }),
 };

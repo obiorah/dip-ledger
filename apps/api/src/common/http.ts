@@ -15,6 +15,8 @@ export interface RequestAuth {
   membershipId: string | null;
   /** Active role assignments in tenantId (PLT-09). Empty when no tenant is active. */
   assignments: RoleAssignment[];
+  /** ADM-06: a platform admin looking in with the owner's consent, and not a person of the business. */
+  support?: { email: string; until: Date; mayWrite: boolean };
 }
 
 /** A request with an active tenant, as tenant routes receive it. */

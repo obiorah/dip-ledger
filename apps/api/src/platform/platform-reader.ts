@@ -8,9 +8,11 @@ import {
   billingPayments,
   desc,
   eq,
+  gt,
   platformAdminLog,
   plans,
   sql,
+  supportGrants,
   tenantOverrides,
   type ConsoleDatabase,
   type ConsoleTx,
@@ -21,6 +23,7 @@ import {
   lagosDate,
   overrideText,
   subscriptionState,
+  supportAccess,
   type SubscriptionStatus,
   type VerificationStatus,
 } from '@dip-ledger/domain';
@@ -229,8 +232,18 @@ export class PlatformReader {
         .from(tenantOverrides)
         .where(and(eq(tenantOverrides.tenantId, id), overrideInForce(now)))
         .orderBy(asc(tenantOverrides.createdAt));
+      const grants = await tx
+        .select({
+          access: supportGrants.access,
+          expiresAt: supportGrants.expiresAt,
+          endedAt: supportGrants.endedAt,
+        })
+        .from(supportGrants)
+        .where(and(eq(supportGrants.tenantId, id), gt(supportGrants.expiresAt, now)));
+      const support = supportAccess(grants, now);
       return {
         ...tenant,
+        support: { read: iso(support.read), write: iso(support.write) },
         rcNumber: row.rc_number,
         plannedStations: row.planned_stations,
         suspended: row.suspended_at
