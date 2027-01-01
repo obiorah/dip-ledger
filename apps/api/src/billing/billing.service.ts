@@ -76,6 +76,7 @@ import {
   type SavedAuthorization,
 } from './paystack.js';
 import type { Mode } from '../providers/provider-keys.js';
+import { PlanChangesService } from './plan-changes.service.js';
 import { invoiceSeller, transferAccount, vatRateNow } from './platform-settings.js';
 import { open, seal } from './secret-box.js';
 
@@ -117,7 +118,7 @@ export interface PlanChoice {
 }
 
 interface Terms {
-  plan: { versionId: string; name: string; priceKobo: bigint };
+  plan: { versionId: string; key: string; name: string; priceKobo: bigint };
   interval: BillingInterval;
 }
 
@@ -153,6 +154,7 @@ export class BillingService {
     private readonly entitlements: EntitlementService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly planChanges: PlanChangesService,
   ) {}
 
   // ---- What the owner does
@@ -212,8 +214,25 @@ export class BillingService {
     const subscription = await this.subscription(tx);
     const state = subscriptionState(subscription, now);
     if (state.suspended) throw suspended();
+    const current = await this.versionById(tx, subscription.planVersionId);
+    // BR-SUB-08: who stays on a plan keeps the version they are on, also when it is an older or a retired one.
+    const stays =
+      current.key === input.planKey &&
+      !!subscription.billingInterval &&
+      (state.status === 'active' || state.status === 'past_due');
     const wanted: Terms = {
-      plan: await this.latestVersion(tx, input.planKey),
+      plan: !stays
+        ? await this.latestVersion(tx, input.planKey)
+        : state.status === 'active'
+          ? current
+          : await this.versionById(
+              tx,
+              await this.planChanges.versionAt(
+                tx,
+                { ...subscription, nextPlanVersionId: null },
+                subscription.currentPeriodEndsAt ?? now,
+              ),
+            ),
       interval: input.interval,
     };
     const stations = await this.stationCount(tx);
@@ -221,7 +240,6 @@ export class BillingService {
     if (state.status !== 'active' || !subscription.billingInterval)
       return this.subscribeBill(tx, caller, subscription, wanted, stations, now);
 
-    const current = await this.versionById(tx, subscription.planVersionId);
     const sameInterval = input.interval === subscription.billingInterval;
     const samePlan = wanted.plan.versionId === current.versionId;
     if (!samePlan && wanted.plan.priceKobo > current.priceKobo)
@@ -969,6 +987,7 @@ export class BillingService {
         });
     }
     await tx.update(subscriptions).set(set).where(eq(subscriptions.id, before.id));
+    if (set.planVersionId) await this.planChanges.settled(tx, set.planVersionId, now);
     if (kind === 'subscribe' || kind === 'renewal') {
       await tx
         .update(billingCoupons)
@@ -1003,7 +1022,12 @@ export class BillingService {
     }
     // ADM-04: while it is suspended nothing renews, nothing is charged and nobody is asked to pay.
     if (!(await this.isSuspended(tenantId))) {
-      await this.change({ tenantId, userId: null }, (tx) => this.advance(tx, tenantId, now));
+      await this.change({ tenantId, userId: null }, async (tx) => {
+        // ADM-05, ADM-10: new versions first, so that a renewal is made at the price that now counts.
+        if (await this.planChanges.takeUp(tx, tenantId, now))
+          await this.voidOpen(tx, tenantId, ['renewal', 'stations'], now);
+        await this.advance(tx, tenantId, now);
+      });
       if (mode) await this.chargeDue(tenantId, now);
       await this.change({ tenantId, userId: null }, (tx) => this.tell(tx, tenantId, now));
     }
@@ -1379,14 +1403,14 @@ export class BillingService {
   }
 
   private async renewalTerms(tx: TenantTx, subscription: PaidSubscription) {
+    const startsAt = subscription.currentPeriodEndsAt;
     const terms: Terms = {
       plan: await this.versionById(
         tx,
-        subscription.nextPlanVersionId ?? subscription.planVersionId,
+        await this.planChanges.versionAt(tx, subscription, startsAt),
       ),
       interval: subscription.nextInterval ?? subscription.billingInterval,
     };
-    const startsAt = subscription.currentPeriodEndsAt;
     const endsAt = periodEnd(startsAt, terms.interval, subscription.anchorDay ?? 1);
     return { terms, startsAt, endsAt };
   }
@@ -1666,6 +1690,7 @@ export class BillingService {
     const [row] = await tx
       .select({
         versionId: planVersions.id,
+        key: plans.key,
         name: plans.name,
         priceKobo: planVersions.pricePerStationKobo,
       })
@@ -1680,6 +1705,7 @@ export class BillingService {
     const [row] = await tx
       .select({
         versionId: planVersions.id,
+        key: plans.key,
         name: plans.name,
         priceKobo: planVersions.pricePerStationKobo,
       })

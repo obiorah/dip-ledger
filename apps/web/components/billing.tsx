@@ -155,6 +155,18 @@ export function PlanNow({ view }: { view: BillingOverview }) {
             </dd>
           </div>
         ))}
+        {view.change ? (
+          <div>
+            <dt className="muted">
+              Your plan changes on {day(view.change.at)}, to {view.change.plan.name}
+            </dt>
+            <dd>
+              {[...view.change.losses, ...view.change.gains].map((item) => (
+                <div key={item}>{item}</div>
+              ))}
+            </dd>
+          </div>
+        ) : null}
         {view.next && view.periodEndsAt ? (
           <div>
             <dt className="muted">Changes on {day(view.periodEndsAt)}</dt>

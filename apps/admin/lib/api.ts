@@ -5,19 +5,25 @@ import type {
   CompanySettings,
   ContactExportInput,
   ContactFilters,
+  CreateCouponInput,
   EmailSettingsInput,
   LicenceDecisionInput,
   PaystackSettingsInput,
+  PlanTermsInput,
+  PlanVersionInput,
   PlatformContactList,
   PlatformLicence,
   PlatformLogEntry,
   PlatformMe,
+  PlatformPlans,
   PlatformSettings,
   PlatformTenantDetail,
   PlatformTenantList,
   ProviderBackInput,
   ProviderSettings,
+  RolloutPreview,
   TenantListFilters,
+  UpdatePlanInput,
 } from '@dip-ledger/contracts';
 
 export class ApiError extends Error {
@@ -110,8 +116,23 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
     decideLicence: (id: string, body: LicenceDecisionInput) =>
       post(`/licences/${id}/decision`, body),
 
+    plans: () => get<PlatformPlans>('/plans'),
+    addPlan: (body: { name: string; terms: PlanTermsInput }) => post('/plans', body),
+    updatePlan: (id: string, body: UpdatePlanInput) => call<void>('PATCH', `/plans/${id}`, body),
+    orderPlans: (ids: string[]) => call<void>('PUT', '/plans/order', { ids }),
+    previewVersion: (id: string, body: Omit<PlanVersionInput, 'reason'>) =>
+      post<RolloutPreview>(`/plans/${id}/versions/preview`, body),
+    publishVersion: (id: string, body: PlanVersionInput) => post(`/plans/${id}/versions`, body),
+    previewMove: (body: { fromVersionId: string; toVersionId: string }) =>
+      post<RolloutPreview>('/plan-moves/preview', body),
+    movePlan: (body: { fromVersionId: string; toVersionId: string; reason: string }) =>
+      post('/plan-moves', body),
+    addCoupon: (body: CreateCouponInput) => post('/coupons', body),
+    endCoupon: (id: string) => post(`/coupons/${id}/end`),
+
     settings: () => get<PlatformSettings>('/settings'),
     saveCompany: (body: CompanySettings) => call<void>('PUT', '/settings/company', body),
+    setTrialDays: (days: number) => call<void>('PUT', '/settings/trial', { days }),
     providers: () => get<ProviderSettings>('/settings/providers'),
     savePaystack: (body: PaystackSettingsInput) =>
       call<void>('PUT', '/settings/providers/paystack', body),

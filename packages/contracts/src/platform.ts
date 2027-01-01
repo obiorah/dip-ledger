@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { couponCode } from './billing.js';
+import { couponCode, type PlanOffer } from './billing.js';
 
 // ADM-01 to ADM-04, ADM-09, ADM-11, ONB-06: the platform console and a station's licence. Kobo and limits travel as
 // digits (BR-NUM-01); days are Lagos days.
@@ -358,7 +358,17 @@ export const addMinAppVersionInput = z.object({
   reason,
 });
 
+/** ADM-05: for businesses that sign up from now on. */
+export const trialDaysInput = z.object({
+  days: z
+    .number()
+    .int()
+    .min(1, 'A trial has at least 1 day')
+    .max(365, 'A trial has at most 365 days'),
+});
+
 export interface PlatformSettings {
+  trialDays: number;
   company: CompanySettings;
   vatRates: { rateBp: number; from: string; reason: string; current: boolean }[];
   minAppVersions: { version: string | null; from: string; reason: string; current: boolean }[];
@@ -398,3 +408,117 @@ export interface SupportOverview {
     endedAt: string | null;
   }[];
 }
+
+// ---- ADM-05, ADM-10, BR-SUB-06 to BR-SUB-10: plans, their versions and coupons
+
+/** All of a plan's terms. A key that is left out is off, or gives nothing; a limit of null is unlimited. */
+export const planTermsInput = z
+  .object({
+    pricePerStationKobo: digits,
+    features: z.array(z.string().max(60)).max(200),
+    limits: z.record(z.string().max(60), digits.nullable()),
+  })
+  .strict();
+export type PlanTermsInput = z.infer<typeof planTermsInput>;
+const planName = z.string().trim().min(2, 'Enter a name').max(60);
+
+export const createPlanInput = z.object({ name: planName, terms: planTermsInput });
+export const updatePlanInput = z
+  .object({ name: planName, status: z.enum(['active', 'retired']) })
+  .partial()
+  .refine((input) => Object.keys(input).length > 0, 'Nothing to change');
+export type UpdatePlanInput = z.infer<typeof updatePlanInput>;
+/** Every plan, in the order people see them. */
+export const planOrderInput = z.object({ ids: z.array(z.uuid()).min(1).max(100) });
+export const planVersionPreviewInput = z.object({
+  /** The version the change was made from; refused when there is a newer one. */
+  basedOn: z.number().int().min(0),
+  terms: planTermsInput,
+  /** BR-SUB-08: when a change takes value away. */
+  mode: z.enum(['renewal', 'grandfather']).default('renewal'),
+});
+export const planVersionInput = planVersionPreviewInput.extend({ reason });
+export type PlanVersionInput = z.input<typeof planVersionInput>;
+export type PlanVersionChange = z.output<typeof planVersionPreviewInput>;
+export const planMovePreviewInput = z.object({ fromVersionId: z.uuid(), toVersionId: z.uuid() });
+export const planMoveInput = planMovePreviewInput.extend({ reason });
+
+export interface RolloutPreview {
+  /** Against the version before it, or the one that is moved. */
+  gains: string[];
+  losses: string[];
+  /** How many get it at once, at a renewal after 30 days' notice, and never. */
+  now: number;
+  renewal: number;
+  stays: number;
+  businesses: {
+    tenantId: string;
+    name: string;
+    plan: string;
+    version: number;
+    outcome: 'now' | 'renewal' | 'stays';
+    /** For `renewal`: the day it applies. */
+    at: string | null;
+    gains: string[];
+    losses: string[];
+  }[];
+}
+
+export interface PlatformPlan {
+  id: string;
+  key: string;
+  name: string;
+  status: 'draft' | 'active' | 'retired';
+  /** Newest first. */
+  versions: (Pick<PlanOffer, 'version' | 'pricePerStationKobo' | 'features' | 'limits'> & {
+    id: string;
+    createdAt: string;
+    /** Businesses that pay for it, and the others on it, on trial or not paying now. */
+    paying: number;
+    others: number;
+  })[];
+}
+export interface PlatformPlans {
+  plans: PlatformPlan[];
+  /** Newest first. */
+  changes: {
+    seq: string;
+    mode: 'renewal' | 'grandfather' | 'move';
+    from: string | null;
+    to: string;
+    reason: string;
+    createdAt: string;
+    /** Told and waiting for their renewal; and already on it. */
+    waiting: number;
+    applied: number;
+  }[];
+  coupons: {
+    id: string;
+    code: string;
+    kind: 'percent' | 'fixed';
+    percentBp: number | null;
+    amountKobo: string | null;
+    months: number;
+    maxRedemptions: number | null;
+    redemptions: number;
+    endsAt: string | null;
+    active: boolean;
+  }[];
+}
+
+export const createCouponInput = z
+  .object({
+    code: couponCode.pipe(z.string().regex(/^[A-Z0-9-]+$/, 'Use letters, digits and dashes')),
+    /** One of the two. */
+    percentBp: z.number().int().min(1).max(10_000).optional(),
+    amountKobo: digits.optional(),
+    months: z.number().int().min(1).max(60),
+    maxRedemptions: z.number().int().min(1).max(1_000_000).nullable().default(null),
+    /** The last day it can be taken. */
+    lastDay: day.optional(),
+  })
+  .refine((input) => (input.percentBp === undefined) !== (input.amountKobo === undefined), {
+    error: 'Enter a percentage or an amount',
+  });
+export type CreateCouponInput = z.input<typeof createCouponInput>;
+export type NewCoupon = z.output<typeof createCouponInput>;

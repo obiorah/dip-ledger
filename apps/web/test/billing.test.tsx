@@ -41,6 +41,7 @@ const view = (over: Partial<BillingOverview> = {}): BillingOverview => ({
   periodEndsAt: '2027-01-31T23:00:00.000Z',
   cancelAtPeriodEnd: false,
   next: null,
+  change: null,
   vatRateBp: 750,
   paymentMethod: { channel: 'card', brand: 'visa', last4: '4081', bank: null, expires: '12/2030' },
   coupon: null,
