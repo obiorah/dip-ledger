@@ -218,8 +218,9 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
     try {
       payload = answer.text ? JSON.parse(answer.text) : null;
     } catch {
-      // Not JSON, such as a network's own sign-in page: not an answer from the API.
-      if (answer.ok) throw new NetworkError();
+      // Not JSON: not an answer from the API, but a network's own sign-in page, or the proxy's "404 page not found"
+      // while the API starts again. Taken for the API's, that would be "no such receipt". A proxy may say 413 (DEV-05).
+      if (answer.status !== 413) throw new NetworkError();
     }
     if (answer.ok) return payload as T;
     const { code, message, minimumAppVersion } = (payload ?? {}) as {

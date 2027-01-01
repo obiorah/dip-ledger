@@ -161,8 +161,14 @@ count. Trying it with real keys: [docs/PAYSTACK-TESTING.md](docs/PAYSTACK-TESTIN
 
 `pnpm platform:admin reset <email>` is for a lost phone; `remove <email>` ends somebody's access.
 
+## Staging and production
+
+[docs/STAGING.md](docs/STAGING.md) goes from an empty server to a working staging, step by step. The images are in
+`infra/docker`, the Compose file and the templates of the settings in `infra/dokploy`, the backups in `infra/postgres`.
+Nothing is deployed yet.
+
 ## Object storage
 
 The API reaches object storage only through `StorageService` ([apps/api/src/storage](apps/api/src/storage)), over the
 plain S3 API, configured by the `S3_*` settings. Locally that is MinIO, and `S3_AUTO_CREATE_BUCKET=true` creates the
-bucket on first start. The production provider is not chosen yet; switching is a settings change.
+bucket on first start. The kit for staging uses MinIO too; another provider is a settings change.

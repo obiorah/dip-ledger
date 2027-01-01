@@ -81,3 +81,6 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
   exports: [DeliveryService, BillingWorker],
 })
 export class JobsModule {}
+
+/** NFR-05: the worker holds the same keys as the API, so it makes the same checks. */
+export { assertReadyToStart } from './common/start-check.js';
