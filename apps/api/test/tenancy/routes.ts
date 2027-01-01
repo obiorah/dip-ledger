@@ -368,6 +368,19 @@ const csvFile = (text: string) => new TextEncoder().encode(text);
 export const ROUTES: Record<string, RouteEntry> = {
   'GET /': { access: 'public', reason: 'Greeting for uptime checks; reads no data.' },
 
+  'POST /sign-up': {
+    access: 'public',
+    reason: 'ONB-01: before any account or business exists; answers only an id and a time.',
+  },
+  'POST /sign-up/resend': {
+    access: 'public',
+    reason: 'ONB-01: sends the waiting sign-up another code; answers only its id and a time.',
+  },
+  'POST /sign-up/verify': {
+    access: 'public',
+    reason: 'ONB-02: makes a new business for the proven address; answers only its id.',
+  },
+
   'ALL /auth/*path': {
     access: 'tenant',
     // PLT-08: Better Auth's organization routes only list and activate the caller's own businesses.

@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { api } from '../../components/api-client';
@@ -130,6 +131,9 @@ export default function SignInPage() {
             {mode === 'code' && !codeSent ? 'Send code' : 'Sign in'}
           </button>
         </form>
+        <p className="muted">
+          New to Dip Ledger? <Link href="/sign-up">Start a free trial</Link>
+        </p>
       </div>
     </main>
   );

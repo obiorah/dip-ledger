@@ -16,6 +16,9 @@ import type {
   ShiftCorrectionInput,
   ShiftDay,
   ShiftSales,
+  SignUpDone,
+  SignUpInput,
+  SignUpStarted,
   TerminalTotalInput,
   UpdateSettingsInput,
   VarianceDecisionInput,
@@ -288,6 +291,13 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
   }
 
   return {
+    // ONB-01, ONB-02.
+    signUp: (input: SignUpInput) => json<SignUpStarted>('POST', '/sign-up', input),
+    resendSignUpCode: (signUpId: string) =>
+      json<SignUpStarted>('POST', '/sign-up/resend', { signUpId }),
+    verifySignUp: (signUpId: string, code: string) =>
+      json<SignUpDone>('POST', '/sign-up/verify', { signUpId, code }),
+
     // PLT-03: password or a 6-digit email code.
     signInWithPassword: (email: string, password: string) =>
       json<unknown>('POST', '/auth/sign-in/email', { email, password }),

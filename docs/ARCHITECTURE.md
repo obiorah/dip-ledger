@@ -69,7 +69,12 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   organization → `sessions.active_tenant_id`. The API serves only an allow-list of Better Auth routes under
   `/auth/*` (`AUTH_ROUTES` in `apps/api/src/auth/auth.config.ts`): sign-in by password or emailed code, password
   reset, sign-out, session, and listing and switching businesses. Sign-up and creating or deleting organizations are
-  not served: people join by invitation, and tenants are created by onboarding (P1.8).
+  not served: people join by invitation, and tenants are created by our own sign-up (below).
+- **Sign-up (ONB-01, ONB-02):** `POST /sign-up` keeps the form in `signups`, a platform table, and emails a 6-digit
+  code (stored as an HMAC; 10 minutes, 5 tries, one code a minute and 5 an hour per address). Only
+  `POST /sign-up/verify` makes anything: tenant, owner, trial and audit entry in one `withTenant` transaction; the
+  presets come from the `tenants` triggers. Before the code is right, no answer tells whether the address has an
+  account. Someone who has one gets the business added to it and keeps their password (PLT-08).
 - **Identity is global, membership is per tenant.** `users`, `accounts`, `sessions` and `verifications` have no
   `tenant_id`. Two narrow RLS policies let a signed-in person read, with no tenant set, only their own
   memberships (`own_memberships`) and the tenants they belong to (`member_tenants`), so they can choose a business
@@ -92,6 +97,9 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
 
 ## Data model conventions
 
+- Migrations: `packages/db/src/journal.test.ts` fails CI unless every `when` in the journal is later than the one
+  before and the numbers have no gap or double; Drizzle skips an earlier one without an error. If `main` gained a
+  migration since yours was generated, delete yours and generate it again on top.
 - Primary keys: UUIDv7, generated on the client for anything created on a device (idempotent uploads, DEV-05).
   The device uses a secure random source only (Web Crypto or `expo-crypto`); without one it refuses to create the
   record and shows an error (CTO decision, 19 Dec 2026). Never fall back to `Math.random`.
@@ -233,6 +241,8 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   changes create `scheduled_plan_changes` that apply at renewal after 30 days' notice, or are grandfathered.
 - Effective entitlements = plan version + active add-ons + unexpired tenant overrides (BR-SUB-11), computed by one
   `EntitlementService`, cached per tenant and invalidated on any change.
+- A trial is the Growth plan source with `caps` (`TRIAL_CAPS`, 3 stations; BR-SUB-01): a cap holds one source back
+  before the sources are compared, so an override can still give a trial more.
 - Every endpoint and sync upload handler uses `@RequireEntitlement('feature.key')` next to `@RequirePermission`;
   creates check limits via `EntitlementService.assertWithinLimit('users')`. UI hiding is never the only control.
 - AI monthly cap (ADM-12): set per plan version and per add-on version like any limit, and an add-on's
