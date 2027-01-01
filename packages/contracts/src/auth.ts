@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nameInEmails } from './names.js';
 
 // Request bodies for staff, invitations, roles and PINs (PLT-04 to PLT-10, ROLE-01 to ROLE-04).
 // Business checks (role scopes, limits, last owner) live in packages/domain and the API services.
@@ -59,7 +60,7 @@ const pin = z.string().regex(/^\d{4,6}$/, 'A PIN is 4 to 6 digits');
 /** PLT-04: an email invitation sends a link; without an email the response carries an 8-character code. */
 export const createInvitationInput = z.object({
   email: z.email().max(254).optional(),
-  name: z.string().trim().min(1).max(120),
+  name: nameInEmails(120),
   roles: z.array(roleAssignmentInput).min(1).max(20),
   /** ONB-03: needed for a station manager. */
   phone: typedPhone.optional(),
@@ -108,13 +109,13 @@ export type UnlockPinInput = z.infer<typeof unlockPinInput>;
 
 /** ONB-01: what a new business tells us. The system never messages the numbers. */
 export const signUpInput = z.object({
-  name: z.string().trim().min(1, 'Enter your name').max(120),
+  name: nameInEmails(120, 'Enter your name'),
   email: z.email('Enter a valid email address').trim().toLowerCase().max(254),
   phone: typedPhone,
   whatsapp: typedPhone.nullish(),
   marketing: marketingAnswerInput.optional(),
   password: z.string().min(8, 'Use at least 8 characters').max(128),
-  businessName: z.string().trim().min(1, 'Enter the name of the business').max(120),
+  businessName: nameInEmails(120, 'Enter the name of the business'),
   stationCount: z.number().int().min(1, 'Enter at least 1 station').max(1000),
 });
 export type SignUpInput = z.infer<typeof signUpInput>;
