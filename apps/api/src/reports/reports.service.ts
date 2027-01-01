@@ -13,11 +13,12 @@ import {
   mayOpenReport,
   reportDays,
 } from '@dip-ledger/domain';
-import type {
-  ReportDocument,
-  ReportFormat,
-  ReportListItem,
-  ReportQuery,
+import {
+  reportTables,
+  type ReportDocument,
+  type ReportFormat,
+  type ReportListItem,
+  type ReportQuery,
 } from '@dip-ledger/contracts';
 import { EntitlementService } from '../auth/entitlement.service.js';
 import type { TenantAuth } from '../common/http.js';
@@ -69,12 +70,13 @@ export class ReportsService {
           mayOpenReport(auth.assignments, each.kind, null),
       )
       .sort((a, b) => order(a.group) - order(b.group) || a.title.localeCompare(b.title))
-      .map(({ key, title, description, group, kind }) => ({
+      .map(({ key, title, description, group, kind, oneDay }) => ({
         key,
         title,
         description,
         group,
         kind,
+        ...(oneDay ? { oneDay } : {}),
       }));
   }
 
@@ -90,6 +92,12 @@ export class ReportsService {
       throw new ForbiddenException({
         code: 'PERMISSION_DENIED',
         message: 'Your role does not include this report for this station.',
+      });
+    }
+    if (definition.oneDay && (stationId === null || query.from !== query.to)) {
+      throw new BadRequestException({
+        code: 'ONE_STATION_ONE_DAY',
+        message: 'This report is of one station and one day. Choose them.',
       });
     }
     const days = reportDays(query.from, query.to).length;
@@ -163,11 +171,12 @@ export class ReportsService {
   ): Promise<ReportFile> {
     await this.exportable(auth, key, query.stationId ?? null);
     const report = await this.document(auth, key, query, now);
-    if (report.rows.length > EXPORT_ROW_LIMIT) {
+    const size = reportTables(report).reduce((sum, table) => sum + table.rows.length, 0);
+    if (size > EXPORT_ROW_LIMIT) {
       // The web then asks for it with POST /reports/:key/exports, which the worker makes (RPT-12).
       throw new BadRequestException({
         code: 'TOO_MANY_ROWS',
-        message: `This report has ${report.rows.length.toLocaleString('en-NG')} rows, more than ${EXPORT_ROW_LIMIT.toLocaleString('en-NG')}. It is made in the background and its link is emailed.`,
+        message: `This report has ${size.toLocaleString('en-NG')} rows, more than ${EXPORT_ROW_LIMIT.toLocaleString('en-NG')}. It is made in the background and its link is emailed.`,
       });
     }
     return this.draw(report, query.format);

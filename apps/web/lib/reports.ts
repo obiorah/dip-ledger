@@ -33,6 +33,11 @@ export function askedReport(
   return { stationId, from, to, span: from === to ? 'day' : 'period' };
 }
 
+/** RPT-03: the same for a report of one station and one day: the first station by default, and the last day. */
+export function oneStationDay<T extends ReportAsked>(asked: T, stationIds: readonly string[]): T {
+  return { ...asked, stationId: asked.stationId || (stationIds[0] ?? ''), from: asked.to };
+}
+
 /** A sentence when the days cannot be asked for, else null. The API checks again. */
 export function periodProblem(from: string, to: string, today: string): string | null {
   if (!DAY.test(from) || !DAY.test(to)) return 'Choose the days.';

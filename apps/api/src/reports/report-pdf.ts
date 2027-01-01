@@ -1,7 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import { reportCellText, type ReportColumnType } from '@dip-ledger/domain';
-import type { ReportDocument, ReportRow } from '@dip-ledger/contracts';
+import {
+  reportNotes,
+  reportTables,
+  type ReportDocument,
+  type ReportRow,
+  type ReportSection,
+} from '@dip-ledger/contracts';
 import { color } from '@dip-ledger/ui';
 
 // RPT-12, NFR-15, NFR-25 (P1.7): any report as a PDF, drawn from the same description as the screen and the
@@ -68,7 +74,7 @@ const PADDING = 8;
  */
 function columnWidths(
   doc: InstanceType<typeof PDFDocument>,
-  report: ReportDocument,
+  report: Pick<ReportSection, 'columns' | 'rows' | 'totals'>,
   width: number,
 ): { size: number; widths: number[] } {
   const widest = (face: string, size: number, texts: Iterable<string>) => {
@@ -120,7 +126,8 @@ function columnWidths(
 /** The report as PDF bytes. */
 export function reportPdf(report: ReportDocument): Promise<Buffer> {
   // Landscape when the columns would not fit on an upright page.
-  const layout = report.columns.length > 6 ? 'landscape' : 'portrait';
+  const tables = reportTables(report);
+  const layout = tables.some(({ columns }) => columns.length > 6) ? 'landscape' : 'portrait';
   const doc = new PDFDocument({
     size: 'A4',
     layout,
@@ -160,81 +167,114 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
     .text(`${report.stationName} · ${reportPeriodText(report)}`, { width });
   doc.text(`As at ${reportAsAtText(report.asAt)}`, { width });
   doc.moveDown(0.8);
-
-  const { size, widths } = columnWidths(doc, report, width);
-  let x = left;
-  const cols = report.columns.map((column, index) => {
-    const w = widths[index]!;
-    const placed = {
-      ...column,
-      x,
-      w,
-      align: NUMERIC.includes(column.type) ? 'right' : 'left',
-    } as const;
-    x += w;
-    return placed;
-  });
-
-  const head = (top: number) => {
-    const height =
-      Math.max(
-        ...cols.map((col) =>
-          doc
-            .font('body-strong')
-            .fontSize(8)
-            .heightOfString(col.label, { width: col.w - 8 }),
-        ),
-      ) + 10;
-    doc.rect(left, top, width, height).fill(color['ink-tint']);
-    doc.font('body-strong').fontSize(8).fillColor(color.ink);
-    for (const col of cols)
-      doc.text(col.label, col.x + 4, top + 5, { width: col.w - 8, align: col.align });
-    return top + height + 4;
-  };
-  const line = (top: number, row: ReportRow, strong: boolean) => {
-    const texts = cols.map((col) => cell(col.type, row[col.key]));
-    const height = Math.max(
-      12,
-      ...cols.map((col, index) =>
-        doc
-          .font(NUMERIC.includes(col.type) ? 'figures' : 'body')
-          .fontSize(size)
-          .heightOfString(texts[index]!, { width: col.w - 8 }),
-      ),
-    );
-    let at = top;
-    if (at + height > bottomLimit()) {
-      doc.addPage();
-      at = head(doc.page.margins.top);
-    }
-    cols.forEach((col, index) => {
-      const text = texts[index]!;
-      const numeric = NUMERIC.includes(col.type);
-      doc
-        .font(strong ? 'body-strong' : numeric ? 'figures' : 'body')
-        .fontSize(size)
-        .fillColor(row[col.key] === null ? color.slate : color.ink)
-        .text(text, col.x + 4, at, { width: col.w - 8, align: col.align });
-    });
-    at += height + 4;
-    doc.rect(left, at - 2, width, 0.5).fill(color.line);
-    return at + 2;
-  };
-
-  let y = head(doc.y);
-  // The sentence goes across the table: the first column may be a day, which would not read it.
-  if (report.rows.length === 0) {
-    doc.font('body').fontSize(8.5).fillColor(color.slate);
-    doc.text('Nothing was recorded in this period.', left + 4, y, { width: width - 8 });
-    y = doc.y + 6;
+  const { notFinal, notes } = reportNotes(report);
+  if (notFinal) {
+    doc.font('body-strong').fontSize(9).fillColor(color.ink).text(notFinal, left, doc.y, { width });
+    doc.moveDown(0.8);
   }
-  for (const row of report.rows) y = line(y, row, false);
-  if (report.totals) y = line(y, report.totals, true);
 
-  if (report.notes.length > 0) {
-    doc.y = y + 6;
+  for (const [index, table] of tables.entries()) {
+    if (index > 0) doc.y += 14;
+    // A heading stays with the head of its table and a first row.
+    if (table.title !== null) {
+      if (doc.y + 70 > bottomLimit()) {
+        doc.addPage();
+        doc.y = doc.page.margins.top;
+      }
+      doc
+        .font('display')
+        .fontSize(10.5)
+        .fillColor(color.ink)
+        .text(table.title, left, doc.y, { width });
+      doc.moveDown(0.4);
+    }
+    doc.y = drawTable(table);
+  }
+
+  function drawTable(table: (typeof tables)[number]): number {
+    const { size, widths } = columnWidths(doc, table, width);
+    let x = left;
+    const cols = table.columns.map((column, index) => {
+      const w = widths[index]!;
+      const placed = {
+        ...column,
+        x,
+        w,
+        align: NUMERIC.includes(column.type) ? 'right' : 'left',
+      } as const;
+      x += w;
+      return placed;
+    });
+
+    const head = (top: number) => {
+      const height =
+        Math.max(
+          ...cols.map((col) =>
+            doc
+              .font('body-strong')
+              .fontSize(8)
+              .heightOfString(col.label, { width: col.w - 8 }),
+          ),
+        ) + 10;
+      doc.rect(left, top, width, height).fill(color['ink-tint']);
+      doc.font('body-strong').fontSize(8).fillColor(color.ink);
+      for (const col of cols)
+        doc.text(col.label, col.x + 4, top + 5, { width: col.w - 8, align: col.align });
+      return top + height + 4;
+    };
+    const line = (top: number, row: ReportRow, strong: boolean) => {
+      const texts = cols.map((col) => cell(col.type, row[col.key]));
+      const height = Math.max(
+        12,
+        ...cols.map((col, index) =>
+          doc
+            .font(NUMERIC.includes(col.type) ? 'figures' : 'body')
+            .fontSize(size)
+            .heightOfString(texts[index]!, { width: col.w - 8 }),
+        ),
+      );
+      let at = top;
+      if (at + height > bottomLimit()) {
+        doc.addPage();
+        at = head(doc.page.margins.top);
+      }
+      cols.forEach((col, index) => {
+        const text = texts[index]!;
+        const numeric = NUMERIC.includes(col.type);
+        doc
+          .font(strong ? 'body-strong' : numeric ? 'figures' : 'body')
+          .fontSize(size)
+          .fillColor(row[col.key] === null ? color.slate : color.ink)
+          .text(text, col.x + 4, at, { width: col.w - 8, align: col.align });
+      });
+      at += height + 4;
+      doc.rect(left, at - 2, width, 0.5).fill(color.line);
+      return at + 2;
+    };
+
+    let y = head(doc.y);
+    // The sentence goes across the table: the first column may be a day, which would not read it.
+    const sentences = (texts: readonly string[], each: number) => {
+      doc.font('body').fontSize(each).fillColor(color.slate);
+      for (const text of texts) {
+        doc.text(text, left + 4, y, { width: width - 8 });
+        y = doc.y + 2;
+      }
+    };
+    if (table.rows.length === 0) {
+      sentences([table.empty], 8.5);
+      y += 4;
+    }
+    for (const row of table.rows) y = line(y, row, false);
+    if (table.totals) y = line(y, table.totals, true);
+    sentences(table.notes ?? [], 8);
+    return y;
+  }
+
+  if (notes.length > 0) {
+    doc.y += 6;
     doc.font('body').fontSize(8).fillColor(color.slate);
-    for (const note of report.notes) doc.text(note, left, doc.y, { width });
+    for (const note of notes) doc.text(note, left, doc.y, { width });
   }
 
   // The small mark and the page number, on every page.

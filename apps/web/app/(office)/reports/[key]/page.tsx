@@ -14,6 +14,7 @@ import { errorText, Outcome, saveFile, useData } from '../../../../components/us
 import {
   asAtText,
   askedReport,
+  oneStationDay,
   exportHint,
   periodProblem,
   periodText,
@@ -47,11 +48,13 @@ function Report({ reportKey }: { reportKey: string }) {
   const router = useRouter();
   const path = usePathname();
   const today = tradingDayStart ? tradingDayOf(new Date(), tradingDayStart) : '';
-  const asked = askedReport(
-    params,
-    stations.map((each) => each.id),
-    today,
-  );
+  // RPT-03: a report of one station and one day offers no other choice; the list says which those are.
+  const loadList = useCallback(() => api.reports.list(), []);
+  const list = useData(loadList);
+  const oneDay = list.data?.find((each) => each.key === reportKey)?.oneDay ?? false;
+  const stationIds = stations.map((each) => each.id);
+  const given = askedReport(params, stationIds, today);
+  const asked = oneDay ? oneStationDay(given, stationIds) : given;
   const [span, setSpan] = useState<ReportSpan>(asked.span);
 
   const setParams = (changes: Record<string, string>) => {
@@ -68,19 +71,22 @@ function Report({ reportKey }: { reportKey: string }) {
     // One day: the last day of the period.
     if (next === 'day') setParams({ from: asked.to, to: asked.to });
   };
+  const shownSpan = oneDay ? 'day' : span;
   const problem = today ? periodProblem(asked.from, asked.to, today) : null;
 
   const filters = (
     <div className="head filters no-print">
-      <Switch
-        label="Days"
-        value={span}
-        onChange={chooseSpan}
-        options={[
-          { value: 'day', label: 'One day' },
-          { value: 'period', label: 'Period' },
-        ]}
-      />
+      {oneDay ? null : (
+        <Switch
+          label="Days"
+          value={span}
+          onChange={chooseSpan}
+          options={[
+            { value: 'day', label: 'One day' },
+            { value: 'period', label: 'Period' },
+          ]}
+        />
+      )}
       <div className="actions">
         {stations.length > 1 ? (
           <label className="filter-field">
@@ -90,7 +96,7 @@ function Report({ reportKey }: { reportKey: string }) {
               value={asked.stationId}
               onChange={(event) => setParams({ station: event.target.value })}
             >
-              <option value="">All stations</option>
+              {oneDay ? null : <option value="">All stations</option>}
               {stations.map((each) => (
                 <option key={each.id} value={each.id}>
                   {each.name}
@@ -99,7 +105,7 @@ function Report({ reportKey }: { reportKey: string }) {
             </select>
           </label>
         ) : null}
-        {span === 'day' ? (
+        {shownSpan === 'day' ? (
           <label className="filter-field">
             <span>Day</span>
             <input
@@ -138,13 +144,13 @@ function Report({ reportKey }: { reportKey: string }) {
     </div>
   );
 
-  if (!today)
+  if (!today || (!list.data && !list.loadFailed))
     return (
       <>
         <PageHead title="Report" />
         {filters}
         <Card>
-          <Loading lines={4} label="Loading the trading day" />
+          <Loading lines={4} label="Loading the report" />
         </Card>
       </>
     );

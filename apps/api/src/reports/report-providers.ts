@@ -1,4 +1,5 @@
 import type { Provider } from '@nestjs/common';
+import { DailySalesReport } from './daily-sales.report.js';
 import { OverviewService } from './overview.service.js';
 import { PaymentMixReport } from './payment-mix.report.js';
 import { ReportRegistry } from './report-registry.js';
@@ -15,4 +16,5 @@ export const REPORT_PROVIDERS: Provider[] = [
   ReportsService,
   OverviewService,
   PaymentMixReport,
+  DailySalesReport,
 ];

@@ -49,6 +49,18 @@ export interface ReportColumn {
 
 export type ReportRow = Record<string, ReportValue>;
 
+/** One table of a report, drawn under its heading. */
+export interface ReportSection {
+  title: string;
+  columns: ReportColumn[];
+  rows: ReportRow[];
+  totals: ReportRow | null;
+  /** Shown instead of an empty table. */
+  empty: string;
+  /** Sentences under this table. */
+  notes?: string[];
+}
+
 export interface ReportDocument {
   key: string;
   title: string;
@@ -65,8 +77,30 @@ export interface ReportDocument {
   rows: ReportRow[];
   /** The total line, or null for a report without one. */
   totals: ReportRow | null;
+  /** RPT-03: a report of several tables; `columns` and `rows` are then empty. Read both with reportTables(). */
+  sections?: ReportSection[];
   /** Sentences under the table: what the figures leave out, what is not final. */
   notes: string[];
+}
+
+/** The tables of a report, in order; a report of one table has no heading of its own. */
+export function reportTables(
+  report: Pick<ReportDocument, 'columns' | 'rows' | 'totals' | 'sections'>,
+): (Omit<ReportSection, 'title'> & { title: string | null })[] {
+  if (report.sections) return report.sections;
+  const { columns, rows, totals } = report;
+  return [{ title: null, columns, rows, totals, empty: 'Nothing was recorded for these days.' }];
+}
+
+/** RPT-03: the "Not final" sentence, which goes above the tables, apart from the notes under them. */
+export function reportNotes(report: Pick<ReportDocument, 'notes'>): {
+  notFinal: string | null;
+  notes: string[];
+} {
+  const [first, ...rest] = report.notes;
+  return first?.startsWith('Not final')
+    ? { notFinal: first, notes: rest }
+    : { notFinal: null, notes: report.notes };
 }
 
 /** One report the person may open, for the Reports list. */
@@ -76,6 +110,8 @@ export interface ReportListItem {
   description: string;
   group: string;
   kind: ReportKind;
+  /** RPT-03: it is always of one station and one day, so the page offers no other choice. */
+  oneDay?: boolean;
 }
 
 /** RPT-12: an export too big to make at once: the worker makes it and emails its page. */

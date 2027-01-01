@@ -22,7 +22,7 @@ export interface ReportContext {
 }
 
 /** What a report makes; the frame adds the title, business, station, period and "as at". */
-export type ReportBody = Pick<ReportDocument, 'columns' | 'rows' | 'totals' | 'notes'>;
+export type ReportBody = Pick<ReportDocument, 'columns' | 'rows' | 'totals' | 'sections' | 'notes'>;
 
 export interface ReportDefinition {
   /** In the address: /reports/payment-mix. */
@@ -35,6 +35,8 @@ export interface ReportDefinition {
   kind: ReportKind;
   /** The plan must include one of these (BIL-08). */
   features: readonly FeatureKey[];
+  /** RPT-03: always one station and one day; anything else is refused. */
+  oneDay?: boolean;
   build(context: ReportContext): Promise<ReportBody>;
 }
 
