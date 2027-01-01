@@ -304,12 +304,12 @@ describe('RPT-09 BR-SHF-10 which transfers fit which lines', () => {
 
 it('NFR-03 RPT-09 a cell of any length is read in no time', () => {
   const long = 2_000_000;
-  const started = performance.now();
+  const started = Date.now();
   for (const filler of [' ', '1', '(', '-', ' 1:00'])
     for (const cell of [`1${filler.repeat(long)}x`, filler.repeat(long)]) {
       statementDay(cell);
       expect(statementAmount(cell)).toBeNull();
       guessColumns([[cell, cell]]);
     }
-  expect(performance.now() - started).toBeLessThan(3000);
+  expect(Date.now() - started).toBeLessThan(3000);
 });
