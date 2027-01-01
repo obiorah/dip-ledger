@@ -391,6 +391,73 @@ describe('expenses from the station app (EXP1-01, EXP1-02)', () => {
   });
 });
 
+describe('an expense recorded on the web (EXP1-01)', () => {
+  const today = () => new Date(Date.now()).toISOString().slice(0, 10);
+  const typed = (more: object = {}) => ({
+    id: randomUUID(),
+    station_id: world.stationId,
+    ...spend({ spent_on: today() }),
+    ...more,
+  });
+
+  it('EXP1-01 EXP1-02 a manager records a bank transfer on the web, judged by the same limit and approvals', async () => {
+    const office = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const small = typed();
+    expect((await office.post('/expenses', small)).status).toBe(204);
+    // A retry with the same id is the same expense.
+    expect((await office.post('/expenses', small)).status).toBe(204);
+    const large = typed({ amount_kobo: naira(90_000), source: 'card' });
+    expect((await office.post('/expenses', large)).status).toBe(204);
+
+    const saved = await rows<{
+      id: string;
+      source: string;
+      device_id: string | null;
+      created_by: string;
+    }>(
+      'SELECT id, source, device_id, created_by FROM expenses WHERE tenant_id = $1 ORDER BY amount_kobo',
+    );
+    expect(saved).toEqual([
+      { id: small.id, source: 'bank_transfer', device_id: null, created_by: world.manager.userId },
+      { id: large.id, source: 'card', device_id: null, created_by: world.manager.userId },
+    ]);
+    expect(await decisions(small.id)).toEqual([
+      { step: 1, decision: 'auto_approved', decided_by: world.manager.userId },
+    ]);
+    // Above the limit it waits for the owner, who is told.
+    expect(await decisions(large.id)).toEqual([]);
+    expect(await told(large.id)).toEqual([
+      expect.objectContaining({ user_id: world.owner.userId }),
+    ]);
+    const [audit] = await rows<{ user_id: string; device_id: string | null }>(
+      `SELECT user_id, device_id FROM audit_log WHERE action = 'expense.record' AND entity_id = $1`,
+      [large.id],
+    );
+    expect(audit).toEqual({ user_id: world.manager.userId, device_id: null });
+  });
+
+  it('EXP1-01 the web records only bank transfers and cards, never a day after today', async () => {
+    const shiftCash = await owner.post('/expenses', typed({ source: 'shift_cash' }));
+    expect(shiftCash.status).toBe(400);
+    const tomorrow = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const later = await owner.post('/expenses', typed({ spent_on: tomorrow }));
+    expect([later.status, await later.text()]).toEqual([
+      400,
+      expect.stringContaining('after today'),
+    ]);
+    expect(await rows('SELECT 1 FROM expenses WHERE tenant_id = $1')).toEqual([]);
+  });
+
+  it('EXP1-01 ROLE-02 those who request expenses only for themselves, or not at this station, cannot record here', async () => {
+    const mine = await signIn(baseUrl, world.attendant.email, world.tenantId);
+    expect((await mine.post('/expenses', typed())).status).toBe(403);
+    const office = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const elsewhere = await office.post('/expenses', typed({ station_id: world.otherStationId }));
+    expect(elsewhere.status).toBe(403);
+    expect(await rows('SELECT 1 FROM expenses WHERE tenant_id = $1')).toEqual([]);
+  });
+});
+
 describe('receipt photos (EXP1-06)', () => {
   const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70]);
   const receipt = (expenseId: string, sizeBytes = JPEG.length) => ({

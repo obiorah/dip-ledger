@@ -73,10 +73,23 @@ const SOURCE_NEEDS_SESSION = {
 export const expenseUpload = z.object(expenseFields).refine(sourceHasSession, SOURCE_NEEDS_SESSION);
 export type ExpenseUpload = z.infer<typeof expenseUpload>;
 
-/** EXP1-01: an expense typed on the web, for a station the person may use. */
-export const expenseInput = z
-  .object({ id, station_id: id, ...expenseFields })
-  .refine(sourceHasSession, SOURCE_NEEDS_SESSION);
+/**
+ * EXP1-01 (CTO, 1 Jan 2027): the sources the web form offers. Cash from a shift or a till is recorded on the
+ * station's phone, where the shift or till is.
+ */
+export const WEB_EXPENSE_SOURCES = ['bank_transfer', 'card'] as const;
+
+/** EXP1-01: an expense typed on the web, for a station the person may use. `id` makes a retry the same one. */
+export const expenseInput = z.object({
+  id,
+  station_id: id,
+  category_id: expenseFields.category_id,
+  amount_kobo: expenseFields.amount_kobo,
+  payee: expenseFields.payee,
+  source: z.enum(WEB_EXPENSE_SOURCES, 'Choose bank transfer or card'),
+  spent_on: expenseFields.spent_on,
+  note: expenseFields.note,
+});
 export type ExpenseInput = z.input<typeof expenseInput>;
 
 /**

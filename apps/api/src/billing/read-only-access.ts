@@ -153,6 +153,7 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /deliveries/claims/:claimId/decision': 'allowed',
   'POST /documents/uploads': 'allowed',
   'POST /documents/stored': 'allowed',
+  'POST /expenses': 'allowed', // money already spent, as a phone uploads it
   'POST /expenses/:expenseId/decision': 'allowed',
   'POST /expenses/categories': 'blocked',
   'PATCH /expenses/categories/:categoryId': 'blocked',

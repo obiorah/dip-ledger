@@ -19,13 +19,17 @@ import {
   KIND_TEXT,
   limitText,
   naira,
+  recordInputOf,
   settingInputOf,
+  sortedCategories,
   SOURCE_TEXT,
   STATUS_CHIP,
   sumOf,
   totalName,
   type ExpenseAction,
+  type RecordForm,
 } from '../lib/expenses';
+import type { WebExpenseInput } from '../lib/expenses-api';
 import { formatDay, formatLagos } from '../lib/time';
 import { api } from './api-client';
 import { PhotoGallery } from './shift-photos';
@@ -280,6 +284,160 @@ export function CategoryForm({
         </label>
         <button type="submit" className="btn">
           Add category
+        </button>
+      </form>
+    </Card>
+  );
+}
+
+/**
+ * EXP1-01 (CTO, 1 Jan 2027): "Record an expense" in the back office, for a bank transfer or a card payment.
+ * Cash from a shift or a till is recorded on the station's phone. The same limits and approvals apply.
+ */
+export function RecordExpenseForm({
+  stations,
+  categories,
+  today,
+  onRecord,
+}: {
+  stations: readonly { id: string; name: string }[];
+  categories: readonly ExpenseCategory[];
+  /** Today in Lagos: the latest day it can have been spent. */
+  today: string;
+  onRecord: (input: WebExpenseInput) => Promise<boolean>;
+}) {
+  const blank = (): RecordForm => ({
+    stationId: stations.length === 1 ? (stations[0]?.id ?? '') : '',
+    categoryId: '',
+    amount: '',
+    payee: '',
+    source: 'bank_transfer',
+    spentOn: today,
+    note: '',
+  });
+  const [form, setForm] = useState<RecordForm>(blank);
+  const [id, setId] = useState(() => crypto.randomUUID());
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inUse = sortedCategories(categories.filter((each) => !each.archived));
+  const set = <K extends keyof RecordForm>(key: K, value: RecordForm[K]) =>
+    setForm((was) => ({ ...was, [key]: value }));
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setProblem(null);
+    let input: WebExpenseInput;
+    try {
+      input = recordInputOf(id, form, new Date());
+    } catch (error) {
+      setProblem(errorText(error));
+      return;
+    }
+    setBusy(true);
+    const done = await onRecord(input);
+    setBusy(false);
+    if (done) {
+      setForm(blank());
+      setId(crypto.randomUUID());
+    }
+  };
+  return (
+    <Card
+      title="Record an expense"
+      sub="For a bank transfer or a card payment. Cash from a shift or a till is recorded on the station's phone. The station's limit and approvals apply."
+    >
+      {problem ? (
+        <ErrorNote>
+          <p>{problem}</p>
+        </ErrorNote>
+      ) : null}
+      <form onSubmit={(event) => void submit(event)} className="limits">
+        {stations.length > 1 ? (
+          <label>
+            Station
+            <select
+              className="field"
+              required
+              value={form.stationId}
+              onChange={(event) => set('stationId', event.target.value)}
+            >
+              <option value="">Choose the station</option>
+              {stations.map((each) => (
+                <option key={each.id} value={each.id}>
+                  {each.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <label>
+          Category
+          <select
+            className="field"
+            required
+            value={form.categoryId}
+            onChange={(event) => set('categoryId', event.target.value)}
+          >
+            <option value="">Choose a category</option>
+            {inUse.map((each) => (
+              <option key={each.id} value={each.id}>
+                {each.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Amount (₦)
+          <input
+            className="field num"
+            required
+            inputMode="decimal"
+            value={form.amount}
+            onChange={(event) => set('amount', event.target.value)}
+          />
+        </label>
+        <label>
+          Paid to
+          <input
+            className="field"
+            required
+            maxLength={100}
+            value={form.payee}
+            onChange={(event) => set('payee', event.target.value)}
+          />
+        </label>
+        <label>
+          Paid by
+          <select
+            className="field"
+            value={form.source}
+            onChange={(event) => set('source', event.target.value as RecordForm['source'])}
+          >
+            <option value="bank_transfer">{SOURCE_TEXT.bank_transfer}</option>
+            <option value="card">{SOURCE_TEXT.card}</option>
+          </select>
+        </label>
+        <label>
+          Day it was spent
+          <input
+            className="field"
+            type="date"
+            required
+            max={today}
+            value={form.spentOn}
+            onChange={(event) => set('spentOn', event.target.value)}
+          />
+        </label>
+        <label>
+          Note (optional)
+          <input
+            className="field"
+            maxLength={300}
+            value={form.note}
+            onChange={(event) => set('note', event.target.value)}
+          />
+        </label>
+        <button type="submit" className="btn" disabled={busy}>
+          Record expense
         </button>
       </form>
     </Card>

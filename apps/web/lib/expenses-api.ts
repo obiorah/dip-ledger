@@ -16,6 +16,18 @@ export interface ExpensesAsked {
   status?: string;
 }
 
+/** EXP1-01: what the web form sends; the id is made in the browser so a retry is the same expense. */
+export interface WebExpenseInput {
+  id: string;
+  station_id: string;
+  category_id: string;
+  amount_kobo: string;
+  payee: string;
+  source: 'bank_transfer' | 'card';
+  spent_on: string;
+  note: string | null;
+}
+
 export function expensesApi(json: Json) {
   return {
     /** EXP1-05: the expenses of a period, with their totals by category, station and day. */
@@ -25,6 +37,8 @@ export function expensesApi(json: Json) {
       if (asked.status) query.set('status', asked.status);
       return json<ExpensesPage>('GET', `/expenses?${query.toString()}`);
     },
+    /** EXP1-01 (CTO, 1 Jan 2027): a bank transfer or card payment typed in the back office. */
+    record: (input: WebExpenseInput) => json<void>('POST', '/expenses', input),
     /** EXP1-02, EXP1-03: approve, reject, withdraw or reverse. */
     decide: (expenseId: string, input: ExpenseDecisionInput) =>
       json<void>('POST', `/expenses/${expenseId}/decision`, input),
