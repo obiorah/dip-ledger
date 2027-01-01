@@ -161,7 +161,7 @@ export class DocumentsService {
         .orderBy(asc(documents.storedAt), asc(documents.id));
       const seen = rows.filter(
         (row) =>
-          effectiveGrant(auth.assignments, 'reports.station.view', row.stationId) ||
+          mayLookAt(auth, row.docType, row.stationId) ||
           // INV-07 (P1.6 PR 5b): a write-off's photo, for whoever asks for or approves write-offs there.
           (row.docType === 'write_off_photo' &&
             (effectiveGrant(auth.assignments, 'stock.writeoff.request', row.stationId) ||
@@ -310,4 +310,12 @@ export class DocumentsService {
         'Your plan’s storage is full, so this photo was not kept. The record itself is saved.',
     });
   }
+}
+
+/** Photos that show money. A storekeeper sees the stock side of the reports alone (reports.station.view, stock only). */
+const MONEY_PHOTOS = ['terminal_summary', 'expense_receipt', 'lodgement_slip'];
+
+function mayLookAt(auth: TenantAuth, docType: string, stationId: string): boolean {
+  const grant = effectiveGrant(auth.assignments, 'reports.station.view', stationId);
+  return grant !== null && !(grant.qualifier === 'stock_only' && MONEY_PHOTOS.includes(docType));
 }

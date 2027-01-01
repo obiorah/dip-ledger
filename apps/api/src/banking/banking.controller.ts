@@ -27,7 +27,12 @@ import {
   type StatementPreview,
   type TransferMatching,
 } from '@dip-ledger/contracts';
-import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/decorators.js';
+import {
+  RequireEntitlement,
+  RequireCompanyPermission,
+  RequirePermission,
+  TenantCaller,
+} from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
 import { assertSeesCash, BANK_FEATURES } from './bank-access.js';
 import { BankAccountsService } from './bank-accounts.service.js';
@@ -53,13 +58,13 @@ export class BankingController {
   }
 
   @Post('accounts')
-  @RequirePermission('reports.company.view')
+  @RequireCompanyPermission('reports.company.view')
   addAccount(@TenantCaller() auth: TenantAuth, @Body() body: unknown): Promise<BankAccount> {
     return this.accounts.add(auth, parse(bankAccountInput, body));
   }
 
   @Patch('accounts/:id')
-  @RequirePermission('reports.company.view')
+  @RequireCompanyPermission('reports.company.view')
   changeAccount(
     @TenantCaller() auth: TenantAuth,
     @Param('id', ParseUUIDPipe) id: string,
