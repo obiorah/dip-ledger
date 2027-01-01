@@ -47,7 +47,11 @@ jobs:
           docker compose -p kit ps -a
           ! docker compose -p kit ps --format '{{.Status}}' | grep -vq '(healthy)'
       - name: Restore drill
-        run: ./drill.sh
+        # The first backup may have been taken before the tables were made. The check has Postgres send its changes at
+        # once, not within 2 minutes, and waits until the store has them.
+        run: |
+          docker compose -p kit exec -T backup pgbackrest --stanza=dip-ledger check
+          ./drill.sh
       - name: Put the newest backup back
         run: |
           echo staging | ./restore.sh
