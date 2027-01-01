@@ -320,6 +320,7 @@ shift opened, first shift closed (ADR 0036). You make the account; it is free at
 | `redis`                | The queue of the worker, and the sign-up limits                                                  | no                                 |
 | `minio`, `minio-setup` | Photos, licences and exports; makes the bucket                                                   | its bucket only, with signed links |
 | `powersync`            | Sends the phones their data                                                                      | through the proxy                  |
+| `powersync-compact`    | Each day, takes out of PowerSync's storage what was replaced or erased                           | no                                 |
 | `backup`               | The database to Backblaze each night, full on Sundays; changes all day, at least every 2 minutes | no                                 |
 | `backup-files`         | The files to Backblaze each day                                                                  | no                                 |
 | `uptime-kuma`          | Watches the others                                                                               | its status page only               |

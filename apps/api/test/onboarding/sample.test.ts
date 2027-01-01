@@ -137,9 +137,13 @@ describe('ONB-05 a week of sample data', () => {
   it('ONB-05 it is there within a few seconds', () => expect(took).toBeLessThan(15_000));
 
   it('ONB-05 nothing outside it changes: bill, limits, console, metrics, contacts, emails', async () => {
-    const after = await outside();
-    // The console says one thing more: who has one.
-    expect(after).toEqual(before);
+    expect(await outside()).toEqual(before);
+    // The console says who has one, and knows nothing of the sample itself.
+    const detail = async (id: string) => admin.api.get(`/platform/tenants/${id}`);
+    expect(
+      (await json<{ sampleSince: string | null }>(await detail(world.tenantId))).sampleSince,
+    ).not.toBeNull();
+    expect((await detail(sampleId)).status).toBe(404);
   });
 
   it('ONB-05 the owner sees it beside their business and can look at everything in Growth', async () => {

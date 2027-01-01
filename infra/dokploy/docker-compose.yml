@@ -290,7 +290,7 @@ services:
         COPY config.yaml sync-config.yaml /config/
     image: dip-ledger-powersync:${APP_ENVIRONMENT}
     command: ['start', '-r', 'unified']
-    environment:
+    environment: &sync-environment
       POWERSYNC_CONFIG_PATH: /config/config.yaml
       NODE_OPTIONS: --max-old-space-size=768
       PS_DATA_SOURCE_URI: postgresql://powersync_replicator:${DB_REPLICATION_PASSWORD}@${APP_ENVIRONMENT}-postgres:5432/dip_ledger
@@ -329,6 +329,19 @@ services:
       - traefik.http.middlewares.${APP_ENVIRONMENT}-sync-https.redirectscheme.scheme=https
       - traefik.http.middlewares.${APP_ENVIRONMENT}-sync-https.redirectscheme.permanent=true
       - traefik.http.services.${APP_ENVIRONMENT}-sync.loadbalancer.server.port=8080
+
+  # Once a day, takes out of PowerSync's storage what newer changes have replaced. Without it that storage only grows, and a
+  # sample that was erased (ADR 0034) would stay in it.
+  powersync-compact:
+    <<: *service
+    image: dip-ledger-powersync:${APP_ENVIRONMENT}
+    pull_policy: never
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - 'trap exit TERM; while :; do sleep 86400 & wait $$!; node service/lib/entry.js compact || echo "powersync-compact: failed, again tomorrow"; done'
+    environment: *sync-environment
+    depends_on: { powersync: { condition: service_healthy } }
+    healthcheck: { disable: true }
 
   # NFR-11: a backup each night. Healthy means that the last good one is younger than 26 hours.
   backup:

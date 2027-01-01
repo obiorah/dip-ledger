@@ -34,6 +34,7 @@ import type {
   StockRecordLayoutSettings,
   UpdateSettingsInput,
   VarianceDecisionInput,
+  SampleState,
 } from '@dip-ledger/contracts';
 import type {
   Permission,
@@ -77,6 +78,8 @@ export interface Business {
   id: string;
   name: string;
   logo: string | null;
+  /** ONB-05: made of sample data, for this business of the same owner. */
+  sampleOf?: string | null;
 }
 
 export interface Me {
@@ -475,6 +478,10 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     setupProgress: () => json<SetupProgress>('GET', '/setup/progress'),
     dismissSetupStep: (step: SetupStepKey, dismissed: boolean) =>
       json<SetupProgress>('POST', '/setup/dismiss', { step, dismissed }),
+    // ONB-05: the owner's sample data. Both answers name the business to open next.
+    sample: () => json<SampleState>('GET', '/sample'),
+    loadSample: () => json<{ tenantId: string }>('POST', '/sample'),
+    removeSample: () => json<{ tenantId: string }>('POST', '/sample/removal'),
     companyDetails: () => json<CompanyDetails>('GET', '/settings'),
     /** PLT-14: uploads the image to storage, then makes it the logo. */
     uploadLogo: async (image: File): Promise<void> => {

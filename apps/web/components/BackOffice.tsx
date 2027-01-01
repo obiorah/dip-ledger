@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { NotificationInbox } from '@dip-ledger/contracts';
 import { ApiError, type Me, type Station } from '../lib/api';
 import { forgetPush, thisBrowser, type PushState } from '../lib/push';
-import { barredPage, can, scopeText, tenantStep } from '../lib/session';
+import { activeSample, barredPage, can, scopeText, tenantStep } from '../lib/session';
 import { api } from './api-client';
 import { BusinessChooser } from './BusinessChooser';
 import { Icon } from './Icon';
@@ -18,6 +18,7 @@ import { Sheet } from './Sheet';
 import { NoAccess } from './ui';
 import { Announcements } from './announcements';
 import { PlanBanner } from './plan-hint';
+import { SampleBar, type SamplePlan } from './sample';
 import { SupportBar } from './support';
 import { SideMenu } from './SideMenu';
 import { useInbox } from './useInbox';
@@ -59,7 +60,14 @@ type State =
   | { kind: 'none' }
   /** ADM-06: the owner took it back, the time is up, or the admin signed out of the console. */
   | { kind: 'support-ended' }
-  | { kind: 'ready'; me: Me; stations: Station[]; tradingDayStart: string | null };
+  | {
+      kind: 'ready';
+      me: Me;
+      stations: Station[];
+      tradingDayStart: string | null;
+      /** ONB-05: in sample data, its plan. */
+      sample: SamplePlan | null;
+    };
 
 /** PLT-08: loads the session, makes sure a business is active, then shows the back office. */
 export function BackOffice({ children }: { children: ReactNode }) {
@@ -216,7 +224,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
     );
   }
 
-  const { me, stations, tradingDayStart } = state;
+  const { me, stations, tradingDayStart, sample } = state;
   const barred = barredPage(me, pathname);
   const names = new Map(stations.map((station) => [station.id, station.name]));
   const office: Office = {
@@ -238,6 +246,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
       pathname={pathname}
       scope={scopeText(stations)}
       waiting={approver ? waiting : null}
+      sample={sample}
       onChooseBusiness={(id) => void choose(id)}
       onSignOut={() => void signOut()}
     />
@@ -292,6 +301,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
               onEnded={supportEnded}
               onLeave={() => void leaveSupport()}
             />
+            <SampleBar me={me} plan={sample} />
             <PlanBanner me={me} pathname={pathname} />
             <Announcements key={me.activeTenantId} />
             {/* W150: a page opened by its address without its permission. The API refuses its data anyway. */}
@@ -330,12 +340,19 @@ async function resolveState(message: string | null): Promise<State | 'signed-out
     }
     if (step.kind === 'choose') return { kind: 'choose', me, message };
     if (step.kind === 'none' || step.kind === 'activate') return { kind: 'none' };
-    const [stations, settings] = await Promise.all([
+    const [stations, settings, plan] = await Promise.all([
       api.stations(),
       // The trading day in the page head; the back office works without it.
       api.settings().catch(() => null),
+      activeSample(me) ? api.billing.entitlements().catch(() => null) : null,
     ]);
-    return { kind: 'ready', me, stations, tradingDayStart: settings?.tradingDayStart ?? null };
+    return {
+      kind: 'ready',
+      me,
+      stations,
+      tradingDayStart: settings?.tradingDayStart ?? null,
+      sample: plan?.plan ? { name: plan.plan.name, lacks: plan.sample?.lacks ?? [] } : null,
+    };
   } catch (error) {
     if (error instanceof ApiError && error.code === 'SUPPORT_ENDED')
       return { kind: 'support-ended' };

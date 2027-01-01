@@ -48,6 +48,7 @@ const detail = (over: Partial<PlatformTenantDetail> = {}): PlatformTenantDetail 
   rcNumber: 'RC 123',
   plannedStations: 4,
   suspended: null,
+  sampleSince: null,
   interval: null,
   paidStations: null,
   periodEndsAt: null,
@@ -577,4 +578,11 @@ describe('ADM-05 ADM-10 the plans page', () => {
     expect(termsOfCoupon({ kind: 'fixed', value: '5,000' })).toEqual({ amountKobo: '500000' });
     expect(() => termsOfCoupon({ kind: 'percent', value: '0' })).toThrow('percentage');
   });
+});
+
+it('ONB-05 ADM-03 a business says since when it has sample data, and nothing when it has none', () => {
+  const page = (over: Partial<PlatformTenantDetail>) =>
+    text(<TenantView tenant={detail(over)} onChange={() => undefined} />);
+  expect(page({ sampleSince: '2027-01-01T09:00:00Z' })).toContain('Sample data');
+  expect(page({})).not.toContain('Sample data');
 });

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useId, useState, type FormEvent } from 'react';
 import type { ContactNumbersInput, OwnNumbers, OwnNumbersInput } from '@dip-ledger/contracts';
 import { CONTACT_ROLES, MARKETING_WORDING, NUMBERS_PURPOSE, showPhone } from '@dip-ledger/domain';
+import { activeSample } from '../lib/session';
 import { api } from './api-client';
 import { useOffice } from './BackOffice';
 import { Card, LoadError, Loading } from './ui';
@@ -219,7 +220,9 @@ export function NumbersAskLine({
 export function NumbersAsk() {
   const { me } = useOffice();
   const asked =
-    !me.support && me.roles.some(({ role }) => (CONTACT_ROLES as readonly string[]).includes(role));
+    !me.support &&
+    !activeSample(me) &&
+    me.roles.some(({ role }) => (CONTACT_ROLES as readonly string[]).includes(role));
   return asked ? <LoadedAsk /> : null;
 }
 

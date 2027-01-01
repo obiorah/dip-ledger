@@ -2,14 +2,32 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useId } from 'react';
 import type { Me } from '../lib/api';
-import { isCurrent, menuFor, roleText, SETTINGS, type MenuItem } from '../lib/session';
+import {
+  isCurrent,
+  menuFor,
+  PAGE_FEATURES,
+  roleText,
+  SETTINGS,
+  type MenuItem,
+} from '../lib/session';
 import { Icon } from './Icon';
+import type { SamplePlan } from './sample';
 
-function Item({ item, count }: { item: MenuItem; count?: number | null }) {
+function Item({
+  item,
+  count,
+  plan,
+}: {
+  item: MenuItem;
+  count?: number | null;
+  /** ONB-05: the plan this page needs, when the owner's own has it not. */
+  plan?: string | null;
+}) {
   return (
     <Link href={item.href} className="nav" aria-current={item.current ? 'page' : undefined}>
       <Icon name={item.icon} />
       <span className="grow">{item.label}</span>
+      {plan ? <span className="plan-tag">{plan}</span> : null}
       {count ? (
         <span className="count" aria-label={`${count} waiting`}>
           {count}
@@ -28,6 +46,7 @@ export function SideMenu({
   pathname,
   scope,
   waiting,
+  sample,
   onChooseBusiness,
   onSignOut,
 }: {
@@ -37,6 +56,8 @@ export function SideMenu({
   scope: string;
   /** SHF-11: shifts whose difference waits for a decision or a recount, at the stations this person sees. */
   waiting: number | null;
+  /** ONB-05: in sample data, its plan and what the owner's own lacks. */
+  sample?: SamplePlan | null;
   onChooseBusiness: (tenantId: string) => void;
   onSignOut: () => void;
 }) {
@@ -66,6 +87,7 @@ export function SideMenu({
             {me.businesses.map((one) => (
               <option key={one.id} value={one.id}>
                 {one.name}
+                {one.sampleOf ? ' (not real)' : ''}
               </option>
             ))}
           </select>
@@ -81,7 +103,12 @@ export function SideMenu({
         <div key={group.title} role="group" aria-labelledby={`${id}-${group.title}`}>
           <h3 id={`${id}-${group.title}`}>{group.title}</h3>
           {group.items.map((item) => (
-            <Item key={item.href} item={item} count={item.href === '/shifts' ? waiting : null} />
+            <Item
+              key={item.href}
+              item={item}
+              count={item.href === '/shifts' ? waiting : null}
+              plan={sample?.lacks.includes(PAGE_FEATURES[item.href] ?? '') ? sample.name : null}
+            />
           ))}
         </div>
       ))}

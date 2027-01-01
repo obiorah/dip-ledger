@@ -165,6 +165,8 @@ export interface PlatformTenantDetail extends PlatformTenant {
   rcNumber: string | null;
   plannedStations: number | null;
   suspended: { at: string; reason: string } | null;
+  /** ONB-05: since when its owner has sample data. The sample itself is nowhere in the console. */
+  sampleSince: string | null;
   interval: string | null;
   paidStations: number | null;
   periodEndsAt: string | null;
