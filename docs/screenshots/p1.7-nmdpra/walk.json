@@ -1,11 +1,12 @@
 {
-  "what": "P1.7 session 2: every page of the group, built app, 1 January 2027",
+  "what": "P1.7 session 2: every page of the group, built app with session 1's reports merged in, 1 January 2027",
   "widths": [1440, 390],
   "roles": {
     "owner": {
       "reportsListed": [
         "card-check",
         "cash-lodged",
+        "daily-sales",
         "gross-margin",
         "payment-mix",
         "shop-sales-by-category",
@@ -15,13 +16,15 @@
         "count-differences-by-item",
         "shop-stock",
         "slow-movers",
+        "wet-stock",
         "write-offs-by-reason",
+        "attendants",
         "nmdpra-daily",
         "price-log",
         "nmdpra-monthly",
         "pump-tests"
       ],
-      "pageViews": 46,
+      "pageViews": 52,
       "overflow": 0,
       "bankTabs": ["Lodgements", "Transfers", "Statements", "Accounts"],
       "refused": []
@@ -30,6 +33,7 @@
       "reportsListed": [
         "card-check",
         "cash-lodged",
+        "daily-sales",
         "gross-margin",
         "payment-mix",
         "shop-sales-by-category",
@@ -39,13 +43,15 @@
         "count-differences-by-item",
         "shop-stock",
         "slow-movers",
+        "wet-stock",
         "write-offs-by-reason",
+        "attendants",
         "nmdpra-daily",
         "price-log",
         "nmdpra-monthly",
         "pump-tests"
       ],
-      "pageViews": 46,
+      "pageViews": 52,
       "overflow": 0,
       "bankTabs": ["Lodgements", "Transfers", "Statements", "Accounts"],
       "refused": []
@@ -54,6 +60,7 @@
       "reportsListed": [
         "card-check",
         "cash-lodged",
+        "daily-sales",
         "gross-margin",
         "payment-mix",
         "shop-sales-by-category",
@@ -63,13 +70,15 @@
         "count-differences-by-item",
         "shop-stock",
         "slow-movers",
+        "wet-stock",
         "write-offs-by-reason",
+        "attendants",
         "nmdpra-daily",
         "price-log",
         "nmdpra-monthly",
         "pump-tests"
       ],
-      "pageViews": 46,
+      "pageViews": 52,
       "overflow": 0,
       "bankTabs": [],
       "refused": ["403 /reports/gross-margin", "403 /reports/station-profit"]
@@ -80,12 +89,13 @@
         "count-differences-by-item",
         "shop-stock",
         "slow-movers",
+        "wet-stock",
         "write-offs-by-reason",
         "nmdpra-daily",
         "nmdpra-monthly",
         "pump-tests"
       ],
-      "pageViews": 34,
+      "pageViews": 36,
       "overflow": 0,
       "bankTabs": [],
       "refused": ["403 /reports/gross-margin", "403 /reports/price-log"]
