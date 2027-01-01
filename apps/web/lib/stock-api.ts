@@ -7,7 +7,6 @@ import type {
   ReorderList,
   StockAlertSettings,
   GoodsReceiptRow,
-  GoodsReceiptStatus,
   PurchaseOrderInput,
   PurchaseOrderRow,
   PurchaseOrderStatus,
