@@ -12,6 +12,7 @@ import {
   inArray,
   sampleRemovals,
   sql,
+  tenants,
   type SampleEraser,
   type TenantDatabase,
 } from '@dip-ledger/db';
@@ -73,6 +74,11 @@ export class SampleEraserWorker implements OnApplicationBootstrap, OnModuleDestr
         if (!this.eraser) throw new Error('DATABASE_ERASER_URL is not set');
         // False when a try before this one got as far as the files.
         await this.eraser.erase(sampleId);
+        // It is false for a real business too, and the store asks no database: files go only once the business is gone.
+        const left = await this.db.withTenant({ tenantId: sampleId, userId: null }, (tx) =>
+          tx.select({ id: tenants.id }).from(tenants),
+        );
+        if (left.length > 0) throw new Error('This business is still there: no file is touched');
         await this.storage.removeAll(sampleId);
         await this.db.withUser(null, (tx) =>
           tx.delete(sampleRemovals).where(eq(sampleRemovals.sampleId, sampleId)),

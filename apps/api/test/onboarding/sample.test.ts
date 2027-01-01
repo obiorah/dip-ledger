@@ -340,6 +340,22 @@ describe('ONB-05 removing it', () => {
     ]);
   });
 
+  it('ONB-05 NFR-22 should a real business ever stand in the list, not a row and not a file of it goes', async () => {
+    const storage = app.get(StorageService);
+    await storage.put(world.tenantId, 'documents/real.txt', 'x', 'text/plain');
+    await rows('INSERT INTO sample_removals (sample_id, owner_user_id) VALUES ($1, $2)', [
+      world.tenantId,
+      world.owner.userId,
+    ]);
+    await worker.sweep();
+    expect(await storage.size(world.tenantId, 'documents/real.txt')).toBe(1);
+    expect(await rows('SELECT 1 FROM tenants WHERE id = $1', [world.tenantId])).toHaveLength(1);
+    expect(await rows('SELECT last_error FROM sample_removals')).toEqual([
+      { last_error: 'Error: This business is still there: no file is touched' },
+    ]);
+    await rows('DELETE FROM sample_removals');
+  });
+
   it('ONB-05 two clicks at once make one', async () => {
     const answers = await Promise.all([owner.post('/sample'), owner.post('/sample')]);
     expect(answers.map(({ status }) => status).sort()).toEqual([201, 409]);

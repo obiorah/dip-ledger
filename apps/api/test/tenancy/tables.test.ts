@@ -74,8 +74,8 @@ describe('the battery itself', () => {
     }),
   );
 
-  // `tenants` first: the probes refer to it, and another test file may be erasing a sample business, which holds
-  // `tenants` and then looks into the probes. The other way round the two wait for each other.
+  // `tenants` first: the probes refer to it. The real worker that queue.test.ts runs erases the sample of routes.test.ts
+  // meanwhile: it holds `tenants` and then looks into the probes. The other way round the two wait for each other.
   afterAll(() =>
     withClient(urls.ownerUrl, async (owner) => {
       await owner.query('BEGIN');
