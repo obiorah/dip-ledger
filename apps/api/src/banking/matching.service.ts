@@ -18,21 +18,24 @@ import {
   martSales,
   martSaleVoids,
   shifts,
-  sql,
   stations,
   type SQL,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { matchCandidates, tradingDayOf, type Matchable } from '@dip-ledger/domain';
-import type {
-  BankLine,
-  bankMatchInput,
-  TransferMatching,
-  TransferRecord,
-  TransferRecordKind,
+import { daysApart, matchCandidates, tradingDayOf, type Matchable } from '@dip-ledger/domain';
+import {
+  TRANSFER_CHOICES,
+  TRANSFERS_LISTED,
+  type BankLine,
+  type bankMatchInput,
+  type TransferMatching,
+  type TransferRecord,
+  type TransferRecordKind,
 } from '@dip-ledger/contracts';
 import { AuditService } from '../audit/audit.service.js';
+import { anyId } from '../common/any-id.js';
+import { groupBy } from '../common/group-by.js';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { namesOf } from '../forecourt/shifts/shift-records.js';
@@ -158,35 +161,75 @@ export class MatchingService {
       const suggestedKeys = new Set(
         suggested.flatMap(({ recordId, lineId }) => [recordId, lineId]),
       );
+      const pairs = suggested
+        .map(({ recordId, lineId }) => ({
+          record: recordByKey.get(recordId)!,
+          line: lineById.get(lineId)!,
+        }))
+        .filter(({ record, line }) => inPeriod(record) || inPeriod(line));
+      const recordedOnly = openRecords.filter(
+        (record) => inPeriod(record) && !suggestedKeys.has(keyOf(record)),
+      );
+      const bankOnly = openLines.filter((line) => inPeriod(line) && !suggestedKeys.has(line.id));
+      const matched = matches
+        .map((match) => ({ match, line: lineById.get(match.lineId) }))
+        .filter((each): each is { match: Match; line: Line } =>
+          Boolean(each.line && inPeriod(each.line)),
+        );
+
+      // What a person may choose for a line: the same amount, or a shift's total with as much still open.
+      const choosable = new Set(recordedOnly.map(keyOf));
+      const openOf = (record: Recorded) => record.amountKobo - (taken.get(keyOf(record)) ?? 0n);
+      const totals = recordedOnly.filter((record) => record.kind === 'shift_total');
+      const sameAmount = groupBy(
+        recordedOnly.filter((record) => record.kind !== 'shift_total'),
+        (record) => record.amountKobo.toString(),
+      );
+      const named = new Set<string>();
+      const choicesFor = (line: Line) => {
+        const near = (recordsFor.get(line.id) ?? []).filter((key) => choosable.has(key));
+        const mayBe = near.slice(0, TRANSFER_CHOICES);
+        const isNear = new Set(near);
+        const others = [
+          ...(sameAmount.get(line.amountKobo.toString()) ?? []),
+          ...totals.filter((record) => openOf(record) >= line.amountKobo),
+        ]
+          .filter((record) => !isNear.has(keyOf(record)))
+          .sort((a, b) => daysApart(a.day, line.day) - daysApart(b.day, line.day))
+          .slice(0, TRANSFER_CHOICES)
+          .map(keyOf);
+        for (const key of [...mayBe, ...others]) named.add(key);
+        return { mayBe, others };
+      };
+      const first = <T>(list: readonly T[]) => list.slice(0, TRANSFERS_LISTED);
+      const bankRows = first(bankOnly).map((line) => ({ ...shownLine(line), ...choicesFor(line) }));
       return {
-        suggested: suggested
-          .map(({ recordId, lineId }) => ({
-            record: recordByKey.get(recordId)!,
-            line: lineById.get(lineId)!,
-          }))
-          .filter(({ record, line }) => inPeriod(record) || inPeriod(line))
-          .map(({ record, line }) => ({ record: shown(record), line: shownLine(line) })),
-        recordedOnly: openRecords
-          .filter((record) => inPeriod(record) && !suggestedKeys.has(keyOf(record)))
-          .map((record) => ({ ...shown(record), mayBe: linesFor.get(keyOf(record)) ?? [] })),
-        bankOnly: openLines
-          .filter((line) => inPeriod(line) && !suggestedKeys.has(line.id))
-          .map((line) => ({ ...shownLine(line), mayBe: recordsFor.get(line.id) ?? [] })),
-        matched: matches
-          .filter((match) => {
-            const line = lineById.get(match.lineId);
-            return line && inPeriod(line);
-          })
-          .map((match) => {
-            const record = recordByKey.get(keyOf({ kind: match.kind, id: match.recordId }));
-            return {
-              id: match.id,
-              line: shownLine(lineById.get(match.lineId)!),
-              record: record ? shown(record) : null,
-              by: nameOf(match.by),
-              at: match.at.toISOString(),
-            };
-          }),
+        suggested: first(pairs).map(({ record, line }) => ({
+          record: shown(record),
+          line: shownLine(line),
+        })),
+        recordedOnly: first(recordedOnly).map((record) => ({
+          ...shown(record),
+          mayBe: (linesFor.get(keyOf(record)) ?? []).slice(0, TRANSFER_CHOICES),
+        })),
+        bankOnly: bankRows,
+        choices: [...named].map((key) => shown(recordByKey.get(key)!)),
+        matched: first(matched).map(({ match, line }) => {
+          const record = recordByKey.get(keyOf({ kind: match.kind, id: match.recordId }));
+          return {
+            id: match.id,
+            line: shownLine(line),
+            record: record ? shown(record) : null,
+            by: nameOf(match.by),
+            at: match.at.toISOString(),
+          };
+        }),
+        counts: {
+          suggested: pairs.length,
+          recordedOnly: recordedOnly.length,
+          bankOnly: bankOnly.length,
+          matched: matched.length,
+        },
         known: [...new Map(statements.map((each) => [each.account.id, each.account])).values()]
           .map((account) => ({
             accountText: accountText(account),
@@ -361,12 +404,11 @@ async function matchesOf(
     [bankMatches.recordId, of.recordIds],
   ] as const) {
     if (ids.length === 0) continue;
-    // One array, not one parameter for each: a quarter has thousands of transfers.
     const rows = await tx
       .select({ match: bankMatches })
       .from(bankMatches)
       .leftJoin(bankMatchUndos, eq(bankMatchUndos.matchId, bankMatches.id))
-      .where(and(anyOf(column, ids), isNull(bankMatchUndos.id)));
+      .where(and(anyId(column, ids), isNull(bankMatchUndos.id)));
     for (const { match } of rows)
       found.set(match.id, {
         id: match.id,
@@ -381,21 +423,23 @@ async function matchesOf(
   return [...found.values()];
 }
 
-const anyOf = (
-  column: typeof bankMatches.lineId | typeof bankMatches.recordId,
-  ids: readonly string[],
-) => sql`${column} = ANY(${sql.param([...ids])}::uuid[])`;
-
 /** Transfers paid on these days of the calendar. Their trading day is the same one, or the one before. */
 async function recordsBetween(
   tx: TenantTx,
   { from, to }: { from: string; to: string },
 ): Promise<Recorded[]> {
   const days = { from: plusDays(from, -1), to };
+  const dayShifts = await tx
+    .select({ id: shifts.id })
+    .from(shifts)
+    .where(and(gte(shifts.tradingDay, days.from), lte(shifts.tradingDay, days.to)));
   const [fuel, shop] = [
     await fuelTransfers(
       tx,
-      and(gte(shifts.tradingDay, days.from), lte(shifts.tradingDay, days.to))!,
+      anyId(
+        fuelSales.shiftId,
+        dayShifts.map((shift) => shift.id),
+      ),
     ),
     await shopTransfers(
       tx,
@@ -443,7 +487,6 @@ async function fuelTransfers(tx: TenantTx, where: SQL): Promise<Recorded[]> {
   const rows = await tx
     .select({ sale: fuelSales, stationName: stations.name })
     .from(fuelSales)
-    .innerJoin(shifts, eq(shifts.id, fuelSales.shiftId))
     .innerJoin(stations, eq(stations.id, fuelSales.stationId))
     .leftJoin(fuelSaleVoids, eq(fuelSaleVoids.saleId, fuelSales.id))
     .where(and(where, eq(fuelSales.method, 'transfer'), isNull(fuelSaleVoids.id)));

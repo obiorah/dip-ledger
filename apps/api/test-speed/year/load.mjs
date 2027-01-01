@@ -1,0 +1,136 @@
+// PRD 7.1, ADR 0028: 20 people at work in the back office of a business after a year, against a running API on the
+// database of `pnpm db:seed-year`. A page is every call the office makes for it, at the same time.
+//   node apps/api/test-speed/year/load.mjs each            every page once, alone
+//   node apps/api/test-speed/year/load.mjs people [secs]   20 people for a minute, 1 to 3 seconds between pages
+//   node apps/api/test-speed/year/load.mjs reports         every report of 31 days, alone
+const API = process.env.API_URL ?? 'http://localhost:4000';
+const ORIGIN = process.env.APP_URL ?? 'http://localhost:3000';
+const [mode = 'each', seconds = '60'] = process.argv.slice(2);
+
+const dayMs = 86_400_000;
+// The trading day begins at 06:00 in Lagos.
+const today = new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10);
+const ago = (days) => new Date(Date.parse(today) - days * dayMs).toISOString().slice(0, 10);
+
+async function person(email) {
+  let cookie = '';
+  const call = async (path, body) => {
+    const response = await fetch(API + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { origin: ORIGIN, cookie, ...(body && { 'content-type': 'application/json' }) },
+      ...(body && { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    const set = response.headers.getSetCookie();
+    if (set.length) cookie = set.map((one) => one.split(';')[0]).join('; ');
+    const text = await response.text();
+    if (!response.ok) throw new Error(`${response.status} ${path}: ${text.slice(0, 200)}`);
+    return text ? JSON.parse(text) : undefined;
+  };
+  await call('/auth/sign-in/email', { email, password: 'dipledger-demo' });
+  const me = await call('/me');
+  await call('/auth/organization/set-active', { organizationId: me.businesses[0].id });
+  const stations = (await call('/stations')).map((one) => one.id);
+  return { email, call, stations };
+}
+
+const SHELL = ['/me', '/stations', '/settings', '/entitlements', '/announcements', '/notifications', '/notifications/push', '/shifts/approvals'];
+const REPORTS = ['daily-sales', 'payment-mix', 'wet-stock', 'attendants', 'card-check', 'cash-lodged', 'gross-margin', 'station-profit',
+  'shop-stock', 'shop-sales-by-category', 'shop-sales-by-item', 'slow-movers', 'price-log', 'pump-tests', 'write-offs-by-reason',
+  'count-differences-by-item', 'count-differences-by-counter'];
+const OFFICE_ONLY = new Set(['gross-margin', 'station-profit', 'card-check', 'cash-lodged']);
+
+function pages(who, station) {
+  const office = !who.email.startsWith('manager');
+  const s = `stationId=${station}`;
+  const fortnight = `from=${ago(13)}&to=${today}`;
+  const day = ago(1);
+  return {
+    Home: ['/setup/progress', '/overview', '/overview/trend', '/devices',
+`/wet-stock/today?tradingDay=${today}`],
+    'Needs attention': ['/sync/attention', '/sync/attention/summary'],
+    Shifts: ['/overview'],
+    'Shift reports': [`/shifts/reports?${s}&tradingDay=${day}`],
+    Tanks: [`/wet-stock/reconciliation?${s}&tradingDay=${day}`, `/wet-stock/trend?${s}&to=${today}`, '/wet-stock/tolerances'],
+    Deliveries: [`/deliveries?${s}&${fortnight}`],
+    Expenses: [`/expenses?from=${ago(6)}&to=${today}`, '/expenses/categories'],
+    'Shop: tills': [`/mart/tills?${s}&tradingDay=${day}`, '/mart/settings'],
+    'Shop: receipts': [`/mart/receipts?receiptNo=Y0-29000`],
+    'Stock: orders': [`/mart/purchase-orders?${s}`, '/mart/suppliers', `/mart/stock-items?${s}`],
+    'Stock: in stock': [`/mart/stock?${s}`],
+    'Stock: value': [`/mart/valuation?${s}`],
+    'Stock: receipts': [`/mart/goods-receipts?${s}`, `/mart/goods-receipts/to-approve?${s}`],
+    'Stock: counts': [`/mart/stock-counts?${s}`, '/mart/stock-counts/categories'],
+    'Stock: reorder': [`/mart/reorder?${s}`],
+    'Stock: near expiry': [`/mart/near-expiry?${s}`],
+    Products: ['/catalogue?archived=false&offset=0', '/catalogue/options'],
+    'Products: search': ['/catalogue?archived=false&offset=0&search=Item%2002'],
+    Prices: ['/prices', '/prices/history'],
+    Station: [`/stations/${station}`, '/products', `/stations/${station}/licence`],
+    Stations: ['/stations/details'],
+    Devices: ['/devices'],
+    ...(office && {
+      Bank: [`/bank/lodgements?${fortnight}`, '/bank/accounts'],
+      'Bank: transfers': [`/bank/matches?${fortnight}`, '/bank/statements'],
+    }),
+    ...(who.email.startsWith('owner') && {
+      Staff: ['/staff', '/staff/invitations', '/devices'],
+      'Audit log': ['/audit-log'],
+      Plan: ['/billing'],
+      Settings: ['/settings/daily-summary', '/notifications/preferences', '/support/grants'],
+    }),
+  };
+}
+const reports = (who) =>
+  Object.fromEntries(REPORTS.filter((key) => !(who.email.startsWith('manager') && OFFICE_ONLY.has(key)))
+    .map((key) => [`Report ${key}`, [`/reports/${key}?from=${ago(30)}&to=${today}`]]));
+
+const times = new Map();
+const note = (name, ms) => times.set(name, [...(times.get(name) ?? []), ms]);
+const failed = new Map();
+async function open(who, name, calls) {
+  const at = performance.now();
+  await Promise.all([...new Set([...SHELL, ...calls])].map(async (path) => {
+    const from = performance.now();
+    try {
+      await who.call(path);
+    } catch (error) {
+      failed.set(error.message.slice(0, 200), (failed.get(error.message.slice(0, 200)) ?? 0) + 1);
+    }
+    note(`  ${path.split('?')[0].replace(/[0-9a-f-]{36}/, ':id')}`, performance.now() - from);
+  }));
+  note(name, performance.now() - at);
+}
+function table() {
+  const at = (list, share) => Math.round(list[Math.min(list.length - 1, Math.ceil(list.length * share) - 1)]);
+  const rows = [...times].map(([name, list]) => [name, list.sort((a, b) => a - b)]);
+  console.log('| What | Times | Middle, ms | 95th, ms | Slowest, ms |\n| --- | --- | --- | --- | --- |');
+  for (const endpoints of [false, true])
+    for (const [name, list] of rows.filter(([name]) => name.startsWith('  ') === endpoints).sort((a, b) => at(b[1], 0.95) - at(a[1], 0.95)))
+      if (!endpoints || at(list, 0.95) >= 100)
+        console.log(`| ${name.trim()} | ${list.length} | ${at(list, 0.5)} | ${at(list, 0.95)} | ${at(list, 1)} |`);
+  for (const [message, count] of failed) console.log(`FAILED ${count} times: ${message}`);
+}
+
+if (mode === 'people') {
+  const everyone = [];
+  for (let n = 0; n < 4; n += 1) everyone.push(await person('owner.year@example.com'));
+  for (let n = 0; n < 3; n += 1) everyone.push(await person('accountant.year@example.com'));
+  for (let n = 1; n <= 13; n += 1) everyone.push(await person(`manager${n}.year@example.com`));
+  const until = Date.now() + Number(seconds) * 1000;
+  await Promise.all(everyone.map(async (who, n) => {
+    await new Promise((done) => setTimeout(done, n * 100));
+    for (let turn = n; Date.now() < until; turn += 1) {
+      const all = Object.entries(pages(who, who.stations[turn % who.stations.length]));
+      // Everybody starts at Home, and comes back to it.
+      const [name, calls] = turn === n ? all[0] : all[(turn * 7 + n) % all.length];
+      await open(who, name, calls);
+      await new Promise((done) => setTimeout(done, 1000 + ((turn * 997 + n * 331) % 2000)));
+    }
+  }));
+} else {
+  const who = await person('owner.year@example.com');
+  for (const [name, calls] of Object.entries(mode === 'reports' ? reports(who) : pages(who, who.stations[3])))
+    for (let turn = 0; turn < (mode === 'reports' ? 1 : 3); turn += 1) await open(who, name, calls);
+}
+table();

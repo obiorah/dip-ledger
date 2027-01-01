@@ -2,7 +2,12 @@
 
 // RPT-09, BR-SHF-10 (P1.7, ADR 0026): transfers the stations recorded against the lines of the bank.
 import { useCallback, useState } from 'react';
-import type { BankLine, TransferMatching, TransferRecord } from '@dip-ledger/contracts';
+import {
+  TRANSFERS_LISTED,
+  type BankLine,
+  type TransferMatching,
+  type TransferRecord,
+} from '@dip-ledger/contracts';
 import { recordKey } from '../lib/banking';
 import { naira } from '../lib/expenses';
 import { formatDay, formatLagos } from '../lib/time';
@@ -104,7 +109,7 @@ export function TransferLists({
   onUndo: (match: TransferMatching['matched'][number]) => void;
 }) {
   const [everyRecord, setEveryRecord] = useState(false);
-  const records = new Map(data.recordedOnly.map((each) => [recordKey(each), each]));
+  const records = new Map(data.choices.map((each) => [recordKey(each), each]));
   const suggestedColumns: Column<Pair>[] = [
     {
       label: 'Amount',
@@ -145,7 +150,7 @@ export function TransferLists({
               className="btn"
               onClick={() => onMatch(data.suggested.slice(0, AT_ONCE))}
             >
-              Confirm {data.suggested.length > AT_ONCE ? `the first ${AT_ONCE}` : 'all'} (
+              Confirm {data.counts.suggested > AT_ONCE ? `the first ${AT_ONCE}` : 'all'} (
               {Math.min(data.suggested.length, AT_ONCE)})
             </button>
           ) : null
@@ -157,6 +162,7 @@ export function TransferLists({
           rowKey={({ line }) => line.id}
           empty="Nothing to confirm."
         />
+        <LeftOut shown={data.suggested.length} of={data.counts.suggested} />
       </Card>
       <Card
         title="Recorded, not in the bank"
@@ -185,9 +191,14 @@ export function TransferLists({
         />
         {!everyRecord && data.recordedOnly.length > SHOWN_FIRST ? (
           <button type="button" className="btn alt" onClick={() => setEveryRecord(true)}>
-            Show all {data.recordedOnly.length}
+            Show {data.recordedOnly.length < data.counts.recordedOnly ? 'the first' : 'all'}{' '}
+            {data.recordedOnly.length}
           </button>
         ) : null}
+        <LeftOut
+          shown={everyRecord ? data.recordedOnly.length : SHOWN_FIRST}
+          of={data.counts.recordedOnly}
+        />
       </Card>
       <Card
         title="In the bank, not recorded"
@@ -211,6 +222,7 @@ export function TransferLists({
           rowKey={(row) => row.id}
           empty="Every line of money in is matched or suggested."
         />
+        <LeftOut shown={data.bankOnly.length} of={data.counts.bankOnly} />
       </Card>
       <Card title="Matched">
         <DataTable
@@ -253,9 +265,19 @@ export function TransferLists({
           rowKey={(row) => row.id}
           empty="The matches you confirm appear here."
         />
+        <LeftOut shown={data.matched.length} of={data.counts.matched} />
       </Card>
     </>
   );
+}
+
+/** A busy business has thousands in two weeks: the API sends the first ones of each list. */
+function LeftOut({ shown, of }: { shown: number; of: number }) {
+  return of > shown && of > TRANSFERS_LISTED ? (
+    <p className="muted sm">
+      The first {shown} of {of}. Choose fewer days to see the others.
+    </p>
+  ) : null;
 }
 
 /** The transfers this line can be: the same amount on any day of the period, and shifts with as much still open. */
@@ -265,20 +287,11 @@ function PickRecord({
   onMatch,
 }: {
   line: TransferMatching['bankOnly'][number];
-  records: ReadonlyMap<string, TransferMatching['recordedOnly'][number]>;
+  records: ReadonlyMap<string, TransferRecord>;
   onMatch: (pairs: readonly Pair[]) => void;
 }) {
   const [picked, setPicked] = useState('');
-  const near = line.mayBe.filter((key) => records.has(key));
-  const others = [...records]
-    .filter(
-      ([key, record]) =>
-        !near.includes(key) &&
-        (record.kind === 'shift_total'
-          ? BigInt(record.openKobo) >= BigInt(line.amountKobo)
-          : record.amountKobo === line.amountKobo),
-    )
-    .map(([key]) => key);
+  const { mayBe: near, others } = line;
   if (near.length + others.length === 0) return <span className="muted">None of this amount</span>;
   const option = (key: string) => {
     const record = records.get(key)!;

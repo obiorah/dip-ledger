@@ -46,9 +46,14 @@ import {
   type DayTill,
   type TerminalTotal,
 } from '@dip-ledger/domain';
+import { anyId } from '../common/any-id.js';
+import { groupBy } from '../common/group-by.js';
 import { afterExpensesOf, cashExpensesOf } from '../expenses/expense-cash.js';
 import { countedExpenses } from '../expenses/expense-totals.js';
-import { reconcile } from '../forecourt/wet-stock/reconciliation.service.js';
+import {
+  reconcileStations,
+  type ReconciledTank,
+} from '../forecourt/wet-stock/reconciliation.service.js';
 import { forecourtTakings, NO_SHOP_TAKINGS } from '../mart/forecourt-till.js';
 
 // RPT-13 (P1.7): the one place a trading day's figures are read. Home, the dashboard, the daily sales report, the
@@ -91,17 +96,7 @@ export interface StationDayRead {
   dayTerminals: TerminalTotal[];
 }
 
-export type WetStockTankDay = Awaited<ReturnType<typeof reconcile>>[number];
-
-function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): Map<string, T[]> {
-  const found = new Map<string, T[]>();
-  for (const row of rows) {
-    const held = found.get(keyOf(row));
-    if (held) held.push(row);
-    else found.set(keyOf(row), [row]);
-  }
-  return found;
-}
+export type WetStockTankDay = ReconciledTank;
 
 const between = (column: typeof shifts.tradingDay | typeof tillSessions.tradingDay, of: Period) =>
   and(gte(column, of.from), lte(column, of.to));
@@ -181,11 +176,7 @@ export async function wetStockDays(
   tx: TenantTx,
   of: { stationIds: readonly string[] } & Period,
 ): Promise<Map<string, WetStockTankDay[]>> {
-  const days = reportDays(of.from, of.to);
-  const found = new Map<string, WetStockTankDay[]>();
-  for (const stationId of of.stationIds)
-    found.set(stationId, await reconcile(tx, stationId, days, true));
-  return found;
+  return reconcileStations(tx, of.stationIds, reportDays(of.from, of.to), true);
 }
 
 /**
@@ -201,18 +192,22 @@ export async function enteredSalesUntil(
     inArray(shifts.stationId, [...of.stationIds]),
     eq(shifts.tradingDay, of.tradingDay),
   );
-  const [totals] = await tx
-    .select({ id: shifts.id })
-    .from(shifts)
-    .where(and(inDay, eq(shifts.mode, 'totals')))
-    .limit(1);
-  if (totals) return null;
+  const found = await tx.select({ id: shifts.id, mode: shifts.mode }).from(shifts).where(inDay);
+  if (found.some(({ mode }) => mode === 'totals')) return null;
   const [sold] = await tx
     .select({ kobo: sql<string>`coalesce(sum(${fuelSales.amountKobo}), 0)` })
-    .from(shifts)
-    .innerJoin(fuelSales, eq(fuelSales.shiftId, shifts.id))
+    .from(fuelSales)
     .leftJoin(fuelSaleVoids, eq(fuelSaleVoids.saleId, fuelSales.id))
-    .where(and(inDay, lte(fuelSales.soldAt, of.until), isNull(fuelSaleVoids.id)));
+    .where(
+      and(
+        anyId(
+          fuelSales.shiftId,
+          found.map(({ id }) => id),
+        ),
+        lte(fuelSales.soldAt, of.until),
+        isNull(fuelSaleVoids.id),
+      ),
+    );
   return BigInt(sold!.kobo);
 }
 
@@ -245,10 +240,9 @@ export async function readShifts(tx: TenantTx, where: SQL): Promise<ReadShift[]>
       pump: pumps.name,
     })
     .from(shiftNozzles)
-    .innerJoin(shifts, eq(shifts.id, shiftNozzles.shiftId))
     .innerJoin(nozzles, eq(nozzles.id, shiftNozzles.nozzleId))
     .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
-    .where(where)
+    .where(anyId(shiftNozzles.shiftId, ids))
     .orderBy(asc(pumps.name), asc(nozzles.name));
   // SHF-17: the highest version of a closing is the one that counts.
   const closings = new Map(

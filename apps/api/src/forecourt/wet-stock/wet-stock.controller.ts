@@ -1,5 +1,10 @@
 import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
-import { toleranceInput, wetStockDayQuery, wetStockTrendQuery } from '@dip-ledger/contracts';
+import {
+  toleranceInput,
+  wetStockDayQuery,
+  wetStockTodayQuery,
+  wetStockTrendQuery,
+} from '@dip-ledger/contracts';
 import { RequireEntitlement, RequirePermission, TenantCaller } from '../../auth/decorators.js';
 import { parse, type TenantAuth } from '../../common/http.js';
 import { ReconciliationService } from './reconciliation.service.js';
@@ -19,6 +24,14 @@ export class WetStockController {
   @RequireEntitlement('forecourt.shifts')
   day(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
     return this.reconciliation.day(auth, parse(wetStockDayQuery, query));
+  }
+
+  /** WET-07, WET-08 on Home: every station the caller sees, at once. */
+  @Get('today')
+  @RequirePermission('reports.station.view')
+  @RequireEntitlement('forecourt.shifts')
+  today(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.reconciliation.today(auth, parse(wetStockTodayQuery, query));
   }
 
   /** WET-12: the 30-day loss and gain trend of each tank. Litres only, as the day above. */

@@ -6,6 +6,7 @@ import type {
   ToleranceInput,
   ToleranceList,
   WetStockDay,
+  WetStockToday,
   WetStockTrend,
 } from '@dip-ledger/contracts';
 
@@ -17,6 +18,11 @@ export function wetStockApi(json: Json) {
       json<WetStockDay>(
         'GET',
         `/wet-stock/reconciliation?${new URLSearchParams({ stationId, tradingDay }).toString()}`,
+      ),
+    today: (tradingDay: string, stationId?: string) =>
+      json<WetStockToday>(
+        'GET',
+        `/wet-stock/today?${new URLSearchParams({ tradingDay, ...(stationId ? { stationId } : {}) }).toString()}`,
       ),
     trend: (stationId: string, to: string) =>
       json<WetStockTrend>(
