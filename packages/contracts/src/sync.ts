@@ -29,6 +29,10 @@ export const syncToken = z.object({
    */
   features: z.record(z.string(), z.boolean()),
   /**
+   * BR-SUB-03: the subscription has ended. No new shift or till; open ones close. Missing from older servers.
+   */
+  readOnly: z.boolean().optional(),
+  /**
    * DEV-04: server time when the token was issued. The device works out its clock offset from it
    * (see clockOffsetMs in @dip-ledger/domain).
    */
@@ -61,8 +65,10 @@ export const syncTokenInput = z
   .object({
     deviceTime: z.iso.datetime({ offset: true }).optional(),
     status: deviceStatus.optional(),
+    /** BR-SUB-03: what this app build acts on. Without 'read_only' the device is not counted as told. */
+    understands: z.array(z.string().max(50)).max(20).default([]),
   })
-  .default({});
+  .default({ understands: [] });
 export type SyncTokenInput = z.infer<typeof syncTokenInput>;
 
 /** One local change, as the PowerSync upload queue hands it over. */

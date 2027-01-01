@@ -21,6 +21,7 @@ import {
   FEATURE_NOT_IN_PLAN,
   FROM_REVOKED_DEVICE,
   INVALID_RECORD_ID,
+  SUBSCRIPTION_READ_ONLY,
   type SyncUploadEntry,
   type SyncUploadInput,
   type SyncUploadResponse,
@@ -33,6 +34,8 @@ import { EntitlementService } from '../auth/entitlement.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { namesOf } from '../forecourt/shifts/shift-records.js';
 import { hasUsedDevice, rolesAt } from '../staff/staff-access.js';
+import { READ_ONLY_SYNC_TABLES } from '../billing/read-only-access.js';
+import { READ_ONLY_KEY } from './sync-token.service.js';
 import { appUpdateRequired, minimumAppVersionNow } from './app-version.js';
 import {
   SyncHandlerRegistry,
@@ -337,6 +340,24 @@ export class SyncUploadService {
         reason: `Your plan no longer includes ${named}; made before this device knew`,
       };
     }
+    const { readOnly } = await this.entitlements.load(tx);
+    if (readOnly && READ_ONLY_SYNC_TABLES[entry.table] !== 'allowed') {
+      // BR-SUB-03, BR-SUB-09: made before the device knew, it is applied and flagged; after, refused.
+      const knownAt = await this.readOnlyShownAt(tx, uploader.deviceId);
+      if (knownAt && new Date(entry.createdAt) >= knownAt) {
+        return {
+          status: 'rejected',
+          code: SUBSCRIPTION_READ_ONLY,
+          reason:
+            'The subscription has ended, so nothing new can be started; this device knew when this was made',
+        };
+      }
+      flag ??= {
+        status: 'applied',
+        code: SUBSCRIPTION_READ_ONLY,
+        reason: 'The subscription had ended; started before this device knew',
+      };
+    }
     const context: SyncContext = {
       tenantId: uploader.tenantId,
       deviceId: uploader.deviceId,
@@ -397,6 +418,19 @@ export class SyncUploadService {
          AND synced_at > coalesce(
            (SELECT max(synced_at) FROM device_entitlement_syncs
              WHERE device_id = ${deviceId} AND (features ->> ${feature})::boolean),
+           '-infinity'::timestamptz)`);
+    const shownAt = rows[0]?.shown_at;
+    return shownAt ? new Date(shownAt) : null;
+  }
+
+  /** BR-SUB-03: since when this device has known, without a break, that the business is read-only. */
+  private async readOnlyShownAt(tx: TenantTx, deviceId: string): Promise<Date | null> {
+    const { rows } = await tx.execute<{ shown_at: string | Date | null }>(sql`
+      SELECT min(synced_at) AS shown_at FROM device_entitlement_syncs
+       WHERE device_id = ${deviceId} AND features ? ${READ_ONLY_KEY}
+         AND synced_at > coalesce(
+           (SELECT max(synced_at) FROM device_entitlement_syncs
+             WHERE device_id = ${deviceId} AND NOT features ? ${READ_ONLY_KEY}),
            '-infinity'::timestamptz)`);
     const shownAt = rows[0]?.shown_at;
     return shownAt ? new Date(shownAt) : null;

@@ -8,6 +8,7 @@ import type { AdminClient } from '@dip-ledger/db/testing';
 import { createMartRefs, MART_FIXTURES, type MartRefs } from './mart-fixtures.js';
 import { createWetStockRefs, WET_STOCK_FIXTURES, type WetStockRefs } from './wet-stock-fixtures.js';
 import { DOCUMENT_FIXTURES } from './documents-fixtures.js';
+import { BILLING_FIXTURES } from './billing-fixtures.js';
 import { createExpenseRefs, EXPENSE_FIXTURES, type ExpenseRefs } from './expense-fixtures.js';
 
 /** Rows each test tenant has before the battery runs, for fixtures to point at. */
@@ -160,6 +161,8 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       status: 'trialing',
     }),
   },
+  // After subscriptions too.
+  ...BILLING_FIXTURES,
   // After subscriptions: its row points at the one the subscriptions fixture made (BIL-11, BIL-13).
   subscription_addons: {
     column: 'tenant_id',

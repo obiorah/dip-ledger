@@ -1,0 +1,1314 @@
+import { randomBytes } from 'node:crypto';
+import {
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  and,
+  asc,
+  billingAuthorizations,
+  billingBills,
+  billingEvents,
+  billingInvoiceCounter,
+  billingInvoices,
+  billingMandates,
+  billingNotices,
+  billingPayments,
+  billingSchedule,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  planVersionLimits,
+  planVersions,
+  plans,
+  sql,
+  subscriptions,
+  tenants,
+  users,
+  type BillLine,
+  type BillTerms,
+  type TenantDatabase,
+  type TenantTx,
+} from '@dip-ledger/db';
+import {
+  changePrice,
+  daysBetween,
+  formatNaira,
+  GRACE_DAYS,
+  isLimitKey,
+  lagosDate,
+  nextChargeAt,
+  nextPeriodStart,
+  periodEnd,
+  periodPrice,
+  subscriptionState,
+  tenantLimit,
+  withVat,
+  type BillingInterval,
+  type PeriodPrice,
+  type SubscriptionStatus,
+} from '@dip-ledger/domain';
+import { AuditService } from '../audit/audit.service.js';
+import { EntitlementService } from '../auth/entitlement.service.js';
+import { TENANT_DATABASE } from '../database/database.module.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { Paystack, PaystackRefused, type Charge, type SavedAuthorization } from './paystack.js';
+import { invoiceSeller, vatRateNow } from './platform-settings.js';
+import { open, seal } from './secret-box.js';
+
+// BIL-02 to BIL-07, BR-SUB-02 to BR-SUB-05, ADR 0030. We keep the dates, the amounts and the tries; Paystack only
+// moves the money. Three rules hold everywhere here:
+//   1. A try is committed with its reference before Paystack is called, and never while a transaction is open.
+//   2. Only `settle` marks a payment, from a signed event or from asking Paystack; never from the page the
+//      customer comes back to.
+//   3. A try without a clear end is looked up before another is made.
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+/** A charge Paystack says it never got is given up only after this: the request may still be on its way. */
+const UNKNOWN_AFTER = 5 * MINUTE;
+/** A page nobody paid on. If they still do later, the money is noted (surplus or paid), never lost. */
+const CHECKOUT_GIVEN_UP_AFTER = DAY;
+const MANDATE_GIVEN_UP_AFTER = 7 * DAY;
+
+const UNDER_WAY = ['started', 'processing'];
+
+type Bill = typeof billingBills.$inferSelect;
+type Payment = typeof billingPayments.$inferSelect;
+type Subscription = typeof subscriptions.$inferSelect;
+type BillKind = 'subscribe' | 'renewal' | 'stations' | 'upgrade';
+export type PayMethod = 'card' | 'direct_debit' | 'saved';
+
+export interface Caller {
+  tenantId: string;
+  userId: string;
+}
+
+/** What the person who pressed the button does next. */
+export type PayOutcome =
+  | { next: 'paid' }
+  /** Go to Paystack's page. */
+  | { next: 'redirect'; url: string }
+  /** Paystack is still working on it. */
+  | { next: 'processing' }
+  | { next: 'failed'; reason: string }
+  /** BR-SUB-05: nothing to pay now; it changes at the next renewal. */
+  | { next: 'at_renewal'; at: string };
+
+interface Terms {
+  plan: { versionId: string; name: string; priceKobo: bigint };
+  interval: BillingInterval;
+}
+
+const REFERENCE = /^DL-([0-9a-f]{32})-[0-9a-f]{20}$/;
+/** The tenant is in the reference, so a webhook finds its business without a look across tenants. */
+const newReference = (tenantId: string) =>
+  `DL-${tenantId.replaceAll('-', '')}-${randomBytes(10).toString('hex')}`;
+export function tenantOfReference(reference: string): string | null {
+  const hex = REFERENCE.exec(reference)?.[1];
+  return hex ? hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') : null;
+}
+
+const day = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Lagos',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+/** A period as people read it: its last day is the day before the next one starts. */
+export const periodText = (from: Date, to: Date) =>
+  `${day.format(from)} to ${day.format(new Date(to.getTime() - 1))}`;
+const stationsText = (n: number) => `${n} ${n === 1 ? 'station' : 'stations'}`;
+
+@Injectable()
+export class BillingService {
+  private readonly logger = new Logger(BillingService.name);
+
+  constructor(
+    @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
+    private readonly paystack: Paystack,
+    private readonly entitlements: EntitlementService,
+    private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  // ---- What the owner does
+
+  /** BIL-02, BR-SUB-05: a plan chosen for the first time, again after a break, or in place of another. */
+  async choosePlan(
+    caller: Caller,
+    input: { planKey: string; interval: BillingInterval; method: PayMethod },
+    now = new Date(),
+  ): Promise<PayOutcome> {
+    await this.clearWay(caller.tenantId, now);
+    const made = await this.change(caller, async (tx) => {
+      const subscription = await this.subscription(tx);
+      const state = subscriptionState(subscription, now);
+      const wanted: Terms = {
+        plan: await this.latestVersion(tx, input.planKey),
+        interval: input.interval,
+      };
+      const stations = await this.stationCount(tx);
+      if (state.status !== 'active' || !subscription.billingInterval)
+        return this.subscribeBill(tx, caller, subscription, wanted, stations, now);
+
+      const current = await this.versionById(tx, subscription.planVersionId);
+      const sameInterval = input.interval === subscription.billingInterval;
+      const samePlan = wanted.plan.versionId === current.versionId;
+      if (!samePlan && wanted.plan.priceKobo > current.priceKobo)
+        return this.upgradeBill(tx, caller, subscription, current, wanted, now);
+
+      // A lower plan, or another interval: at the next renewal. Choosing the current one again undoes that.
+      if (!samePlan) await this.assertFits(tx, wanted.plan.versionId, stations);
+      await tx
+        .update(subscriptions)
+        .set({
+          nextPlanVersionId: samePlan ? null : wanted.plan.versionId,
+          nextInterval: sameInterval ? null : input.interval,
+          cancelAtPeriodEnd: false,
+          updatedAt: now,
+        })
+        .where(eq(subscriptions.id, subscription.id));
+      await this.audit.record(tx, actor(caller), {
+        action: 'subscription.change_at_renewal',
+        entityType: 'subscription',
+        entityId: subscription.id,
+        after: { plan: wanted.plan.name, interval: input.interval },
+      });
+      return { at: subscription.currentPeriodEndsAt?.toISOString() ?? now.toISOString() };
+    });
+    if (made === 'paid') return { next: 'paid' };
+    if ('at' in made) return { next: 'at_renewal', at: made.at };
+    return this.pay(caller, made, input.method, now);
+  }
+
+  /** Pays what is open: a renewal that failed, or stations added since. */
+  async payOpen(caller: Caller, method: PayMethod, now = new Date()): Promise<PayOutcome> {
+    await this.clearWay(caller.tenantId, now);
+    const bill = await this.db.withTenant(caller, async (tx) => {
+      const [found] = await tx
+        .select()
+        .from(billingBills)
+        .where(eq(billingBills.status, 'open'))
+        .orderBy(asc(billingBills.dueAt))
+        .limit(1);
+      return found;
+    });
+    if (!bill)
+      throw new NotFoundException({ code: 'NOTHING_TO_PAY', message: 'There is nothing to pay.' });
+    return this.pay(caller, bill, method, now);
+  }
+
+  /** The owner stops it: it runs to the end of what was paid for (BR-SUB-05), or is taken back before then. */
+  async setCancelled(caller: Caller, cancelled: boolean, now = new Date()): Promise<void> {
+    await this.change(caller, async (tx) => {
+      const subscription = await this.subscription(tx);
+      if (!subscription.billingInterval)
+        throw new ConflictException({
+          code: 'NO_PAID_PLAN',
+          message: 'There is no paid plan to cancel.',
+        });
+      await tx
+        .update(subscriptions)
+        .set({ cancelAtPeriodEnd: cancelled, updatedAt: now })
+        .where(eq(subscriptions.id, subscription.id));
+      await this.audit.record(tx, actor(caller), {
+        action: cancelled ? 'subscription.cancel' : 'subscription.resume',
+        entityType: 'subscription',
+        entityId: subscription.id,
+      });
+      await this.lookAgain(tx, caller.tenantId, now);
+    });
+  }
+
+  /** Forgets the saved card or bank account, here and at Paystack. */
+  async removeAuthorization(caller: Caller, now = new Date()): Promise<void> {
+    const code = await this.change(caller, async (tx) => {
+      const [removed] = await tx
+        .update(billingAuthorizations)
+        .set({ active: false, removedAt: now })
+        .where(eq(billingAuthorizations.active, true))
+        .returning();
+      if (!removed) return null;
+      await this.audit.record(tx, actor(caller), {
+        action: 'billing.authorization_remove',
+        entityType: 'billing_authorization',
+        entityId: removed.id,
+        before: { channel: removed.channel, last4: removed.last4 },
+      });
+      return open(removed.codeEncrypted, caller.tenantId);
+    });
+    if (!code) return;
+    // We never charge it again whatever Paystack answers; a refusal there is for us to look at.
+    await this.paystack
+      .deactivate(code)
+      .catch((error: Error) => this.logger.error(`Deactivating at Paystack: ${error.message}`));
+  }
+
+  /** The customer is back from Paystack's page. What that page says is not believed: Paystack is asked. */
+  async returned(caller: Caller, now = new Date()): Promise<{ paid: boolean }> {
+    await this.lookUp(caller.tenantId, now);
+    await this.lookUpMandates(caller.tenantId, now);
+    await this.chargeDue(caller.tenantId, now);
+    return this.db.withTenant(caller, async (tx) => {
+      const [row] = await tx
+        .select({ n: count() })
+        .from(billingBills)
+        .where(eq(billingBills.status, 'open'));
+      return { paid: row?.n === 0 };
+    });
+  }
+
+  // ---- Collecting a bill
+
+  private async pay(caller: Caller, bill: Bill, method: PayMethod, now: Date): Promise<PayOutcome> {
+    if (!this.paystack.ready) throw notSetUp();
+    if (method === 'saved') return this.chargeSaved(caller.tenantId, bill.id, now);
+    const email = await this.emailOf(caller);
+    const callbackUrl = `${process.env.APP_URL ?? ''}/billing/return`;
+    if (method === 'direct_debit') {
+      const mandate = await this.paystack.startMandate({ email, callbackUrl });
+      await this.change(caller, async (tx) => {
+        await tx
+          .update(billingMandates)
+          .set({ status: 'failed', settledAt: now })
+          .where(eq(billingMandates.status, 'pending'));
+        await tx.insert(billingMandates).values({
+          tenantId: caller.tenantId,
+          reference: mandate.reference,
+          billId: bill.id,
+          email,
+          startedAt: now,
+        });
+        await this.lookAgain(tx, caller.tenantId, now);
+      });
+      return { next: 'redirect', url: mandate.url };
+    }
+
+    const payment = await this.start(caller.tenantId, bill.id, 'checkout', null, now);
+    if (!payment) return { next: 'processing' };
+    if (payment.checkoutUrl) return { next: 'redirect', url: payment.checkoutUrl };
+    try {
+      const url = await this.paystack.checkout({
+        email,
+        amountKobo: payment.amountKobo,
+        reference: payment.reference,
+        callbackUrl,
+      });
+      await this.change(caller, (tx) =>
+        tx
+          .update(billingPayments)
+          .set({ checkoutUrl: url })
+          .where(eq(billingPayments.id, payment.id)),
+      );
+      return { next: 'redirect', url };
+    } catch (error) {
+      // Nobody was given a page to pay on, so nobody can have paid: this try is over.
+      await this.change(caller, (tx) =>
+        tx
+          .update(billingPayments)
+          .set({
+            status: 'failed',
+            failure: 'The payment page could not be opened',
+            settledAt: now,
+          })
+          .where(
+            and(eq(billingPayments.id, payment.id), inArray(billingPayments.status, UNDER_WAY)),
+          ),
+      );
+      this.logger.warn(`Paystack checkout: ${(error as Error).message}`);
+      throw new HttpException(
+        {
+          code: 'PAYMENT_PAGE_UNAVAILABLE',
+          message: 'The payment page could not be opened. Nothing was charged. Try again.',
+        },
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+  }
+
+  /**
+   * Takes the one place a bill has for a try under way (billing_payments_one_under_way), or returns null when
+   * another worker or request has it. A page already opened for this bill is used again.
+   */
+  private start(
+    tenantId: string,
+    billId: string,
+    method: 'checkout' | 'authorization',
+    authorizationId: string | null,
+    now: Date,
+  ): Promise<Payment | null> {
+    return this.change({ tenantId, userId: null }, async (tx) => {
+      const [bill] = await tx.select().from(billingBills).where(eq(billingBills.id, billId));
+      if (!bill || bill.status !== 'open') return null;
+      const [current] = await tx
+        .select()
+        .from(billingPayments)
+        .where(and(eq(billingPayments.billId, billId), inArray(billingPayments.status, UNDER_WAY)));
+      if (current)
+        return method === 'checkout' && current.status === 'started' && current.checkoutUrl
+          ? current
+          : null;
+      const [payment] = await tx
+        .insert(billingPayments)
+        .values({
+          tenantId,
+          billId,
+          method,
+          authorizationId,
+          reference: newReference(tenantId),
+          amountKobo: bill.totalKobo,
+          startedAt: now,
+        })
+        .returning();
+      await this.lookAgain(tx, tenantId, new Date(now.getTime() + MINUTE));
+      return payment!;
+    });
+  }
+
+  private async chargeSaved(tenantId: string, billId: string, now: Date): Promise<PayOutcome> {
+    const saved = await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(billingAuthorizations)
+        .where(eq(billingAuthorizations.active, true));
+      return row;
+    });
+    if (!saved)
+      throw new ConflictException({
+        code: 'NO_SAVED_CARD',
+        message: 'There is no saved card or bank account. Pay with a card instead.',
+      });
+    const payment = await this.start(tenantId, billId, 'authorization', saved.id, now);
+    if (!payment) return { next: 'processing' };
+    let charge: Charge;
+    try {
+      charge = await this.paystack.charge({
+        email: saved.email,
+        amountKobo: payment.amountKobo,
+        reference: payment.reference,
+        code: open(saved.codeEncrypted, tenantId),
+      });
+    } catch (error) {
+      // Refused or unclear: either way it stays under way until Paystack, asked, says what became of it.
+      this.logger.warn(`Paystack charge ${payment.reference}: ${(error as Error).message}`);
+      if (error instanceof PaystackRefused) await this.note(tenantId, payment.id, error.message);
+      return { next: 'processing' };
+    }
+    return this.settle(tenantId, payment.reference, charge, now);
+  }
+
+  private note(tenantId: string, paymentId: string, failure: string): Promise<unknown> {
+    return this.change({ tenantId, userId: null }, (tx) =>
+      tx
+        .update(billingPayments)
+        .set({ failure: failure.slice(0, 300) })
+        .where(eq(billingPayments.id, paymentId)),
+    );
+  }
+
+  /** BIL-04: a signed event. Handled once; the record of it and what it changes are one transaction. */
+  async handleEvent(event: { name: string; id: string; charge: Charge }, now = new Date()) {
+    const tenantId = tenantOfReference(event.charge.reference);
+    if (!tenantId) return;
+    await this.change({ tenantId, userId: null }, async (tx) => {
+      const [known] = await tx.select({ id: tenants.id }).from(tenants);
+      if (!known) return;
+      const [fresh] = await tx
+        .insert(billingEvents)
+        .values({
+          tenantId,
+          eventKey: `${event.name}:${event.id}`.slice(0, 200),
+          reference: event.charge.reference,
+          receivedAt: now,
+        })
+        .onConflictDoNothing()
+        .returning({ id: billingEvents.id });
+      if (fresh) await this.settleIn(tx, tenantId, event.charge.reference, event.charge, now);
+    });
+  }
+
+  private settle(
+    tenantId: string,
+    reference: string,
+    charge: Charge,
+    now: Date,
+  ): Promise<PayOutcome> {
+    return this.change({ tenantId, userId: null }, (tx) =>
+      this.settleIn(tx, tenantId, reference, charge, now),
+    );
+  }
+
+  /**
+   * What Paystack says became of a payment, in whatever order it says it: a success is final, and a late one
+   * still counts after a failure.
+   */
+  private async settleIn(
+    tx: TenantTx,
+    tenantId: string,
+    reference: string,
+    charge: Charge,
+    now: Date,
+  ): Promise<PayOutcome> {
+    const [payment] = await tx
+      .select()
+      .from(billingPayments)
+      .where(eq(billingPayments.reference, reference));
+    if (!payment || charge.reference !== reference)
+      return { next: 'failed', reason: 'This payment is not known.' };
+    if (payment.status === 'succeeded') return { next: 'paid' };
+    if (payment.status === 'mismatch') return { next: 'failed', reason: MISMATCH };
+    const update = (set: Partial<Payment>) =>
+      tx
+        .update(billingPayments)
+        .set({ checkedAt: now, ...set })
+        .where(eq(billingPayments.id, payment.id));
+
+    if (charge.status === 'processing' || charge.status === 'abandoned') {
+      // An "abandoned" page can still be paid on, and news that is late never reopens an ended try.
+      if (UNDER_WAY.includes(payment.status))
+        await update(charge.status === 'processing' ? { status: 'processing' } : {});
+      return { next: 'processing' };
+    }
+    if (charge.status === 'failed' || charge.status === 'reversed') {
+      const reason = charge.message ?? 'The payment did not go through.';
+      if (UNDER_WAY.includes(payment.status)) {
+        await update({
+          status: 'failed',
+          failure: reason.slice(0, 300),
+          channel: charge.channel,
+          settledAt: now,
+        });
+        await this.lookAgain(tx, tenantId, now);
+      }
+      return { next: 'failed', reason };
+    }
+
+    // BIL-04: a wrong amount or currency is never "paid".
+    if (charge.amountKobo !== payment.amountKobo || charge.currency !== 'NGN') {
+      await update({
+        status: 'mismatch',
+        channel: charge.channel,
+        failure: `Paystack took ${charge.currency} ${formatNaira(charge.amountKobo)} where ${formatNaira(payment.amountKobo)} was asked`,
+        settledAt: now,
+      });
+      await this.audit.record(tx, system(tenantId), {
+        action: 'billing.payment_mismatch',
+        entityType: 'billing_payment',
+        entityId: payment.id,
+        after: {
+          reference,
+          asked: String(payment.amountKobo),
+          took: String(charge.amountKobo),
+          currency: charge.currency,
+        },
+      });
+      this.logger.error(`Payment ${reference} does not match what was asked.`);
+      return { next: 'failed', reason: MISMATCH };
+    }
+
+    const [bill] = await tx.select().from(billingBills).where(eq(billingBills.id, payment.billId));
+    const surplus = bill!.status !== 'open';
+    await update({
+      status: 'succeeded',
+      channel: charge.channel,
+      failure: null,
+      surplus,
+      settledAt: now,
+    });
+    await this.audit.record(tx, system(tenantId), {
+      action: surplus ? 'billing.payment_surplus' : 'billing.payment',
+      entityType: 'billing_payment',
+      entityId: payment.id,
+      after: { reference, amountKobo: String(payment.amountKobo), channel: charge.channel },
+    });
+    if (charge.authorization?.reusable && charge.email)
+      await this.keepAuthorization(tx, tenantId, charge.authorization, charge.email, now);
+    if (surplus) {
+      // TODO(PRD-GAP): a second payment for something already paid or no longer wanted. It is kept and shown to
+      // the platform admin, who gives it back; nothing is refunded by itself.
+      this.logger.error(`Payment ${reference} came in for a bill that is ${bill!.status}.`);
+      return { next: 'paid' };
+    }
+    await this.markPaid(tx, tenantId, bill!, payment.id, now);
+    return { next: 'paid' };
+  }
+
+  private async keepAuthorization(
+    tx: TenantTx,
+    tenantId: string,
+    authorization: SavedAuthorization,
+    email: string,
+    now: Date,
+  ): Promise<void> {
+    const [current] = await tx
+      .select()
+      .from(billingAuthorizations)
+      .where(eq(billingAuthorizations.active, true));
+    if (current && open(current.codeEncrypted, tenantId) === authorization.code) return;
+    if (current)
+      await tx
+        .update(billingAuthorizations)
+        .set({ active: false, removedAt: now })
+        .where(eq(billingAuthorizations.id, current.id));
+    await tx.insert(billingAuthorizations).values({
+      tenantId,
+      codeEncrypted: seal(authorization.code, tenantId),
+      email,
+      channel: authorization.channel,
+      brand: authorization.brand,
+      last4: authorization.last4,
+      expMonth: authorization.expMonth,
+      expYear: authorization.expYear,
+      bank: authorization.bank,
+    });
+  }
+
+  /** BIL-07: the bill is paid, the subscription gets what it bought, and the invoice gets the next number. */
+  async markPaid(
+    tx: TenantTx,
+    tenantId: string,
+    bill: Bill,
+    paymentId: string | null,
+    now: Date,
+  ): Promise<void> {
+    await tx
+      .update(billingBills)
+      .set({ status: 'paid', paidAt: now })
+      .where(eq(billingBills.id, bill.id));
+    await this.applyTerms(tx, tenantId, bill, now);
+
+    const seller = await invoiceSeller(tx);
+    if (!seller) throw notSetUp();
+    const [buyer] = await tx
+      .select({
+        name: tenants.name,
+        address: tenants.address,
+        tin: tenants.tin,
+        rcNumber: tenants.rcNumber,
+      })
+      .from(tenants);
+    const [next] = await tx
+      .update(billingInvoiceCounter)
+      .set({ lastNumber: sql`${billingInvoiceCounter.lastNumber} + 1` })
+      .returning({ number: billingInvoiceCounter.lastNumber });
+    const [invoice] = await tx
+      .insert(billingInvoices)
+      .values({
+        tenantId,
+        number: next!.number,
+        billId: bill.id,
+        paymentId,
+        seller,
+        buyer: buyer!,
+        lines: bill.lines,
+        netKobo: bill.netKobo,
+        vatRateBp: bill.vatRateBp,
+        vatKobo: bill.vatKobo,
+        totalKobo: bill.totalKobo,
+        periodStartsAt: new Date(bill.terms.periodStartsAt),
+        periodEndsAt: new Date(bill.terms.periodEndsAt),
+        paidAt: now,
+      })
+      .returning({ id: billingInvoices.id });
+    await tx.insert(billingNotices).values({
+      tenantId,
+      noticeKey: `invoice:${invoice!.id}`,
+      kind: 'invoice',
+      invoiceId: invoice!.id,
+    });
+    await this.lookAgain(tx, tenantId, now);
+  }
+
+  private async applyTerms(
+    tx: TenantTx,
+    tenantId: string,
+    { id, kind, terms }: Bill,
+    now: Date,
+  ): Promise<void> {
+    const before = await this.subscription(tx);
+    const periodEndsAt = new Date(terms.periodEndsAt);
+    const set: Partial<Subscription> = { updatedAt: now };
+    if (kind === 'subscribe' || kind === 'renewal') {
+      const startsAt = new Date(terms.periodStartsAt);
+      Object.assign(set, {
+        planVersionId: terms.planVersionId,
+        billingInterval: terms.interval,
+        paidStations: terms.stations,
+        currentPeriodStartedAt: startsAt,
+        currentPeriodEndsAt: periodEndsAt,
+        status: 'active',
+        nextPlanVersionId: null,
+        nextInterval: null,
+        cancelAtPeriodEnd: false,
+        ...(kind === 'subscribe' ? { anchorDay: Number(lagosDate(startsAt).slice(8)) } : {}),
+      });
+    } else if (before.currentPeriodEndsAt?.getTime() === periodEndsAt.getTime()) {
+      // A change inside a period counts only while that period runs.
+      set.paidStations = Math.max(before.paidStations ?? 0, terms.stations);
+      if (kind === 'upgrade')
+        Object.assign(set, {
+          planVersionId: terms.planVersionId,
+          nextPlanVersionId: null,
+          nextInterval: terms.interval === before.billingInterval ? null : terms.interval,
+          cancelAtPeriodEnd: false,
+        });
+    }
+    await tx.update(subscriptions).set(set).where(eq(subscriptions.id, before.id));
+    await this.audit.record(tx, system(tenantId), {
+      action: 'subscription.paid',
+      entityType: 'subscription',
+      entityId: before.id,
+      before: { status: before.status, periodEndsAt: before.currentPeriodEndsAt },
+      after: { kind, billId: id, ...terms },
+    });
+  }
+
+  // ---- What the worker does
+
+  /** BIL-04, BIL-05: everything that is due for one business now. Safe to run at any time, twice, or together. */
+  async run(tenantId: string, now = new Date()): Promise<void> {
+    if (this.paystack.ready) {
+      await this.lookUp(tenantId, now);
+      await this.lookUpMandates(tenantId, now);
+    }
+    await this.change({ tenantId, userId: null }, (tx) => this.advance(tx, tenantId, now));
+    if (this.paystack.ready) await this.chargeDue(tenantId, now);
+    await this.db.withTenant({ tenantId, userId: null }, (tx) => this.plan(tx, tenantId, now));
+  }
+
+  /** Asks Paystack about every try under way. */
+  private async lookUp(tenantId: string, now: Date): Promise<void> {
+    const underWay = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
+      tx.select().from(billingPayments).where(inArray(billingPayments.status, UNDER_WAY)),
+    );
+    for (const payment of underWay) {
+      let charge: Charge | null;
+      try {
+        charge = await this.paystack.verify(payment.reference);
+      } catch (error) {
+        this.logger.warn(`Paystack verify ${payment.reference}: ${(error as Error).message}`);
+        continue;
+      }
+      const age = now.getTime() - payment.startedAt.getTime();
+      if (charge) await this.settle(tenantId, payment.reference, charge, now);
+      const neverArrived = !charge && !payment.checkoutUrl && age >= UNKNOWN_AFTER;
+      const givenUp =
+        payment.method === 'checkout' &&
+        (!charge || charge.status === 'abandoned') &&
+        age >= CHECKOUT_GIVEN_UP_AFTER;
+      if (neverArrived || givenUp)
+        await this.change({ tenantId, userId: null }, (tx) =>
+          this.endTry(tx, payment.id, payment.failure ?? 'The payment was not finished.', now),
+        );
+    }
+  }
+
+  private endTry(tx: TenantTx, paymentId: string, failure: string, now: Date) {
+    return tx
+      .update(billingPayments)
+      .set({ status: 'failed', failure, settledAt: now })
+      .where(and(eq(billingPayments.id, paymentId), inArray(billingPayments.status, UNDER_WAY)));
+  }
+
+  private async lookUpMandates(tenantId: string, now: Date): Promise<void> {
+    const pending = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
+      tx.select().from(billingMandates).where(eq(billingMandates.status, 'pending')),
+    );
+    for (const mandate of pending) {
+      const answer = await this.paystack.mandate(mandate.reference).catch((error: Error) => {
+        this.logger.warn(`Paystack mandate: ${error.message}`);
+        return { status: 'pending' } as const;
+      });
+      const old = now.getTime() - mandate.startedAt.getTime() >= MANDATE_GIVEN_UP_AFTER;
+      if (answer.status === 'pending' && !old) continue;
+      await this.change({ tenantId, userId: null }, async (tx) => {
+        await tx
+          .update(billingMandates)
+          .set({ status: answer.status === 'active' ? 'active' : 'failed', settledAt: now })
+          .where(eq(billingMandates.id, mandate.id));
+        if (answer.status === 'active')
+          await this.keepAuthorization(tx, tenantId, answer.authorization, mandate.email, now);
+      });
+      if (answer.status !== 'active') continue;
+      await this.chargeSaved(tenantId, mandate.billId, now);
+    }
+  }
+
+  /** The dates: trial end, renewal, grace, and stations added. */
+  private async advance(tx: TenantTx, tenantId: string, now: Date): Promise<void> {
+    const [subscription] = await tx.select().from(subscriptions);
+    if (!subscription) return;
+    let { status } = subscriptionState(subscription, now);
+    if (status === 'past_due' && subscription.cancelAtPeriodEnd) status = 'cancelled';
+    if (status !== subscription.status) {
+      await tx
+        .update(subscriptions)
+        .set({ status, updatedAt: now })
+        .where(eq(subscriptions.id, subscription.id));
+      await this.audit.record(tx, system(tenantId), {
+        action: 'subscription.status',
+        entityType: 'subscription',
+        entityId: subscription.id,
+        before: { status: subscription.status },
+        after: { status },
+      });
+    }
+    if (status === 'read_only' || status === 'cancelled') {
+      // Those days cannot be used, so the missed renewal is no longer owed: a new period starts when they pay.
+      await this.voidOpen(tx, tenantId, ['renewal'], now);
+      return;
+    }
+    // A business that never chose a plan, or whose plan has no end date, owes nothing.
+    if (!isPaidPlan(subscription) || !(await invoiceSeller(tx))) return;
+    const stations = await this.stationCount(tx);
+    if (status === 'past_due') await this.renewalBill(tx, tenantId, subscription, stations, now);
+    else if (stations > subscription.paidStations)
+      await this.stationsBill(tx, tenantId, subscription, stations, now);
+  }
+
+  /** BIL-05: charges what is due with the saved card, on days 0, 3 and 6. */
+  private async chargeDue(tenantId: string, now: Date): Promise<void> {
+    const due = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
+      this.nextCharges(tx).then((all) => all.filter((each) => each.at <= now)),
+    );
+    for (const { bill } of due) await this.chargeSaved(tenantId, bill.id, now);
+  }
+
+  /**
+   * When each open bill is charged next by itself: renewals and added stations only. A plan somebody chose but
+   * did not pay for is never charged to their saved card. Nothing is charged while a business is read-only.
+   */
+  private async nextCharges(tx: TenantTx): Promise<{ bill: Bill; at: Date }[]> {
+    const [saved] = await tx
+      .select({ id: billingAuthorizations.id })
+      .from(billingAuthorizations)
+      .where(eq(billingAuthorizations.active, true));
+    const [subscription] = await tx.select().from(subscriptions);
+    if (!saved || !subscription || ['read_only', 'cancelled'].includes(subscription.status))
+      return [];
+    const bills = await tx
+      .select()
+      .from(billingBills)
+      .where(
+        and(eq(billingBills.status, 'open'), inArray(billingBills.kind, ['renewal', 'stations'])),
+      );
+    const result: { bill: Bill; at: Date }[] = [];
+    for (const bill of bills) {
+      const tries = await tx
+        .select()
+        .from(billingPayments)
+        .where(eq(billingPayments.billId, bill.id));
+      // A mismatch took money: a person looks at it before anything more is charged.
+      if (tries.some((each) => [...UNDER_WAY, 'mismatch'].includes(each.status))) continue;
+      const failed = tries.filter((each) => each.method === 'authorization').length;
+      const at = nextChargeAt(bill.dueAt, failed);
+      if (at) result.push({ bill, at });
+    }
+    return result;
+  }
+
+  /** When to look at this business next. */
+  private async plan(tx: TenantTx, tenantId: string, now: Date): Promise<void> {
+    const [subscription] = await tx.select().from(subscriptions);
+    const later = (ms: number) => new Date(now.getTime() + ms);
+    const times = [later(DAY)];
+    if (subscription) {
+      const { trialEndsAt, currentPeriodEndsAt } = subscription;
+      if (trialEndsAt) times.push(trialEndsAt);
+      if (currentPeriodEndsAt)
+        times.push(currentPeriodEndsAt, new Date(currentPeriodEndsAt.getTime() + GRACE_DAYS * DAY));
+    }
+    for (const { at } of await this.nextCharges(tx)) times.push(at);
+    const waiting = [
+      ...(await tx
+        .select({ since: billingPayments.startedAt })
+        .from(billingPayments)
+        .where(inArray(billingPayments.status, UNDER_WAY))),
+      ...(await tx
+        .select({ since: billingMandates.startedAt })
+        .from(billingMandates)
+        .where(eq(billingMandates.status, 'pending'))),
+    ];
+    for (const { since } of waiting)
+      times.push(later(now.getTime() - since.getTime() < 60 * MINUTE ? MINUTE : 15 * MINUTE));
+    const [unsent] = await tx
+      .select({ id: billingNotices.id })
+      .from(billingNotices)
+      .where(isNull(billingNotices.sentAt))
+      .limit(1);
+    if (unsent) times.push(later(5 * MINUTE));
+    const next = new Date(Math.min(...times.filter((at) => at > now).map((at) => at.getTime())));
+    await tx
+      .update(billingSchedule)
+      .set({ nextAt: next })
+      .where(eq(billingSchedule.tenantId, tenantId));
+  }
+
+  /** Up to `limit` businesses that are due, each given to one worker only. */
+  async claimDue(limit: number, now = new Date()): Promise<string[]> {
+    return this.db.withUser(null, async (tx) => {
+      const due = await tx
+        .select({ tenantId: billingSchedule.tenantId })
+        .from(billingSchedule)
+        .where(sql`${billingSchedule.nextAt} <= ${now}`)
+        .orderBy(asc(billingSchedule.nextAt))
+        .limit(limit)
+        .for('update', { skipLocked: true });
+      const ids = due.map((row) => row.tenantId);
+      // Should this worker stop half way, another takes them up in five minutes.
+      if (ids.length > 0)
+        await tx
+          .update(billingSchedule)
+          .set({ nextAt: new Date(now.getTime() + 5 * MINUTE) })
+          .where(inArray(billingSchedule.tenantId, ids));
+      return ids;
+    });
+  }
+
+  private async lookAgain(tx: TenantTx, tenantId: string, at: Date): Promise<void> {
+    await tx
+      .insert(billingSchedule)
+      .values({ tenantId, nextAt: at })
+      .onConflictDoUpdate({
+        target: billingSchedule.tenantId,
+        set: { nextAt: sql`least(${billingSchedule.nextAt}, excluded.next_at)` },
+      });
+  }
+
+  // ---- Making bills
+
+  private async subscribeBill(
+    tx: TenantTx,
+    caller: Caller,
+    subscription: Subscription,
+    wanted: Terms,
+    stations: number,
+    now: Date,
+  ): Promise<Bill | 'paid'> {
+    await this.assertFits(tx, wanted.plan.versionId, stations);
+    const startsAt = nextPeriodStart(subscription, now);
+    const extras = await this.unpaidStations(tx);
+    const all: BillKind[] = ['subscribe', 'renewal', 'stations', 'upgrade'];
+    if (!(await this.voidOpen(tx, caller.tenantId, all, now))) throw underWay();
+    return this.makeBill(tx, caller.tenantId, subscription, {
+      kind: 'subscribe',
+      terms: wanted,
+      stations,
+      startsAt,
+      endsAt: periodEnd(startsAt, wanted.interval, Number(lagosDate(startsAt).slice(8))),
+      price: this.price(wanted, stations),
+      extras,
+      now,
+    });
+  }
+
+  private async renewalBill(
+    tx: TenantTx,
+    tenantId: string,
+    subscription: PaidSubscription,
+    stations: number,
+    now: Date,
+  ): Promise<void> {
+    const [existing] = await tx
+      .select({ id: billingBills.id })
+      .from(billingBills)
+      .where(and(eq(billingBills.status, 'open'), eq(billingBills.kind, 'renewal')));
+    if (existing) return;
+    const terms: Terms = {
+      plan: await this.versionById(
+        tx,
+        subscription.nextPlanVersionId ?? subscription.planVersionId,
+      ),
+      interval: (subscription.nextInterval ?? subscription.billingInterval) as BillingInterval,
+    };
+    const startsAt = subscription.currentPeriodEndsAt;
+    const extras = await this.unpaidStations(tx);
+    // One of them is being paid right now: the renewal waits for the next look, a minute later.
+    if (!(await this.voidOpen(tx, tenantId, ['stations', 'upgrade'], now))) return;
+    await this.makeBill(tx, tenantId, subscription, {
+      kind: 'renewal',
+      terms,
+      stations,
+      startsAt,
+      endsAt: periodEnd(startsAt, terms.interval, subscription.anchorDay ?? 1),
+      price: this.price(terms, stations),
+      extras,
+      now: startsAt,
+    });
+  }
+
+  /** BIL-06: stations added in a period pay for the days left. */
+  private async stationsBill(
+    tx: TenantTx,
+    tenantId: string,
+    subscription: PaidSubscription,
+    stations: number,
+    now: Date,
+  ): Promise<void> {
+    const open = await tx
+      .select()
+      .from(billingBills)
+      .where(and(eq(billingBills.status, 'open'), eq(billingBills.kind, 'stations')));
+    if (open.some((bill) => bill.terms.stations >= stations)) return;
+    // Another station since: one bill for all of them, unless the first is being paid right now.
+    if (!(await this.voidOpen(tx, tenantId, ['stations'], now))) return;
+    const period = {
+      startsAt: subscription.currentPeriodStartedAt,
+      endsAt: subscription.currentPeriodEndsAt,
+    };
+    const terms: Terms = {
+      plan: await this.versionById(tx, subscription.planVersionId),
+      interval: subscription.billingInterval,
+    };
+    const paid = subscription.paidStations;
+    const priced = (count: number) => ({
+      pricePerStationKobo: terms.plan.priceKobo,
+      stations: count,
+      interval: terms.interval,
+    });
+    const netKobo = changePrice(priced(paid), priced(stations), period, now);
+    if (netKobo === 0n) {
+      await tx
+        .update(subscriptions)
+        .set({ paidStations: stations, updatedAt: now })
+        .where(eq(subscriptions.id, subscription.id));
+      return;
+    }
+    const from = now > period.startsAt ? now : period.startsAt;
+    await this.makeBill(tx, tenantId, subscription, {
+      kind: 'stations',
+      terms,
+      stations,
+      ...period,
+      lines: [
+        {
+          label: `${stationsText(stations - paid)} added to ${terms.plan.name}, ${periodText(from, period.endsAt)}`,
+          amountKobo: String(netKobo),
+        },
+      ],
+      now,
+    });
+  }
+
+  /** BR-SUB-05: an upgrade pays the difference for the days left, and counts once paid. */
+  private async upgradeBill(
+    tx: TenantTx,
+    caller: Caller,
+    subscription: Subscription,
+    current: Terms['plan'],
+    wanted: Terms,
+    now: Date,
+  ): Promise<Bill | 'paid'> {
+    if (!isPaidPlan(subscription)) throw new Error('An upgrade needs a paid plan');
+    if (!(await this.voidOpen(tx, caller.tenantId, ['upgrade'], now))) throw underWay();
+    const period = {
+      startsAt: subscription.currentPeriodStartedAt,
+      endsAt: subscription.currentPeriodEndsAt,
+    };
+    const priced = (pricePerStationKobo: bigint) => ({
+      pricePerStationKobo,
+      stations: subscription.paidStations,
+      interval: subscription.billingInterval,
+    });
+    const from = now > period.startsAt ? now : period.startsAt;
+    return this.makeBill(tx, caller.tenantId, subscription, {
+      kind: 'upgrade',
+      terms: wanted,
+      stations: subscription.paidStations,
+      ...period,
+      lines: [
+        {
+          label: `Upgrade from ${current.name} to ${wanted.plan.name}, ${stationsText(subscription.paidStations)}, ${periodText(from, period.endsAt)}`,
+          amountKobo: String(
+            changePrice(priced(current.priceKobo), priced(wanted.plan.priceKobo), period, now),
+          ),
+        },
+      ],
+      now,
+    });
+  }
+
+  private price(terms: Terms, stations: number): PeriodPrice {
+    return periodPrice({
+      pricePerStationKobo: terms.plan.priceKobo,
+      stations,
+      interval: terms.interval,
+    });
+  }
+
+  /** Lines, VAT and total. A bill that comes to nothing is paid as it is made. */
+  private async makeBill(
+    tx: TenantTx,
+    tenantId: string,
+    subscription: Subscription,
+    bill: {
+      kind: BillKind;
+      terms: Terms;
+      stations: number;
+      startsAt: Date;
+      endsAt: Date;
+      price?: PeriodPrice;
+      extras?: BillLine[];
+      lines?: BillLine[];
+      now: Date;
+    },
+  ): Promise<Bill | 'paid'> {
+    if (!(await invoiceSeller(tx))) throw notSetUp();
+    const lines = [...(bill.lines ?? [])];
+    if (bill.price) lines.push(...priceLines(bill.terms, bill.stations, bill, bill.price));
+    lines.push(...(bill.extras ?? []));
+    const net = lines.reduce((sum, line) => sum + BigInt(line.amountKobo), 0n);
+    const vat = withVat(net, await vatRateNow(tx, bill.now));
+    const terms: BillTerms = {
+      planVersionId: bill.terms.plan.versionId,
+      planName: bill.terms.plan.name,
+      interval: bill.terms.interval,
+      stations: bill.stations,
+      periodStartsAt: bill.startsAt.toISOString(),
+      periodEndsAt: bill.endsAt.toISOString(),
+    };
+    const [made] = await tx
+      .insert(billingBills)
+      .values({
+        tenantId,
+        subscriptionId: subscription.id,
+        kind: bill.kind,
+        terms,
+        lines,
+        ...vat,
+        dueAt: bill.now,
+      })
+      .returning();
+    if (vat.totalKobo > 0n) return made!;
+    await this.markPaid(tx, tenantId, made!, null, bill.now);
+    return 'paid';
+  }
+
+  /**
+   * BIL-06: stations added in the last period that were never paid for go on the next bill.
+   *
+   * TODO(PRD-GAP): the PRD does not say what happens when the charge for an added station fails. It does not make
+   * the business read-only (BR-SUB-02 names only a trial's end and a failed renewal).
+   */
+  private async unpaidStations(tx: TenantTx): Promise<BillLine[]> {
+    const open = await tx
+      .select()
+      .from(billingBills)
+      .where(and(eq(billingBills.status, 'open'), eq(billingBills.kind, 'stations')));
+    return open.flatMap((bill) => bill.lines);
+  }
+
+  /** False when one of them is being paid right now and has to be left. */
+  private async voidOpen(
+    tx: TenantTx,
+    tenantId: string,
+    kinds: BillKind[],
+    now: Date,
+  ): Promise<boolean> {
+    const bills = await tx
+      .select()
+      .from(billingBills)
+      .where(and(eq(billingBills.status, 'open'), inArray(billingBills.kind, kinds)));
+    for (const bill of bills) {
+      const tries = await tx
+        .select()
+        .from(billingPayments)
+        .where(
+          and(eq(billingPayments.billId, bill.id), inArray(billingPayments.status, UNDER_WAY)),
+        );
+      // An opened page that nobody paid on can go; a charge that may be going through can't.
+      if (tries.some((each) => each.status === 'processing' || !each.checkoutUrl)) return false;
+      for (const each of tries) await this.endTry(tx, each.id, 'Replaced by another bill.', now);
+      await tx.update(billingBills).set({ status: 'void' }).where(eq(billingBills.id, bill.id));
+      await this.audit.record(tx, system(tenantId), {
+        action: 'billing.bill_void',
+        entityType: 'billing_bill',
+        entityId: bill.id,
+        before: { kind: bill.kind, totalKobo: String(bill.totalKobo) },
+      });
+    }
+    return true;
+  }
+
+  /** Before a button makes a new bill: whatever is under way is looked up, and a charge still going is waited for. */
+  private async clearWay(tenantId: string, now: Date): Promise<void> {
+    if (!this.paystack.ready) throw notSetUp();
+    await this.lookUp(tenantId, now);
+    await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
+      const tries = await tx
+        .select()
+        .from(billingPayments)
+        .where(inArray(billingPayments.status, UNDER_WAY));
+      if (tries.some((each) => each.status === 'processing' || !each.checkoutUrl)) throw underWay();
+    });
+  }
+
+  // ---- Reading
+
+  async subscription(tx: TenantTx): Promise<Subscription> {
+    const [row] = await tx.select().from(subscriptions);
+    if (!row) throw new NotFoundException({ code: 'NO_SUBSCRIPTION' });
+    return row;
+  }
+
+  /** BIL-02: the quantity is the number of active stations; a business without one pays for its first. */
+  async stationCount(tx: TenantTx): Promise<number> {
+    return Math.max(1, Number(await this.entitlements.usage(tx, 'stations')));
+  }
+
+  private async versionById(tx: TenantTx, id: string): Promise<Terms['plan']> {
+    const [row] = await tx
+      .select({
+        versionId: planVersions.id,
+        name: plans.name,
+        priceKobo: planVersions.pricePerStationKobo,
+      })
+      .from(planVersions)
+      .innerJoin(plans, eq(plans.id, planVersions.planId))
+      .where(eq(planVersions.id, id));
+    return row!;
+  }
+
+  /** BR-SUB-06: whoever chooses a plan gets its latest version. */
+  private async latestVersion(tx: TenantTx, planKey: string): Promise<Terms['plan']> {
+    const [row] = await tx
+      .select({
+        versionId: planVersions.id,
+        name: plans.name,
+        priceKobo: planVersions.pricePerStationKobo,
+      })
+      .from(planVersions)
+      .innerJoin(plans, eq(plans.id, planVersions.planId))
+      .where(and(eq(plans.key, planKey), eq(plans.status, 'active')))
+      .orderBy(desc(planVersions.version))
+      .limit(1);
+    if (!row)
+      throw new NotFoundException({
+        code: 'PLAN_NOT_FOUND',
+        message: 'This plan is not available.',
+      });
+    return row;
+  }
+
+  /** BR-SUB-04: a plan whose limits are below what is used now can't be chosen. */
+  private async assertFits(tx: TenantTx, planVersionId: string, stations: number): Promise<void> {
+    const limits = await tx
+      .select()
+      .from(planVersionLimits)
+      .where(eq(planVersionLimits.planVersionId, planVersionId));
+    const over: string[] = [];
+    for (const { limitKey, value } of limits) {
+      if (!isLimitKey(limitKey) || !['stations', 'users', 'devices'].includes(limitKey)) continue;
+      const allowed = tenantLimit(limitKey, value, BigInt(stations));
+      const used = await this.entitlements.usage(tx, limitKey as 'stations' | 'users' | 'devices');
+      if (allowed !== null && used > allowed)
+        over.push(`${String(used)} ${limitKey} (this plan allows ${String(allowed)})`);
+    }
+    if (over.length > 0)
+      throw new ConflictException({
+        code: 'USAGE_ABOVE_PLAN',
+        message: `You have ${over.join(' and ')}. Bring them within the plan first.`,
+      });
+  }
+
+  private async emailOf(caller: Caller): Promise<string> {
+    const [row] = await this.db.withTenant(caller, (tx) =>
+      tx.select({ email: users.email }).from(users).where(eq(users.id, caller.userId)),
+    );
+    return row!.email;
+  }
+
+  /** One thing at a time per business: two requests, two workers or a webhook take turns. */
+  private change<T>(
+    context: { tenantId: string; userId: string | null },
+    fn: (tx: TenantTx) => Promise<T>,
+  ): Promise<T> {
+    return this.db.withTenant(context, async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`billing:${context.tenantId}`}))`,
+      );
+      return fn(tx);
+    });
+  }
+}
+
+const MISMATCH =
+  'The amount that was paid is not the amount that was asked. We are looking into it.';
+
+type PaidSubscription = Subscription & {
+  billingInterval: BillingInterval;
+  paidStations: number;
+  currentPeriodStartedAt: Date;
+  currentPeriodEndsAt: Date;
+};
+function isPaidPlan(subscription: Subscription): subscription is PaidSubscription {
+  return !!(
+    subscription.billingInterval &&
+    subscription.paidStations &&
+    subscription.currentPeriodStartedAt &&
+    subscription.currentPeriodEndsAt
+  );
+}
+
+const system = (tenantId: string) => ({ tenantId, userId: null, deviceId: null });
+const actor = (caller: Caller) => ({ ...caller, deviceId: null });
+
+const underWay = () =>
+  new ConflictException({
+    code: 'PAYMENT_UNDER_WAY',
+    message:
+      'A payment is still being processed. Wait for it to finish, so you are not charged twice.',
+  });
+
+const notSetUp = () =>
+  new HttpException(
+    {
+      code: 'BILLING_NOT_SET_UP',
+      message: 'Payments are not open yet. Please try again later.',
+    },
+    HttpStatus.CONFLICT,
+  );
+
+const INTERVAL_NAMES: Record<BillingInterval, string> = {
+  monthly: 'monthly',
+  quarterly: 'quarterly',
+  annual: 'yearly',
+};
+
+function priceLines(
+  { plan, interval }: Terms,
+  stations: number,
+  { startsAt, endsAt }: { startsAt: Date; endsAt: Date },
+  price: PeriodPrice,
+): BillLine[] {
+  const lines = [
+    {
+      label: `${plan.name}, ${stationsText(stations)}, ${INTERVAL_NAMES[interval]}, ${periodText(startsAt, endsAt)}`,
+      amountKobo: price.grossKobo,
+    },
+    {
+      label: interval === 'annual' ? 'Paid yearly: 2 months free' : 'Paid quarterly: 5% off',
+      amountKobo: -price.intervalDiscountKobo,
+    },
+    {
+      label: `Volume discount, ${price.volumeDiscountBp / 100}%`,
+      amountKobo: -price.volumeDiscountKobo,
+    },
+    { label: 'Coupon', amountKobo: -price.couponDiscountKobo },
+  ];
+  return lines
+    .filter((line, index) => index === 0 || line.amountKobo !== 0n)
+    .map((line) => ({ label: line.label, amountKobo: String(line.amountKobo) }));
+}
+
+/** Days of grace left, for the notices and the page. */
+export const graceDaysLeft = (status: SubscriptionStatus, readOnlyAt: Date | null, now: Date) =>
+  status === 'past_due' && readOnlyAt ? daysBetween(now, readOnlyAt) : null;

@@ -11,10 +11,11 @@ import { AUTH } from './auth.tokens.js';
 import { EntitlementController } from './entitlement.controller.js';
 import { EntitlementService } from './entitlement.service.js';
 import { MeController } from './me.controller.js';
+import { ReadOnlyGuard } from '../billing/read-only.guard.js';
 import { EntitlementGuard, PermissionGuard } from './permission.guard.js';
 
 // PLT-03 to PLT-08, ROLE-02, BIL-08. The guards are global and run in this order on every route:
-// who is calling, may they do this, does the plan include it.
+// who is calling, may they do this, does the plan include it, is the business read-only.
 @Global()
 @Module({
   controllers: [AuthController, MeController, EntitlementController],
@@ -31,6 +32,7 @@ import { EntitlementGuard, PermissionGuard } from './permission.guard.js';
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: PermissionGuard },
     { provide: APP_GUARD, useClass: EntitlementGuard },
+    { provide: APP_GUARD, useClass: ReadOnlyGuard },
   ],
   exports: [AUTH, MailService, AuditService, EntitlementService],
 })
