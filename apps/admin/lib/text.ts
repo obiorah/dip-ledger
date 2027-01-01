@@ -62,6 +62,7 @@ const ACTIONS: Record<string, string> = {
   'tenant.support_entered': 'Went into the back office',
   'tenant.override_added': 'Added an override',
   'tenant.override_ended': 'Ended an override',
+  'contacts.exported': 'Made a file of contacts',
   'settings.company': 'Changed the company details',
   'settings.vat_rate': 'Added a VAT rate',
   'settings.min_app_version': 'Set the lowest app version',

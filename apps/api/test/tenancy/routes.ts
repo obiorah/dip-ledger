@@ -417,6 +417,47 @@ export const ROUTES: Record<string, RouteEntry> = {
       clean(await env.ownerA.get('/entitlements'), env.b, 'GET /entitlements'),
   },
 
+  // A person's own numbers belong to no business; the answer and the change are the caller's alone.
+  ...Object.fromEntries(
+    (
+      [
+        ['GET', '/me/contact', undefined],
+        ['PUT', '/me/contact', { phone: '0803 123 4567', whatsapp: null }],
+        ['POST', '/me/contact/put-away', undefined],
+      ] as const
+    ).map(([method, path, body]) => [
+      `${method} ${path}`,
+      {
+        access: 'tenant',
+        crossTenant: (env: TwoTenants) =>
+          unchanged(
+            env,
+            'SELECT row_to_json(u)::text AS value FROM users u WHERE id = $1',
+            [env.b.owner.userId],
+            async () => clean(await env.ownerA.request(method, path, body), env.b, path),
+          ),
+      } satisfies RouteEntry,
+    ]),
+  ),
+  'PUT /staff/:membershipId/contact': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT phone AS value FROM users WHERE id = $1',
+        [env.b.manager.userId],
+        async () =>
+          refused(
+            await env.ownerA.request('PUT', `/staff/${env.b.manager.membershipId}/contact`, {
+              phone: '0803 123 4567',
+              whatsapp: null,
+            }),
+            env.b,
+            "correct B's manager's number",
+          ),
+      ),
+  },
+
   'GET /staff': {
     access: 'tenant',
     crossTenant: async (env) => clean(await env.ownerA.get('/staff'), env.b, 'GET /staff'),

@@ -9,6 +9,7 @@ import { Problem } from './ui';
 
 const PAGES = [
   ['/', 'Businesses'],
+  ['/contacts', 'Contacts'],
   ['/licences', 'Licences'],
   ['/settings', 'Settings'],
   ['/log', 'Admin log'],

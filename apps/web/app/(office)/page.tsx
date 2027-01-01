@@ -20,6 +20,7 @@ import {
   StationPicker,
   StationsToday,
 } from '../../components/stations-today';
+import { NumbersAsk } from '../../components/numbers';
 import { PageHead } from '../../components/PageHead';
 import { SetupChecklist } from '../../components/setup-checklist';
 import {
@@ -123,6 +124,7 @@ function Today({ title }: { title: string }) {
           ) : null
         }
       />
+      <NumbersAsk />
       <SetupChecklist />
       {toast ? <Toast key={toast.seq}>{toast.text}</Toast> : null}
       {data ? (

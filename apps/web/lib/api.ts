@@ -2,6 +2,8 @@
 // (CORS with credentials; in staging and production the cookie is shared across *.dipledger.com).
 // Every check here is for the user's convenience only: the API checks permissions on every call.
 import type {
+  ContactNumbersInput,
+  CreateInvitationInput,
   DocumentInput,
   DocumentList,
   DocumentUpload,
@@ -12,6 +14,8 @@ import type {
   NotificationPreferenceInput,
   Overview,
   OverviewShiftDetail,
+  OwnNumbers,
+  OwnNumbersInput,
   PushSettings,
   PushTokenInput,
   ShiftApproval,
@@ -94,6 +98,8 @@ export interface StaffMember {
   staffNumber: string | null;
   deactivatedAt: string | null;
   roles: { id: string; role: RoleKey; stationId: string | null }[];
+  /** ONB-03: a manager's numbers, only when an owner looks. */
+  numbers?: ContactNumbersInput;
 }
 
 export interface Invitation {
@@ -333,7 +339,12 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     // PLT-04 to PLT-10, ROLE-01 to ROLE-04.
     staff: () => json<StaffMember[]>('GET', '/staff'),
     invitations: () => json<Invitation[]>('GET', '/staff/invitations'),
-    invite: (input: { name: string; email?: string; roles: RoleAssignment[] }) =>
+    ownNumbers: () => json<OwnNumbers>('GET', '/me/contact'),
+    saveOwnNumbers: (input: OwnNumbersInput) => json<OwnNumbers>('PUT', '/me/contact', input),
+    putNumbersAway: () => json<void>('POST', '/me/contact/put-away'),
+    saveManagerNumbers: (membershipId: string, input: ContactNumbersInput) =>
+      json<void>('PUT', `/staff/${membershipId}/contact`, input),
+    invite: (input: CreateInvitationInput) =>
       json<CreatedInvitation>('POST', '/staff/invitations', input),
     revokeInvitation: (id: string) => json<void>('POST', `/staff/invitations/${id}/revoke`),
     deactivate: (membershipId: string, reason: string) =>

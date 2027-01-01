@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { PlatformTenant, PlatformTenantDetail, PlatformSettings } from '@dip-ledger/contracts';
 import { Scan, SignIn } from '../components/sign-in';
+import { ContactList } from '../components/contacts';
 import { PlatformSettingsView } from '../components/settings';
 import { TenantView } from '../components/tenant';
 import { TenantList } from '../components/tenants';
@@ -37,7 +38,23 @@ const detail = (over: Partial<PlatformTenantDetail> = {}): PlatformTenantDetail 
   paidStations: null,
   periodEndsAt: null,
   cancelAtPeriodEnd: false,
-  owners: [{ name: 'Ada', email: 'ada@example.com', phone: null }],
+  contacts: [
+    {
+      tenantId: 't1',
+      tenantName: 'Sunrise Energy',
+      plan: 'Growth',
+      status: 'trialing',
+      userId: 'u1',
+      name: 'Ada',
+      email: 'ada@example.com',
+      roles: ['owner'],
+      stations: [],
+      phone: '+2348031234567',
+      whatsapp: null,
+      offers: 'unanswered',
+      offersAt: null,
+    },
+  ],
   usage: { shifts: 12, sales: 340, devices: 2 },
   stationList: [],
   licences: [],
@@ -92,6 +109,39 @@ it('ADM-03 shows the owner, the use in counts and the billing of one business', 
   const page = text(<TenantView tenant={detail()} onChange={() => undefined} />);
   for (const part of ['ada@example.com', '12', '340', '2 (said 4 at sign-up)', 'No invoice yet'])
     expect(page).toContain(part);
+});
+
+it('ADM-02 ADM-03 contacts show both numbers as links a person presses, and never as verified', () => {
+  const [owner] = detail().contacts;
+  const manager = {
+    ...owner!,
+    userId: 'u2',
+    name: 'Bola',
+    roles: ['station_manager' as const],
+    stations: ['Ikeja'],
+    phone: 'ask my son',
+    whatsapp: '+2348059876543',
+    offers: 'yes' as const,
+    offersAt: '2027-01-01T09:00:00Z',
+  };
+  const html = renderToStaticMarkup(
+    <ContactList
+      list={{ contacts: [owner!, manager], total: 2, page: 1, pageSize: 50, plans: [] }}
+      onPage={() => undefined}
+    />,
+  );
+  for (const part of [
+    'href="tel:+2348031234567"',
+    '0803 123 4567',
+    'href="https://wa.me/2348059876543"',
+    'ask my son (not a full number)',
+    'Station manager at Ikeja',
+    'Not answered, so no',
+    'Yes, 1 Jan 2027',
+    'not checked',
+  ])
+    expect(html).toContain(part);
+  expect(html).not.toMatch(/verified/i);
 });
 
 it('ADM-04 a suspended business shows why and can be taken back; a paying one has no trial to extend', () => {

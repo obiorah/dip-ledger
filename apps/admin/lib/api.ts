@@ -3,7 +3,10 @@
 import type {
   AddOverrideInput,
   CompanySettings,
+  ContactExportInput,
+  ContactFilters,
   LicenceDecisionInput,
+  PlatformContactList,
   PlatformLicence,
   PlatformLogEntry,
   PlatformMe,
@@ -25,7 +28,7 @@ export class ApiError extends Error {
 }
 
 export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) => fetch(...args)) {
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function send(method: string, path: string, body?: unknown): Promise<Response> {
     let response: Response;
     try {
       response = await fetchImpl(`${baseUrl}/platform${path}`, {
@@ -38,9 +41,9 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
     } catch {
       throw new ApiError(0, 'No connection to the server. Check your internet and try again.');
     }
+    if (response.ok) return response;
     const text = await response.text();
     const answer = (text ? JSON.parse(text) : undefined) as unknown;
-    if (response.ok) return answer as T;
     const { message, code, issues } = (answer ?? {}) as {
       message?: string | string[];
       code?: string;
@@ -51,6 +54,10 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
       message ?? 'Something went wrong. Try again.',
     ];
     throw new ApiError(response.status, [...new Set(told.flat())].join('. '), code);
+  }
+  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const text = await (await send(method, path, body)).text();
+    return (text ? JSON.parse(text) : undefined) as T;
   }
   const get = <T>(path: string) => call<T>('GET', path);
   const post = <T = void>(path: string, body: unknown = {}) => call<T>('POST', path, body);
@@ -88,6 +95,12 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
     endOverride: (id: string, overrideId: string, reason: string) =>
       post(`/tenants/${id}/overrides/${overrideId}/end`, { reason }),
 
+    contacts: (filters: ContactFilters & { page?: string }) =>
+      get<PlatformContactList>(`/contacts?${new URLSearchParams(given(filters)).toString()}`),
+    exportContacts: async (
+      body: Omit<ContactExportInput, 'role' | 'pays' | 'offers'> & ContactFilters,
+    ) => (await send('POST', '/contacts/export', body)).blob(),
+
     licences: () => get<PlatformLicence[]>('/licences'),
     licenceFile: (id: string) => get<{ url: string }>(`/licences/${id}/file`),
     decideLicence: (id: string, body: LicenceDecisionInput) =>
@@ -104,7 +117,10 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
 }
 
 /** An empty filter is left out. */
-export const given = (filters: TenantListFilters): Record<string, string> =>
-  Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
+export const given = (filters: Partial<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(filters).filter(([, value]) => value)) as Record<
+    string,
+    string
+  >;
 
 export const api = createApi(process.env.API_URL ?? '');

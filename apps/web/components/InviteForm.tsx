@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import type { CreatedInvitation, Station } from '../lib/api';
 import { formatLagos } from '../lib/time';
 import { api } from './api-client';
+import { NO_NUMBERS, NumberFields, numbersToSend } from './numbers';
 import { QrCode } from './QrCode';
 import { parseRoleChoice, roleChoices } from './staff';
 import type { Act } from './useData';
@@ -13,13 +14,22 @@ export function InviteForm({ act: run, stations }: { act: Act; stations: Station
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [roleChoice, setRoleChoice] = useState('');
+  const [numbers, setNumbers] = useState(NO_NUMBERS);
+  const forManager = parseRoleChoice(roleChoice)?.role === 'station_manager';
   const [created, setCreated] = useState<(CreatedInvitation & { name: string }) | null>(null);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const role = parseRoleChoice(roleChoice);
     if (!role) return;
-    const input = { name: name.trim(), roles: [role], ...(email ? { email } : {}) };
+    const { phone, whatsapp } = numbersToSend(numbers);
+    const input = {
+      name: name.trim(),
+      roles: [role],
+      ...(email ? { email } : {}),
+      ...(phone ? { phone } : {}),
+      ...(whatsapp ? { whatsapp } : {}),
+    };
     void run(
       async () => {
         const result = await api.invite(input);
@@ -30,6 +40,7 @@ export function InviteForm({ act: run, stations }: { act: Act; stations: Station
       if (ok) {
         setName('');
         setEmail('');
+        setNumbers(NO_NUMBERS);
       }
     });
   };
@@ -88,6 +99,9 @@ export function InviteForm({ act: run, stations }: { act: Act; stations: Station
           ))}
         </select>
       </label>
+      {forManager ? (
+        <NumberFields value={numbers} onChange={setNumbers} needed of="theirs" />
+      ) : null}
       <button type="submit" className="btn">
         Send invitation
       </button>

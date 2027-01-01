@@ -8,6 +8,7 @@ import {
   Post,
   Put,
   Query,
+  StreamableFile,
 } from '@nestjs/common';
 import {
   addMinAppVersionInput,
@@ -15,6 +16,8 @@ import {
   addVatRateInput,
   applyCouponInput,
   companySettingsInput,
+  contactExportInput,
+  contactListQuery,
   endOverrideInput,
   extendTrialInput,
   licenceDecisionInput,
@@ -25,6 +28,7 @@ import {
 import { BillingService } from '../billing/billing.service.js';
 import { parse } from '../common/http.js';
 import type { PlatformAdmin } from './admin-log.js';
+import { ContactExportService } from './contact-export.service.js';
 import { PlatformReader } from './platform-reader.js';
 import { PlatformSettingsService } from './platform-settings.service.js';
 import { CurrentAdmin, PlatformAdminOnly } from './platform.guard.js';
@@ -38,6 +42,7 @@ export class PlatformTenantsController {
     private readonly reader: PlatformReader,
     private readonly actions: TenantActionsService,
     private readonly billing: BillingService,
+    private readonly contactFiles: ContactExportService,
   ) {}
 
   @Get('tenants')
@@ -116,6 +121,24 @@ export class PlatformTenantsController {
     @Body() body: unknown,
   ) {
     return this.actions.endOverride(admin, id, overrideId, parse(endOverrideInput, body));
+  }
+
+  @Get('contacts')
+  contacts(@Query() query: unknown) {
+    return this.reader.contacts(parse(contactListQuery, query));
+  }
+
+  /** A POST, because every file is written in the console's log. */
+  @Post('contacts/export')
+  async exportContacts(@CurrentAdmin() admin: PlatformAdmin, @Body() body: unknown) {
+    const input = parse(contactExportInput, body);
+    return new StreamableFile(await this.contactFiles.file(admin, input), {
+      type:
+        input.format === 'csv'
+          ? 'text/csv; charset=utf-8'
+          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="dip-ledger-contacts-${input.purpose}.${input.format}"`,
+    });
   }
 
   @Get('licences')

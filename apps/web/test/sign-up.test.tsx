@@ -18,6 +18,14 @@ it('ONB-01 asks for the owner, the business and its stations, and says what the 
   expect(html).toContain('href="/sign-in"');
 });
 
+it('ONB-01 NFR-08 says what the numbers are for, offers the same one for WhatsApp, and ticks nothing about offers', () => {
+  const html = renderToStaticMarkup(<SignUpForm initial={null} onSubmit={async () => undefined} />);
+  expect(html).toContain('We use these numbers to help you with Dip Ledger.');
+  expect(html).toMatch(/checked=""[^>]*\/><span>My WhatsApp number is the same/);
+  expect(html).not.toContain('WhatsApp number (optional)');
+  expect(html).toMatch(/<input type="checkbox"\/><span>You may also call or WhatsApp me/);
+});
+
 it('ONB-01 asks for the 6-digit code, and can send another or go back', () => {
   const nothing = async () => undefined;
   const html = renderToStaticMarkup(

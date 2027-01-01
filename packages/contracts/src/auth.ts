@@ -19,6 +19,41 @@ export const roleAssignmentInput = z.object({
 });
 export type RoleAssignmentInput = z.infer<typeof roleAssignmentInput>;
 
+/**
+ * ONB-01, ONB-03: a phone number as typed. The API reads it with readPhone (packages/domain) and keeps one
+ * international form, or says that it cannot.
+ */
+const typedPhone = z.string().trim().max(40);
+
+/** NFR-08: the answer about offers, with the words that stood beside the box. */
+export const marketingAnswerInput = z.object({
+  agreed: z.boolean(),
+  wording: z.string().min(1).max(500),
+});
+export type MarketingAnswerInput = z.infer<typeof marketingAnswerInput>;
+
+/** ONB-01, ONB-03: the numbers for calls and for WhatsApp; empty is none. */
+export const contactNumbersInput = z.object({
+  phone: typedPhone.nullable(),
+  whatsapp: typedPhone.nullable(),
+});
+export type ContactNumbersInput = z.infer<typeof contactNumbersInput>;
+
+export const ownNumbersInput = contactNumbersInput.extend({
+  marketing: marketingAnswerInput.optional(),
+});
+export type OwnNumbersInput = z.infer<typeof ownNumbersInput>;
+
+/** A person's own numbers and their answer about offers. */
+export interface OwnNumbers {
+  phone: string | null;
+  whatsapp: string | null;
+  /** null until they answer, and then it is a no. */
+  marketing: { agreed: boolean; answeredAt: string } | null;
+  /** ONB-03: what the line on Home still asks of an owner or a manager. */
+  ask: 'phone' | 'whatsapp' | 'offers' | null;
+}
+
 const pin = z.string().regex(/^\d{4,6}$/, 'A PIN is 4 to 6 digits');
 
 /** PLT-04: an email invitation sends a link; without an email the response carries an 8-character code. */
@@ -26,6 +61,9 @@ export const createInvitationInput = z.object({
   email: z.email().max(254).optional(),
   name: z.string().trim().min(1).max(120),
   roles: z.array(roleAssignmentInput).min(1).max(20),
+  /** ONB-03: needed for a station manager. */
+  phone: typedPhone.optional(),
+  whatsapp: typedPhone.optional(),
 });
 export type CreateInvitationInput = z.infer<typeof createInvitationInput>;
 
@@ -68,14 +106,13 @@ export type ResetPinInput = z.infer<typeof resetPinInput>;
 export const unlockPinInput = z.object({ deviceId: z.uuid() });
 export type UnlockPinInput = z.infer<typeof unlockPinInput>;
 
-/** ONB-01: what a new business tells us. The phone number is stored, never messaged. */
+/** ONB-01: what a new business tells us. The system never messages the numbers. */
 export const signUpInput = z.object({
   name: z.string().trim().min(1, 'Enter your name').max(120),
   email: z.email('Enter a valid email address').trim().toLowerCase().max(254),
-  phone: z
-    .string()
-    .trim()
-    .regex(/^\+?[0-9][0-9 ()-]{6,18}$/, 'Enter a phone number, for example 0803 123 4567'),
+  phone: typedPhone,
+  whatsapp: typedPhone.nullish(),
+  marketing: marketingAnswerInput.optional(),
   password: z.string().min(8, 'Use at least 8 characters').max(128),
   businessName: z.string().trim().min(1, 'Enter the name of the business').max(120),
   stationCount: z.number().int().min(1, 'Enter at least 1 station').max(1000),

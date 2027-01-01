@@ -1520,10 +1520,29 @@ a:not([class]):visited {
 }
 
 .tick input {
+  flex: none;
   width: 20px;
   height: 20px;
   margin: 0;
   accent-color: var(--dl-ink);
+}
+
+/* ONB-03: one line on Home that asks for a number. */
+.ask-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--dl-line-soft);
+  border-radius: 10px;
+  background: var(--dl-surface);
+}
+
+.ask-line span {
+  flex: 1 1 260px;
 }
 
 .pref-block {

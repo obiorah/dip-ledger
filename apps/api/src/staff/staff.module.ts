@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditController } from '../audit/audit.controller.js';
+import { ContactController } from '../contact/contact.controller.js';
+import { ContactService } from '../contact/contact.service.js';
 import { DeviceController } from '../device/device.controller.js';
 import { DeviceRegistrationService } from '../device/device-registration.service.js';
 import { DeviceService } from '../device/device.service.js';
@@ -15,6 +17,7 @@ import { StaffService } from './staff.service.js';
 @Module({
   controllers: [
     StaffController,
+    ContactController,
     InvitationAcceptController,
     DeviceController,
     DevicesController,
@@ -22,6 +25,12 @@ import { StaffService } from './staff.service.js';
     SettingsController,
     StationsController,
   ],
-  providers: [StaffService, InvitationService, DeviceService, DeviceRegistrationService],
+  providers: [
+    StaffService,
+    InvitationService,
+    ContactService,
+    DeviceService,
+    DeviceRegistrationService,
+  ],
 })
 export class StaffModule {}

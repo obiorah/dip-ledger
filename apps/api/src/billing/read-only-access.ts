@@ -23,6 +23,7 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /device/change-pin': 'allowed',
   // The platform console: its admins are no business's people (ADR 0031).
   'ALL /platform/auth/*path': 'allowed',
+  'POST /platform/contacts/export': 'allowed',
   'POST /platform/licences/:id/decision': 'allowed',
   'POST /platform/tenants/:id/trial': 'allowed',
   'POST /platform/tenants/:id/coupon': 'allowed',
@@ -52,6 +53,10 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /billing/paystack/webhook': 'allowed',
   // Staff and devices: nobody new, but access can always be taken away or mended.
   'POST /staff/invitations': 'blocked',
+  // A person's own numbers, and a manager's: how Dip Ledger reaches a business that has to pay.
+  'PUT /me/contact': 'allowed',
+  'POST /me/contact/put-away': 'allowed',
+  'PUT /staff/:membershipId/contact': 'allowed',
   'POST /staff/invitations/:id/revoke': 'allowed',
   'POST /staff/:membershipId/deactivate': 'allowed',
   'POST /staff/:membershipId/reactivate': 'blocked',

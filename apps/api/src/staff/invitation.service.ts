@@ -39,6 +39,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
 import { MailService, NO_EMAIL_DOMAIN } from '../mail/mail.service.js';
 import type { TenantAuth } from '../common/http.js';
+import { fillNumbers, readNumbers } from '../contact/contact-numbers.js';
 import { hashInviteCode, hashPin, randomInviteCode, randomToken, sha256 } from '../auth/tokens.js';
 import {
   DeviceService,
@@ -80,6 +81,10 @@ export class InvitationService {
       if (problem) throw new BadRequestException(problem);
       assertMayGrant(auth, 'staff.invite', role);
     }
+    // ONB-03: Dip Ledger calls a station's manager, so their invitation needs a number.
+    const numbers = readNumbers(input, {
+      phoneNeeded: roles.some(({ role }) => role === 'station_manager'),
+    });
     const token = input.email ? randomToken() : null;
     const code = input.email ? null : randomInviteCode();
 
@@ -93,6 +98,7 @@ export class InvitationService {
           tenantId: auth.tenantId,
           email: input.email?.toLowerCase() ?? null,
           name: input.name,
+          ...numbers,
           roles,
           tokenHash: token ? sha256(token) : null,
           codeHash: code ? hashInviteCode(code) : null,
@@ -171,7 +177,13 @@ export class InvitationService {
         throw new ConflictException(`The invitation is already ${row.status}`);
       await tx
         .update(invitations)
-        .set({ status: 'revoked', revokedAt: new Date(), revokedBy: auth.userId })
+        .set({
+          status: 'revoked',
+          revokedAt: new Date(),
+          revokedBy: auth.userId,
+          phone: null,
+          whatsapp: null,
+        })
         .where(eq(invitations.id, row.id));
       await this.audit.record(tx, actorOf(auth), {
         action: 'staff.invite.revoke',
@@ -302,6 +314,7 @@ export class InvitationService {
     // BR-SUB-04: this invitation is already counted in usage, so it may complete at the limit.
     await this.entitlements.assertWithinLimit(tx, 'users', 0n);
 
+    await fillNumbers(tx, userId, invitation);
     const staffNumber = await nextStaffNumber(tx);
     const [membership] = await tx
       .insert(memberships)
@@ -319,7 +332,13 @@ export class InvitationService {
     }
     await tx
       .update(invitations)
-      .set({ status: 'accepted', acceptedAt: new Date(), acceptedMembershipId: membership.id })
+      .set({
+        status: 'accepted',
+        acceptedAt: new Date(),
+        acceptedMembershipId: membership.id,
+        phone: null,
+        whatsapp: null,
+      })
       .where(eq(invitations.id, invitation.id));
     await this.audit.record(
       tx,
