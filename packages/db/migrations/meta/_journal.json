@@ -456,6 +456,13 @@
       "when": 1798830260872,
       "tag": "0064_stock_record_layout",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798832056998,
+      "tag": "0065_first_steps",
+      "breakpoints": true
     }
   ]
 }
