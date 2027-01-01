@@ -241,7 +241,8 @@ describe('RPT-09 BR-SHF-10 matching transfers with the bank', () => {
        SELECT 'shop_payment', p.id, to_char(s.sold_at AT TIME ZONE 'Africa/Lagos', 'YYYY-MM-DD'), p.amount_kobo::text
          FROM mart_sale_payments p JOIN mart_sales s ON s.id = p.sale_id
         WHERE p.tenant_id = $1 AND p.method = 'transfer'
-          AND NOT EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = s.id)`,
+          AND NOT EXISTS (SELECT 1 FROM mart_sale_voids v WHERE v.sale_id = s.id)
+       ORDER BY day, id`,
     );
   const figures = async () => {
     const page = await json<LodgementsPage>(
@@ -252,11 +253,17 @@ describe('RPT-09 BR-SHF-10 matching transfers with the bank', () => {
     );
     return JSON.stringify([page.days, counts]);
   };
-  /** A transfer with no other of its amount in the month, so what fits it is plain. */
+  /**
+   * A transfer with no other of its amount in the month, so what fits it is plain. Not on the last day: the bank's line
+   * of the day after would be outside the month that is asked for.
+   */
   const lonely = (all: Transfer[], kind: string, skip = 0) =>
     all.filter(
       (each) =>
-        each.kind === kind && all.filter((other) => other.amount === each.amount).length === 1,
+        each.kind === kind &&
+        month.from <= each.day &&
+        each.day < month.to &&
+        all.filter((other) => other.amount === each.amount).length === 1,
     )[skip]!;
 
   it('RPT-09 BR-SHF-10 suggests what fits, a person confirms all at once, and no figure of a shift or till moves', async () => {
