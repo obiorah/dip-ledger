@@ -20,6 +20,8 @@ export type ReportTags = Partial<Record<(typeof TAGS)[number], string | number |
 const TAG_VALUE = /^[A-Za-z0-9_:./*()[\]-]{1,200}$/;
 const MASK = '[…]';
 const MAX_TEXT = 300;
+/** How much of a message is looked at: more than is kept, and little enough to be quick whatever it holds. */
+const MAX_READ = 1000;
 
 /** Words that start or carry a technical message. Any other capitalised word may be somebody's name. */
 const KNOWN_WORDS = new Set(
@@ -47,7 +49,7 @@ export function cleanText(text: string): string {
   if (/^Failed query\b/.test(text)) return 'Failed query';
   const kept: string[] = [];
   const keep = (value: string) => `\uE000${kept.push(value) - 1}\uE000`;
-  let out = text.normalize('NFC').replaceAll('\uE000', ' ').slice(0, 4000);
+  let out = text.slice(0, MAX_READ).normalize('NFC').replaceAll('\uE000', ' ');
   out = out.replace(CODE_NAME, (_, before: string, name: string) => keep(`${before} "${name}"`));
   out = out
     // The closing mark may be missing, where the message was cut off.
