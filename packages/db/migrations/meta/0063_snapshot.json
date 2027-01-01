@@ -1,6 +1,6 @@
 {
-  "id": "86e0573b-196b-491a-9c99-a4abee9a8186",
-  "prevId": "ecc0cb18-0e88-4694-9f83-fc636393a838",
+  "id": "3f5697db-3435-4bce-bc16-31d285eb1f72",
+  "prevId": "106387ae-626c-429f-9316-84f7366d9414",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -140,11 +140,19 @@
           "notNull": true,
           "default": 30
         },
-        "stock_record_layout": {
-          "name": "stock_record_layout",
-          "type": "jsonb",
+        "summary_time": {
+          "name": "summary_time",
+          "type": "time",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'22:00'"
+        },
+        "summary_time_set_at": {
+          "name": "summary_time_set_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         },
         "planned_stations": {
           "name": "planned_stations",
@@ -6879,6 +6887,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'pending'"
+        },
+        "email_text": {
+          "name": "email_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "attempts": {
           "name": "attempts",

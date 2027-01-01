@@ -5,7 +5,10 @@ import {
   deliveries,
   gte,
   inArray,
+  isNotNull,
   lte,
+  tanks,
+  tenants,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -15,6 +18,8 @@ import {
   reportDays,
   reportingMonths,
   shownColumns,
+  tankCounts,
+  tradingDayOf,
   type RecordTankDay,
   type StockRecordLayout,
   type StockRecordTable,
@@ -89,24 +94,28 @@ export class StockRecordReports implements OnModuleInit {
     const { layout, stocks, receipts } = await this.read(context);
     const days = reportDays(context.from, context.to);
     const rows = days.flatMap((day, index) =>
-      stocks.map((stock): ReportRow => {
+      stocks.flatMap((stock): ReportRow[] => {
+        // The station no longer kept the product that day: its only tank was archived.
+        if (stock.days[index]!.length === 0) return [];
         const figures = productDay(stock.days[index]!);
         const received = receipts.get(receiptKey(stock, day)) ?? [];
-        return {
-          station: stock.station,
-          day,
-          product: stock.product,
-          unit: stock.unit,
-          opening: text(figures.openingMilli),
-          received: text(figures.receivedMilli),
-          waybills: received.map((each) => each.waybillNo).join(', '),
-          depots: [...new Set(received.map((each) => each.depot))].join(', '),
-          moved: text(figures.movedMilli),
-          sold: text(figures.soldMilli),
-          closing: text(figures.closingMilli),
-          variance: text(figures.varianceMilli),
-          dips: figures.dips,
-        };
+        return [
+          {
+            station: stock.station,
+            day,
+            product: stock.product,
+            unit: stock.unit,
+            opening: text(figures.openingMilli),
+            received: text(figures.receivedMilli),
+            waybills: received.map((each) => each.waybillNo).join(', '),
+            depots: [...new Set(received.map((each) => each.depot))].join(', '),
+            moved: text(figures.movedMilli),
+            sold: text(figures.soldMilli),
+            closing: text(figures.closingMilli),
+            variance: text(figures.varianceMilli),
+            dips: figures.dips,
+          },
+        ];
       }),
     );
     return {
@@ -188,7 +197,18 @@ async function stocksOf(
   tx: TenantTx,
   { stations, from, to }: Pick<ReportContext, 'stations' | 'from' | 'to'>,
 ): Promise<Stock[]> {
-  const read = await wetStockDays(tx, { stationIds: stations.map(({ id }) => id), from, to });
+  const stationIds = stations.map(({ id }) => id);
+  const read = await wetStockDays(tx, { stationIds, from, to });
+  const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
+  const archivedDays = new Map(
+    (
+      await tx
+        .select({ id: tanks.id, at: tanks.archivedAt })
+        .from(tanks)
+        .where(and(inArray(tanks.stationId, stationIds), isNotNull(tanks.archivedAt)))
+    ).map(({ id, at }) => [id, tradingDayOf(at!, tenant!.dayStart)]),
+  );
+  const days = reportDays(from, to);
   return stations.flatMap((station) => {
     const byProduct = new Map<string, Stock>();
     for (const tank of read.get(station.id)!) {
@@ -204,7 +224,7 @@ async function stocksOf(
       byProduct.set(tank.productId, stock);
       for (const [index, day] of tank.days.entries()) {
         stock.waiting += day.waitingShifts > 0 ? 1 : 0;
-        stock.days[index]!.push({
+        const record: RecordTankDay = {
           tankName: tank.tankName,
           openingMilli: big(day.openingMilli),
           receivedMilli: BigInt(day.receivedMilli),
@@ -213,7 +233,9 @@ async function stocksOf(
           soldMilli: BigInt(day.meterSalesMilli) + BigInt(day.bulkSalesMilli),
           closingMilli: big(day.closingMilli),
           varianceMilli: big(day.varianceMilli),
-        });
+        };
+        if (tankCounts(record, days[index]!, archivedDays.get(tank.tankId) ?? null))
+          stock.days[index]!.push(record);
       }
     }
     return [...byProduct.values()].sort((a, b) => a.product.localeCompare(b.product));

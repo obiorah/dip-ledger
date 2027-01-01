@@ -53,6 +53,9 @@ export const tenants = pgTable('tenants', {
   nearExpiryDays: integer('near_expiry_days').notNull().default(30),
   /** RPT-10: the columns and the reporting month of the NMDPRA records (domain StockRecordLayout); null = as they come. */
   stockRecordLayout: jsonb('stock_record_layout'),
+  /** NOT-04: the Africa/Lagos time the daily owner summary goes out, and since when it is that time. */
+  summaryTime: time('summary_time').notNull().default('22:00'),
+  summaryTimeSetAt: timestamp('summary_time_set_at', { withTimezone: true }).notNull().defaultNow(),
   /** ONB-01: how many stations the owner said they have at sign-up; null for a business made otherwise. */
   plannedStations: integer('planned_stations'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

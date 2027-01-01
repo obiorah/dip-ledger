@@ -14,6 +14,8 @@ import type {
   NotificationPreferenceInput,
   Overview,
   OverviewShiftDetail,
+  OverviewTrend,
+  SummaryTime,
   OwnNumbers,
   OwnNumbersInput,
   PushSettings,
@@ -397,6 +399,13 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     // RPT-01, RPT-14: the day across the caller's stations, and one shift for the panel.
     overview: (tradingDay?: string) =>
       json<Overview>('GET', `/overview${tradingDay ? `?tradingDay=${tradingDay}` : ''}`),
+    overviewTrend: (tradingDay?: string, stationId?: string) => {
+      const query = new URLSearchParams({
+        ...(tradingDay ? { tradingDay } : {}),
+        ...(stationId ? { stationId } : {}),
+      }).toString();
+      return json<OverviewTrend>('GET', `/overview/trend${query ? `?${query}` : ''}`);
+    },
     overviewShift: (shiftId: string) =>
       json<OverviewShiftDetail>('GET', `/overview/shifts/${shiftId}`),
     // SHF-13, SHF-15.
@@ -485,6 +494,9 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     stockRecordLayout: () => json<StockRecordLayoutSettings>('GET', '/stock-record-layout'),
     setStockRecordLayout: (input: StockRecordLayoutSettings) =>
       json<StockRecordLayoutSettings>('PUT', '/stock-record-layout', input),
+    // NOT-04: when the daily owner summary goes out.
+    summaryTime: () => json<SummaryTime>('GET', '/settings/daily-summary'),
+    setSummaryTime: (time: string) => json<SummaryTime>('PUT', '/settings/daily-summary', { time }),
     updateSettings: (input: UpdateSettingsInput) => json<unknown>('PATCH', '/settings', input),
 
     // SET-01, SET-03 to SET-06, SET-14.

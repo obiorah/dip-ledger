@@ -362,6 +362,40 @@ describe('RPT-10 the daily stock record', () => {
   });
 });
 
+describe('RPT-10 beside the wet-stock report and an archived tank', () => {
+  it('RPT-10 RPT-04 the month’s variance is the wet-stock report’s, tank by tank', async () => {
+    const query = `from=${dayAfter(day, -2)}&to=${day}`;
+    const month = (await report('nmdpra-monthly', query)).rows;
+    const wet = (await report('wet-stock', query)).sections![0]!.rows;
+    const net = wet.filter((line) => line.net !== null);
+    expect(net.length).toBeGreaterThan(0);
+    const sum = (values: (string | null | undefined)[]) =>
+      values.reduce((total, value) => total + BigInt(value ?? 0), 0n);
+    expect(sum(month.map((line) => line.variance))).toBe(sum(net.map((line) => line.net)));
+  });
+
+  it('RPT-10 SET-14 a tank archived the day before leaves the product’s stock of the day whole', async () => {
+    const before = (await report('nmdpra-daily')).rows.find((line) => line.waybills !== '');
+    const old = await newTank('Old tank', pms);
+    await dip(old, 'closing', 500, -1440);
+    await rows(`UPDATE tanks SET archived_at = $2 WHERE tenant_id = $1 AND id = $3`, [
+      world.tenantId,
+      at(-1439),
+      old,
+    ]);
+    const query = `from=${dayAfter(day, -1)}&to=${day}`;
+    const wet = (await report('wet-stock', query)).sections![0]!.rows;
+    expect(wet.some((line) => line.tank!.startsWith('Old tank'))).toBe(true);
+    const after = (await report('nmdpra-daily', query)).rows;
+    expect(after.find((line) => line.waybills !== '')).toEqual(before);
+    // The day it was dipped still has it, and the other tanks' missing dips are named.
+    expect(
+      after.find((line) => line.day === dayAfter(day, -1) && line.product === before!.product)!
+        .dips,
+    ).toContain('Tank 1');
+  });
+});
+
 describe('RPT-11 the logs', () => {
   it('RPT-11 SHF-08 lists the pump tests, also one taken back, and leaves the calibration date empty', async () => {
     const shiftId = await upload(

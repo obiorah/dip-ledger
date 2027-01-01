@@ -123,8 +123,32 @@ const sumOrNull = <T>(all: readonly T[], of: (each: T) => bigint | null): bigint
   return total;
 };
 
+/**
+ * RPT-10: whether an archived tank still counts on a day (RPT-04 lists it on every day of the period). After the day it
+ * was archived, nobody dips it, and that is no missing dip of the product; what was recorded then still counts.
+ */
+export function tankCounts(tank: RecordTankDay, day: string, archivedDay: string | null): boolean {
+  if (archivedDay === null || day < archivedDay) return true;
+  const recorded =
+    tank.closingMilli !== null ||
+    [tank.receivedMilli, tank.transfersInMilli, tank.transfersOutMilli, tank.soldMilli].some(
+      (each) => each !== 0n,
+    );
+  return recorded || (day === archivedDay && tank.openingMilli !== null);
+}
+
 /** RPT-10: a product's day over its tanks at a station. */
 export function productDay(tanks: readonly RecordTankDay[]): ProductDay {
+  if (tanks.length === 0)
+    return {
+      openingMilli: null,
+      receivedMilli: 0n,
+      movedMilli: 0n,
+      soldMilli: 0n,
+      closingMilli: null,
+      varianceMilli: null,
+      dips: 'No tank',
+    };
   const without = (of: (tank: RecordTankDay) => bigint | null) =>
     tanks.filter((tank) => of(tank) === null).map((tank) => tank.tankName);
   const noOpening = without((tank) => tank.openingMilli);
@@ -169,7 +193,8 @@ export function productMonth(days: readonly (readonly RecordTankDay[])[]): Produ
     soldMilli: sumOf(each, (day) => day.soldMilli),
     closingMilli: each.at(-1)?.closingMilli ?? null,
     varianceMilli: counted.length === 0 ? null : sumOf(counted, (value) => value),
-    daysWithoutDip: each.filter((day) => day.varianceMilli === null).length,
+    daysWithoutDip: each.filter((day, at) => days[at]!.length > 0 && day.varianceMilli === null)
+      .length,
   };
 }
 

@@ -118,11 +118,15 @@ type TankDay = Omit<
   'tankId' | 'tankName' | 'productId' | 'productName' | 'unit' | 'toleranceBp'
 >;
 
-/** A station's tanks on each of `days` (oldest first, consecutive), in one set of queries. */
+/**
+ * A station's tanks on each of `days` (oldest first, consecutive), in one set of queries. `withArchived` adds the tanks
+ * archived since that have a dip or a movement in those days: a report of a past day still has them (RPT-04).
+ */
 export async function reconcile(
   tx: TenantTx,
   stationId: string,
   days: string[],
+  withArchived = false,
 ): Promise<
   (Pick<
     WetStockDayTank,
@@ -131,8 +135,9 @@ export async function reconcile(
 > {
   const first = days[0]!;
   const last = days.at(-1)!;
-  const tankRows = await tx
+  const everyTank = await tx
     .select({
+      archivedAt: tanks.archivedAt,
       id: tanks.id,
       name: tanks.name,
       productId: tanks.productId,
@@ -142,9 +147,9 @@ export async function reconcile(
     })
     .from(tanks)
     .innerJoin(products, eq(products.id, tanks.productId))
-    .where(and(eq(tanks.stationId, stationId), isNull(tanks.archivedAt)))
+    .where(and(eq(tanks.stationId, stationId), withArchived ? undefined : isNull(tanks.archivedAt)))
     .orderBy(asc(tanks.name), asc(tanks.id));
-  if (tankRows.length === 0) return [];
+  if (everyTank.length === 0) return [];
 
   const dayDips = (
     await tx
@@ -204,6 +209,8 @@ export async function reconcile(
         lte(tankLedger.tradingDay, last),
       ),
     );
+  const used = new Set([...dayDips, ...entries].map((row) => row.tankId));
+  const tankRows = everyTank.filter((tank) => tank.archivedAt === null || used.has(tank.id));
   const reversedIds = entries.flatMap((entry) => (entry.reversesId ? [entry.reversesId] : []));
   const reversedType = new Map(
     reversedIds.length === 0

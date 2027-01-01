@@ -908,6 +908,35 @@ export const ROUTES: Record<string, RouteEntry> = {
       ),
   },
 
+  'GET /settings/daily-summary': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      // NOT-04: an owner's only.
+      const path = '/settings/daily-summary';
+      const refused = await env.managerA.get(path);
+      return [
+        ...(await clean(await env.ownerA.get(path), env.b, `GET ${path}`)),
+        ...(refused.status === 403 ? [] : [`GET ${path}: a manager got ${refused.status}`]),
+      ];
+    },
+  },
+
+  'PUT /settings/daily-summary': {
+    access: 'tenant',
+    crossTenant: (env) =>
+      unchanged(
+        env,
+        'SELECT row_to_json(t)::text AS value FROM tenants t WHERE id = $1',
+        [env.b.tenantId],
+        async () =>
+          clean(
+            await env.ownerA.request('PUT', '/settings/daily-summary', { time: '21:15' }),
+            env.b,
+            'PUT /settings/daily-summary',
+          ),
+      ),
+  },
+
   'POST /settings/logo-upload': {
     access: 'tenant',
     crossTenant: async (env) => {
@@ -1081,6 +1110,28 @@ export const ROUTES: Record<string, RouteEntry> = {
         const response = await caller.get(`/overview?tradingDay=${today}`);
         if (response.status !== 200) failures.push(`${what}: expected 200, got ${response.status}`);
         failures.push(...leaks(await response.text(), env.b).map((leak) => `${what}: ${leak}`));
+      }
+      return failures;
+    },
+  },
+
+  'GET /overview/trend': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      // RPT-01, RPT-14: with B's waiting shift in the days, A sees nothing of it, and B's station is no such station.
+      await pendingShiftOfB(env);
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.managerA]) {
+        const what = 'GET /overview/trend';
+        for (const [path, status] of [
+          ['/overview/trend', 200],
+          [`/overview/trend?stationId=${env.b.stationId}`, 404],
+        ] as const) {
+          const response = await caller.get(path);
+          if (response.status !== status)
+            failures.push(`${what}: expected ${status}, got ${response.status}`);
+          failures.push(...leaks(await response.text(), env.b).map((leak) => `${what}: ${leak}`));
+        }
       }
       return failures;
     },

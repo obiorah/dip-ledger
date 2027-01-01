@@ -8,6 +8,7 @@ import {
   shownColumns,
   STOCK_RECORD_COLUMNS,
   stockRecordLayout,
+  tankCounts,
   type RecordTankDay,
 } from './stock-record.js';
 
@@ -69,6 +70,26 @@ describe('RPT-10 a product’s day over its tanks', () => {
       daysWithoutDip: 1,
     });
     expect(productMonth([[tank('1', gone)]]).varianceMilli).toBeNull();
+  });
+
+  it('RPT-10 SET-14 an archived tank is no missing dip after the day it was archived', () => {
+    const quiet = {
+      openingMilli: null,
+      receivedMilli: 0n,
+      transfersOutMilli: 0n,
+      soldMilli: 0n,
+      closingMilli: null,
+      varianceMilli: null,
+    };
+    const day = '2026-12-10';
+    expect(tankCounts(tank('1', quiet), '2026-12-09', day)).toBe(true);
+    expect(tankCounts(tank('1', quiet), day, null)).toBe(true);
+    expect(tankCounts(tank('1', { ...quiet, openingMilli: 1n }), day, day)).toBe(true);
+    expect(tankCounts(tank('1', { ...quiet, openingMilli: 1n }), '2026-12-11', day)).toBe(false);
+    expect(tankCounts(tank('1', quiet), day, day)).toBe(false);
+    expect(tankCounts(tank('1', { ...quiet, soldMilli: 1n }), '2026-12-11', day)).toBe(true);
+    expect(productDay([])).toMatchObject({ openingMilli: null, closingMilli: null });
+    expect(productMonth([[tank('1')], []]).daysWithoutDip).toBe(0);
   });
 
   it('RPT-10 splits the days where the business’s month starts', () => {
