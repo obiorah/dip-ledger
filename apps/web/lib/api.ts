@@ -314,6 +314,7 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
 
   return {
     // ONB-01, ONB-02.
+    signUpTerms: () => json<{ trialDays: number }>('GET', '/sign-up'),
     signUp: (input: SignUpInput) => json<SignUpStarted>('POST', '/sign-up', input),
     resendSignUpCode: (signUpId: string) =>
       json<SignUpStarted>('POST', '/sign-up/resend', { signUpId }),

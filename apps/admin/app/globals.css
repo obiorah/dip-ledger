@@ -121,6 +121,9 @@ nav a[aria-current] {
 .facts + .btn,
 .facts + .action,
 .action + details,
+.action + .action,
+table + details,
+details + details,
 details > .action {
   margin-top: 1rem;
 }
@@ -173,6 +176,11 @@ fieldset {
   margin: 0.75rem 0 0;
   padding: 0;
   border: 0;
+}
+
+fieldset.choices {
+  display: grid;
+  gap: 0.375rem;
 }
 
 fieldset .field[type='number'] {

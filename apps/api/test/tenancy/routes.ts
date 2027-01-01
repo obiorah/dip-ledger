@@ -372,6 +372,10 @@ const csvFile = (text: string) => new TextEncoder().encode(text);
 export const ROUTES: Record<string, RouteEntry> = {
   'GET /': { access: 'public', reason: 'Greeting for uptime checks; reads no data.' },
 
+  'GET /sign-up': {
+    access: 'public',
+    reason: 'ADM-05: the length of the trial, which the sign-up page promises to everybody.',
+  },
   'POST /sign-up': {
     access: 'public',
     reason: 'ONB-01: before any account or business exists; answers only an id and a time.',

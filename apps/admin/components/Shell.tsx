@@ -11,6 +11,7 @@ const PAGES = [
   ['/', 'Businesses'],
   ['/contacts', 'Contacts'],
   ['/licences', 'Licences'],
+  ['/plans', 'Plans'],
   ['/settings', 'Settings'],
   ['/log', 'Admin log'],
 ] as const;
