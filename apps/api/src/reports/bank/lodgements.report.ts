@@ -43,21 +43,31 @@ export class LodgementsReport implements OnModuleInit {
       lodgementDaysOf(tx, { stationIds: stations.map((station) => station.id), from, to }),
     );
     const name = new Map(stations.map((station) => [station.id, station.name]));
-    const sum = (of: (day: (typeof days)[number]) => bigint) =>
-      days.reduce((total, day) => total + of(day), 0n).toString();
+    type Day = (typeof days)[number];
+    const counted = (day: Day) => day.toLodgeKobo !== null;
+    const either = (day: Day) => counted(day) || day.lodgementRecorded;
+    // Over the days that have the figure: without one it is not recorded, never ₦0.00.
+    const sum = (has: (day: Day) => boolean, of: (day: Day) => bigint) => {
+      const recorded = days.filter(has);
+      return recorded.length === 0
+        ? null
+        : recorded.reduce((total, day) => total + of(day), 0n).toString();
+    };
+    const begun = new Set<string>();
     return {
       columns: COLUMNS,
       rows: days.map((day) => {
-        const counted = day.toLodgeKobo !== null;
+        // The running total starts with the station's first day that has anything.
+        if (either(day)) begun.add(day.stationId);
         return {
           station: name.get(day.stationId)!,
           day: day.tradingDay,
-          declared: counted ? day.declaredKobo.toString() : null,
-          expenses: counted ? day.cashExpensesPaidKobo.toString() : null,
+          declared: counted(day) ? day.declaredKobo.toString() : null,
+          expenses: counted(day) ? day.cashExpensesPaidKobo.toString() : null,
           toLodge: day.toLodgeKobo?.toString() ?? null,
-          lodged: day.lodgedKobo.toString(),
-          difference: day.differenceKobo.toString(),
-          running: day.runningKobo.toString(),
+          lodged: day.lodgementRecorded ? day.lodgedKobo.toString() : null,
+          difference: either(day) ? day.differenceKobo.toString() : null,
+          running: begun.has(day.stationId) ? day.runningKobo.toString() : null,
         };
       }),
       totals:
@@ -65,12 +75,14 @@ export class LodgementsReport implements OnModuleInit {
           ? null
           : {
               station: 'Total',
-              declared: sum((day) => day.declaredKobo),
-              expenses: sum((day) => day.cashExpensesPaidKobo),
-              toLodge: sum((day) => day.toLodgeKobo ?? 0n),
-              lodged: sum((day) => day.lodgedKobo),
-              difference: sum((day) => day.differenceKobo),
-              running: null,
+              declared: sum(counted, (day) => day.declaredKobo),
+              expenses: sum(counted, (day) => day.cashExpensesPaidKobo),
+              toLodge: sum(counted, (day) => day.toLodgeKobo!),
+              lodged: sum(
+                (day) => day.lodgementRecorded,
+                (day) => day.lodgedKobo,
+              ),
+              difference: sum(either, (day) => day.differenceKobo),
             },
       notes: [
         ...notFinalNotes(

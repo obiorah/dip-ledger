@@ -118,21 +118,24 @@ export function fuelSteps(moves: readonly FuelMove[], stationId = ''): StockStep
 // ---------------------------------------------------------------------------------------------------
 // The station's profit and loss (EXP1-05)
 
+/** What is null was not recorded at the station in the period: it is in no sum, and never shown as ₦0. */
 export interface StationProfitInput {
-  fuel: MarginSales;
-  shop: MarginSales;
+  /** Null without a shift that closed. */
+  fuel: MarginSales | null;
+  /** Null without a till. */
+  shop: MarginSales | null;
   /** Approved expenses by category, in the order they are shown. */
-  expenses: readonly { name: string; amountKobo: bigint }[];
+  expenses: readonly { name: string; amountKobo: bigint | null }[];
   /** Goods written off, at cost, above zero. */
-  writeOffsKobo: bigint;
+  writeOffsKobo: bigint | null;
   /** What the counts found, at cost: below zero is missing goods. */
-  countDifferencesKobo: bigint;
+  countDifferencesKobo: bigint | null;
   /** The tanks' loss (below zero) or gain by the dips, at cost. */
-  fuelDifferenceKobo: bigint;
+  fuelDifferenceKobo: bigint | null;
   /** Goods and fuel sent to another tank or station that did not arrive, at cost, above zero. */
-  lostOnTheWayKobo: bigint;
+  lostOnTheWayKobo: bigint | null;
   /** Shop stock whose value changed without moving: `stockCorrection` added up. */
-  costCorrectionsKobo: bigint;
+  costCorrectionsKobo: bigint | null;
 }
 
 export type ProfitLineKey =
@@ -154,24 +157,30 @@ export type ProfitLineKey =
 export interface ProfitLine {
   key: ProfitLineKey;
   label: string;
-  amountKobo: bigint;
+  /** Null when it was not recorded, or its cost is not known. */
+  amountKobo: bigint | null;
 }
+
+const negative = (value: bigint | null) => (value === null ? null : -value);
 
 /**
  * EXP1-05, RPT-05: the margin, less the expenses, the write-offs, the count differences and the fuel lost, each
- * on its own line. Every line before "Gross margin" adds up to it, and every line after it to the profit.
+ * on its own line. Every line before "Gross margin" adds up to it, and every line after it to the profit. Without a
+ * margin there is no profit either: expenses alone are no result.
  */
 export function stationProfit(input: StationProfitInput): ProfitLine[] {
-  const both = marginOf(addMarginSales([input.fuel, input.shop]));
-  const all = (sales: MarginSales) => sales.costedSalesKobo + sales.uncostedSalesKobo;
-  const marginKobo = both.marginKobo ?? 0n;
+  const recorded = [input.fuel, input.shop].filter((each) => each !== null);
+  const both = recorded.length === 0 ? null : marginOf(addMarginSales(recorded));
+  const salesOf = (sales: MarginSales | null) => sales && marginOf(sales).salesKobo;
+  const costOf = (sales: MarginSales | null) => sales && negative(marginOf(sales).costKobo);
+  const marginKobo = both?.marginKobo ?? null;
   const after: ProfitLine[] = [
     ...input.expenses.map((each): ProfitLine => ({
       key: `expense:${each.name}`,
       label: `Expense: ${each.name}`,
-      amountKobo: -each.amountKobo,
+      amountKobo: negative(each.amountKobo),
     })),
-    { key: 'write_offs', label: 'Shop write-offs', amountKobo: -input.writeOffsKobo },
+    { key: 'write_offs', label: 'Shop write-offs', amountKobo: negative(input.writeOffsKobo) },
     {
       key: 'count_differences',
       label: 'Stock count differences',
@@ -185,7 +194,7 @@ export function stationProfit(input: StationProfitInput): ProfitLine[] {
     {
       key: 'lost_on_the_way',
       label: 'Sent to another tank or station and not arrived',
-      amountKobo: -input.lostOnTheWayKobo,
+      amountKobo: negative(input.lostOnTheWayKobo),
     },
     {
       key: 'cost_corrections',
@@ -194,21 +203,22 @@ export function stationProfit(input: StationProfitInput): ProfitLine[] {
     },
   ];
   return [
-    { key: 'fuel_sales', label: 'Fuel sales', amountKobo: all(input.fuel) },
-    { key: 'shop_sales', label: 'Shop sales without VAT', amountKobo: all(input.shop) },
+    { key: 'fuel_sales', label: 'Fuel sales', amountKobo: salesOf(input.fuel) },
+    { key: 'shop_sales', label: 'Shop sales without VAT', amountKobo: salesOf(input.shop) },
     {
       key: 'uncosted_sales',
       label: 'Left out: sales with no cost',
-      amountKobo: -both.uncostedSalesKobo,
+      amountKobo: both && -both.uncostedSalesKobo,
     },
-    { key: 'fuel_cost', label: 'Cost of fuel sold', amountKobo: -input.fuel.costKobo },
-    { key: 'shop_cost', label: 'Cost of shop goods sold', amountKobo: -input.shop.costKobo },
+    { key: 'fuel_cost', label: 'Cost of fuel sold', amountKobo: costOf(input.fuel) },
+    { key: 'shop_cost', label: 'Cost of shop goods sold', amountKobo: costOf(input.shop) },
     { key: 'gross_margin', label: 'Gross margin', amountKobo: marginKobo },
     ...after,
     {
       key: 'profit',
       label: 'Left after these',
-      amountKobo: marginKobo + sum(after.map((line) => line.amountKobo)),
+      amountKobo:
+        marginKobo === null ? null : marginKobo + sum(after.map((line) => line.amountKobo ?? 0n)),
     },
   ];
 }

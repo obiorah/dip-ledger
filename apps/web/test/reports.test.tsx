@@ -128,6 +128,40 @@ describe('Reports (P1.7)', () => {
     expect(html).toContain('Forecourt sales only.');
   });
 
+  it('RPT-05 warns above the table of sales with no cost, with links to where the cost is missing', () => {
+    const html = renderToStaticMarkup(
+      <ReportTable
+        report={report({
+          warnings: [
+            {
+              text: 'Cost missing: 49.45% of sales have no cost.',
+              links: [
+                {
+                  label: 'Deliveries with no cost at Ikeja',
+                  path: `/deliveries?station=${IKEJA}&cost=missing`,
+                },
+              ],
+            },
+          ],
+        })}
+      />,
+    );
+    const at = (text: string) => html.indexOf(text);
+    expect(at('Not final')).toBeLessThan(at('49.45% of sales'));
+    expect(at('49.45% of sales')).toBeLessThan(at('<table'));
+    expect(at('Deliveries with no cost at Ikeja')).toBeLessThan(at('<table'));
+    expect(html).toContain(`href="/deliveries?station=${IKEJA}&amp;cost=missing"`);
+  });
+
+  it('RPT-08 a report says in its own words why it is empty', () => {
+    const empty = 'Every item was sold in this period.';
+    const html = renderToStaticMarkup(
+      <ReportTable report={report({ rows: [], totals: null, empty })} />,
+    );
+    expect(html).toContain(empty);
+    expect(html).not.toContain('Nothing was recorded');
+  });
+
   it('RPT-03 a report of one station and one day takes the first station and the last day', () => {
     const asked = { stationId: '', from: '2027-01-01', to: '2027-01-05' };
     expect(oneStationDay(asked, [IKEJA, LEKKI])).toEqual({

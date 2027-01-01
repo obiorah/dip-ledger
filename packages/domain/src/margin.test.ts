@@ -160,8 +160,40 @@ describe('the station’s profit and loss (EXP1-05)', () => {
 
   it('RPT-05 the lines before the margin add up to it, and the lines after it to what is left', () => {
     const at = lines.findIndex((line) => line.key === 'gross_margin');
-    const add = (part: typeof lines) => part.reduce((all, line) => all + line.amountKobo, 0n);
+    const add = (part: typeof lines) => part.reduce((all, line) => all + line.amountKobo!, 0n);
     expect(add(lines.slice(0, at))).toBe(amount('gross_margin'));
-    expect(amount('gross_margin') + add(lines.slice(at + 1, -1))).toBe(amount('profit'));
+    expect(amount('gross_margin')! + add(lines.slice(at + 1, -1))).toBe(amount('profit'));
+  });
+
+  const nothing = {
+    fuel: null,
+    shop: null,
+    expenses: [{ name: 'Repairs', amountKobo: null }],
+    writeOffsKobo: null,
+    countDifferencesKobo: null,
+    fuelDifferenceKobo: null,
+    lostOnTheWayKobo: null,
+    costCorrectionsKobo: null,
+  };
+
+  it('EXP1-05 RPT-05 a station with nothing recorded has no figure on any line, not ₦0.00', () => {
+    expect(new Set(stationProfit(nothing).map((line) => line.amountKobo))).toEqual(new Set([null]));
+  });
+
+  it('EXP1-05 RPT-05 what is not recorded is in no sum, and without a margin there is no result', () => {
+    const at = (input: Parameters<typeof stationProfit>[0], key: string) =>
+      stationProfit(input).find((line) => line.key === key)!.amountKobo;
+    const fuelOnly = { ...nothing, fuel: sales(100_000, 90_000, 0) };
+    expect(at(fuelOnly, 'shop_sales')).toBeNull();
+    expect(at(fuelOnly, 'gross_margin')).toBe(naira(10_000));
+    expect(at(fuelOnly, 'profit')).toBe(naira(10_000));
+    const expensesOnly = { ...nothing, expenses: [{ name: 'Repairs', amountKobo: naira(500) }] };
+    expect(at(expensesOnly, 'expense:Repairs')).toBe(naira(-500));
+    expect(at(expensesOnly, 'profit')).toBeNull();
+    // Sold, but at no known cost.
+    const uncosted = { ...nothing, fuel: sales(0, 0, 2_000) };
+    expect(at(uncosted, 'fuel_sales')).toBe(naira(2_000));
+    expect(at(uncosted, 'fuel_cost')).toBeNull();
+    expect(at(uncosted, 'profit')).toBeNull();
   });
 });
