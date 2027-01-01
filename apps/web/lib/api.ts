@@ -5,6 +5,8 @@ import type {
   DocumentInput,
   DocumentList,
   DocumentUpload,
+  LicenceUpload,
+  LicenceUploadInput,
   NotificationInbox,
   NotificationPreference,
   NotificationPreferenceInput,
@@ -17,6 +19,7 @@ import type {
   ShiftDay,
   ShiftSales,
   SignUpDone,
+  StationLicence,
   SignUpInput,
   SignUpStarted,
   TerminalTotalInput,
@@ -403,6 +406,21 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
         if (!sent.ok) throw new ApiError(sent.status, 'The photo could not be uploaded.');
       }
       await json<void>('POST', '/documents/stored', input);
+    },
+    // ONB-06.
+    stationLicence: (stationId: string) =>
+      json<StationLicence>('GET', `/stations/${stationId}/licence`),
+    sendLicence: async (
+      stationId: string,
+      file: Blob,
+      contentType: LicenceUploadInput['contentType'],
+    ): Promise<void> => {
+      const input = { contentType, sizeBytes: file.size };
+      const path = `/stations/${stationId}/licence`;
+      const { id, uploadUrl, headers } = await json<LicenceUpload>('POST', `${path}/upload`, input);
+      const sent = await fetchImpl(uploadUrl, { method: 'PUT', headers, body: file });
+      if (!sent.ok) throw new ApiError(sent.status, 'The file could not be sent. Try again.');
+      await json<StationLicence>('POST', path, { ...input, id });
     },
     /** NFR-22: the photos of a record, each with a short-lived link. */
     documents: (docType: DocumentInput['docType'], entityId: string) =>

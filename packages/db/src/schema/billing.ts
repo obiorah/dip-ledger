@@ -257,6 +257,8 @@ export const billingNotices = pgTable(
     noticeKey: text('notice_key').notNull(),
     kind: text('kind').notNull(),
     invoiceId: uuid('invoice_id'),
+    /** ADM-04: the words themselves, for a notice about what a platform admin did. */
+    message: jsonb('message').$type<{ subject: string; text: string }>(),
     createdAt: at('created_at').notNull().defaultNow(),
     attempts: integer('attempts').notNull().default(0),
     sentAt: at('sent_at'),

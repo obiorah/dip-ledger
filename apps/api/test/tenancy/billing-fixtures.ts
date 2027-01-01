@@ -107,4 +107,29 @@ export const BILLING_FIXTURES: Record<string, TableFixture> = {
       invoice_id: sub(refs),
     }),
   },
+  // ADR 0031: what was sent and given never changes, only how it ended.
+  station_licences: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: refs!.stationId,
+      object_path: 'licences/battery.pdf',
+      content_type: 'application/pdf',
+      size_bytes: '100',
+      uploaded_by: refs!.userId,
+    }),
+  },
+  tenant_overrides: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId) => ({
+      tenant_id: tenantId,
+      kind: 'feature',
+      key: 'mart.pos',
+      reason: 'Battery',
+      created_by: randomUUID(),
+    }),
+  },
 };

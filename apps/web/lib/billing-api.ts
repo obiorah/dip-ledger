@@ -15,6 +15,8 @@ export interface Entitlements {
   plan: { key: string; name: string; version: number } | null;
   status: string | null;
   readOnly: boolean;
+  /** ADM-04: read-only because Dip Ledger suspended the business. */
+  suspended?: boolean;
   readOnlyAt: string | null;
   features: Record<string, boolean>;
   limits: Record<string, string | null>;

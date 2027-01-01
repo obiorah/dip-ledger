@@ -130,7 +130,7 @@ export default function BillingPage() {
         >
           <PlanNow view={data} />
         </Card>
-        {data.toPay.length > 0 && !choosing ? (
+        {data.toPay.length > 0 && !choosing && !data.suspended ? (
           <Card title="To pay">
             {data.toPay.map((bill) => (
               <OpenBill
@@ -154,12 +154,14 @@ export default function BillingPage() {
             />
           </Card>
         ) : null}
-        <Card
-          title="Plans"
-          sub="Prices are for one station for one month, plus VAT. 10% off from 10 stations, 15% from 20."
-        >
-          <ComparePlans view={data} onChoose={setChoosing} />
-        </Card>
+        {data.suspended ? null : (
+          <Card
+            title="Plans"
+            sub="Prices are for one station for one month, plus VAT. 10% off from 10 stations, 15% from 20."
+          >
+            <ComparePlans view={data} onChoose={setChoosing} />
+          </Card>
+        )}
         <Card title="What you can use now">
           <Included view={data} />
         </Card>

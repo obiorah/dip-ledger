@@ -31,6 +31,7 @@ export const NOTIFICATION_TYPES = [
   'trial_ending',
   'plan_payment_failed',
   'plan_read_only',
+  'plan_extra_ending',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -179,6 +180,13 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
     forApprovers: false,
     needs: 'subscription.manage',
   },
+  plan_extra_ending: {
+    name: 'Something extra on the plan is ending',
+    defaults: ['in_app', 'push', 'email'],
+    emailLocked: false,
+    forApprovers: false,
+    needs: 'subscription.manage',
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -214,6 +222,8 @@ export interface NotificationParams {
   onDay?: string;
   daysLeft?: string;
   failure?: string;
+  /** ADM-11: what the override gives. */
+  extra?: string;
   station?: string;
   /** Whose shift it is. */
   person?: string;
@@ -479,6 +489,7 @@ export function notificationText(
     case 'trial_ending':
     case 'plan_payment_failed':
     case 'plan_read_only':
+    case 'plan_extra_ending':
       return billingNotificationText(type, params);
   }
 }

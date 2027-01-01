@@ -9,6 +9,7 @@ export default async function setup(project: TestProject) {
     adminUrl: database.adminUrl,
     ownerUrl: database.ownerUrl,
     appUrl: database.appUrl,
+    consoleUrl: database.consoleUrl,
   });
   return () => database.drop();
 }

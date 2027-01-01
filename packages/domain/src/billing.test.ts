@@ -131,17 +131,28 @@ describe('the state of a subscription', () => {
   const at = (text: string) => lagos(text);
 
   it('BR-SUB-02 a trial without a plan is read-only the moment it ends', () => {
-    const trial = { status: 'trialing', trialEndsAt: ends, currentPeriodEndsAt: null } as const;
+    const trial = {
+      status: 'trialing',
+      trialEndsAt: ends,
+      currentPeriodEndsAt: null,
+      suspendedAt: null,
+    } as const;
     expect(subscriptionState(trial, at('2027-05-31T23:59:59'))).toEqual({
       status: 'trialing',
       readOnly: false,
       readOnlyAt: ends,
+      suspended: false,
     });
     expect(subscriptionState(trial, ends)).toMatchObject({ status: 'read_only', readOnly: true });
   });
 
   it('BR-SUB-02 a missed renewal has 7 days of grace, then is read-only', () => {
-    const active = { status: 'active', trialEndsAt: null, currentPeriodEndsAt: ends } as const;
+    const active = {
+      status: 'active',
+      trialEndsAt: null,
+      currentPeriodEndsAt: ends,
+      suspendedAt: null,
+    } as const;
     expect(subscriptionState(active, at('2027-05-31T12:00:00')).status).toBe('active');
     expect(subscriptionState(active, at('2027-06-01T00:00:00'))).toMatchObject({
       status: 'past_due',
@@ -159,9 +170,19 @@ describe('the state of a subscription', () => {
   });
 
   it('BIL-02 a trial keeps its free days, grace is paid for, and read-only days are not', () => {
-    const trial = { status: 'trialing', trialEndsAt: ends, currentPeriodEndsAt: null } as const;
+    const trial = {
+      status: 'trialing',
+      trialEndsAt: ends,
+      currentPeriodEndsAt: null,
+      suspendedAt: null,
+    } as const;
     expect(nextPeriodStart(trial, at('2027-05-10T10:00:00'))).toEqual(ends);
-    const active = { status: 'past_due', trialEndsAt: null, currentPeriodEndsAt: ends } as const;
+    const active = {
+      status: 'past_due',
+      trialEndsAt: null,
+      currentPeriodEndsAt: ends,
+      suspendedAt: null,
+    } as const;
     expect(nextPeriodStart(active, at('2027-06-05T10:00:00'))).toEqual(ends);
     expect(nextPeriodStart(active, at('2027-06-20T10:00:00'))).toEqual(at('2027-06-20T00:00:00'));
   });

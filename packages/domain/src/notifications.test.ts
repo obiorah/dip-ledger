@@ -43,6 +43,8 @@ describe('notifications', () => {
       'trial_ending',
       'plan_payment_failed',
       'plan_read_only',
+      // ADM-11
+      'plan_extra_ending',
     ]);
   });
 

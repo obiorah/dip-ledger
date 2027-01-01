@@ -3,7 +3,7 @@
 // Lagos, where the day starts at midnight (there is no daylight saving).
 import { divideHalfUp } from './money.js';
 
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 const LAGOS_MS = 3_600_000;
 const FULL_BP = 10_000n;
 
@@ -188,12 +188,16 @@ export interface SubscriptionDates {
   status: SubscriptionStatus;
   trialEndsAt: Date | null;
   currentPeriodEndsAt: Date | null;
+  /** ADM-04: when a platform admin suspended the business. */
+  suspendedAt: Date | null;
 }
 
 export interface SubscriptionState {
   status: SubscriptionStatus;
   /** BR-SUB-03: no new shifts, tills, orders or price changes. */
   readOnly: boolean;
+  /** ADM-04: read-only because a platform admin suspended it; paying does not change that. */
+  suspended: boolean;
   /** When it becomes read-only if nothing is paid; null when it already is, or no date is set. */
   readOnlyAt: Date | null;
 }
@@ -202,10 +206,18 @@ export interface SubscriptionState {
  * BR-SUB-02: where a subscription stands now. Worked out from its dates, not only from the stored status, so a
  * business becomes read-only on time even when the worker that stores the new status is late.
  */
-export function subscriptionState(
+export function subscriptionState(dates: SubscriptionDates, now: Date): SubscriptionState {
+  const state = stateByDates(dates, now);
+  // TODO(PRD-GAP): ADM-04 does not say what a suspended business can still do. Default: what a read-only one can.
+  return dates.suspendedAt
+    ? { ...state, readOnly: true, readOnlyAt: null, suspended: true }
+    : { ...state, suspended: false };
+}
+
+function stateByDates(
   { status, trialEndsAt, currentPeriodEndsAt }: SubscriptionDates,
   now: Date,
-): SubscriptionState {
+): Omit<SubscriptionState, 'suspended'> {
   const blocked = (is: SubscriptionStatus) => ({ status: is, readOnly: true, readOnlyAt: null });
   if (status === 'read_only' || status === 'cancelled') return blocked(status);
   if (status === 'trialing') {
@@ -229,7 +241,8 @@ export function subscriptionState(
  */
 export function nextPeriodStart(subscription: SubscriptionDates, now: Date): Date {
   const today = lagosMidnight(lagosDate(now));
-  const state = subscriptionState(subscription, now);
+  // Nothing can be paid while it is suspended, and a suspension does not shorten what was paid for.
+  const state = stateByDates(subscription, now);
   if (state.readOnly) return today;
   if (state.status === 'trialing')
     return subscription.trialEndsAt ? lagosMidnight(lagosDate(subscription.trialEndsAt)) : today;

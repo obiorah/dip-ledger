@@ -20,13 +20,19 @@ import {
   plans,
   sql,
   subscriptionAddons,
+  tenantOverrides,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { LIMIT_KEYS, subscriptionState, type BillingInterval } from '@dip-ledger/domain';
+import {
+  LIMIT_KEYS,
+  overrideText,
+  subscriptionState,
+  type BillingInterval,
+} from '@dip-ledger/domain';
 import type { BillingOverview, PlanOffer } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../database/database.module.js';
-import { EntitlementService } from '../auth/entitlement.service.js';
+import { EntitlementService, overrideInForce } from '../auth/entitlement.service.js';
 import {
   amounts,
   BillingService,
@@ -115,6 +121,11 @@ export class BillingReader {
           gt(subscriptionAddons.endsAt, now),
         ),
       );
+    const overrides = await tx
+      .select()
+      .from(tenantOverrides)
+      .where(overrideInForce(now))
+      .orderBy(asc(tenantOverrides.createdAt));
     const account = await transferAccount(tx);
     const limits: BillingOverview['limits'] = [];
     for (const key of LIMIT_KEYS) {
@@ -128,6 +139,12 @@ export class BillingReader {
     }
     return {
       transferReady: !!account,
+      suspended: subscription.suspendedAt ? { reason: subscription.suspendedReason ?? '' } : null,
+      overrides: overrides.map((row) => ({
+        text: overrideText(row),
+        reason: row.reason,
+        expiresAt: iso(row.expiresAt),
+      })),
       coupon: coupon
         ? {
             code: coupon.code,
@@ -137,7 +154,10 @@ export class BillingReader {
             monthsLeft: coupon.monthsLeft,
           }
         : null,
-      nextPayment: next && { ...amounts(next), at: next.startsAt.toISOString() },
+      nextPayment:
+        next && !subscription.suspendedAt
+          ? { ...amounts(next), at: next.startsAt.toISOString() }
+          : null,
       features: entitlements.features,
       limits,
       addons: addonRows.map((row) => ({ ...row, endsAt: iso(row.endsAt) })),

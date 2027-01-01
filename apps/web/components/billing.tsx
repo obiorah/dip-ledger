@@ -28,6 +28,8 @@ export const INTERVALS: readonly { value: Interval; label: string; note: string 
 const intervalText = (interval: Interval | null) =>
   INTERVALS.find((each) => each.value === interval)?.label.toLowerCase() ?? '';
 const day = (at: string) => formatLagosDay(new Date(at));
+/** What ends at midnight still works on the day before. */
+const before = (at: string) => new Date(Date.parse(at) - 1).toISOString();
 const stationsText = (n: number) => `${n} ${n === 1 ? 'station' : 'stations'}`;
 
 const STATUS: Record<string, { tone: ChipTone; text: string }> = {
@@ -36,10 +38,13 @@ const STATUS: Record<string, { tone: ChipTone; text: string }> = {
   past_due: { tone: 'wait', text: 'Not paid' },
   read_only: { tone: 'stale', text: 'Read-only' },
   cancelled: { tone: 'stale', text: 'Ended' },
+  suspended: { tone: 'stale', text: 'Suspended' },
 };
 
 /** The first lines of the page: where the business stands, in words. */
 export function standing(view: BillingOverview): string {
+  if (view.suspended)
+    return `Dip Ledger has suspended this business: ${view.suspended.reason}. No new shifts, tills, orders or price changes. Your records are kept and reports work. You are not charged meanwhile. Answer our email if you think this is wrong.`;
   if (view.status === 'trialing' && view.trialEndsAt)
     return `Your free trial runs until ${day(view.trialEndsAt)}. Choose a plan before then to go on working.`;
   if (view.status === 'past_due' && view.readOnlyAt)
@@ -52,7 +57,10 @@ export function standing(view: BillingOverview): string {
 }
 
 export function PlanNow({ view }: { view: BillingOverview }) {
-  const { tone, text } = STATUS[view.status] ?? { tone: 'plain' as const, text: view.status };
+  const { tone, text } = STATUS[view.suspended ? 'suspended' : view.status] ?? {
+    tone: 'plain' as const,
+    text: view.status,
+  };
   const method = view.paymentMethod;
   return (
     <>
@@ -127,6 +135,15 @@ export function PlanNow({ view }: { view: BillingOverview }) {
             <dd>
               {addon.name}, version {addon.version}
               {addon.endsAt ? `, until ${day(addon.endsAt)}` : ''}
+            </dd>
+          </div>
+        ))}
+        {view.overrides.map((extra) => (
+          <div key={extra.text + extra.expiresAt}>
+            <dt className="muted">Extra from Dip Ledger</dt>
+            <dd>
+              {extra.text}
+              {extra.expiresAt ? `, until ${day(before(extra.expiresAt))}` : ''} ({extra.reason})
             </dd>
           </div>
         ))}

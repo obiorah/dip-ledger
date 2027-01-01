@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { APP_ROLE, REPLICATION_ROLE, SYNC_PUBLICATION } from './migrate.js';
+import { APP_ROLE, CONSOLE_ROLE, REPLICATION_ROLE, SYNC_PUBLICATION } from './migrate.js';
 
 // Rules enforced here are docs/ARCHITECTURE.md "Tenancy and security rules" 1, 2 and 4 (PLT-01, PLT-02).
 // CI runs this against a freshly migrated database and fails on any finding.
@@ -67,7 +67,151 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'billing_invoice_counter',
     'The last invoice number given out (BIL-07). One series for the whole platform, so it belongs to no tenant; a trigger lets it go up by one and nothing else.',
   ],
+  ['platform_admins', "Platform admins' accounts (ADM-01). app_user has no access."],
+  ['platform_admin_sessions', "Platform admins' sessions (ADM-01). app_user has no access."],
+  ['platform_admin_accounts', "Platform admins' passwords (ADM-01). app_user has no access."],
+  [
+    'platform_admin_verifications',
+    'Sign-ins to the console waiting for their code (ADM-01). app_user has no access.',
+  ],
+  [
+    'platform_admin_two_factors',
+    "Platform admins' second factor, encrypted (ADM-01). app_user has no access.",
+  ],
+  [
+    'platform_admin_log',
+    "The console's audit log (ADR 0031). app_user may add to it, in the transaction of what an admin does to a tenant, and not read it.",
+  ],
 ]);
+
+/** ADR 0031: a platform admin's account. app_user has no right of any kind on these. */
+export const ADMIN_ONLY_TABLES = [
+  'platform_admins',
+  'platform_admin_sessions',
+  'platform_admin_accounts',
+  'platform_admin_verifications',
+  'platform_admin_two_factors',
+];
+
+const COUNT = ['tenant_id'];
+/**
+ * ADR 0031, ADM-02, ADM-03: every column of a tenant's tables the platform console may read, and nothing it may
+ * write. With tenant_id alone it can count rows and see no value in them. A new column is a reviewed decision.
+ */
+export const CONSOLE_READS: Readonly<Record<string, readonly string[]>> = {
+  tenants: ['id', 'name', 'rc_number', 'planned_stations', 'created_at'],
+  subscriptions: [
+    'id',
+    'tenant_id',
+    'plan_version_id',
+    'status',
+    'trial_ends_at',
+    'current_period_started_at',
+    'current_period_ends_at',
+    'billing_interval',
+    'paid_stations',
+    'next_plan_version_id',
+    'next_interval',
+    'cancel_at_period_end',
+    'suspended_at',
+    'suspended_reason',
+    'created_at',
+  ],
+  subscription_addons: ['tenant_id', 'addon_version_id', 'status', 'started_at', 'ends_at'],
+  stations: [
+    'id',
+    'tenant_id',
+    'name',
+    'code',
+    'address',
+    'state',
+    'lga',
+    'nmdpra_licence_no',
+    'archived_at',
+    'created_at',
+  ],
+  // Who the owners are, to reach them, and how many people there are.
+  memberships: ['id', 'tenant_id', 'user_id', 'deactivated_at'],
+  role_assignments: ['tenant_id', 'membership_id', 'role', 'revoked_at'],
+  devices: ['tenant_id', 'revoked_at'],
+  // How much it is used: rows counted, no value.
+  shifts: COUNT,
+  mart_sales: COUNT,
+  fuel_sales: COUNT,
+  // When somebody last did anything; not who, nor what.
+  audit_log: ['tenant_id', 'server_at'],
+  // What the business owes and paid Dip Ledger. No authorisation code and no payment link.
+  billing_bills: [
+    'id',
+    'tenant_id',
+    'kind',
+    'status',
+    'terms',
+    'lines',
+    'net_kobo',
+    'vat_rate_bp',
+    'vat_kobo',
+    'total_kobo',
+    'due_at',
+    'by_transfer',
+    'paid_at',
+    'created_at',
+  ],
+  billing_payments: [
+    'id',
+    'tenant_id',
+    'bill_id',
+    'reference',
+    'method',
+    'status',
+    'amount_kobo',
+    'channel',
+    'failure',
+    'surplus',
+    'started_at',
+    'settled_at',
+  ],
+  billing_invoices: [
+    'id',
+    'tenant_id',
+    'number',
+    'bill_id',
+    'lines',
+    'net_kobo',
+    'vat_kobo',
+    'total_kobo',
+    'period_starts_at',
+    'period_ends_at',
+    'paid_at',
+  ],
+  billing_coupons: ['tenant_id', 'coupon_id', 'code', 'months_left', 'applied_at'],
+  station_licences: [
+    'id',
+    'tenant_id',
+    'station_id',
+    'object_path',
+    'content_type',
+    'size_bytes',
+    'status',
+    'reason',
+    'uploaded_at',
+    'decided_at',
+  ],
+  tenant_overrides: [
+    'id',
+    'tenant_id',
+    'kind',
+    'key',
+    'value',
+    'reason',
+    'expires_at',
+    'created_at',
+    'ended_at',
+  ],
+};
+/** Identity, not a tenant's table: the owners' names and how to reach them. No password, session or device. */
+const CONSOLE_USER_COLUMNS = ['id', 'name', 'email', 'phone'];
+export const CONSOLE_POLICY = 'console_read';
 
 /** Platform tables app_user may read but never change. */
 export const READ_ONLY_TABLES = [
@@ -118,6 +262,7 @@ export const APPEND_ONLY_TABLES = [
   'expense_cash_changes',
   'billing_invoices',
   'billing_events',
+  'platform_admin_log',
 ];
 
 /**
@@ -314,6 +459,14 @@ export async function checkRls(
     // Restrictive policies only narrow it and are allowed.
     for (const other of tablePolicies) {
       if (other.policyname === POLICY_NAME || other.permissive !== 'PERMISSIVE') continue;
+      // ADR 0031: for the console's role alone, which consoleRoleProblems holds to its columns.
+      if (
+        other.policyname === CONSOLE_POLICY &&
+        table.name in CONSOLE_READS &&
+        other.cmd === 'SELECT' &&
+        other.roles.join() === CONSOLE_ROLE
+      )
+        continue;
       const allowed = ALLOWED_POLICIES.find(
         (p) => p.table === table.name && p.name === other.policyname,
       );
@@ -367,6 +520,7 @@ export async function checkRls(
   problems.push(...(await appRoleAttributeProblems(client, appRole)));
   problems.push(...(await privilegeProblems(client, appRole)));
   problems.push(...(await replicationRoleProblems(client)));
+  problems.push(...(await consoleRoleProblems(client, [...tenantScoped])));
   return problems;
 }
 
@@ -404,6 +558,55 @@ export async function replicationRoleProblems(client: pg.Pool | pg.Client): Prom
   return problems;
 }
 
+/** ADR 0031: the console's role reads exactly CONSOLE_READS of the tenants' tables and changes none of them. */
+async function consoleRoleProblems(
+  client: pg.Pool | pg.Client,
+  tenantTables: readonly string[],
+): Promise<string[]> {
+  const problems = await appRoleAttributeProblems(client, CONSOLE_ROLE);
+  if (problems.length > 0) return problems;
+  const { rows } = await client.query<{
+    table_name: string;
+    readable: string[];
+    writes: string[];
+  }>(
+    `SELECT c.relname AS table_name,
+            ARRAY(SELECT a.attname::text FROM pg_attribute a
+                   WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                     AND has_column_privilege($1, c.oid, a.attnum, 'SELECT')) AS readable,
+            ARRAY(SELECT p FROM unnest(ARRAY['INSERT', 'UPDATE', 'REFERENCES']) p
+                   WHERE has_any_column_privilege($1, c.oid, p))
+              || ARRAY(SELECT p FROM unnest(ARRAY['DELETE', 'TRUNCATE']) p
+                        WHERE has_table_privilege($1, c.oid, p)) AS writes
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')`,
+    [CONSOLE_ROLE],
+  );
+  for (const row of rows) {
+    const scoped = tenantTables.includes(row.table_name);
+    const allowed =
+      row.table_name === 'users'
+        ? CONSOLE_USER_COLUMNS
+        : scoped
+          ? (CONSOLE_READS[row.table_name] ?? [])
+          : ['accounts', 'sessions', 'verifications', 'signups', 'signup_codes'].includes(
+                row.table_name,
+              )
+            ? []
+            : null;
+    if (!allowed) continue;
+    const extra = row.readable.filter((column) => !allowed.includes(column));
+    if (extra.length > 0)
+      problems.push(`${row.table_name}: ${CONSOLE_ROLE} can read ${extra.join(', ')}`);
+    const missing = allowed.filter((column) => !row.readable.includes(column));
+    if (missing.length > 0)
+      problems.push(`${row.table_name}: ${CONSOLE_ROLE} cannot read ${missing.join(', ')}`);
+    if (row.writes.length > 0)
+      problems.push(`${row.table_name}: ${CONSOLE_ROLE} has ${row.writes.join(', ')}`);
+  }
+  return problems;
+}
+
 /** PLT-12 and BIL-01: what app_user may not do to append-only and platform tables. */
 async function privilegeProblems(client: pg.Pool | pg.Client, appRole: string): Promise<string[]> {
   const problems: string[] = [];
@@ -411,6 +614,11 @@ async function privilegeProblems(client: pg.Pool | pg.Client, appRole: string): 
   if (role.rowCount === 0) return problems; // reported by appRoleAttributeProblems
   const checks = [
     ...APPEND_ONLY_TABLES.map((table) => ({ table, denied: ['UPDATE', 'DELETE', 'TRUNCATE'] })),
+    ...ADMIN_ONLY_TABLES.map((table) => ({
+      table,
+      denied: ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'],
+    })),
+    { table: 'platform_admin_log', denied: ['SELECT'] },
     ...READ_ONLY_TABLES.map((table) => ({
       table,
       denied: ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'],

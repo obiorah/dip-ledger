@@ -105,6 +105,7 @@ export class BillingWorker implements OnApplicationBootstrap, OnModuleDestroy {
     tx: TenantTx,
     notice: typeof billingNotices.$inferSelect,
   ): Promise<Omit<MailMessage, 'to'> | null> {
+    if (notice.message) return notice.message;
     if (notice.kind !== 'invoice' || !notice.invoiceId) return null;
     const [invoice] = await tx
       .select()

@@ -32,7 +32,14 @@ export class ReadOnlyGuard implements CanActivate {
       { tenantId, userId: request.auth!.userId },
       (tx) => tx.select().from(subscriptions),
     );
-    if (!subscription || !subscriptionState(subscription, new Date()).readOnly) return true;
+    const state = subscription && subscriptionState(subscription, new Date());
+    if (!state?.readOnly) return true;
+    if (state.suspended)
+      throw new ForbiddenException({
+        code: SUBSCRIPTION_READ_ONLY,
+        message:
+          'Dip Ledger has suspended this business, so nothing new can be started. Your records and reports are still here. The owner has an email with the reason.',
+      });
     throw new ForbiddenException({
       code: SUBSCRIPTION_READ_ONLY,
       message:

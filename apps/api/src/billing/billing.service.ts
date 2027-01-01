@@ -32,6 +32,7 @@ import {
   plans,
   sql,
   subscriptions,
+  tenantOverrides,
   tenants,
   users,
   type BillLine,
@@ -49,6 +50,8 @@ import {
   lagosDate,
   nextChargeAt,
   nextPeriodStart,
+  overrideNoticeAt,
+  overrideText,
   periodEnd,
   periodPrice,
   subscriptionState,
@@ -61,7 +64,8 @@ import {
 } from '@dip-ledger/domain';
 import type { BillAmounts, BillingQuote, PayOutcome, TransferDetails } from '@dip-ledger/contracts';
 import { AuditService } from '../audit/audit.service.js';
-import { EntitlementService } from '../auth/entitlement.service.js';
+import { EntitlementService, overrideInForce } from '../auth/entitlement.service.js';
+import { logAdmin, type PlatformAdmin } from '../platform/admin-log.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { Paystack, PaystackRefused, type Charge, type SavedAuthorization } from './paystack.js';
@@ -128,6 +132,8 @@ const day = new Intl.DateTimeFormat('en-GB', {
 /** A period as people read it: its last day is the day before the next one starts. */
 export const periodText = (from: Date, to: Date) =>
   `${day.format(from)} to ${day.format(new Date(to.getTime() - 1))}`;
+/** The last day before an instant at midnight. */
+const lastDay = (endsAt: Date) => day.format(new Date(endsAt.getTime() - 1));
 const stationsText = (n: number) => `${n} ${n === 1 ? 'station' : 'stations'}`;
 
 @Injectable()
@@ -198,6 +204,7 @@ export class BillingService {
   ): Promise<Bill | { renewsAt: Date }> {
     const subscription = await this.subscription(tx);
     const state = subscriptionState(subscription, now);
+    if (state.suspended) throw suspended();
     const wanted: Terms = {
       plan: await this.latestVersion(tx, input.planKey),
       interval: input.interval,
@@ -244,6 +251,7 @@ export class BillingService {
     by: { tenantId: string; userId: string | null; deviceId: null },
     code: string,
     now: Date,
+    admin?: PlatformAdmin,
   ): Promise<void> {
     const [coupon] = await tx
       .select()
@@ -256,7 +264,11 @@ export class BillingService {
       });
     const taken = await tx.select().from(billingCoupons);
     const same = taken.find((each) => each.couponId === coupon.id);
-    if (same && same.monthsLeft > 0) return;
+    if (same && same.monthsLeft > 0) {
+      // An owner may pay again with the code already theirs; an admin is told it changes nothing.
+      if (admin) throw couponRefused('COUPON_IN_USE', 'This business has this coupon already.');
+      return;
+    }
     if (same) throw couponRefused('COUPON_USED', 'Your business has already used this coupon.');
     const inUse = taken.find((each) => each.monthsLeft > 0);
     if (inUse)
@@ -293,7 +305,11 @@ export class BillingService {
       action: 'billing.coupon',
       entityType: 'billing_coupon',
       entityId: mine!.id,
-      after: { code: coupon.code, months: coupon.months },
+      after: {
+        code: coupon.code,
+        months: coupon.months,
+        ...(admin ? { platformAdmin: admin.email } : {}),
+      },
     });
   }
 
@@ -301,6 +317,7 @@ export class BillingService {
   async payOpen(caller: Caller, method: PayMethod, now = new Date()): Promise<PayOutcome> {
     await this.clearWay(caller.tenantId, method, now);
     const bill = await this.db.withTenant(caller, async (tx) => {
+      if ((await this.subscription(tx)).suspendedAt) throw suspended();
       const [found] = await tx
         .select()
         .from(billingBills)
@@ -478,7 +495,7 @@ export class BillingService {
   async transferReceived(
     tenantId: string,
     billId: string,
-    received: { amountKobo: bigint; by: { adminId: string; email: string }; bankReference: string },
+    received: { amountKobo: bigint; by: PlatformAdmin; bankReference: string },
     now = new Date(),
   ): Promise<void> {
     await this.change({ tenantId, userId: null }, async (tx) => {
@@ -525,6 +542,13 @@ export class BillingService {
           bankReference: received.bankReference,
           platformAdmin: received.by.email,
         },
+      });
+      await logAdmin(tx, received.by, {
+        action: 'tenant.transfer_received',
+        tenantId,
+        entityType: 'billing_bill',
+        entityId: bill.id,
+        after: { amountKobo: String(bill.totalKobo), bankReference: received.bankReference },
       });
       await this.markPaid(tx, tenantId, bill, payment!.id, now);
     });
@@ -921,11 +945,21 @@ export class BillingService {
       await this.lookUp(tenantId, now);
       await this.lookUpMandates(tenantId, now);
     }
-    await this.change({ tenantId, userId: null }, (tx) => this.advance(tx, tenantId, now));
-    if (this.paystack.ready) await this.chargeDue(tenantId, now);
-    await this.change({ tenantId, userId: null }, (tx) => this.tell(tx, tenantId, now));
+    // ADM-04: while it is suspended nothing renews, nothing is charged and nobody is asked to pay.
+    if (!(await this.isSuspended(tenantId))) {
+      await this.change({ tenantId, userId: null }, (tx) => this.advance(tx, tenantId, now));
+      if (this.paystack.ready) await this.chargeDue(tenantId, now);
+      await this.change({ tenantId, userId: null }, (tx) => this.tell(tx, tenantId, now));
+    }
     await this.db.withTenant({ tenantId, userId: null }, (tx) => this.plan(tx, tenantId, now));
     this.notifications.announce(tenantId);
+  }
+
+  private async isSuspended(tenantId: string): Promise<boolean> {
+    const [row] = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
+      tx.select({ at: subscriptions.suspendedAt }).from(subscriptions),
+    );
+    return !!row?.at;
   }
 
   /**
@@ -938,7 +972,7 @@ export class BillingService {
     if (!subscription) return;
     const { status, readOnlyAt } = subscriptionState(subscription, now);
     const raise = async (
-      type: 'trial_ending' | 'plan_payment_failed' | 'plan_read_only',
+      type: 'trial_ending' | 'plan_payment_failed' | 'plan_read_only' | 'plan_extra_ending',
       dedupeKey: string,
       params: Record<string, string> = {},
     ) =>
@@ -952,6 +986,14 @@ export class BillingService {
         params,
         to: await this.notifications.owners(tx),
       });
+    for (const override of await this.endingOverrides(tx, now))
+      if (overrideNoticeAt(override) <= now)
+        await raise(
+          'plan_extra_ending',
+          `override:${override.id}:${override.expiresAt.toISOString()}`,
+          // It ends at midnight, so the day before is the last one it works.
+          { extra: overrideText(override), onDay: lastDay(override.expiresAt) },
+        );
     const ended = subscription.currentPeriodEndsAt ?? subscription.trialEndsAt;
     if (status === 'trialing' && readOnlyAt) {
       const daysLeft = Math.max(1, daysBetween(now, readOnlyAt));
@@ -985,6 +1027,12 @@ export class BillingService {
       });
     } else if (status === 'read_only' && ended)
       await raise('plan_read_only', `read_only:${ended.toISOString()}`);
+  }
+
+  /** ADM-11: the overrides in force that have an end. */
+  private async endingOverrides(tx: TenantTx, now: Date) {
+    const rows = await tx.select().from(tenantOverrides).where(overrideInForce(now));
+    return rows.flatMap((row) => (row.expiresAt ? [{ ...row, expiresAt: row.expiresAt }] : []));
   }
 
   /** Asks Paystack about every try under way. */
@@ -1139,6 +1187,8 @@ export class BillingService {
           ),
         );
     }
+    for (const override of await this.endingOverrides(tx, now))
+      times.push(overrideNoticeAt(override));
     for (const { at } of await this.nextCharges(tx)) times.push(at);
     const waiting = [
       ...(await tx
@@ -1186,7 +1236,8 @@ export class BillingService {
     });
   }
 
-  private async lookAgain(tx: TenantTx, tenantId: string, at: Date): Promise<void> {
+  /** The worker looks at this business again by then. */
+  async lookAgain(tx: TenantTx, tenantId: string, at: Date): Promise<void> {
     await tx
       .insert(billingSchedule)
       .values({ tenantId, nextAt: at })
@@ -1598,7 +1649,7 @@ export class BillingService {
   }
 
   /** One thing at a time per business: two requests, two workers or a webhook take turns. */
-  private change<T>(
+  change<T>(
     context: { tenantId: string; userId: string | null },
     fn: (tx: TenantTx) => Promise<T>,
   ): Promise<T> {
@@ -1631,6 +1682,13 @@ function isPaidPlan(subscription: Subscription): subscription is PaidSubscriptio
 
 const system = (tenantId: string) => ({ tenantId, userId: null, deviceId: null });
 const actor = (caller: Caller) => ({ ...caller, deviceId: null });
+
+/** ADM-04: no money is taken from a business that could not use what it pays for. */
+const suspended = () =>
+  new ConflictException({
+    code: 'BUSINESS_SUSPENDED',
+    message: 'Dip Ledger has suspended this business, so nothing can be paid now.',
+  });
 
 const underWay = () =>
   new ConflictException({
