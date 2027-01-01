@@ -349,10 +349,20 @@ services:
     mem_limit: 1g
     entrypoint: ['/bin/sh', '-c']
     command:
-      - 'trap exit TERM; while :; do sleep 86400 & wait $$!; node service/lib/entry.js compact || echo "powersync-compact: failed, again tomorrow"; done'
+      - |
+        trap exit TERM
+        while :; do
+          if node service/lib/entry.js compact; then touch /tmp/compacted; next=86400
+          else echo 'powersync-compact: failed, again in a minute'; next=60; fi
+          sleep $$next & wait $$!
+        done
     environment: *sync-environment
     depends_on: { powersync: { condition: service_healthy } }
-    healthcheck: { disable: true }
+    # Healthy means that the last good one is younger than 26 hours.
+    healthcheck:
+      test: ['CMD-SHELL', 'find /tmp/compacted -mmin -1560 | grep -q .']
+      interval: 10s
+      start_period: 5m
 
   # NFR-11: a backup each night. Healthy means that the last good one is younger than 26 hours.
   backup:
