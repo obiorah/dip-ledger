@@ -1,6 +1,8 @@
 // EXP1-01 to EXP1-06 (P1.6): petty-cash and other expenses of a station, how they are approved, and what they do
 // to the cash a shift or till is expected to hold (BR-SHF-06, BR-MRT-04).
 
+import { tradingDayOf } from './trading-day.js';
+
 /** EXP1-01: where the money came from. */
 export const EXPENSE_SOURCES = ['shift_cash', 'till_cash', 'bank_transfer', 'card'] as const;
 export type ExpenseSource = (typeof EXPENSE_SOURCES)[number];
@@ -149,6 +151,90 @@ export function mayNotApprove(about: {
   if (about.approverId === about.createdBy) return 'own';
   if (about.isOwner || about.approverId === about.namedApproverId) return null;
   return about.amountKobo <= about.limitNowKobo ? null : 'above_limit';
+}
+
+/**
+ * EXP1-03 (CTO, 1 Jan 2027): why this person may not reverse an approved expense, or null. As for approving,
+ * except that a sole owner may reverse their own when nobody else could decide it, the same test as for an
+ * owner's self-approval ("Owner self-reversed").
+ */
+export function mayNotReverse(
+  about: Parameters<typeof mayNotApprove>[0] & {
+    /** Someone other than the maker holds expense.approve at the station and may decide this one. */
+    someoneElse: boolean;
+  },
+): 'own' | 'above_limit' | null {
+  if (about.approverId === about.createdBy)
+    return about.isOwner && !about.someoneElse ? null : 'own';
+  return mayNotApprove(about);
+}
+
+/**
+ * EXP1-03 (CTO, 1 Jan 2027): whether anyone but the maker could decide an expense: one of those who hold
+ * expense.approve at its station whom mayNotApprove lets. Above the limit that is another owner or the named
+ * approver, as for an owner's self-approval; within it, anyone else who approves there.
+ */
+export function someoneElseMayDecide(about: {
+  /** Those who hold expense.approve at the station. */
+  holders: readonly string[];
+  owners: ReadonlySet<string>;
+  createdBy: string;
+  amountKobo: bigint;
+  namedApproverId: string | null;
+  limitNowKobo: bigint;
+}): boolean {
+  return about.holders.some(
+    (userId) =>
+      userId !== about.createdBy &&
+      mayNotApprove({
+        approverId: userId,
+        createdBy: about.createdBy,
+        amountKobo: about.amountKobo,
+        isOwner: about.owners.has(userId),
+        namedApproverId: about.namedApproverId,
+        limitNowKobo: about.limitNowKobo,
+      }) === null,
+  );
+}
+
+/** EXP1-03: a reversal by the expense's own maker, which only a sole owner may make. */
+export function selfReversed(decision: { decision: string; decidedBy: string }, createdBy: string) {
+  return decision.decision === 'reversed' && decision.decidedBy === createdBy;
+}
+
+/**
+ * EXP1-01 (CTO, 1 Jan 2027): the day the money was spent is never after today in Lagos. `now` is the
+ * server's clock on the server and the phone's or browser's in a form.
+ */
+export function spentDayAfterToday(spentOn: string, now: Date): boolean {
+  return spentOn > tradingDayOf(now, '00:00');
+}
+
+export interface AutomaticExpense {
+  amountKobo: bigint;
+  /** The station's limit the expense was judged by. */
+  limitKobo: bigint;
+  /** Approved automatically (at or below the limit) and not reversed since. */
+  automatic: boolean;
+  madeAt: Date;
+}
+
+/**
+ * EXP1-02 (CTO, 1 Jan 2027): the limit is per expense, so several small ones can pass it together. Shown,
+ * not refused: how many of a shift's or till's expenses were approved automatically and their total, when
+ * that total is above the limit in force for the latest of them. TODO(PRD-GAP): whether the limit should
+ * count them together waits for the product owner.
+ */
+export function automaticTogether(
+  expenses: readonly AutomaticExpense[],
+): { count: number; totalKobo: bigint } | null {
+  const automatic = expenses.filter(({ automatic }) => automatic);
+  if (automatic.length < 2) return null;
+  const latest = automatic.reduce((last, each) =>
+    each.madeAt.getTime() >= last.madeAt.getTime() ? each : last,
+  );
+  const totalKobo = automatic.reduce((sum, each) => sum + each.amountKobo, 0n);
+  return totalKobo > latest.limitKobo ? { count: automatic.length, totalKobo } : null;
 }
 
 export interface CashExpense {

@@ -7,10 +7,15 @@ import {
   expenseStatus,
   expenseTotals,
   firstDecision,
+  automaticTogether,
   mayNotApprove,
+  mayNotReverse,
   PRESET_EXPENSE_CATEGORIES,
   receiptFits,
+  selfReversed,
   settingInForce,
+  someoneElseMayDecide,
+  spentDayAfterToday,
 } from './expenses.js';
 import { notificationText } from './notifications.js';
 import { shiftTotals } from './shifts.js';
@@ -254,5 +259,90 @@ describe('EXP1 expenses', () => {
       'Expense reversed',
       'An approved expense at Lekki was reversed.',
     ]);
+  });
+});
+
+describe('EXP1 CTO fixes of 1 Jan 2027', () => {
+  const about = {
+    approverId: 'owner',
+    createdBy: 'owner',
+    amountKobo: naira(90_000),
+    isOwner: true,
+    namedApproverId: null,
+    limitNowKobo: naira(20_000),
+  };
+
+  it('EXP1-03 a sole owner may reverse their own expense only when nobody else could decide it', () => {
+    expect(mayNotReverse({ ...about, someoneElse: false })).toBeNull();
+    expect(mayNotReverse({ ...about, someoneElse: true })).toBe('own');
+    // A manager never reverses their own.
+    expect(mayNotReverse({ ...about, isOwner: false, someoneElse: false })).toBe('own');
+    // Someone else's: as for approving.
+    expect(
+      mayNotReverse({ ...about, approverId: 'manager', isOwner: false, someoneElse: true }),
+    ).toBe('above_limit');
+    expect(selfReversed({ decision: 'reversed', decidedBy: 'owner' }, 'owner')).toBe(true);
+    expect(selfReversed({ decision: 'reversed', decidedBy: 'other' }, 'owner')).toBe(false);
+    expect(selfReversed({ decision: 'approved', decidedBy: 'owner' }, 'owner')).toBe(false);
+  });
+
+  it('EXP1-03 BR-APR-04 someone else could decide: another owner or the named approver above the limit, any approver within it', () => {
+    const base = {
+      holders: ['owner', 'manager'],
+      owners: new Set(['owner']),
+      createdBy: 'owner',
+      amountKobo: naira(90_000),
+      namedApproverId: null,
+      limitNowKobo: naira(20_000),
+    };
+    expect(someoneElseMayDecide(base)).toBe(false);
+    expect(someoneElseMayDecide({ ...base, namedApproverId: 'manager' })).toBe(true);
+    expect(someoneElseMayDecide({ ...base, owners: new Set(['owner', 'manager']) })).toBe(true);
+    expect(someoneElseMayDecide({ ...base, amountKobo: naira(15_000) })).toBe(true);
+    expect(someoneElseMayDecide({ ...base, holders: ['owner'], amountKobo: naira(15_000) })).toBe(
+      false,
+    );
+  });
+
+  it('EXP1-01 a spent day after today in Lagos is refused; today and before are not', () => {
+    // 23:30 on 31 Dec in UTC is 00:30 on 1 Jan in Lagos.
+    const now = new Date('2026-12-31T23:30:00Z');
+    expect(spentDayAfterToday('2027-01-01', now)).toBe(false);
+    expect(spentDayAfterToday('2026-12-31', now)).toBe(false);
+    expect(spentDayAfterToday('2027-01-02', now)).toBe(true);
+  });
+
+  it('EXP1-02 automatic expenses are shown together when they add up to more than the limit', () => {
+    const one = (amount: number, minute: number, automatic = true) => ({
+      amountKobo: naira(amount),
+      limitKobo: naira(20_000),
+      automatic,
+      madeAt: new Date(Date.UTC(2027, 0, 1, 8, minute)),
+    });
+    expect(
+      automaticTogether([one(20_000, 1), one(20_000, 2), one(20_000, 3), one(20_000, 4)]),
+    ).toEqual({ count: 4, totalKobo: naira(80_000) });
+    expect(automaticTogether([one(10_000, 1), one(10_000, 2)])).toBeNull();
+    expect(automaticTogether([one(19_000, 1)])).toBeNull();
+    // One approved by a person does not count.
+    expect(automaticTogether([one(15_000, 1), one(15_000, 2, false)])).toBeNull();
+    // The limit of the latest decides.
+    expect(
+      automaticTogether([one(15_000, 1), { ...one(15_000, 2), limitKobo: naira(50_000) }]),
+    ).toBeNull();
+  });
+
+  it('EXP1-03 NOT-05 an expense that arrived after the count is told without an amount in the push text', () => {
+    const told = notificationText('expense_after_count', {
+      record: 'expense',
+      station: 'Lekki',
+      person: 'Kemi Adebayo',
+      amountKobo: naira(5_000).toString(),
+      category: 'Generator diesel',
+      payee: 'Tunde Fuels',
+    });
+    expect(told.title).toBe('An expense arrived after the count');
+    expect(told.body).not.toMatch(/₦|Kemi|5,000/);
+    expect(told.detail).toContain('₦5,000.00');
   });
 });

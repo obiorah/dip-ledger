@@ -15,6 +15,7 @@ import {
   shiftTotals,
   standingTerminalTotals,
   standingTests,
+  stricterBand,
 } from './shifts.js';
 
 describe('shift maths (BR-SHF)', () => {
@@ -227,5 +228,14 @@ describe('shift maths (BR-SHF)', () => {
     expect(quantityForAmount(865_00n, 865_00n)).toBe(1_000n);
     expect(lineAmountKobo(quantityForAmount(4_325_00n, 865_00n), 865_00n)).toBe(4_325_00n);
     expect(() => quantityForAmount(1n, 0n)).toThrow(RangeError);
+  });
+});
+
+describe('stricterBand (EXP1-03, CTO 1 Jan 2027)', () => {
+  it('EXP1-03 the stricter of two bands decides who decides the count', () => {
+    expect(stricterBand('owner', 'automatic')).toBe('owner');
+    expect(stricterBand('automatic', 'manager')).toBe('manager');
+    expect(stricterBand('manager', 'owner')).toBe('owner');
+    expect(stricterBand('automatic', 'automatic')).toBe('automatic');
   });
 });

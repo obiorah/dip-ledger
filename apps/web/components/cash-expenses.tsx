@@ -104,10 +104,27 @@ export function CashExpenseList({ expenses }: { expenses: SessionExpenses | unde
           <li key={item.id}>
             {item.categoryName}, {naira(item.amountKobo)} to {item.payee}, by{' '}
             {item.madeByName ?? 'Unknown'} at {formatLagos(item.madeAt)}:{' '}
-            {STATUS_TEXT[item.status] ?? item.status}.
+            {item.ownerSelfReversed
+              ? 'Owner self-reversed'
+              : (STATUS_TEXT[item.status] ?? item.status)}
+            .
+            {item.arrivedAfterCountAt ? (
+              <>
+                {' '}
+                <span className="chip wait">Arrived after the count</span> on{' '}
+                {formatLagos(item.arrivedAfterCountAt)}.
+              </>
+            ) : null}
           </li>
         ))}
       </ul>
+      {expenses.automaticTogether ? (
+        <p className="muted sm">
+          {expenses.automaticTogether.count} expenses approved automatically,{' '}
+          {naira(expenses.automaticTogether.totalKobo)} together. Each was within the station’s
+          limit.
+        </p>
+      ) : null}
       {BigInt(expenses.pendingKobo) > 0n ? (
         <p className="muted sm">
           {naira(expenses.pendingKobo)} waits for approval and is not taken off the expected cash.

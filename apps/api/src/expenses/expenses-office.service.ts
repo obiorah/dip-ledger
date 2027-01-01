@@ -26,7 +26,10 @@ import {
 import {
   effectiveGrant,
   mayNotApprove,
+  mayNotReverse,
+  selfReversed,
   settingInForce,
+  someoneElseMayDecide,
   stationsWithPermission,
 } from '@dip-ledger/domain';
 import type {
@@ -149,7 +152,7 @@ export class ExpensesOfficeService {
         const mayApprove =
           row.status !== 'withdrawn' &&
           row.status !== 'rejected' &&
-          approval(row.stationId, row.createdBy, row.amountKobo);
+          approval.approve(row.stationId, row.createdBy, row.amountKobo);
         return {
           id: row.id,
           stationId: row.stationId,
@@ -167,7 +170,7 @@ export class ExpensesOfficeService {
           madeAt: row.madeAt.toISOString(),
           madeBy: names(row.createdBy) ?? 'Someone no longer here',
           status: row.status,
-          decidedBy: last ? decidedByText(last) : null,
+          decidedBy: last ? decidedByText(last, row.createdBy) : null,
           decidedAt: last ? last.decidedAt.toISOString() : null,
           reason: last?.reason ?? null,
           hasReceipt: receipts.has(row.id),
@@ -175,7 +178,9 @@ export class ExpensesOfficeService {
             approve: row.status === 'pending' && mayApprove,
             reject: row.status === 'pending' && mayApprove,
             withdraw: row.status === 'pending' && row.createdBy === auth.userId,
-            reverse: row.status === 'approved' && mayApprove,
+            reverse:
+              row.status === 'approved' &&
+              approval.reverse(row.stationId, row.createdBy, row.amountKobo),
           },
         };
       });
@@ -187,13 +192,20 @@ export class ExpensesOfficeService {
   private async lastDecisions(tx: TenantTx, ids: readonly string[]) {
     const last = new Map<
       string,
-      { decision: string; decidedByName: string | null; decidedAt: Date; reason: string | null }
+      {
+        decision: string;
+        decidedBy: string;
+        decidedByName: string | null;
+        decidedAt: Date;
+        reason: string | null;
+      }
     >();
     for (let start = 0; start < ids.length; start += 1000) {
       const rows = await tx
         .select({
           expenseId: expenseDecisions.expenseId,
           decision: expenseDecisions.decision,
+          decidedBy: expenseDecisions.decidedBy,
           decidedByName: expenseDecisions.decidedByName,
           decidedAt: expenseDecisions.decidedAt,
           reason: expenseDecisions.reason,
@@ -209,24 +221,42 @@ export class ExpensesOfficeService {
   /**
    * EXP1-02, BR-APR-04: whether this person may decide an expense now, as decide() checks it: they hold
    * expense.approve at its station, did not make it, and it is within the station's limit now unless they
-   * are an owner or its named approver.
+   * are an owner or its named approver. A reversal likewise, except that a sole owner may reverse their own
+   * when nobody else could decide it (CTO, 1 Jan 2027).
    */
   private async approvalNow(tx: TenantTx, auth: TenantAuth, stationIds: string[]) {
     const settings = await this.settingsNow(tx, stationIds);
     const isOwner = auth.assignments.some((each) => each.role === 'owner');
-    return (stationId: string, createdBy: string, amountKobo: bigint) => {
-      if (!effectiveGrant(auth.assignments, 'expense.approve', stationId)) return false;
+    const holders = await this.notifications.holdersByStation(tx, 'expense.approve');
+    const owners = new Set(await this.notifications.owners(tx));
+    const about = (stationId: string, createdBy: string, amountKobo: bigint) => {
       const setting = settings.get(stationId)!;
-      return (
-        mayNotApprove({
-          approverId: auth.userId,
-          createdBy,
-          amountKobo,
-          isOwner,
-          namedApproverId: setting.namedApproverId,
-          limitNowKobo: setting.autoApproveLimitKobo,
-        }) === null
-      );
+      return {
+        approverId: auth.userId,
+        createdBy,
+        amountKobo,
+        isOwner,
+        namedApproverId: setting.namedApproverId,
+        limitNowKobo: setting.autoApproveLimitKobo,
+      };
+    };
+    const holds = (stationId: string) =>
+      effectiveGrant(auth.assignments, 'expense.approve', stationId) !== null;
+    return {
+      approve: (stationId: string, createdBy: string, amountKobo: bigint) =>
+        holds(stationId) && mayNotApprove(about(stationId, createdBy, amountKobo)) === null,
+      reverse: (stationId: string, createdBy: string, amountKobo: bigint) => {
+        if (!holds(stationId)) return false;
+        const each = about(stationId, createdBy, amountKobo);
+        return (
+          mayNotReverse({
+            ...each,
+            someoneElse:
+              createdBy === auth.userId &&
+              someoneElseMayDecide({ ...each, holders: holders(stationId), owners }),
+          }) === null
+        );
+      },
     };
   }
 
@@ -469,9 +499,13 @@ function categoryOf(row: typeof expenseCategories.$inferSelect): ExpenseCategory
 
 const kindOrder = (kind: string) => (kind === 'operational' ? 0 : 1);
 
-/** "Approved automatically", "Owner self-approved", or who decided. */
-function decidedByText(last: { decision: string; decidedByName: string | null }): string {
+/** "Approved automatically", "Owner self-approved", "Owner self-reversed", or who decided. */
+function decidedByText(
+  last: { decision: string; decidedBy: string; decidedByName: string | null },
+  createdBy: string,
+): string {
   if (last.decision === 'auto_approved') return 'Approved automatically';
   if (last.decision === 'self_approved') return 'Owner self-approved';
+  if (selfReversed(last, createdBy)) return 'Owner self-reversed';
   return last.decidedByName ?? 'Someone no longer here';
 }
