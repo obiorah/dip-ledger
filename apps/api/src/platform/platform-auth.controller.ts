@@ -19,6 +19,8 @@ import {
 } from '@dip-ledger/db';
 import type { PlatformMe } from '@dip-ledger/contracts';
 import { Public } from '../auth/decorators.js';
+import { clientAddress } from '../common/client-address.js';
+import { RateLimiter } from '../common/rate-limiter.js';
 import { toHeaders, type ApiRequest, type ApiResponse } from '../common/http.js';
 import { logAdmin } from './admin-log.js';
 import { CONSOLE_DATABASE, notServed } from './console-database.js';
@@ -41,6 +43,12 @@ const FIELDS: Record<string, readonly string[]> = {
   '/change-password': ['currentPassword', 'newPassword'],
   '/sign-out': [],
 };
+/** Limited per internet address too, beside the lock on the account. */
+const CHECKS_A_SECRET = new Set([
+  '/sign-in/email',
+  '/two-factor/verify-totp',
+  '/two-factor/verify-backup-code',
+]);
 const LOGGED: Record<string, string> = {
   '/two-factor/verify-totp': 'admin.sign_in',
   '/two-factor/verify-backup-code': 'admin.sign_in_with_recovery_code',
@@ -54,6 +62,7 @@ export class PlatformAuthController {
   constructor(
     @Inject(PLATFORM_AUTH) private readonly auth: PlatformAuth | null,
     @Inject(CONSOLE_DATABASE) private readonly database: ConsoleDatabase | null,
+    private readonly limits: RateLimiter,
   ) {}
 
   @Public()
@@ -84,16 +93,21 @@ export class PlatformAuthController {
     const headers = toHeaders(req.headers);
     headers.delete('content-length');
     headers.set('content-type', 'application/json');
+    headers.set('x-forwarded-for', clientAddress(req));
     const given = (req.body ?? {}) as Record<string, unknown>;
     const body = Object.fromEntries(FIELDS[path]!.map((field) => [field, given[field]]));
     if (path === '/change-password') body.revokeOtherSessions = true;
-    const response = await auth.handler(
-      new Request(new URL(`${PLATFORM_AUTH_PATH}${path}`, process.env.API_URL), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-      }),
-    );
+    const answerTo = () =>
+      auth.handler(
+        new Request(new URL(`${PLATFORM_AUTH_PATH}${path}`, process.env.API_URL), {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        }),
+      );
+    const response = CHECKS_A_SECRET.has(path)
+      ? await this.limits.perAddress(req, 'consoleSecret', answerTo, (result) => result.ok)
+      : await answerTo();
     const answer = (await response.json().catch(() => ({}))) as Answer;
     if (response.ok) {
       const adminId = answer.user?.id ?? before?.admin.id;

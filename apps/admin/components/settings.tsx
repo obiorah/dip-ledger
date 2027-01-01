@@ -104,6 +104,31 @@ export function PlatformSettingsView({
             </Field>
           </ActionForm>
         </Card>
+        <Card title="Sign-up">
+          <p className="muted">
+            The most sign-up codes sent by email in an hour, over all sign-ups. When they are used
+            up, new customers are asked to try again later and every admin gets an email.
+          </p>
+          <ActionForm
+            button="Save the limit"
+            done="Saved."
+            send={({ perHour }) => api.setSignUpEmails(Number(perHour))}
+            onDone={onChange}
+          >
+            <Field label="Emails an hour">
+              <input
+                key={settings.signUpEmailsPerHour}
+                className="field num"
+                name="perHour"
+                type="number"
+                min={10}
+                max={10000}
+                defaultValue={settings.signUpEmailsPerHour}
+                required
+              />
+            </Field>
+          </ActionForm>
+        </Card>
         <Card title="VAT rate">
           <Table
             caption="VAT rates"
