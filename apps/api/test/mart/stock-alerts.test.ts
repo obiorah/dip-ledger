@@ -147,7 +147,7 @@ describe('low stock and reorder (INV-08)', () => {
     expect(sent[0]).toMatchObject({
       station_id: t.world.stationId,
       dedupe_key: `stock_low:${t.world.stationId}:${tradingDayOf(due, '06:00')}`,
-      params: { count: '1', items: 'Agege bread 0 loaf' },
+      params: { count: '1', items: 'Agege bread 0 loaves' },
     });
   });
 
@@ -267,6 +267,6 @@ describe('near expiry (INV-09)', () => {
       [t.world.manager.userId, t.world.owner.userId].sort(),
     );
     expect(sent[0]!.params).toMatchObject({ count: '1' });
-    expect(sent[0]!.params.items).toContain('Eva water 75cl 3 bottle expiring');
+    expect(sent[0]!.params.items).toContain('Eva water 75cl 3 bottles expiring');
   });
 });

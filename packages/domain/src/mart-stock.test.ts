@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays,
+  onTheWayFrom,
+  arrivalNeedsAsking,
   ageingBucket,
   daysOverdue,
   invoiceDueOn,
@@ -1047,5 +1049,81 @@ describe('supplier invoices and ageing (INV-12)', () => {
       days_61_90: 0n,
       over_90: 7n,
     });
+  });
+});
+
+describe('an arrival far from what was sent', () => {
+  it('INV-10 asks once about more than was sent, or nothing of what was sent; not about less', () => {
+    expect(arrivalNeedsAsking(1_000n, 900_000n)).toBe(true);
+    expect(arrivalNeedsAsking(6_000n, 0n)).toBe(true);
+    expect(arrivalNeedsAsking(6_000n, 4_000n)).toBe(false);
+    expect(arrivalNeedsAsking(6_000n, 6_000n)).toBe(false);
+  });
+});
+
+describe('goods on the way from a station', () => {
+  const ledger = () => [
+    entry({
+      type: 'receipt',
+      at: at('08:00'),
+      quantityMilli: units(10),
+      costMillikobo: perUnit(100),
+    }),
+    entry({ type: 'transfer_out', at: at('09:00'), quantityMilli: -units(4), transferId: 't1' }),
+    // The second receipt moves the average after t1 left: t1 keeps ₦100.
+    entry({
+      type: 'receipt',
+      at: at('10:00'),
+      quantityMilli: units(6),
+      costMillikobo: perUnit(200),
+    }),
+    entry({ type: 'transfer_out', at: at('11:00'), quantityMilli: -units(2), transferId: 't2' }),
+  ];
+
+  it('INV-13 INV-10 values goods sent and not arrived at the cost they left with, outside the total', () => {
+    const events = new Map([['water', ledger()]]);
+    const now = onTheWayFrom(events, IKEJA, new Map());
+    // t1: 4 × ₦100; t2: 2 × ₦150 (the average of 6 at ₦100 and 6 at ₦200).
+    expect(now.items.get('water')).toEqual({ quantityMilli: units(6), valueKobo: naira(700) });
+    expect(now.totalKobo).toBe(naira(700));
+    // The valuation total is untouched: 10 on hand at ₦150.
+    expect(stockValuation(events, IKEJA).totalKobo).toBe(naira(1_500));
+  });
+
+  it('INV-13 INV-10 a past day: sent by then and not arrived by then; arrived or later is not on the way', () => {
+    const events = new Map([['water', ledger()]]);
+    const arrivals = new Map([['t1', at('12:00')]]);
+    expect(onTheWayFrom(events, IKEJA, arrivals, at('09:30')).items.get('water')).toEqual({
+      quantityMilli: units(4),
+      valueKobo: naira(400),
+    });
+    expect(onTheWayFrom(events, IKEJA, arrivals, at('12:00')).items.get('water')).toEqual({
+      quantityMilli: units(2),
+      valueKobo: naira(300),
+    });
+    expect(onTheWayFrom(events, IKEJA, arrivals, at('08:30')).items.size).toBe(0);
+    // Not from the receiver's side.
+    expect(onTheWayFrom(events, LEKKI, new Map()).items.size).toBe(0);
+  });
+
+  it('INV-13 INV-10 goods that left with no cost are "Cost missing", not ₦0', () => {
+    const events = new Map([
+      [
+        'bread',
+        [
+          entry({ type: 'receipt', at: at('08:00'), quantityMilli: units(5), costMillikobo: null }),
+          entry({
+            type: 'transfer_out',
+            at: at('09:00'),
+            quantityMilli: -units(1),
+            transferId: 't3',
+          }),
+        ],
+      ],
+    ]);
+    const result = onTheWayFrom(events, IKEJA, new Map());
+    expect(result.items.get('bread')).toEqual({ quantityMilli: units(1), valueKobo: null });
+    expect(result.costMissing).toBe(1);
+    expect(result.totalKobo).toBe(0n);
   });
 });

@@ -4,6 +4,7 @@ import {
   DEVICE_REVOKED,
   documentUpload,
   receiptForReturn,
+  recentGoodsReceipts,
   shiftDay,
   shiftSales,
   transferTargets,
@@ -11,6 +12,7 @@ import {
   type DocumentInput,
   type DocumentUpload,
   type ReceiptForReturnAnswer,
+  type RecentGoodsReceipts,
   type RegisteredDevice,
   type ShiftDay,
   type ShiftSales,
@@ -141,6 +143,11 @@ export interface StationApi {
     stationId: string,
     receiptNo: string,
   ): Promise<ReceiptForReturnAnswer | null>;
+  /**
+   * INV-03 (CTO, 1 Jan 2027): the station's latest goods receipts, read live with the person's own sign-in
+   * (ADR 0011). No costs. Nothing of it is written to the phone's database.
+   */
+  martRecentReceipts?(token: string, stationId: string): Promise<RecentGoodsReceipts>;
   /**
    * NFR-22, SHF-01, SHF-13: asks to keep a photo of a record already on the server. The answer is a
    * short-lived link to send the bytes to, or that the photo is kept already.
@@ -300,6 +307,16 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
         throw error;
       }
       const answer = receiptForReturn.safeParse(body);
+      if (!answer.success) throw new ApiError(200, 'UNREADABLE_ANSWER', t('error.unknown'));
+      return answer.data;
+    },
+    async martRecentReceipts(token, stationId) {
+      const query = new URLSearchParams({ stationId });
+      const answer = recentGoodsReceipts.safeParse(
+        await call(`/mart/goods-receipts/recent?${query.toString()}`, GET, {
+          authorization: `Bearer ${token}`,
+        }),
+      );
       if (!answer.success) throw new ApiError(200, 'UNREADABLE_ANSWER', t('error.unknown'));
       return answer.data;
     },

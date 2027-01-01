@@ -37,10 +37,53 @@ const valuation = (more: Partial<StockValuation> = {}): StockValuation => ({
       valueKobo: null,
     },
   ],
+  onTheWay: { totalValueKobo: '0', costMissing: 0, rows: [] },
   ...more,
 });
 
+const away: StockValuation['onTheWay'] = {
+  totalValueKobo: '270000',
+  costMissing: 1,
+  rows: [
+    {
+      productId: WATER,
+      productName: 'Eva water 75cl',
+      unit: 'bottle',
+      quantityMilli: '12000',
+      valueKobo: '270000',
+    },
+    {
+      productId: BREAD,
+      productName: 'Butter bread',
+      unit: 'loaf',
+      quantityMilli: '1000',
+      valueKobo: null,
+    },
+  ],
+};
+
 describe('the stock value (INV-13)', () => {
+  it('INV-13 INV-10 goods on the way from here show with their value, as a line outside the total', () => {
+    const html = renderToStaticMarkup(<ValuationTable valuation={valuation({ onTheWay: away })} />);
+    expect(html).toContain('On the way from here: ₦2,700.00');
+    expect(html).toContain('Eva water 75cl: 12 bottles, ₦2,700.00');
+    expect(html).toContain('Butter bread: 1 loaf, ');
+    // The total is still the station's own stock.
+    expect(html).toContain('₦5,400.00');
+    expect(renderToStaticMarkup(<ValuationTable valuation={valuation()} />)).not.toContain(
+      'On the way from here',
+    );
+    const lines = valuationCsv(valuation({ onTheWay: away }))
+      .trimEnd()
+      .split('\r\n');
+    expect(lines.slice(3)).toEqual([
+      'Ikeja Road,2026-12-28,Total,,,,5400.00',
+      'Ikeja Road,2026-12-28,On the way from here: Eva water 75cl,bottle,12,,2700.00',
+      'Ikeja Road,2026-12-28,On the way from here: Butter bread,loaf,1,,Cost missing',
+      'Ikeja Road,2026-12-28,"On the way from here, not in the total",,,,2700.00',
+    ]);
+  });
+
   it('INV-13 shows each item at its average with the total, and an item without a cost as Cost missing, never ₦0', () => {
     const html = renderToStaticMarkup(<ValuationTable valuation={valuation()} />);
     expect(html).toContain('Eva water 75cl');
@@ -135,9 +178,9 @@ const movements = (more: Partial<StockMovements> = {}): StockMovements => ({
 describe('the movements of an item (INV-01)', () => {
   it('INV-01 lists each entry with what it was, in or out, and the stock on hand after it', () => {
     const html = renderToStaticMarkup(<MovementsTable movements={movements()} />);
-    expect(html).toContain('+12 bottle');
-    expect(html).toContain('-2 bottle');
-    expect(html).toContain('10 bottle');
+    expect(html).toContain('+12 bottles');
+    expect(html).toContain('-2 bottles');
+    expect(html).toContain('10 bottles');
     // A reversal counts at the time of the entry it takes back, and says when it was recorded.
     expect(html).toContain('(recorded ');
     // No costs on the movements.

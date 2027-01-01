@@ -1,10 +1,10 @@
 // INV-08, INV-09: the words and the input check behind the reorder tab.
-import { formatQuantity } from '@dip-ledger/domain';
+import { quantityWithUnit } from '@dip-ledger/domain';
 import type { ReorderRow } from '@dip-ledger/contracts';
 
 /** INV-08: the suggestion in words, e.g. "2 × Pack of 12 (24 bottle)", or "10 loaf" in the base unit. */
 export function reorderText(row: ReorderRow): string {
-  const base = `${formatQuantity(BigInt(row.suggestedBaseMilli))} ${row.unit}`;
+  const base = quantityWithUnit(BigInt(row.suggestedBaseMilli), row.unit);
   if (row.packFactorMilli === '1000') return base;
   return `${row.suggestedPacks} × ${row.packName} (${base})`;
 }

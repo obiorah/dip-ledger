@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { formatQuantity, parseQuantity } from '@dip-ledger/domain';
+import {
+  arrivalNeedsAsking,
+  formatQuantity,
+  parseQuantity,
+  pluralUnitName,
+  quantityWithUnit,
+  unitNameFor,
+} from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { formatLagosTime } from '../screens/NeedsAttentionScreen';
 import {
@@ -188,7 +195,7 @@ function TransferRow({ transfer, onReceive }: { transfer: TransferState; onRecei
       </Text>
       {transfer.lines.map((line, index) => (
         <Text key={line.id ?? `${line.productId}:${index}`} style={styles.note}>
-          {`${line.productName} · ${formatQuantity(line.quantityMilli)} ${line.unit}`}
+          {`${line.productName} · ${quantityWithUnit(line.quantityMilli, line.unit)}`}
         </Text>
       ))}
       {transfer.note ? <Text style={styles.note}>{transfer.note}</Text> : null}
@@ -296,7 +303,7 @@ function SendForm({
           <Card key={productId} style={{ gap: 4 }}>
             <Text style={styles.body}>{item?.name ?? ''}</Text>
             <Field
-              label={t('stock.transfer.quantity', { unit: item?.unit ?? '' })}
+              label={t('stock.transfer.quantity', { unit: pluralUnitName(item?.unit ?? '') })}
               value={typed[productId] ?? ''}
               onChangeText={(value) => setTyped({ ...typed, [productId]: value })}
               keyboardType="decimal-pad"
@@ -370,8 +377,19 @@ function ArrivalForm({
     ({ line, receivedMilli }) => receivedMilli !== null && receivedMilli !== line.quantityMilli,
   );
 
+  // INV-10 (CTO, 1 Jan): more than was sent, or nothing, is asked about once; never refused or held.
+  const far = lines.filter(
+    ({ line, receivedMilli }) =>
+      receivedMilli !== null && arrivalNeedsAsking(line.quantityMilli, receivedMilli),
+  );
+  const [asking, setAsking] = useState(false);
+
   const save = async () => {
     if (!ready) return;
+    if (far.length > 0 && !asking) {
+      setAsking(true);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -396,12 +414,29 @@ function ArrivalForm({
       onBack={onBack}
       backDisabled={busy}
       footer={
-        <Button
-          title={t('stock.transfer.saveArrival')}
-          busy={busy}
-          disabled={!ready}
-          onPress={() => void save()}
-        />
+        asking ? (
+          <View style={{ gap: 8 }}>
+            <Button
+              title={t('stock.transfer.recordIt')}
+              busy={busy}
+              disabled={!ready}
+              onPress={() => void save()}
+            />
+            <Button
+              title={t('stock.transfer.changeIt')}
+              variant="secondary"
+              disabled={busy}
+              onPress={() => setAsking(false)}
+            />
+          </View>
+        ) : (
+          <Button
+            title={t('stock.transfer.saveArrival')}
+            busy={busy}
+            disabled={!ready}
+            onPress={() => void save()}
+          />
+        )
       }
     >
       {lines.map(({ line, receivedMilli }) => {
@@ -413,19 +448,34 @@ function ArrivalForm({
             <Text style={styles.note}>
               {t('stock.transfer.sent', {
                 quantity: formatQuantity(line.quantityMilli),
-                unit: line.unit,
+                unit: unitNameFor(line.quantityMilli, line.unit),
               })}
             </Text>
             <Field
-              label={t('stock.transfer.received', { unit: line.unit })}
+              label={t('stock.transfer.received', { unit: pluralUnitName(line.unit) })}
               value={typed[line.id!] ?? ''}
-              onChangeText={(value) => setTyped({ ...typed, [line.id!]: value })}
+              onChangeText={(value) => {
+                setTyped({ ...typed, [line.id!]: value });
+                setAsking(false);
+              }}
               keyboardType="decimal-pad"
             />
             <ErrorText>{bad ? t('stock.transfer.badReceived') : null}</ErrorText>
           </Card>
         );
       })}
+      {asking && far.length > 0 ? (
+        <Notice tone="warn">
+          {far.map(({ line, receivedMilli }) => (
+            <Text key={line.id} style={styles.body}>
+              {t('stock.transfer.askFar', {
+                sent: quantityWithUnit(line.quantityMilli, line.unit),
+                received: formatQuantity(receivedMilli!),
+              })}
+            </Text>
+          ))}
+        </Notice>
+      ) : null}
       {differs ? (
         <Notice tone="warn">
           <Text style={styles.body}>{t('stock.transfer.differs')}</Text>

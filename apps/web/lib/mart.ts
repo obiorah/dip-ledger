@@ -1,5 +1,11 @@
 // POS-02, POS-06, POS-11: the Mart page's sums and words, kept apart from the page so they can be tested.
-import { formatNaira, formatQuantity, parseNaira, parseQuantity } from '@dip-ledger/domain';
+import {
+  formatNaira,
+  formatQuantity,
+  parseNaira,
+  parseQuantity,
+  quantityWithUnit,
+} from '@dip-ledger/domain';
 import { lagosInstant } from './time';
 import {
   QUICK_KEY_PAGES,
@@ -143,7 +149,7 @@ export function promotionStatus(
 }
 
 const amountOf = (milli: string, unit: string | null) =>
-  `${formatQuantity(BigInt(milli))}${unit ? ` ${unit}` : ''}`;
+  unit ? quantityWithUnit(BigInt(milli), unit) : formatQuantity(BigInt(milli));
 
 /** The offer in words: "Buy 3 bottle of Water, get 1 loaf of Bread free". */
 export function promotionOffer(row: PromotionRow): string {

@@ -96,9 +96,9 @@ describe('writing off shop stock on the phone', () => {
         ],
       }),
     );
-    expect(screen.getByText('2.5 bottle · Damaged')).toBeTruthy();
+    expect(screen.getByText('2.5 bottles · Damaged')).toBeTruthy();
     expect(screen.getByText('Waits for approval')).toBeTruthy();
-    expect(screen.getByText('3 loaf · Used at the station')).toBeTruthy();
+    expect(screen.getByText('3 loaves · Used at the station')).toBeTruthy();
     expect(screen.getByText('Not sent yet')).toBeTruthy();
     expect(screen.queryByText(/₦/)).toBeNull();
   });
@@ -109,9 +109,9 @@ describe('writing off shop stock on the phone', () => {
     await fireEvent.changeText(screen.getByLabelText('Find the item'), 'eva');
     expect(screen.queryByRole('button', { name: 'Agege bread' })).toBeNull();
     await press('Eva water 75cl');
-    await fireEvent.changeText(screen.getByLabelText('How many bottle?'), '0');
+    await fireEvent.changeText(screen.getByLabelText('How many bottles?'), '0');
     expect(screen.getByText('Type how many, such as 2 or 0.5.')).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText('How many bottle?'), '2');
+    await fireEvent.changeText(screen.getByLabelText('How many bottles?'), '2');
     await fireEvent.press(screen.getByText('Other'));
     await press('Save the write-off');
     expect(saved).toEqual([]);
@@ -140,7 +140,7 @@ describe('writing off shop stock on the phone', () => {
     const saved = await writeOffScreen(snapshot(), Camera);
     await press('Write off stock');
     await press('Agege bread');
-    await fireEvent.changeText(screen.getByLabelText('How many loaf?'), '4');
+    await fireEvent.changeText(screen.getByLabelText('How many loaves?'), '4');
     await fireEvent.press(screen.getByText('Expired'));
     await press('Add a photo of the goods');
     await fireEvent.press(screen.getByText('Snap'));
@@ -237,7 +237,7 @@ describe('writing off shop stock on the phone', () => {
     await fireEvent.changeText(screen.getByLabelText('Find the item'), '200000000005');
     expect(screen.queryByRole('button', { name: 'Biscuits size 1 · DEMO-0004' })).toBeNull();
     await press('Biscuits size 1 · DEMO-0005');
-    await fireEvent.changeText(screen.getByLabelText('How many piece?'), '1');
+    await fireEvent.changeText(screen.getByLabelText('How many pieces?'), '1');
     await fireEvent.press(screen.getByText('Damaged'));
     await press('Save the write-off');
     expect(saved).toEqual([

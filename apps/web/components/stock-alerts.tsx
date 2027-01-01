@@ -4,14 +4,14 @@
 // reach the target. INV-09: batches near expiry, first to expire first, and the tenant's window. No cost is
 // shown: the list is for whoever orders.
 import { useState, type FormEvent } from 'react';
-import { formatQuantity } from '@dip-ledger/domain';
+import { quantityWithUnit } from '@dip-ledger/domain';
 import type { NearExpiryList, NearExpiryRow, ReorderList, ReorderRow } from '@dip-ledger/contracts';
 import { Card, Chip, DataTable, ErrorNote, type Column } from './ui';
 import { errorText } from './useData';
 import { nearExpiryDaysOf, reorderText } from '../lib/stock-alerts';
 import { formatDay } from '../lib/time';
 
-const quantity = (milli: string, unit: string) => `${formatQuantity(BigInt(milli))} ${unit}`;
+const quantity = (milli: string, unit: string) => quantityWithUnit(BigInt(milli), unit);
 
 /** INV-08: what to reorder at the station. */
 export function ReorderTable({ list }: { list: ReorderList }) {

@@ -1555,6 +1555,11 @@ export function StationApp({
               });
               return receiptWaits(receipt, orderLines);
             }}
+            serverReceipts={
+              isOfflineSession(phase.session) || !phase.session.token || !api.martRecentReceipts
+                ? undefined
+                : () => api.martRecentReceipts!(phase.session.token, phase.device.stationId)
+            }
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />
         );

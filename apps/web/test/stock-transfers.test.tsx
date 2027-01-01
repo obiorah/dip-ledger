@@ -13,6 +13,7 @@ import {
   NO_TRANSFER,
   arrivalDiffers,
   arrivalInputOf,
+  arrivalQuestions,
   transferInputOf,
 } from '../lib/stock-transfers';
 import { stockApi } from '../lib/stock-api';
@@ -138,7 +139,7 @@ describe('goods on the way and their arrival', () => {
     expect(html).toContain('From Ikeja');
     expect(html).toContain('To Ikeja');
     expect(html).toContain('Record arrival');
-    expect(html).toContain('24 bottle');
+    expect(html).toContain('24 bottles');
     expect(html).not.toContain('₦');
   });
 
@@ -164,6 +165,21 @@ describe('goods on the way and their arrival', () => {
     expect(html).toContain('Save what arrived');
   });
 
+  it('INV-10 more than was sent, or nothing, is asked about once with both figures; less is not', () => {
+    const transfer = row({
+      mayReceive: true,
+      lines: [{ ...row().lines[0]!, unit: 'bottle', quantityMilli: '1000' }],
+    });
+    expect(arrivalQuestions(transfer, { [LINE]: '900' })).toEqual([
+      'Table water 75cl: 1 bottle was sent. Record 900 as arrived?',
+    ]);
+    expect(arrivalQuestions(transfer, { [LINE]: '0' })).toEqual([
+      'Table water 75cl: 1 bottle was sent. Record 0 as arrived?',
+    ]);
+    expect(arrivalQuestions(row(), { [LINE]: '22' })).toEqual([]);
+    expect(arrivalQuestions(row(), { [LINE]: '24' })).toEqual([]);
+  });
+
   it('INV-10 the sender sees it on the way; once arrived, both see what came', () => {
     const sender = renderToStaticMarkup(
       <TransferPanel transfer={row()} onClose={() => undefined} onArrive={noop} />,
@@ -183,7 +199,7 @@ describe('goods on the way and their arrival', () => {
       />,
     );
     expect(arrived).toContain('Arrived with differences');
-    expect(arrived).toContain('arrived 22 bottle');
+    expect(arrived).toContain('arrived 22 bottles');
     expect(arrived).toContain('recorded by Ngozi');
   });
 
@@ -207,7 +223,7 @@ describe('goods on the way and their arrival', () => {
       />,
     );
     expect(levels).toContain('On the way');
-    expect(levels).toContain('24 bottle in, 5 bottle out');
+    expect(levels).toContain('24 bottles in, 5 bottles out');
     expect(
       renderToStaticMarkup(<StockLevelTable rows={[level({})]} showsCost={false} />),
     ).not.toContain('On the way');

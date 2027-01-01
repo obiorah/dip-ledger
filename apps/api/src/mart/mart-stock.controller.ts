@@ -296,6 +296,13 @@ export class MartStockController {
     return this.receipts.list(auth, stationId, status);
   }
 
+  @Get('goods-receipts/recent')
+  @RequirePermission('goods.receive')
+  @RequireEntitlement('mart.pos')
+  recentReceipts(@TenantCaller() auth: TenantAuth, @Query() query: unknown) {
+    return this.receipts.recent(auth, parse(stationQuery, query).stationId);
+  }
+
   @Get('goods-receipts/to-approve')
   @RequirePermission('stock.adjustment.approve')
   @RequireEntitlement('mart.pos')

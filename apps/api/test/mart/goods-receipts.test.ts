@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   GoodsReceiptRow,
   PurchaseOrderRow,
+  RecentGoodsReceipts,
   StockCountDetail,
   StockLevelRow,
   SupplierPriceRow,
@@ -161,6 +162,64 @@ describe('receiving goods', () => {
       at(5).toISOString(),
       at(10).toISOString(),
     ]);
+  });
+
+  it('INV-03 the phone reads the station’s recent receipts live, whoever received them, with no costs or quantities', async () => {
+    // Found on the walk (1 Jan): the sync rules send a device only its own receipts.
+    const phone = await storekeeper();
+    const supplier = await supplierId();
+    const { order, bread } = await sentOrder(supplier);
+    const fromPhone = await put(
+      'goods_receipts',
+      5,
+      upload(supplier, order.id, [receiptLine(bread, t.bread, null, '10000', '25000')]),
+      t.world.attendant,
+      phone,
+    );
+    expect(fromPhone).toMatchObject({ status: 'applied' });
+    // Then the owner receives goods without an order in the back office.
+    const byOwner = await made<GoodsReceiptRow>(t.owner, '/mart/goods-receipts', {
+      stationId: t.world.stationId,
+      supplierId: supplier,
+      orderId: null,
+      supplierInvoiceNo: '',
+      note: '',
+      lines: [
+        {
+          orderLineId: null,
+          productId: t.water,
+          unitId: null,
+          quantityMilli: '6000',
+          unitCostKobo: '20000',
+          batchNo: '',
+          expiresOn: null,
+        },
+        {
+          orderLineId: null,
+          productId: t.bread,
+          unitId: null,
+          quantityMilli: '1000',
+          unitCostKobo: '25000',
+          batchNo: '',
+          expiresOn: null,
+        },
+      ],
+    });
+    const response = await phone.get(`/mart/goods-receipts/recent?stationId=${t.world.stationId}`);
+    expect(response.status).toBe(200);
+    const recent = await read<RecentGoodsReceipts>(response);
+    expect(
+      recent.receipts.map((one) => [one.id, one.orderNumber, one.status, one.lineCount]),
+    ).toEqual([
+      [byOwner.id, null, 'posted', 2],
+      [fromPhone.id, order.number, 'posted', 1],
+    ]);
+    expect(recent.receipts[0]!.supplierName).toMatch(/^Chivita/);
+    expect(JSON.stringify(recent)).not.toMatch(/cost|Kobo|quantity/i);
+    // Another station: it does not exist for them.
+    expect(
+      (await phone.get(`/mart/goods-receipts/recent?stationId=${t.world.otherStationId}`)).status,
+    ).toBe(404);
   });
 
   it('INV-03 a phone leaves out the columns that are null: no note, no invoice number, no order', async () => {
