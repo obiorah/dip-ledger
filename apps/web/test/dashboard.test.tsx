@@ -30,6 +30,7 @@ const days = (other = 0n): OverviewTrend['days'] =>
       other: amount(other, 0n),
       total: amount(pms + 5_000_000n + other, pms / 50n + 50_000n),
       shopKobo: '0',
+      recorded: true,
     };
   });
 
@@ -71,6 +72,19 @@ describe('RPT-01 Sales by day', () => {
     expect(html).toContain('class="fuel-other"');
     expect(html).toContain('Other fuels ₦10,000.00');
     expect(html).not.toContain('running');
+  });
+
+  it('RPT-01 a day with no shift says "Not recorded", never ₦0.00', () => {
+    const zero = { pms: amount(0n, 0n), ago: amount(0n, 0n), total: amount(0n, 0n) };
+    const shown = days().map((day, index) =>
+      index === 12 ? { ...day, ...zero, recorded: false } : day,
+    );
+    const html = renderToStaticMarkup(<SalesByDay days={shown} today={null} />);
+    expect(html).toContain('aria-label="Wed 23 Dec 2026: Not recorded"');
+    expect(text(html.split('<table>')[1]!)).toContain(
+      'Wed 23 Dec 2026 Not recorded Not recorded Not recorded',
+    );
+    expect(html).not.toContain('₦0.00');
   });
 
   it('RPT-01 no sale in the days is said, not drawn', () => {
