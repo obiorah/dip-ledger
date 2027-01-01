@@ -37,12 +37,14 @@ import {
   replayStock,
   stockAt,
   stockMovements,
+  stockSteps,
   stockValuation,
   transferArrivalStatus,
   transferDifferences,
   writeOffNeedsApproval,
   type BatchEvent,
   type CountEntry,
+  type SentGoods,
   type StockEvent,
 } from './mart-stock.js';
 
@@ -60,6 +62,32 @@ function entry(e: Omit<StockEvent, 'id' | 'stationId'> & { id?: string; stationI
   return { id: e.id ?? `e${String(seq).padStart(3, '0')}`, stationId: IKEJA, ...e } as StockEvent;
 }
 
+/** What the API reads from the running position (ADR 0023), taken here from a replay. */
+const onHandIn = (events: readonly StockEvent[]) => (moment: Date) =>
+  stockAt(events, IKEJA, moment);
+const positionsIn = (items: ReadonlyMap<string, readonly StockEvent[]>, until?: Date) =>
+  new Map([...items].map(([id, events]) => [id, positionAt(events, IKEJA, until)]));
+const sentFrom = (
+  items: ReadonlyMap<string, readonly StockEvent[]>,
+  stationId: string,
+  arrivals: ReadonlyMap<string, Date>,
+): SentGoods[] =>
+  [...items].flatMap(([productId, events]) =>
+    events
+      .filter((event) => event.type === 'transfer_out' && event.stationId === stationId)
+      .map((event) => ({
+        productId,
+        sentAt: event.at,
+        quantityMilli: -event.quantityMilli,
+        costMillikobo: replayStock(events).transferCosts.get(event.transferId!) ?? null,
+        endedAt:
+          arrivals.get(event.transferId!) ??
+          events.find((one) => one.type === 'transfer_back' && one.transferId === event.transferId)
+            ?.at ??
+          null,
+      })),
+  );
+
 describe('BR-MRT-05 counts by when each line was counted', () => {
   it('BR-MRT-05 INV-01 a sale that arrives after the count was posted, made before its line was counted, is not taken off twice', () => {
     // 50 received at 08:00; 3 sold at 09:00 (here before posting); 46 counted at 10:00.
@@ -74,7 +102,7 @@ describe('BR-MRT-05 counts by when each line was counted', () => {
       entry({ id: 's1', type: 'sale', at: at('09:00'), quantityMilli: -units(3) }),
     ];
     const countedAt = at('10:00');
-    const difference = countDifferenceMilli(units(46), ledger, IKEJA, countedAt);
+    const difference = countDifferenceMilli(units(46), onHandIn(ledger), countedAt);
     expect(difference).toBe(-units(1));
     ledger.push(entry({ id: 'c1', type: 'count', at: countedAt, quantityMilli: difference }));
     expect(stockAt(ledger, IKEJA, countedAt)).toBe(units(46));
@@ -128,8 +156,8 @@ describe('BR-MRT-05 counts by when each line was counted', () => {
       }),
       entry({ type: 'sale', at: at('10:10'), quantityMilli: -units(4) }),
     ];
-    expect(countDifferenceMilli(units(20), ledger, IKEJA, at('10:00'))).toBe(0n);
-    expect(countDifferenceMilli(units(16), ledger, IKEJA, at('10:20'))).toBe(0n);
+    expect(countDifferenceMilli(units(20), onHandIn(ledger), at('10:00'))).toBe(0n);
+    expect(countDifferenceMilli(units(16), onHandIn(ledger), at('10:20'))).toBe(0n);
   });
 
   it('INV-06 the items where two blind counters differ, or only one counted, go to a recount', () => {
@@ -441,7 +469,7 @@ describe('BR-MRT-01 average cost per station and item', () => {
         ],
       ],
     ]);
-    const now = stockValuation(items, IKEJA);
+    const now = stockValuation(positionsIn(items));
     expect([...now.items.keys()].sort()).toEqual(['biscuits', 'water']);
     expect(now.items.get('water')).toEqual({
       onHandMilli: units(6),
@@ -452,11 +480,11 @@ describe('BR-MRT-01 average cost per station and item', () => {
     expect(now.totalKobo).toBe(naira(600));
     expect(now.costMissing).toBe(1);
     // On the 5th, before the sale: 10 waters, and the juice was all sold on the 2nd.
-    const then = stockValuation(items, IKEJA, at('04:59', '2026-12-06'));
+    const then = stockValuation(positionsIn(items, at('04:59', '2026-12-06')));
     expect(then.items.get('water')?.valueKobo).toBe(naira(1000));
     expect(then.totalKobo).toBe(naira(1000));
     // Before anything happened, nothing is valued.
-    const before = stockValuation(items, IKEJA, at('06:00', '2026-11-30'));
+    const before = stockValuation(positionsIn(items, at('06:00', '2026-11-30')));
     expect(before).toEqual({ items: new Map(), totalKobo: 0n, costMissing: 0 });
   });
 
@@ -879,11 +907,15 @@ describe('INV-06 the figure that stands for an item of a count', () => {
   const double = { doubleCount: true, recountDifferences: false };
 
   it('INV-06 an item nobody counted is not counted', () => {
-    expect(countItemOutcome([], single, ledger(), IKEJA).state).toBe('not_counted');
+    expect(countItemOutcome([], single, onHandIn(ledger())).state).toBe('not_counted');
   });
 
   it('INV-06 BR-MRT-05 a single count stands, its difference taken at the moment it was counted', () => {
-    const outcome = countItemOutcome([counted('a', 'ada', 46, '11:00')], single, ledger(), IKEJA);
+    const outcome = countItemOutcome(
+      [counted('a', 'ada', 46, '11:00')],
+      single,
+      onHandIn(ledger()),
+    );
     expect(outcome).toMatchObject({ state: 'ready', differenceMilli: -units(1) });
   });
 
@@ -891,8 +923,7 @@ describe('INV-06 the figure that stands for an item of a count', () => {
     const outcome = countItemOutcome(
       [counted('a', 'ada', 40, '11:00'), counted('b', 'ada', 47, '11:05')],
       single,
-      ledger(),
-      IKEJA,
+      onHandIn(ledger()),
     );
     expect(outcome.entry?.id).toBe('b');
     expect(outcome.differenceMilli).toBe(0n);
@@ -902,8 +933,7 @@ describe('INV-06 the figure that stands for an item of a count', () => {
     const outcome = countItemOutcome(
       [counted('a', 'ada', 47, '11:00'), counted('b', 'ada', 47, '11:05')],
       double,
-      ledger(),
-      IKEJA,
+      onHandIn(ledger()),
     );
     expect(outcome.state).toBe('second_count');
   });
@@ -913,8 +943,7 @@ describe('INV-06 the figure that stands for an item of a count', () => {
     const outcome = countItemOutcome(
       [counted('a', 'ada', 50, '10:00'), counted('b', 'bayo', 47, '11:00')],
       double,
-      ledger(),
-      IKEJA,
+      onHandIn(ledger()),
     );
     expect(outcome).toMatchObject({ state: 'ready', differenceMilli: 0n });
     expect(outcome.entry?.id).toBe('b');
@@ -922,12 +951,11 @@ describe('INV-06 the figure that stands for an item of a count', () => {
 
   it('INV-06 two counters who differ send the item to a blind recount, which settles it', () => {
     const first = [counted('a', 'ada', 46, '11:00'), counted('b', 'bayo', 45, '11:10')];
-    expect(countItemOutcome(first, double, ledger(), IKEJA).state).toBe('recount');
+    expect(countItemOutcome(first, double, onHandIn(ledger())).state).toBe('recount');
     const recounted = countItemOutcome(
       [...first, counted('c', 'ada', 45, '11:20', 2)],
       double,
-      ledger(),
-      IKEJA,
+      onHandIn(ledger()),
     );
     expect(recounted).toMatchObject({ state: 'ready', differenceMilli: -units(2) });
   });
@@ -935,17 +963,16 @@ describe('INV-06 the figure that stands for an item of a count', () => {
   it('INV-06 with recount of differences, an item that differs from the ledger is counted again', () => {
     const options = { doubleCount: false, recountDifferences: true };
     expect(
-      countItemOutcome([counted('a', 'ada', 45, '11:00')], options, ledger(), IKEJA).state,
+      countItemOutcome([counted('a', 'ada', 45, '11:00')], options, onHandIn(ledger())).state,
     ).toBe('recount');
     expect(
-      countItemOutcome([counted('a', 'ada', 47, '11:00')], options, ledger(), IKEJA).state,
+      countItemOutcome([counted('a', 'ada', 47, '11:00')], options, onHandIn(ledger())).state,
     ).toBe('ready');
     expect(
       countItemOutcome(
         [counted('a', 'ada', 45, '11:00'), counted('b', 'bayo', 44, '11:30', 2)],
         options,
-        ledger(),
-        IKEJA,
+        onHandIn(ledger()),
       ),
     ).toMatchObject({ state: 'ready', differenceMilli: -units(3) });
   });
@@ -1082,28 +1109,32 @@ describe('goods on the way from a station', () => {
 
   it('INV-13 INV-10 values goods sent and not arrived at the cost they left with, outside the total', () => {
     const events = new Map([['water', ledger()]]);
-    const now = onTheWayFrom(events, IKEJA, new Map());
+    const now = onTheWayFrom(sentFrom(events, IKEJA, new Map()));
     // t1: 4 × ₦100; t2: 2 × ₦150 (the average of 6 at ₦100 and 6 at ₦200).
     expect(now.items.get('water')).toEqual({ quantityMilli: units(6), valueKobo: naira(700) });
     expect(now.totalKobo).toBe(naira(700));
     // The valuation total is untouched: 10 on hand at ₦150.
-    expect(stockValuation(events, IKEJA).totalKobo).toBe(naira(1_500));
+    expect(stockValuation(positionsIn(events)).totalKobo).toBe(naira(1_500));
   });
 
   it('INV-13 INV-10 a past day: sent by then and not arrived by then; arrived or later is not on the way', () => {
     const events = new Map([['water', ledger()]]);
     const arrivals = new Map([['t1', at('12:00')]]);
-    expect(onTheWayFrom(events, IKEJA, arrivals, at('09:30')).items.get('water')).toEqual({
-      quantityMilli: units(4),
-      valueKobo: naira(400),
-    });
-    expect(onTheWayFrom(events, IKEJA, arrivals, at('12:00')).items.get('water')).toEqual({
-      quantityMilli: units(2),
-      valueKobo: naira(300),
-    });
-    expect(onTheWayFrom(events, IKEJA, arrivals, at('08:30')).items.size).toBe(0);
+    expect(onTheWayFrom(sentFrom(events, IKEJA, arrivals), at('09:30')).items.get('water')).toEqual(
+      {
+        quantityMilli: units(4),
+        valueKobo: naira(400),
+      },
+    );
+    expect(onTheWayFrom(sentFrom(events, IKEJA, arrivals), at('12:00')).items.get('water')).toEqual(
+      {
+        quantityMilli: units(2),
+        valueKobo: naira(300),
+      },
+    );
+    expect(onTheWayFrom(sentFrom(events, IKEJA, arrivals), at('08:30')).items.size).toBe(0);
     // Not from the receiver's side.
-    expect(onTheWayFrom(events, LEKKI, new Map()).items.size).toBe(0);
+    expect(onTheWayFrom(sentFrom(events, LEKKI, new Map())).items.size).toBe(0);
   });
 
   it('INV-13 INV-10 goods that left with no cost are "Cost missing", not ₦0', () => {
@@ -1121,7 +1152,7 @@ describe('goods on the way from a station', () => {
         ],
       ],
     ]);
-    const result = onTheWayFrom(events, IKEJA, new Map());
+    const result = onTheWayFrom(sentFrom(events, IKEJA, new Map()));
     expect(result.items.get('bread')).toEqual({ quantityMilli: units(1), valueKobo: null });
     expect(result.costMissing).toBe(1);
     expect(result.totalKobo).toBe(0n);
@@ -1167,11 +1198,117 @@ describe('taking back a transfer sent by mistake', () => {
 
   it('INV-10 a transfer taken back is not on the way from then on, and was before', () => {
     const events = new Map([['water', ledger()]]);
-    expect(onTheWayFrom(events, IKEJA, new Map(), at('11:59')).items.get('water')).toEqual({
+    expect(
+      onTheWayFrom(sentFrom(events, IKEJA, new Map()), at('11:59')).items.get('water'),
+    ).toEqual({
       quantityMilli: units(4),
       valueKobo: naira(400),
     });
-    expect(onTheWayFrom(events, IKEJA, new Map(), at('12:00')).items.size).toBe(0);
-    expect(onTheWayFrom(events, IKEJA, new Map()).items.size).toBe(0);
+    expect(onTheWayFrom(sentFrom(events, IKEJA, new Map()), at('12:00')).items.size).toBe(0);
+    expect(onTheWayFrom(sentFrom(events, IKEJA, new Map())).items.size).toBe(0);
+  });
+});
+
+describe('ADR 0023 a replay from a moment on', () => {
+  const SEED = 20270101;
+  /** A small seeded generator (mulberry32), so a failure can be run again. */
+  const random = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  it('INV-01 INV-13 from any moment, with the positions before it, gives the same steps as the whole ledger', () => {
+    const next = random(SEED);
+    const pick = (n: number) => Math.floor(next() * n);
+    const minute = (n: number) => new Date(Date.UTC(2026, 11, 1) + n * 60_000);
+    const station = () => (pick(3) === 0 ? LEKKI : IKEJA);
+    const events: StockEvent[] = [];
+    for (let n = 0; n < 400; n += 1) {
+      const when = minute(pick(600));
+      const quantity = BigInt(1 + pick(20_000));
+      const kind = pick(10);
+      const id = `n${String(pick(1_000_000)).padStart(6, '0')}-${n}`;
+      const base = { id, stationId: station(), at: when };
+      if (kind < 5) events.push({ ...base, type: 'sale', quantityMilli: -quantity });
+      else if (kind < 7)
+        events.push({
+          ...base,
+          type: 'receipt',
+          quantityMilli: quantity * 3n,
+          costMillikobo: pick(6) === 0 ? null : BigInt(1 + pick(50_000_000)),
+        });
+      else if (kind === 7) {
+        const original = events[pick(events.length)];
+        if (
+          original &&
+          original.type === 'receipt' &&
+          !events.some((e) => e.reversesId === original.id)
+        )
+          events.push({
+            ...original,
+            id,
+            type: 'reversal',
+            quantityMilli: -original.quantityMilli,
+            costMillikobo: undefined,
+            reversesId: original.id,
+          });
+      } else {
+        const transferId = `t${n}`;
+        const back = pick(4) === 0;
+        events.push({ ...base, type: 'transfer_out', quantityMilli: -quantity, transferId });
+        // Sometimes dated before its sending, as a phone with a wrong clock does.
+        if (pick(5) > 0)
+          events.push({
+            id: `${id}-in`,
+            stationId: back === (base.stationId === IKEJA) ? IKEJA : LEKKI,
+            at: new Date(when.getTime() + (pick(60) - 10) * 60_000),
+            type: back ? 'transfer_back' : 'transfer_in',
+            quantityMilli: quantity,
+            transferId,
+          });
+      }
+    }
+    const whole = stockSteps(events);
+    for (let from = 0; from <= 600; from += 7) {
+      const cut = minute(from).getTime();
+      const earlier = whole.filter((step) => step.countsAt.getTime() < cut);
+      const later = whole.filter((step) => step.countsAt.getTime() >= cut);
+      const stations = new Map(earlier.map((step) => [step.event.stationId, step.after]));
+      const sendings = new Map(
+        earlier
+          .filter((step) => step.event.type === 'transfer_out')
+          .map((step) => [
+            step.event.transferId!,
+            { at: step.countsAt, costMillikobo: step.unitCostMillikobo },
+          ]),
+      );
+      expect(
+        stockSteps(
+          later.map((step) => step.event),
+          { stations, sendings },
+        ),
+        `seed ${SEED}, from minute ${from}`,
+      ).toEqual(later);
+    }
+  });
+
+  it('INV-10 a take back dated before its sending (a wrong clock) counts when it left, at the cost it left with', () => {
+    const events = [
+      entry({
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(100),
+      }),
+      entry({ type: 'transfer_out', at: at('09:00'), quantityMilli: -units(4), transferId: 't9' }),
+      entry({ type: 'transfer_back', at: at('08:55'), quantityMilli: units(4), transferId: 't9' }),
+    ];
+    expect(stockAt(events, IKEJA, at('08:59'))).toBe(units(10));
+    expect(positionAt(events, IKEJA)).toEqual({
+      onHandMilli: units(10),
+      averageMillikobo: perUnit(100),
+    });
   });
 });

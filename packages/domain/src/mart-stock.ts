@@ -83,17 +83,40 @@ export interface StockReplay {
   transferCosts: Map<string, bigint | null>;
 }
 
-/** The moment an entry counts at: a reversal at its original's, a receipt of a transfer not before it left. */
-function effectiveTimes(events: readonly StockEvent[]): Map<string, number> {
+/** INV-10: a sending the replay needs but does not hold: when it left, and the sender's average then. */
+export interface StockSending {
+  at: Date;
+  costMillikobo: bigint | null;
+}
+
+/** ADR 0023: where a replay starts when the entries before it are already worked out. */
+export interface StockStart {
+  /** Per station; a station left out starts with no stock and no average. */
+  stations?: ReadonlyMap<string, StockPosition>;
+  /** Sendings from before the start, by transfer id. */
+  sendings?: ReadonlyMap<string, StockSending>;
+}
+
+const NO_START: StockStart = {};
+
+/**
+ * The moment an entry counts at: a reversal at its original's; what a transfer brings (its arrival, or
+ * its take back) not before it left.
+ */
+function effectiveTimes(
+  events: readonly StockEvent[],
+  sendings: StockStart['sendings'],
+): Map<string, number> {
   const byId = new Map(events.map((event) => [event.id, event]));
   const sentAt = new Map<string, number>();
+  for (const [transferId, sending] of sendings ?? []) sentAt.set(transferId, sending.at.getTime());
   for (const event of events)
     if (event.type === 'transfer_out' && event.transferId)
       sentAt.set(event.transferId, event.at.getTime());
   const times = new Map<string, number>();
   const own = (event: StockEvent): number => {
     const at = event.at.getTime();
-    if (event.type === 'transfer_in' && event.transferId) {
+    if ((event.type === 'transfer_in' || event.type === 'transfer_back') && event.transferId) {
       const sent = sentAt.get(event.transferId);
       return sent === undefined ? at : Math.max(at, sent);
     }
@@ -106,73 +129,149 @@ function effectiveTimes(events: readonly StockEvent[]): Map<string, number> {
   return times;
 }
 
+/** ADR 0021: at the same moment, a sending comes before its receipt and an original before its reversal. */
+export function stockTieRank(type: StockEntryType): 0 | 1 | 2 {
+  return type === 'transfer_out' ? 0 : type === 'reversal' ? 2 : 1;
+}
+
 /**
  * The entries in the order they happened: by effective time, then a sending before its receipt, then
  * an original before its reversal, then by id so the order never depends on arrival.
  */
 export function inStockOrder(events: readonly StockEvent[]): StockEvent[] {
-  const times = effectiveTimes(events);
-  const rank = (event: StockEvent) =>
-    event.type === 'transfer_out' ? 0 : event.type === 'reversal' ? 2 : 1;
+  return ordered(events, effectiveTimes(events, undefined));
+}
+
+function ordered(events: readonly StockEvent[], times: ReadonlyMap<string, number>): StockEvent[] {
   return [...events].sort(
     (a, b) =>
       times.get(a.id)! - times.get(b.id)! ||
-      rank(a) - rank(b) ||
+      stockTieRank(a.type) - stockTieRank(b.type) ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
 }
 
+/** ADR 0023: one entry replayed: when it counts, what it moved, and its station's position after it. */
+export interface StockStep {
+  event: StockEvent;
+  countsAt: Date;
+  /** The station's position once the entry has counted. */
+  after: StockPosition;
+  /**
+   * The cost of one base unit the entry moved at: what it brought stock in at, or the average for
+   * anything else. Null is "Cost missing", and also on a reversed entry and its reversal.
+   */
+  unitCostMillikobo: bigint | null;
+  /** False on a reversed entry and its reversal: neither happened. */
+  happened: boolean;
+  /** What it moved in kobo at that cost, with the quantity's sign; null when the cost is missing. */
+  valueKobo: bigint | null;
+  /**
+   * The rest of the change in the station's stock value: stock below zero that gets a price, a first price
+   * for stock that had none (counted as ₦0 until then), and the kobo that rounding leaves. So, over any
+   * period: opening value + the sum of values + the sum of these = closing value, exactly.
+   */
+  revaluedKobo: bigint;
+}
+
 /**
- * INV-01, INV-13, BR-MRT-01: replays one item's ledger, at every station of the tenant, up to `until`
- * (inclusive; all of it when left out). Stock on hand is the sum of entries. The average is weighted
- * per station and recalculated on each entry that brings stock in at a price:
+ * INV-01, INV-13, BR-MRT-01: replays one item's entries in the order they count, from the start given (an
+ * empty one: the whole ledger). Stock on hand is the sum of entries. The average is weighted per station
+ * and recalculated on each entry that brings stock in at a price:
  *
  *   new average = (stock × average + received × cost) ÷ (stock + received), half-up,
  *
  * and with stock at zero or below, or no average yet, it becomes the incoming cost. An entry with a
- * missing price adds stock and keeps the average. A reversed entry and its reversal are left out of the
- * average, as if neither happened, so a correction never moves the cost (ADR 0021).
+ * missing price adds stock and keeps the average. A reversed entry and its reversal are left out, as if
+ * neither happened, so a correction never moves the cost (ADR 0021).
+ *
+ * Replaying the entries from a moment on, from the positions just before it, gives the same as replaying
+ * everything (ADR 0023). For that, `events` holds every entry from that moment on of each station it
+ * covers, and `start.sendings` the earlier sendings they refer to.
  */
-export function replayStock(events: readonly StockEvent[], until?: Date): StockReplay {
-  const reversed = new Set<string>();
+export function stockSteps(
+  events: readonly StockEvent[],
+  start: StockStart = NO_START,
+): StockStep[] {
   const ids = new Set(events.map((event) => event.id));
+  const reversed = new Set<string>();
   for (const event of events)
     if (event.type === 'reversal' && event.reversesId && ids.has(event.reversesId))
       reversed.add(event.reversesId);
-  const times = effectiveTimes(events);
-  const limit = until?.getTime();
-  const stations = new Map<string, StockPosition>();
-  const transferCosts = new Map<string, bigint | null>();
-  for (const event of inStockOrder(events)) {
-    if (limit !== undefined && times.get(event.id)! > limit) break;
-    const position = stations.get(event.stationId) ?? { onHandMilli: 0n, averageMillikobo: null };
-    stations.set(event.stationId, position);
+  const times = effectiveTimes(events, start.sendings);
+  const stations = new Map<string, StockPosition>(start.stations ?? []);
+  const costs = new Map<string, bigint | null>();
+  for (const [transferId, sending] of start.sendings ?? [])
+    costs.set(transferId, sending.costMillikobo);
+  return ordered(events, times).map((event) => {
+    const before = stations.get(event.stationId) ?? { onHandMilli: 0n, averageMillikobo: null };
+    const countsAt = new Date(times.get(event.id)!);
     // A reversed entry and its reversal net to nothing at the same moment: neither happened.
     if (
       reversed.has(event.id) ||
       (event.type === 'reversal' &&
         event.reversesId !== undefined &&
         reversed.has(event.reversesId))
-    )
-      continue;
+    ) {
+      stations.set(event.stationId, before);
+      return {
+        event,
+        countsAt,
+        after: before,
+        unitCostMillikobo: null,
+        happened: false,
+        valueKobo: 0n,
+        revaluedKobo: 0n,
+      };
+    }
     if (event.type === 'transfer_out' && event.transferId)
-      transferCosts.set(event.transferId, position.averageMillikobo);
+      costs.set(event.transferId, before.averageMillikobo);
     // INV-10: goods that arrive, or come back to a sender that took them back, enter at the cost they
     // left with.
     const cost =
       (event.type === 'transfer_in' || event.type === 'transfer_back') && event.transferId
-        ? (transferCosts.get(event.transferId) ?? null)
+        ? (costs.get(event.transferId) ?? null)
         : event.costMillikobo;
-    if (cost !== undefined && cost !== null && event.quantityMilli > 0n) {
-      position.averageMillikobo =
-        position.onHandMilli <= 0n || position.averageMillikobo === null
+    let averageMillikobo = before.averageMillikobo;
+    if (cost !== undefined && cost !== null && event.quantityMilli > 0n)
+      averageMillikobo =
+        before.onHandMilli <= 0n || averageMillikobo === null
           ? cost
           : divideHalfUp(
-              position.onHandMilli * position.averageMillikobo + event.quantityMilli * cost,
-              position.onHandMilli + event.quantityMilli,
+              before.onHandMilli * averageMillikobo + event.quantityMilli * cost,
+              before.onHandMilli + event.quantityMilli,
             );
-    }
-    position.onHandMilli += event.quantityMilli;
+    const after = { onHandMilli: before.onHandMilli + event.quantityMilli, averageMillikobo };
+    stations.set(event.stationId, after);
+    const unitCostMillikobo = cost === undefined ? before.averageMillikobo : cost;
+    const valueKobo =
+      unitCostMillikobo === null ? null : stockValueKobo(event.quantityMilli, unitCostMillikobo);
+    return {
+      event,
+      countsAt,
+      after,
+      unitCostMillikobo,
+      happened: true,
+      valueKobo,
+      revaluedKobo:
+        (positionValueKobo(after) ?? 0n) - (positionValueKobo(before) ?? 0n) - (valueKobo ?? 0n),
+    };
+  });
+}
+
+/**
+ * INV-01, INV-13: the positions of one item at every station of the tenant, and what each transfer left
+ * with, up to `until` (inclusive; all of it when left out).
+ */
+export function replayStock(events: readonly StockEvent[], until?: Date): StockReplay {
+  const limit = until?.getTime() ?? Number.POSITIVE_INFINITY;
+  const stations = new Map<string, StockPosition>();
+  const transferCosts = new Map<string, bigint | null>();
+  for (const step of stockSteps(events)) {
+    if (step.countsAt.getTime() > limit) break;
+    stations.set(step.event.stationId, step.after);
+    if (step.happened && step.event.type === 'transfer_out' && step.event.transferId)
+      transferCosts.set(step.event.transferId, step.unitCostMillikobo);
   }
   return { stations, transferCosts };
 }
@@ -217,19 +316,14 @@ export interface StockValuation {
 }
 
 /**
- * INV-13, ADR 0021: a station's stock valuation at a moment (inclusive): the replay of each item's ledger
- * cut there, quantity × average per item, half-up once, and their total. Items with no stock are left out.
+ * INV-13, ADR 0021: a station's stock valuation from its position in each item at a moment: quantity ×
+ * average per item, half-up once, and their total. Items with no stock are left out.
  */
-export function stockValuation(
-  eventsByItem: ReadonlyMap<string, readonly StockEvent[]>,
-  stationId: string,
-  until?: Date,
-): StockValuation {
+export function stockValuation(positions: ReadonlyMap<string, StockPosition>): StockValuation {
   const items = new Map<string, ValuedPosition>();
   let totalKobo = 0n;
   let costMissing = 0;
-  for (const [productId, events] of eventsByItem) {
-    const position = positionAt(events, stationId, until);
+  for (const [productId, position] of positions) {
     if (position.onHandMilli === 0n) continue;
     const valueKobo = positionValueKobo(position);
     if (valueKobo === null) costMissing += 1;
@@ -252,7 +346,7 @@ export interface StockMovement {
  * The last balance is the stock on hand: the sum of entries. Other stations' entries are ignored.
  */
 export function stockMovements(events: readonly StockEvent[], stationId: string): StockMovement[] {
-  const times = effectiveTimes(events);
+  const times = effectiveTimes(events, undefined);
   let onHand = 0n;
   const movements: StockMovement[] = [];
   for (const event of inStockOrder(events)) {
@@ -266,6 +360,9 @@ export function stockMovements(events: readonly StockEvent[], stationId: string)
 // ---------------------------------------------------------------------------------------------------
 // Counts (INV-05, INV-06, BR-MRT-05)
 
+/** INV-01: one item's stock on hand at a station at a moment (inclusive), by when things happened. */
+export type OnHandAt = (at: Date) => bigint;
+
 /**
  * BR-MRT-05: a count line's difference: the counted quantity less what the ledger says for the moment
  * the line was counted. Sales during the count are therefore never part of the difference. The system
@@ -273,11 +370,10 @@ export function stockMovements(events: readonly StockEvent[], stationId: string)
  */
 export function countDifferenceMilli(
   countedMilli: bigint,
-  events: readonly StockEvent[],
-  stationId: string,
+  onHandAt: OnHandAt,
   countedAt: Date,
 ): bigint {
-  return countedMilli - stockAt(events, stationId, countedAt);
+  return countedMilli - onHandAt(countedAt);
 }
 
 /** A count line already posted to the ledger. */
@@ -375,8 +471,7 @@ const later = (a: CountEntry, b: CountEntry) =>
 export function countItemOutcome(
   entries: readonly CountEntry[],
   options: { doubleCount: boolean; recountDifferences: boolean },
-  events: readonly StockEvent[],
-  stationId: string,
+  onHandAt: OnHandAt,
 ): CountItemOutcome {
   const waiting = (state: CountItemState): CountItemOutcome => ({
     state,
@@ -386,7 +481,7 @@ export function countItemOutcome(
   const ready = (entry: CountEntry): CountItemOutcome => ({
     state: 'ready',
     entry,
-    differenceMilli: countDifferenceMilli(entry.countedMilli, events, stationId, entry.countedAt),
+    differenceMilli: countDifferenceMilli(entry.countedMilli, onHandAt, entry.countedAt),
   });
   const recounts = entries.filter((entry) => entry.round === 2).sort(later);
   if (recounts.length > 0) return ready(recounts[recounts.length - 1]!);
@@ -397,9 +492,7 @@ export function countItemOutcome(
   if (options.doubleCount) {
     if (counted.length < 2) return waiting('second_count');
     const differences = new Set(
-      counted.map((entry) =>
-        countDifferenceMilli(entry.countedMilli, events, stationId, entry.countedAt),
-      ),
+      counted.map((entry) => countDifferenceMilli(entry.countedMilli, onHandAt, entry.countedAt)),
     );
     if (differences.size > 1) return waiting('recount');
   }
@@ -888,51 +981,42 @@ export interface OnTheWayFrom {
   costMissing: number;
 }
 
+/** INV-10: one item of one sending from a station. */
+export interface SentGoods {
+  productId: string;
+  sentAt: Date;
+  quantityMilli: bigint;
+  /** The sender's average when they left; null is "Cost missing". */
+  costMillikobo: bigint | null;
+  /** When they arrived or were taken back; null while on the way. It counts no earlier than they left. */
+  endedAt: Date | null;
+}
+
 /**
  * INV-10, INV-13 (CTO, 1 Jan): goods on the way from a station at a moment (inclusive): sent by then and
- * not arrived by then, at the sender's average when they left (the cost they arrive with). They are in
- * neither station's valuation, so this is a separate line, never added to the total. A sending taken back
- * by then is not on the way. `arrivals` is when each transfer arrived; it counts no earlier than it left.
+ * not arrived or taken back by then, at the sender's average when they left (the cost they arrive with).
+ * They are in neither station's valuation, so this is a separate line, never added to the total.
  */
-export function onTheWayFrom(
-  eventsByItem: ReadonlyMap<string, readonly StockEvent[]>,
-  stationId: string,
-  arrivals: ReadonlyMap<string, Date>,
-  until?: Date,
-): OnTheWayFrom {
+export function onTheWayFrom(sendings: readonly SentGoods[], until?: Date): OnTheWayFrom {
   const limit = until?.getTime() ?? Number.POSITIVE_INFINITY;
   const items = new Map<string, OnTheWayPosition>();
+  for (const sending of sendings) {
+    const sent = sending.sentAt.getTime();
+    if (sent > limit) continue;
+    if (sending.endedAt && Math.max(sending.endedAt.getTime(), sent) <= limit) continue;
+    const so = items.get(sending.productId) ?? { quantityMilli: 0n, valueKobo: 0n };
+    items.set(sending.productId, {
+      quantityMilli: so.quantityMilli + sending.quantityMilli,
+      valueKobo:
+        so.valueKobo === null || sending.costMillikobo === null
+          ? null
+          : so.valueKobo + stockValueKobo(sending.quantityMilli, sending.costMillikobo),
+    });
+  }
   let totalKobo = 0n;
   let costMissing = 0;
-  for (const [productId, events] of eventsByItem) {
-    // INV-10: a transfer taken back is back at the sender from then on.
-    const takenBackAt = new Map<string, number>();
-    for (const event of events)
-      if (event.type === 'transfer_back' && event.transferId)
-        takenBackAt.set(event.transferId, event.at.getTime());
-    let costs: Map<string, bigint | null> | null = null;
-    let quantityMilli = 0n;
-    let valueKobo: bigint | null = 0n;
-    for (const event of events) {
-      if (event.type !== 'transfer_out' || event.stationId !== stationId || !event.transferId)
-        continue;
-      const sent = event.at.getTime();
-      if (sent > limit) continue;
-      const takenBack = takenBackAt.get(event.transferId);
-      if (takenBack !== undefined && takenBack <= limit) continue;
-      const arrived = arrivals.get(event.transferId);
-      if (arrived && Math.max(arrived.getTime(), sent) <= limit) continue;
-      costs ??= replayStock(events, until).transferCosts;
-      const quantity = -event.quantityMilli;
-      const cost = costs.get(event.transferId) ?? null;
-      quantityMilli += quantity;
-      valueKobo =
-        valueKobo === null || cost === null ? null : valueKobo + stockValueKobo(quantity, cost);
-    }
-    if (quantityMilli === 0n) continue;
+  for (const { valueKobo } of items.values())
     if (valueKobo === null) costMissing += 1;
     else totalKobo += valueKobo;
-    items.set(productId, { quantityMilli, valueKobo });
-  }
   return { items, totalKobo, costMissing };
 }
