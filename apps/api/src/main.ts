@@ -10,6 +10,11 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule, HTTP_OPT
 configureHttp(app);
 // The web app and admin console call the API with the session cookie.
 const origins = [process.env.APP_URL, process.env.ADMIN_URL].filter((url): url is string => !!url);
-app.enableCors({ origin: origins, credentials: true });
+// RPT-12: the browser may read the name a download is saved under.
+app.enableCors({
+  origin: origins,
+  credentials: true,
+  exposedHeaders: ['content-disposition'],
+});
 app.enableShutdownHooks();
 await app.listen(process.env.API_PORT ?? 4000);

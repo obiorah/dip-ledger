@@ -13,6 +13,7 @@ import {
   StationsToday,
   stationsTodayRows,
 } from '../components/stations-today';
+import { dayFigures } from './support-overview';
 
 const NOW = new Date('2026-12-24T15:00:00Z'); // 4:00 pm in Lagos
 
@@ -42,6 +43,7 @@ const station = (more: Partial<OverviewStation> & { stationId: string }): Overvi
   cardAlertKobo: null,
   cardAmounts: null,
   totals: totals(),
+  figures: dayFigures(),
   ...more,
 });
 const shift = (shiftId: string, stationId: string): OverviewShift =>
@@ -77,6 +79,21 @@ const ikeja = station({
     paid: { cashKobo: '150000000', cardKobo: '50000000', transferKobo: '0' },
   }),
   cardAlertKobo: '-120000',
+  figures: dayFigures({
+    shopKobo: '1500000',
+    cashDifferenceKobo: '-500000',
+    cardDifferenceKobo: '-120000',
+    wetStock: {
+      varianceMilli: '-130000',
+      missing: 1,
+      otherUnits: [{ unit: 'kg', varianceMilli: '-2000' }],
+    },
+    expenses: { approvedKobo: '4500000', pendingKobo: '8500000' },
+    alerts: [
+      { kind: 'waiting', count: 2 },
+      { kind: 'card', count: 1 },
+    ],
+  }),
 });
 const lekki = station({
   stationId: 'lekki',
@@ -90,10 +107,31 @@ const lekki = station({
     countedShifts: 1,
     paid: { cashKobo: '100000000', cardKobo: '0', transferKobo: '0' },
   }),
+  figures: dayFigures({
+    cashDifferenceKobo: '-2000000',
+    alerts: [{ kind: 'sync', count: 1 }],
+  }),
 });
 const ajah = station({ stationId: 'ajah', name: 'Ajah', lastSyncedAt: null });
 const company: Overview = {
   tradingDay: '2026-12-24',
+  today: true,
+  figures: dayFigures({
+    shopKobo: '1500000',
+    cashDifferenceKobo: '-2500000',
+    cardDifferenceKobo: '-120000',
+    wetStock: {
+      varianceMilli: '-130000',
+      missing: 1,
+      otherUnits: [{ unit: 'kg', varianceMilli: '-2000' }],
+    },
+    expenses: { approvedKobo: '4500000', pendingKobo: '8500000' },
+    alerts: [
+      { kind: 'waiting', count: 2 },
+      { kind: 'card', count: 1 },
+      { kind: 'sync', count: 1 },
+    ],
+  }),
   stations: [ikeja, lekki, ajah],
   totals: totals({
     salesKobo: '300000000',
@@ -127,9 +165,13 @@ describe('RPT-01 Stations today', () => {
       'PMS',
       'AGO',
       'LPG',
-      'Sales value',
+      'Fuel sales',
+      'Shop sales',
       'Cash difference',
       'Card difference',
+      'Stock loss or gain',
+      'Expenses',
+      'Open alerts',
       'Last sync',
     ]);
     expect(table.map((row) => row[0])).toEqual(['Station', 'Lekki', 'Ikeja', 'Ajah', 'Total']);
@@ -139,11 +181,24 @@ describe('RPT-01 Stations today', () => {
       '500.0 L',
       '30 kg',
       '₦2,000,000.00',
+      '₦15,000.00',
       'Short ₦5,000.00',
       'Short ₦1,200.00',
+      '−130.0 L 1 tank not dipped −2.0 kg',
+      '₦45,000.00 ₦85,000.00 waiting',
+      '2 counts to decide, 1 card difference',
       '3:40 pm',
     ]);
-    expect(table[3]!.slice(4, 8)).toEqual(['₦0.00', 'Not counted yet', 'No alert', 'Never']);
+    expect(table[3]!.slice(4)).toEqual([
+      '₦0.00',
+      '₦0.00',
+      'Not counted yet',
+      'No total entered',
+      'No dips yet',
+      '₦0.00',
+      'None',
+      'Never',
+    ]);
   });
 
   it('RPT-01 the station rows add up to the company totals', () => {
@@ -155,9 +210,14 @@ describe('RPT-01 Stations today', () => {
       '500.0 L',
       '30 kg',
       '₦3,000,000.00',
+      '₦15,000.00',
       'Short ₦25,000.00',
       'Short ₦1,200.00',
-      '',
+      '−130.0 L 1 tank not dipped −2.0 kg',
+      '₦45,000.00 ₦85,000.00 waiting',
+      '2 counts to decide, 1 card difference, 1 late sync',
+      // RPT-01: a station has not synced for six hours.
+      'Incomplete',
     ]);
     // Each figure of the total row is the sum of the station rows above it.
     const sum = (key: 'salesKobo' | 'cashDifferenceKobo') =>
@@ -178,8 +238,8 @@ describe('RPT-01 Stations today', () => {
 
   it('RPT-01 a station not synced for six hours has the late mark beside its last sync', () => {
     const lekkiRow = cells(html())[1]!;
-    expect(lekkiRow[7]).toBe('8:10 am Late');
-    expect(cells(html())[2]![7]).not.toContain('Late');
+    expect(lekkiRow[11]).toBe('8:10 am Late');
+    expect(cells(html())[2]![11]).not.toContain('Late');
   });
 
   it('RPT-01 a station’s name opens Shifts filtered to it, or Shift reports for today without Shifts', () => {

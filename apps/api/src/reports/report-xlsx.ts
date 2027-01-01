@@ -1,6 +1,12 @@
 import writeXlsxFile, { type Cell, type Row } from 'write-excel-file/node';
 import { reportDecimal, type ReportColumnType, NOT_RECORDED } from '@dip-ledger/domain';
-import type { ReportDocument, ReportRow } from '@dip-ledger/contracts';
+import {
+  reportNotes,
+  reportTables,
+  type ReportColumn,
+  type ReportDocument,
+  type ReportRow,
+} from '@dip-ledger/contracts';
 import { color } from '@dip-ledger/ui';
 import { reportAsAtText, reportPeriodText } from './report-pdf.js';
 
@@ -45,7 +51,10 @@ function cellOf(type: ReportColumnType, value: ReportRow[string] | undefined, bo
   };
 }
 
-/** The rows of the sheet: a heading of four lines, the column labels, the rows, the total and the notes. */
+/**
+ * The rows of the sheet: a heading of four lines, "Not final", then each table with its column labels, its rows and its
+ * total, and the notes.
+ */
 export function reportSheet(report: ReportDocument): Row[] {
   const text = (value: string, bold = false): Cell => ({
     value,
@@ -57,31 +66,49 @@ export function reportSheet(report: ReportDocument): Row[] {
     [text(report.title, true)],
     [text(`${report.stationName} · ${reportPeriodText(report)}`)],
     [text(`As at ${reportAsAtText(report.asAt)}`)],
-    [],
-    report.columns.map((column) => text(column.label, true)),
   ];
-  for (const row of report.rows)
-    rows.push(report.columns.map((column) => cellOf(column.type, row[column.key], false)));
-  if (report.totals)
-    rows.push(
-      report.columns.map((column) => cellOf(column.type, report.totals![column.key], true)),
-    );
-  if (report.notes.length > 0) {
+  const { notFinal, notes } = reportNotes(report);
+  if (notFinal) rows.push([text(notFinal, true)]);
+  for (const { title, columns, rows: lines, totals, empty, notes: own } of reportTables(report)) {
     rows.push([]);
-    for (const note of report.notes) rows.push([text(note)]);
+    if (title !== null) rows.push([text(title, true)]);
+    rows.push(columns.map((column) => text(column.label, true)));
+    if (lines.length === 0) rows.push([text(empty)]);
+    for (const row of lines)
+      rows.push(columns.map((column) => cellOf(column.type, row[column.key], false)));
+    if (totals) rows.push(columns.map((column) => cellOf(column.type, totals[column.key], true)));
+    for (const note of own ?? []) rows.push([text(note)]);
+  }
+  if (notes.length > 0) {
+    rows.push([]);
+    for (const note of notes) rows.push([text(note)]);
   }
   rows.push([], [text('Powered by Dip Ledger')]);
   return rows;
 }
 
+const WIDTH: Record<ReportColumn['type'], number> = {
+  text: 28,
+  day: 18,
+  naira: 18,
+  count: 14,
+  quantity: 14,
+  share: 14,
+};
+
 /** The report as .xlsx bytes. */
 export function reportXlsx(report: ReportDocument): Promise<Buffer> {
+  const tables = reportTables(report);
+  const across = Math.max(...tables.map(({ columns }) => columns.length));
   return writeXlsxFile(reportSheet(report), {
     sheet: report.title.slice(0, 31).replace(/[\\/?*[\]:]/g, ' '),
-    columns: report.columns.map((column) => ({
-      width:
-        column.type === 'text' ? 28 : column.type === 'day' || column.type === 'naira' ? 18 : 14,
+    // Tables under each other share the sheet's columns: each as wide as the widest needs.
+    columns: Array.from({ length: across }, (_, index) => ({
+      width: Math.max(
+        ...tables.flatMap(({ columns }) => (columns[index] ? [WIDTH[columns[index].type]] : [])),
+      ),
     })),
-    stickyRowsCount: 6,
+    // The labels of a report of one table stay in sight.
+    ...(report.sections ? {} : { stickyRowsCount: reportNotes(report).notFinal === null ? 6 : 7 }),
   }).toBuffer();
 }

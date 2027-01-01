@@ -30,6 +30,7 @@ import {
   NOTIFICATION_RULES,
   NOTIFICATION_TYPES,
   notificationText,
+  type NotificationChannel,
   type NotificationParams,
   type NotificationType,
   type Permission,
@@ -68,6 +69,8 @@ export interface RaisedEvent {
   /** The same event, seen again, tells nobody twice. */
   dedupeKey: string;
   params: Omit<NotificationParams, 'station'>;
+  /** NOT-04: the whole text of the email, when it says more than the inbox. */
+  emailText?: string;
   to: string[];
 }
 
@@ -88,46 +91,15 @@ export class NotificationsService {
    */
   async raise(tx: TenantTx, event: RaisedEvent): Promise<void> {
     if (event.to.length === 0) return;
-    const people = await tx
-      .select({ userId: users.id, email: users.email })
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(and(inArray(memberships.userId, event.to), isNull(memberships.deactivatedAt)));
-    if (people.length === 0) return;
-    const choices = await tx
-      .select()
-      .from(notificationPreferences)
-      .where(eq(notificationPreferences.type, event.type));
-    const reachable = await tx
-      .selectDistinct({ userId: pushTokens.userId })
-      .from(pushTokens)
-      .where(
-        inArray(
-          pushTokens.userId,
-          people.map(({ userId }) => userId),
-        ),
-      );
-    const onPush = new Set(reachable.map(({ userId }) => userId));
+    const reached = await this.reached(tx, event.type, event.to);
+    if (reached.length === 0) return;
     const [station] = event.stationId
       ? await tx
           .select({ name: stations.name })
           .from(stations)
           .where(eq(stations.id, event.stationId))
       : [];
-    const told = people
-      .map((person) => ({
-        ...person,
-        id: randomUUID() as string,
-        channels: channelsFor(
-          event.type,
-          choices.filter(({ userId }) => userId === person.userId),
-        ).filter((channel) => {
-          if (channel === 'email') return isDeliverable(person.email);
-          return channel !== 'push' || onPush.has(person.userId);
-        }),
-      }))
-      .filter(({ channels }) => channels.length > 0);
-    if (told.length === 0) return;
+    const told = reached.map((person) => ({ ...person, id: randomUUID() as string }));
     const written = await tx
       .insert(notifications)
       .values(
@@ -154,9 +126,51 @@ export class NotificationsService {
           userId,
           notificationId: id,
           channel,
+          emailText: channel === 'email' ? (event.emailText ?? null) : null,
         })),
       );
     if (deliveries.length > 0) await tx.insert(notificationDeliveries).values(deliveries);
+  }
+
+  /** NOT-02: who of these people would be told of a type now, and on which channels. Nobody without one is listed. */
+  async reached(
+    tx: TenantTx,
+    type: NotificationType,
+    userIds: readonly string[],
+  ): Promise<{ userId: string; channels: NotificationChannel[] }[]> {
+    if (userIds.length === 0) return [];
+    const people = await tx
+      .select({ userId: users.id, email: users.email })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(inArray(memberships.userId, [...userIds]), isNull(memberships.deactivatedAt)));
+    if (people.length === 0) return [];
+    const choices = await tx
+      .select()
+      .from(notificationPreferences)
+      .where(eq(notificationPreferences.type, type));
+    const reachable = await tx
+      .selectDistinct({ userId: pushTokens.userId })
+      .from(pushTokens)
+      .where(
+        inArray(
+          pushTokens.userId,
+          people.map(({ userId }) => userId),
+        ),
+      );
+    const onPush = new Set(reachable.map(({ userId }) => userId));
+    return people
+      .map(({ userId, email }) => ({
+        userId,
+        channels: channelsFor(
+          type,
+          choices.filter((choice) => choice.userId === userId),
+        ).filter((channel) => {
+          if (channel === 'email') return isDeliverable(email);
+          return channel !== 'push' || onPush.has(userId);
+        }),
+      }))
+      .filter(({ channels }) => channels.length > 0);
   }
 
   /** The active staff who hold a permission at a station. */

@@ -2297,7 +2297,185 @@ main.auth {
   margin: 2px 0 0;
 }
 
+/* RPT-01: every figure of the day in one table: smaller type, and a second line for what waits or is missing. */
+.stations-today .t :is(th, td) {
+  padding-right: 6px;
+  padding-left: 6px;
+  font-size: 12px;
+}
+
+.cell-more {
+  display: block;
+  font-size: 12px;
+}
+
+/* Words in a figure column ("No dips yet") are words, so the text font. */
+.stations-today .muted,
+.facts dd .muted {
+  font-family: var(--dl-font-body);
+  font-size: inherit;
+}
+
+.compare {
+  font-weight: 600;
+}
+
+/* README section 7 item 4: Sales by day beside the week or how customers paid. */
+.two {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.two > .card {
+  min-width: 0;
+}
+
+.two .pay {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.week-short .pay-line {
+  flex-wrap: wrap;
+}
+
+.pay-fill.short {
+  background: var(--dl-status-short);
+}
+
+.plot-switches,
+.plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plot-legend {
+  gap: 4px 14px;
+  margin: 10px 0 0;
+}
+
+.plot {
+  position: relative;
+  height: 230px;
+  margin: 18px 0 30px 52px;
+}
+
+.plot-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--dl-line-soft);
+}
+
+.plot-line > span {
+  position: absolute;
+  top: -10px;
+  right: 100%;
+  width: 52px;
+  padding-right: 8px;
+  color: var(--dl-slate);
+  font-size: 12px;
+  text-align: right;
+}
+
+.plot-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.plot-day {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+}
+
+.plot-day:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--dl-ink) 4%, transparent);
+}
+
+.plot-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 58%;
+  max-width: 26px;
+  overflow: hidden;
+  border-radius: 4px 4px 0 0;
+}
+
+.running .plot-stack {
+  opacity: 0.55;
+}
+
+.plot-day > b {
+  position: absolute;
+  top: 100%;
+  margin-top: 6px;
+  color: var(--dl-slate);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.plot-tip {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 3;
+  display: none;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--dl-ink);
+  color: var(--dl-surface);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.late-half .plot-tip {
+  right: 50%;
+  left: auto;
+}
+
+.plot-day:is(:hover, :focus) .plot-tip {
+  display: block;
+}
+
+.plot-tip > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+@media (max-width: 1130px) {
+  .two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .plot-alt {
+    display: none;
+  }
+
+  .plot-day > b {
+    font-size: 10.5px;
+  }
+}
+
 /* RPT-07, NFR-15: what a report's figures leave out, under its table. */
+.report-wide .t :is(th, td) {
+  padding-right: 6px;
+  padding-left: 6px;
+  font-size: 12px;
+}
+
 .report-notes {
   margin: 12px 0 0;
   padding-left: 18px;
@@ -2362,4 +2540,34 @@ main.auth {
 
 .plan-hint {
   margin: 6px 0 0;
+}
+
+/* RPT-09: the picker of a transfer for a bank line; its options are longer than a phone is wide. */
+.pick-record {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.pick-record select {
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 100%;
+}
+.stack-row-line dd:has(.pick-record) {
+  flex: 1;
+  min-width: 0;
+}
+
+/* NOT-04: the time of the daily summary: the field and its button on one line, its words under them. */
+.summary-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.summary-time > p {
+  flex: 1 1 100%;
+  margin: 0;
 }
