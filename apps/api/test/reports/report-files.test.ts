@@ -53,8 +53,10 @@ describe('RPT-12 the Excel file', () => {
     expect(sheet).toContain('<v>1234.567</v>');
     expect(sheet).toContain('<v>0.425</v>');
     expect(sheet).toContain('<v>1234567.89</v>');
-    expect(styles).toContain('#,##0.00');
-    expect(styles).toContain('0.00%');
+    // Excel's own formats: 4 is #,##0.00 (naira), 10 is 0.00% (shares); litres get a format of their own.
+    expect(styles).toContain('numFmtId="4"');
+    expect(styles).toContain('numFmtId="10"');
+    expect(styles).toContain('formatCode="#,##0.0##"');
   });
 
   it('RPT-12 a day is a date cell', async () => {

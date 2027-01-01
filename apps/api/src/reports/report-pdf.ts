@@ -164,8 +164,12 @@ export function reportPdf(report: ReportDocument): Promise<Buffer> {
   };
 
   let y = head(doc.y);
-  if (report.rows.length === 0)
-    y = line(y, { [cols[0]!.key]: 'Nothing was recorded in this period.' }, false);
+  // The sentence goes across the table: the first column may be a day, which would not read it.
+  if (report.rows.length === 0) {
+    doc.font('body').fontSize(8.5).fillColor(color.slate);
+    doc.text('Nothing was recorded in this period.', left + 4, y, { width: width - 8 });
+    y = doc.y + 6;
+  }
   for (const row of report.rows) y = line(y, row, false);
   if (report.totals) y = line(y, report.totals, true);
 
