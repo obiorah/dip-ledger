@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import {
   reportNotes,
   reportTables,
@@ -10,13 +11,31 @@ import { TrendChart } from './wet-stock';
 
 /** The document's tables: the same columns, words and totals as the Excel file and the PDF. */
 export function ReportTable({ report }: { report: ReportDocument }) {
-  const { notFinal, notes } = reportNotes(report);
+  const { notFinal, warnings, notes } = reportNotes(report);
   const tables = reportTables(report);
-  const warning = notFinal ? (
-    <p className="warn-box" role="status">
-      {notFinal}
-    </p>
-  ) : null;
+  const above = (
+    <>
+      {notFinal ? (
+        <p className="warn-box" role="status">
+          {notFinal}
+        </p>
+      ) : null}
+      {warnings.map(({ text, links }) => (
+        <div key={text} className="warn-box" role="status">
+          <p>{text}</p>
+          {links.length > 0 ? (
+            <ul className="warn-links">
+              {links.map(({ label, path }) => (
+                <li key={path}>
+                  <Link href={path}>{label}</Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ))}
+    </>
+  );
   const foot = (lines: readonly string[]) =>
     lines.length > 0 ? (
       <ul className="report-notes muted">
@@ -27,7 +46,7 @@ export function ReportTable({ report }: { report: ReportDocument }) {
     ) : null;
   return (
     <>
-      {report.sections ? warning : null}
+      {report.sections ? above : null}
       {report.trends?.length ? (
         <Card title="Loss and gain by day">
           {report.trends.map((tank) => (
@@ -37,7 +56,7 @@ export function ReportTable({ report }: { report: ReportDocument }) {
       ) : null}
       {tables.map((table, index) => (
         <Card key={table.title ?? report.title} title={table.title ?? undefined}>
-          {report.sections ? null : warning}
+          {report.sections || index > 0 ? null : above}
           <Table table={table} caption={table.title ?? report.title} />
           {foot(table.notes ?? [])}
           {report.sections || index < tables.length - 1 ? null : foot(notes)}

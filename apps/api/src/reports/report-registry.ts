@@ -24,7 +24,7 @@ export interface ReportContext {
 /** What a report makes; the frame adds the title, business, station, period and "as at". */
 export type ReportBody = Pick<
   ReportDocument,
-  'columns' | 'rows' | 'totals' | 'sections' | 'trends' | 'notes'
+  'columns' | 'rows' | 'totals' | 'sections' | 'trends' | 'warnings' | 'empty' | 'notes'
 >;
 
 export interface ReportDefinition {
@@ -38,9 +38,29 @@ export interface ReportDefinition {
   kind: ReportKind;
   /** The plan must include one of these (BIL-08). */
   features: readonly FeatureKey[];
+  /**
+   * RPT-14: what it needs beyond its kind, asked for each station and, with null, for the whole business. Who does not
+   * have it anywhere does not find the report in the list, and is refused at its address and in both exports.
+   */
+  permission?: {
+    allows(auth: TenantAuth, stationId: string | null): boolean;
+    /** What someone who is refused reads. */
+    refusal: string;
+  };
   /** RPT-03: always one station and one day; anything else is refused. */
   oneDay?: boolean;
   build(context: ReportContext): Promise<ReportBody>;
+}
+
+/** RPT-14: whether the person holds the report's own permission at a station, or, with null, anywhere. */
+export function holdsPermission(
+  { permission }: ReportDefinition,
+  auth: TenantAuth,
+  stationId: string | null,
+): boolean {
+  if (!permission) return true;
+  if (stationId !== null) return permission.allows(auth, stationId);
+  return auth.assignments.some((each) => permission.allows(auth, each.stationId));
 }
 
 /** The headings of the Reports list, in this order; a group not named here comes after them. */

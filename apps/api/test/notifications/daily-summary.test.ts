@@ -101,6 +101,12 @@ describe('NOT-04 the daily owner summary', () => {
     expect(sent[0]!.text).toContain('Sunday 20 December 2026, so far today (at 10:00 pm)');
     expect(sent[0]!.text).toMatch(/shift \(.*\) is still open\./);
     expect(sent[0]!.text).toContain('/?day=2026-12-20');
+    // RPT-13: the shift of Main sold nothing yet; at Other nobody recorded anything, which is no ₦0.00.
+    const [main, other] = sent[0]!.text.split('OTHER');
+    expect(main).toContain('Fuel sales: ₦0.00');
+    for (const line of ['Fuel sales', 'Shop sales', 'Expenses'])
+      expect(other).toContain(`${line}: Not recorded`);
+    expect(other).not.toContain('₦0.00');
     expect(mailed(world.manager.email)).toEqual([]);
 
     const [item, ...others] = await summaries(owner);
@@ -201,12 +207,16 @@ describe('NOT-04 RPT-13 the email and the dashboard agree', () => {
     const fuels = Object.values(book.fuels).reduce((sum, fuel) => sum + fuel.valueKobo, 0n);
     expect(home.totals.salesKobo).toBe(fuels.toString());
     expect(text).toContain(`Fuel sales: ₦${formatNaira(fuels)}`);
-    expect(text).toContain(`Shop sales: ₦${formatNaira(BigInt(home.figures.shopKobo))}`);
+    expect(text).toContain(`Shop sales: ₦${formatNaira(BigInt(home.figures.shopKobo!))}`);
     const difference = book.shiftDifferenceKobo + book.tillDifferenceKobo;
     expect(home.figures.cashDifferenceKobo).toBe(difference.toString());
     expect(text).toContain(
       `Cash difference: ${difference === 0n ? 'No difference' : difference < 0n ? `Short ₦${formatNaira(-difference)}` : `Over ₦${formatNaira(difference)}`}`,
     );
-    expect(text).toContain(`Expenses: ₦${formatNaira(book.expenses.approved)}`);
+    const spent = home.figures.expenses.approvedKobo;
+    expect(BigInt(spent ?? 0)).toBe(book.expenses.approved);
+    expect(text).toContain(
+      `Expenses: ${spent ? `₦${formatNaira(BigInt(spent))}` : 'Not recorded'}`,
+    );
   }, 90_000);
 });

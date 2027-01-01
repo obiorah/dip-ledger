@@ -3,8 +3,11 @@ import { expenseCategories, inArray, type TenantDatabase } from '@dip-ledger/db'
 import {
   DAY_METHODS,
   dayPaid,
+  fuelRecorded,
+  hasFigures,
   notFinalParts,
   shiftFuel,
+  shopRecorded,
   type DayFigures,
   type DayMethod,
 } from '@dip-ledger/domain';
@@ -39,6 +42,8 @@ const column = (key: string, label: string, type: ReportColumn['type'] = 'text')
 });
 const naira = (key: string, label: string) => column(key, `${label} (₦)`, 'naira');
 const text = (value: bigint | null) => (value === null ? null : value.toString());
+/** A figure only when what it is a sum of was recorded: a sum of nothing is not 0. */
+const when = (recorded: boolean, value: bigint) => (recorded ? value.toString() : null);
 
 interface Names {
   product(productId: string): { name: string; unit: string };
@@ -123,12 +128,12 @@ export class DailySalesReport implements OnModuleInit {
         totals: null,
         sections: [
           fuelByNozzle(day!, names),
-          fuelByPayment(figures, names),
+          fuelByPayment(day!, names),
           payments(figures),
           shopByCategory(figures, names),
           shiftsOf(day!, names),
           tillsOf(day!),
-          cardTerminals(figures),
+          cardTerminals(day!),
           expensesOf(spent, figures, names),
           lodgement(figures),
         ],
@@ -160,7 +165,8 @@ function fuelByNozzle(day: StationDayRead, names: Names): ReportSection {
         unit: product.unit,
         sold: known ? text(line.soldMilli) : null,
         value: known ? text(line.valueKobo) : null,
-        tested: text(line.testedMilli),
+        // A test is recorded when it is made, so an open shift can have one.
+        tested: when(known || line.testedMilli !== 0n, line.testedMilli),
       };
     })
     .sort((a, b) => a.product!.localeCompare(b.product!) || a.nozzle!.localeCompare(b.nozzle!));
@@ -176,13 +182,22 @@ function fuelByNozzle(day: StationDayRead, names: Names): ReportSection {
     ],
     rows,
     // Litres and kilograms are not added together: each product's own are in the next table.
-    totals: rows.length > 0 ? { nozzle: 'Total', value: text(day.figures.fuel.salesKobo) } : null,
+    totals:
+      rows.length > 0
+        ? { nozzle: 'Total', value: when(fuelRecorded(day.figures), day.figures.fuel.salesKobo) }
+        : null,
     empty: 'No shift held a nozzle on this day.',
     notes: ['Pump tests were poured back into the tank and are in no sales figure.'],
   };
 }
 
-function fuelByPayment(figures: DayFigures, names: Names): ReportSection {
+function fuelByPayment({ figures, shifts }: StationDayRead, names: Names): ReportSection {
+  // A product only an open shift on totals holds has no figure yet.
+  const read = new Set(
+    shifts
+      .filter((shift) => shiftFuel(shift).salesKobo !== null)
+      .flatMap((shift) => shift.nozzles.map(({ productId }) => productId)),
+  );
   const rows = [...figures.products]
     .map((line) => ({ line, product: names.product(line.productId) }))
     .sort((a, b) => a.product.name.localeCompare(b.product.name))
@@ -210,8 +225,8 @@ function fuelByPayment(figures: DayFigures, names: Names): ReportSection {
         {
           ...about,
           paid: 'All',
-          sold: text(line.soldMilli),
-          value: text(line.valueKobo),
+          sold: when(read.has(line.productId), line.soldMilli),
+          value: when(read.has(line.productId), line.valueKobo),
         },
       ];
     });
@@ -225,7 +240,10 @@ function fuelByPayment(figures: DayFigures, names: Names): ReportSection {
       naira('value', 'Value'),
     ],
     rows,
-    totals: rows.length > 0 ? { product: 'Total', value: text(figures.fuel.salesKobo) } : null,
+    totals:
+      rows.length > 0
+        ? { product: 'Total', value: when(fuelRecorded(figures), figures.fuel.salesKobo) }
+        : null,
     empty: 'No fuel was sold on this day.',
     notes: [
       '“Payment not recorded” is what the meters counted beyond the sales entered one by one: a shift entered as totals, or sales nobody entered.',
@@ -241,6 +259,7 @@ function payments(figures: DayFigures): ReportSection {
     transfer: fuel.paid.transferKobo,
   };
   const both = dayPaid(figures);
+  const [pumps, tills, any] = [fuelRecorded(figures), shopRecorded(figures), hasFigures(figures)];
   return {
     title: 'How customers paid',
     columns: [
@@ -251,15 +270,15 @@ function payments(figures: DayFigures): ReportSection {
     ],
     rows: DAY_METHODS.map((method) => ({
       paid: METHOD_TEXT[method],
-      fuel: text(ofFuel[method]),
-      shop: text(shop.paid[method]),
-      both: text(both[method]),
+      fuel: when(pumps, ofFuel[method]),
+      shop: when(tills, shop.paid[method]),
+      both: when(any, both[method]),
     })),
     totals: {
       paid: 'Total',
-      fuel: text(fuel.salesKobo),
-      shop: text(shop.netKobo),
-      both: text(fuel.salesKobo + shop.netKobo),
+      fuel: when(pumps, fuel.salesKobo),
+      shop: when(tills, shop.netKobo),
+      both: when(any, fuel.salesKobo + shop.netKobo),
     },
     empty: '',
     notes: [
@@ -322,8 +341,9 @@ function shiftsOf(day: StationDayRead, names: Names): ReportSection {
       day.shifts.length > 0
         ? {
             attendant: 'Total',
-            sales: text(fuel.salesKobo),
-            declared: text(
+            sales: when(fuelRecorded(day.figures), fuel.salesKobo),
+            declared: when(
+              day.shifts.some(({ count }) => count !== null),
               day.shifts.reduce((sum, { count }) => sum + (count?.declaredCashKobo ?? 0n), 0n),
             ),
             difference: fuel.countedShifts > 0 ? text(fuel.cashDifferenceKobo) : null,
@@ -361,7 +381,8 @@ function tillsOf({ tills, figures: { shop } }: StationDayRead): ReportSection {
         ? {
             cashier: 'Total',
             sales: text(marts.reduce((sum, till) => sum + taken(till), 0n)),
-            declared: text(
+            declared: when(
+              shop.countedTills > 0,
               marts.reduce(
                 (sum, { count }) =>
                   sum + (count ? count.declaredCashKobo - count.openingFloatKobo : 0n),
@@ -381,13 +402,17 @@ function tillsOf({ tills, figures: { shop } }: StationDayRead): ReportSection {
   };
 }
 
-function cardTerminals({ card }: DayFigures): ReportSection {
+function cardTerminals({ shifts, figures: { card } }: StationDayRead): ReportSection {
+  const closed = shifts.some((shift) => shift.status !== 'open');
   return {
     title: 'Card terminals',
     columns: [column('line', 'Card sales'), naira('amount', 'Amount')],
     rows: [
-      { line: 'Checked against a terminal’s total', amount: text(card.checkedKobo) },
-      { line: 'No terminal total entered yet', amount: text(card.uncheckedKobo) },
+      {
+        line: 'Checked against a terminal’s total',
+        amount: when(card.differenceKobo !== null, card.checkedKobo),
+      },
+      { line: 'No terminal total entered yet', amount: when(closed, card.uncheckedKobo) },
       { line: 'Difference (terminals less sales)', amount: text(card.differenceKobo) },
     ],
     totals: null,
@@ -435,14 +460,14 @@ function lodgement({ lodge }: DayFigures): ReportSection {
     rows: [
       {
         line: 'Cash counted in shifts and tills, without floats',
-        amount: text(lodge.declaredKobo),
+        amount: when(lodge.counted > 0, lodge.declaredKobo),
       },
       {
         line: 'Cash expenses already paid out of it',
-        amount: text(lodge.cashExpensesPaidKobo),
+        amount: when(lodge.counted > 0, lodge.cashExpensesPaidKobo),
       },
     ],
-    totals: { line: 'Cash to lodge', amount: text(lodge.toLodgeKobo) },
+    totals: { line: 'Cash to lodge', amount: when(lodge.counted > 0, lodge.toLodgeKobo) },
     empty: '',
     notes: [
       'The cash was counted after these expenses were paid, so they are shown and not taken off again.',

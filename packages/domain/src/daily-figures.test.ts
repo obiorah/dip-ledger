@@ -82,6 +82,7 @@ describe('RPT-13 RPT-09 cash to lodge', () => {
     ).toEqual({
       declaredKobo: naira(69_000),
       cashExpensesPaidKobo: naira(5_500),
+      counted: 2,
       toLodgeKobo: naira(69_000),
     });
   });
@@ -104,6 +105,7 @@ describe('RPT-13 RPT-09 cash to lodge', () => {
     expect(day({ tills: [forecourt] }).lodge).toEqual({
       declaredKobo: naira(60_000),
       cashExpensesPaidKobo: naira(5_000),
+      counted: 1,
       toLodgeKobo: naira(60_000),
     });
   });
@@ -156,7 +158,12 @@ describe('RPT-13 a station’s day', () => {
       notSplit: { soldMilli: 0n, valueKobo: 0n },
     });
     // Its drawer is not counted, so neither its cash nor what was paid from it is in the lodgement yet.
-    expect(figures.lodge).toEqual({ declaredKobo: 0n, cashExpensesPaidKobo: 0n, toLodgeKobo: 0n });
+    expect(figures.lodge).toEqual({
+      declaredKobo: 0n,
+      cashExpensesPaidKobo: 0n,
+      toLodgeKobo: 0n,
+      counted: 0,
+    });
 
     const totals = shift({
       status: 'open',

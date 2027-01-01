@@ -292,7 +292,9 @@ describe('RPT-10 the daily stock record', () => {
       opening: null,
       closing: null,
       variance: null,
-      received: '0',
+      // Nothing was recorded for it at all: no figure, not 0.
+      received: null,
+      sold: null,
     });
   });
 
@@ -308,7 +310,7 @@ describe('RPT-10 the daily stock record', () => {
     expect(whole[0]).toMatchObject({ received: '10000000', closing: '39880000' });
     const petrolDays = daily.rows.filter((line) => line.product === whole[0]!.product);
     expect(whole[0]!.sold).toBe(
-      petrolDays.reduce((sum, line) => sum + BigInt(line.sold!), 0n).toString(),
+      petrolDays.reduce((sum, line) => sum + BigInt(line.sold ?? 0), 0n).toString(),
     );
     expect(whole[0]!.variance).toBe(
       petrolDays.reduce((sum, line) => sum + BigInt(line.variance ?? 0), 0n).toString(),

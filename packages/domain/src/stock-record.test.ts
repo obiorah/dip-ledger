@@ -40,7 +40,8 @@ describe('RPT-10 a product’s day over its tanks', () => {
       dips: 'Complete',
     });
     expect(
-      day.closingMilli! - (day.openingMilli! + day.receivedMilli + day.movedMilli - day.soldMilli),
+      day.closingMilli! -
+        (day.openingMilli! + day.receivedMilli! + day.movedMilli! - day.soldMilli!),
     ).toBe(day.varianceMilli);
   });
 
@@ -54,6 +55,28 @@ describe('RPT-10 a product’s day over its tanks', () => {
     });
     expect(productDay([tank('Tank 1', missing)]).dips).toBe('No closing dip');
     expect(productDay([tank('Tank 1', { ...missing, openingMilli: null })]).dips).toBe('No dip');
+  });
+
+  it('RPT-10 a day on which nothing was recorded has no figure, and adds none to its month', () => {
+    const nothing = {
+      openingMilli: null,
+      closingMilli: null,
+      varianceMilli: null,
+      receivedMilli: 0n,
+      transfersInMilli: 0n,
+      transfersOutMilli: 0n,
+      soldMilli: 0n,
+    };
+    const idle = [tank('Tank 1', nothing)];
+    expect(productDay(idle)).toMatchObject({
+      receivedMilli: null,
+      movedMilli: null,
+      soldMilli: null,
+    });
+    expect(productMonth([idle, idle])).toMatchObject({ receivedMilli: null, soldMilli: null });
+    // A dip alone is a record: nothing came in or was sold that day.
+    expect(productDay([tank('Tank 1', { ...nothing, openingMilli: 5n })]).soldMilli).toBe(0n);
+    expect(productMonth([idle, [tank('Tank 1')]]).soldMilli).toBe(tank('Tank 1').soldMilli);
   });
 
   it('RPT-10 a month opens with its first day, closes with its last, and counts the days without a dip', () => {

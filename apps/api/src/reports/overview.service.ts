@@ -28,7 +28,10 @@ import {
   daysEndingOn,
   effectiveGrant,
   fuelParts,
+  expensesRecorded,
+  fuelRecorded,
   isDayIncomplete,
+  shopRecorded,
   meterReadingToMl,
   openAlerts,
   priceInForce,
@@ -437,7 +440,8 @@ function figuresOf(
     })),
   );
   return {
-    shopKobo: figures.shop.netKobo.toString(),
+    fuelRecorded: fuelRecorded(figures),
+    shopKobo: shopRecorded(figures) ? figures.shop.netKobo.toString() : null,
     cashDifferenceKobo: dayCashDifference(figures)?.toString() ?? null,
     countedTills: figures.shop.countedTills,
     waitingTills: figures.shop.waitingTills,
@@ -451,10 +455,10 @@ function figuresOf(
       })),
     },
     expenses: {
-      approvedKobo: figures.expenses.approved.kobo.toString(),
+      approvedKobo: expensesRecorded(figures) ? figures.expenses.approved.kobo.toString() : null,
       pendingKobo: figures.expenses.pending.kobo.toString(),
     },
-    toLodgeKobo: figures.lodge.toLodgeKobo.toString(),
+    toLodgeKobo: figures.lodge.counted > 0 ? figures.lodge.toLodgeKobo.toString() : null,
     alerts,
   };
 }
