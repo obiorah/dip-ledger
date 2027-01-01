@@ -1,5 +1,6 @@
 'use client';
 
+import '../../../wet-stock.css';
 import Link from 'next/link';
 import { Suspense, use, useCallback, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';

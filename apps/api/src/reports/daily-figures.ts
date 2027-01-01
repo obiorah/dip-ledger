@@ -176,14 +176,15 @@ export async function dailyFigures(
   );
 }
 
-/** RPT-13, WET-07: each tank's reconciliation on these days, as the Tanks page works it out. */
+/** RPT-13, WET-07: each tank's reconciliation on these days, as the Tanks page works it out, also of a tank archived since. */
 export async function wetStockDays(
   tx: TenantTx,
   of: { stationIds: readonly string[] } & Period,
 ): Promise<Map<string, WetStockTankDay[]>> {
   const days = reportDays(of.from, of.to);
   const found = new Map<string, WetStockTankDay[]>();
-  for (const stationId of of.stationIds) found.set(stationId, await reconcile(tx, stationId, days));
+  for (const stationId of of.stationIds)
+    found.set(stationId, await reconcile(tx, stationId, days, true));
   return found;
 }
 

@@ -1,9 +1,11 @@
 import type { Provider } from '@nestjs/common';
+import { AttendantsReport } from './attendants.report.js';
 import { DailySalesReport } from './daily-sales.report.js';
 import { OverviewService } from './overview.service.js';
 import { PaymentMixReport } from './payment-mix.report.js';
 import { ReportRegistry } from './report-registry.js';
 import { ReportsService } from './reports.service.js';
+import { WetStockReport } from './wet-stock.report.js';
 
 /**
  * Every report, and what it reads with. The API (ReportsModule) and the worker (JobsModule) both take this list, because
@@ -17,4 +19,6 @@ export const REPORT_PROVIDERS: Provider[] = [
   OverviewService,
   PaymentMixReport,
   DailySalesReport,
+  WetStockReport,
+  AttendantsReport,
 ];

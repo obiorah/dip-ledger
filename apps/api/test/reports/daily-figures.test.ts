@@ -261,6 +261,28 @@ describe('RPT-13 the daily figures of a seeded month', () => {
     }
   });
 
+  it('RPT-13 RPT-06 the attendants’ shifts, sales and differences add up to the month’s', async () => {
+    const ask = (client: typeof month.owner, stationId: string) =>
+      client.get(`/reports/attendants?stationId=${stationId}&from=${month.from}&to=${month.to}`);
+    const report = await json<ReportDocument>(await ask(month.owner, month.world.stationId));
+    const whole = addDayFigures([...figures.values()]);
+    const litres = whole.products.filter((line) => line.productId !== month.products.LPG);
+    expect(report.totals).toMatchObject({
+      shifts: String(whole.shifts),
+      sales: whole.fuel.salesKobo.toString(),
+      litres: sum(litres.map((line) => line.soldMilli)).toString(),
+      net: whole.fuel.cashDifferenceKobo.toString(),
+    });
+    expect(BigInt(report.totals!.short!) + BigInt(report.totals!.over!)).toBe(
+      whole.fuel.cashDifferenceKobo,
+    );
+    for (const key of ['shifts', 'litres', 'sales', 'shortages', 'short', 'over', 'net'])
+      expect(sum(report.rows.map((row) => row[key]!))).toBe(BigInt(report.totals![key]!));
+    // ROLE-02: a manager sees their own station's attendants only.
+    expect((await ask(month.managerWeb, month.world.stationId)).status).toBe(200);
+    expect((await ask(month.managerWeb, month.world.otherStationId)).status).toBe(403);
+  });
+
   it('RPT-13 the month added up is its days added up, and every split adds up to its whole', () => {
     const whole = addDayFigures([...figures.values()]);
     const book = (pick: (day: BookDay) => bigint) => sum(month.book.map(pick));

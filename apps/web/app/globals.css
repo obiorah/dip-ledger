@@ -2298,6 +2298,12 @@ main.auth {
 }
 
 /* RPT-07, NFR-15: what a report's figures leave out, under its table. */
+.report-wide .t :is(th, td) {
+  padding-right: 6px;
+  padding-left: 6px;
+  font-size: 12px;
+}
+
 .report-notes {
   margin: 12px 0 0;
   padding-left: 18px;

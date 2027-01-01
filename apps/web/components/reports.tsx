@@ -6,6 +6,7 @@ import {
 } from '@dip-ledger/contracts';
 import { cellText, isFigure } from '../lib/reports';
 import { Card, DataTable } from './ui';
+import { TrendChart } from './wet-stock';
 
 /** The document's tables: the same columns, words and totals as the Excel file and the PDF. */
 export function ReportTable({ report }: { report: ReportDocument }) {
@@ -27,6 +28,13 @@ export function ReportTable({ report }: { report: ReportDocument }) {
   return (
     <>
       {report.sections ? warning : null}
+      {report.trends?.length ? (
+        <Card title="Loss and gain by day">
+          {report.trends.map((tank) => (
+            <TrendChart key={tank.tankId} tank={tank} />
+          ))}
+        </Card>
+      ) : null}
       {tables.map((table, index) => (
         <Card key={table.title ?? report.title} title={table.title ?? undefined}>
           {report.sections ? null : warning}
@@ -40,6 +48,9 @@ export function ReportTable({ report }: { report: ReportDocument }) {
   );
 }
 
+/** Above this many columns the letters are smaller, so that the table fits beside the menu. */
+const WIDE = 10;
+
 function Table({
   table,
   caption,
@@ -49,18 +60,24 @@ function Table({
 }) {
   const { columns, rows, totals } = table;
   return (
-    <DataTable
-      columns={columns.map((column, index) => ({
-        label: column.label,
-        figure: isFigure(column),
-        title: index === 0,
-        cell: (row: ReportRow) => cellText(column, row[column.key]),
-      }))}
-      rows={rows}
-      rowKey={(row) => columns.map((column) => row[column.key] ?? '').join('|')}
-      empty={table.empty}
-      caption={caption}
-      footer={totals ? columns.map((column) => cellText(column, totals[column.key])) : undefined}
-    />
+    <div className={columns.length > WIDE ? 'report-wide' : undefined}>
+      <DataTable
+        columns={columns.map((column, index) => ({
+          label: column.label,
+          figure: isFigure(column),
+          title: index === 0,
+          cell: (row: ReportRow) => {
+            const text = cellText(column, row[column.key]);
+            // A day never breaks over two lines.
+            return column.type === 'day' ? text.replaceAll(' ', '\u00a0') : text;
+          },
+        }))}
+        rows={rows}
+        rowKey={(row) => columns.map((column) => row[column.key] ?? '').join('|')}
+        empty={table.empty}
+        caption={caption}
+        footer={totals ? columns.map((column) => cellText(column, totals[column.key])) : undefined}
+      />
+    </div>
   );
 }

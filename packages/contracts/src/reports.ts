@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { WetStockTrend } from './wet-stock.js';
 
 // RPT-07, RPT-12, RPT-14, NFR-15 (P1.7): one description of a report. The screen, the Excel file and the PDF
 // draw this same document, so the three cannot disagree. Values are strings of integers (see
@@ -61,6 +62,9 @@ export interface ReportSection {
   notes?: string[];
 }
 
+/** RPT-04: a tank's loss and gain by day, drawn on the screen with the chart of the Tanks page (WET-12). */
+export type ReportTankTrend = WetStockTrend['tanks'][number];
+
 export interface ReportDocument {
   key: string;
   title: string;
@@ -79,6 +83,8 @@ export interface ReportDocument {
   totals: ReportRow | null;
   /** RPT-03: a report of several tables; `columns` and `rows` are then empty. Read both with reportTables(). */
   sections?: ReportSection[];
+  /** RPT-04: charts above the tables, on the screen only: the tables have every figure of them. */
+  trends?: ReportTankTrend[];
   /** Sentences under the table: what the figures leave out, what is not final. */
   notes: string[];
 }

@@ -8,6 +8,8 @@ import { withClient } from '@dip-ledger/db/testing';
 import { uuidv7 } from '@dip-ledger/domain';
 import type {
   DeliveryList,
+  ReportDocument,
+  ReportListItem,
   ToleranceList,
   WetStockDay,
   WetStockDayTank,
@@ -565,6 +567,72 @@ describe('the 30-day trend (WET-12)', () => {
     expect((await ask(world.stationId)).status).toBe(200);
     expect((await ask(world.otherStationId)).status).toBe(404);
     expect((await ask(world.stationId, '27-12-2026')).status).toBe(400);
+  });
+});
+
+describe('the wet-stock report (RPT-04)', () => {
+  const report = (caller: ApiClient, stationId: string, from: string, to: string) =>
+    caller.get(`/reports/wet-stock?stationId=${stationId}&from=${from}&to=${to}`);
+
+  it('RPT-04 WET-08 has each tank’s day as the Tanks page has it, and the period’s loss with its chart', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    await closedShift();
+    await dip(tank1, 'closing', 1987, 40);
+    const day = await tradingDay();
+    const before = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+    const shown = await read<ReportDocument>(await report(owner, world.stationId, before, day));
+    const [period, byDay] = shown.sections!;
+    expect(byDay!.rows).toHaveLength(1);
+    const line = await tankDay(tank1);
+    expect(byDay!.rows.find((row) => row.day === day)).toMatchObject({
+      opening: line.openingMilli,
+      sold: '120500',
+      expected: line.expectedClosingMilli,
+      closing: line.closingMilli,
+      variance: '-9500',
+      share: '-788',
+      result: 'Loss beyond limit',
+    });
+    expect(shown.notes).toContain('Days on which a tank had no dip and no movement are left out.');
+    expect(period!.rows[0]).toMatchObject({
+      tank: 'Tank 1, PMS (petrol)',
+      counted: '1',
+      beyond: '1',
+      loss: '-9500',
+      gain: '0',
+      net: '-9500',
+      share: '-788',
+    });
+    // Without both dips nothing is known, which is not 0.
+    expect(period!.rows[1]).toMatchObject({ counted: '0', net: null });
+    expect(shown.trends!.find((tank) => tank.tankId === tank1)!.days.at(-1)).toMatchObject({
+      tradingDay: day,
+      varianceMilli: '-9500',
+      final: true,
+    });
+  });
+
+  it('RPT-04 keeps a tank archived since in the days it was used', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    await rows(`UPDATE tanks SET archived_at = now() WHERE tenant_id = $1`);
+    const day = await tradingDay();
+    const shown = await read<ReportDocument>(await report(owner, world.stationId, day, day));
+    expect(shown.sections![1]!.rows.map((row) => row.tank)).toEqual(['Tank 1, PMS (petrol)']);
+    expect(shown.trends).toBeUndefined();
+  });
+
+  it('RPT-04 ROLE-02 a storekeeper opens it for their own station only', async () => {
+    await dip(tank1, 'opening', 2000, 0);
+    const day = await tradingDay();
+    await rows(`UPDATE role_assignments SET role = 'storekeeper' WHERE id = $1`, [
+      world.manager.assignmentIds[0],
+    ]);
+    const storekeeper = await signIn(baseUrl, world.manager.email, world.tenantId);
+    expect((await report(storekeeper, world.stationId, day, day)).status).toBe(200);
+    expect((await report(storekeeper, world.otherStationId, day, day)).status).toBe(403);
+    const list = await read<ReportListItem[]>(await storekeeper.get('/reports'));
+    expect(list.map(({ key }) => key)).toContain('wet-stock');
+    expect(list.every(({ kind }) => kind === 'stock')).toBe(true);
   });
 });
 

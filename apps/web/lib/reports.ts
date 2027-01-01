@@ -7,7 +7,7 @@ import type {
 } from '@dip-ledger/contracts';
 import { reportCellText, REPORT_MAX_DAYS, reportDays } from '@dip-ledger/domain';
 import type { ReportAsked } from './reports-api';
-import { formatDay, formatLagos } from './time';
+import { formatDay, formatLagos, formatShortDay } from './time';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -64,7 +64,7 @@ export function reportGroups(
 /** A cell as the screen shows it: the same text as the PDF. */
 export function cellText(column: ReportColumn, value: ReportValue | undefined): string {
   if (value === undefined) return '';
-  if (column.type === 'day' && value !== null) return formatDay(value);
+  if (column.type === 'day' && value !== null) return formatShortDay(value);
   return reportCellText(column.type, value);
 }
 

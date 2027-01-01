@@ -22,7 +22,10 @@ export interface ReportContext {
 }
 
 /** What a report makes; the frame adds the title, business, station, period and "as at". */
-export type ReportBody = Pick<ReportDocument, 'columns' | 'rows' | 'totals' | 'sections' | 'notes'>;
+export type ReportBody = Pick<
+  ReportDocument,
+  'columns' | 'rows' | 'totals' | 'sections' | 'trends' | 'notes'
+>;
 
 export interface ReportDefinition {
   /** In the address: /reports/payment-mix. */

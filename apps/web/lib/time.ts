@@ -54,6 +54,20 @@ export function formatDay(day: string): string {
   return longDay.format(new Date(`${day}T00:00:00Z`)).replace(',', '');
 }
 
+const shortDay = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+
+/** A trading day for a table's column, e.g. "Tue 22 Dec 2026", as the PDF has it. */
+export function formatShortDay(day: string): string {
+  if (!DAY.test(day)) throw new Error(`Not a date: ${day}`);
+  return shortDay.format(new Date(`${day}T00:00:00Z`)).replace(',', '');
+}
+
 const clock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Africa/Lagos',
   hour: 'numeric',
