@@ -635,12 +635,13 @@ export interface Announcement {
   kind: 'banner' | 'release_note';
   title: string;
   body: string;
+  /** The phones keep it offline, and stop showing it then. */
+  endsAt: string;
 }
 export interface PlatformAnnouncement extends Announcement {
   /** null = every business. */
   plan: string | null;
   startsAt: string;
-  endsAt: string;
   state: 'waiting' | 'shown' | 'ended' | 'stopped';
 }
 export interface PlatformAnnouncements {

@@ -267,6 +267,8 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   that calls Paystack. `subscriptionState` (packages/domain) decides trial, grace and read-only from the dates. A new write
   endpoint or synced table needs an entry in `apps/api/src/billing/read-only-access.ts` (BR-SUB-03); without one it is
   refused while a business is read-only, and a test fails.
+  The station app says `understands: ['read_only']` with each token request, keeps the answer in its local database
+  (`sync/from-dip-ledger.ts`) and refuses a new shift or till itself. Say a new word there only when the app obeys it.
 - Devices receive effective entitlements at sync. Uploads for a feature removed while the device was offline are
   accepted and flagged, never dropped (BR-SUB-09). Removed features become read-only, never deleted.
 - What the device has been shown (BR-SUB-09, ADR 0004): `POST /sync/token` returns the tenant's `features`, and
