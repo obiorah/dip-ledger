@@ -1,0 +1,93 @@
+// ADR 0031: the platform console's routes serve every tenant to a platform admin and nothing to anybody else. Each
+// is called without a session, as a tenant's owner from the app and with the console's address, and as a device.
+import { randomUUID } from 'node:crypto';
+import { client } from '../support/world.js';
+import type { RouteEntry, TwoTenants } from './routes.js';
+import { withClient } from '@dip-ledger/db/testing';
+import type { RouteChecks } from './mart-routes.js';
+
+const admin = (method: string, path: string, body?: object): RouteEntry => ({
+  access: 'admin',
+  refusals: async ({ baseUrl, ownerA, deviceA, a }: TwoTenants) => {
+    const url = path.replace(':id', a.tenantId).replace(/:\w+/g, randomUUID());
+    const fromConsole = { origin: process.env.ADMIN_URL! };
+    const failures: string[] = [];
+    for (const [who, api, headers] of [
+      ['nobody', client(baseUrl), fromConsole],
+      ['the owner', ownerA, {}],
+      ['the owner with the console’s origin', ownerA, fromConsole],
+      ['a device', deviceA, fromConsole],
+    ] as const) {
+      const { status } = await api.request(method, url, body, headers);
+      if (status !== 401 && status !== 403) failures.push(`${method} ${path} as ${who}: ${status}`);
+    }
+    return failures;
+  },
+});
+const get = (path: string) => [`GET ${path}`, admin('GET', path)] as const;
+const write = (path: string, method = 'POST') =>
+  [`${method} ${path}`, admin(method, path, {})] as const;
+
+export const PLATFORM_ROUTES: Record<string, RouteEntry> = {
+  'GET /platform/me': { access: 'public', reason: 'Answers a platform admin about themself' },
+  'ALL /platform/auth/*path': { access: 'public', reason: 'Signing in to the platform console' },
+  ...Object.fromEntries([
+    get('/platform/tenants'),
+    get('/platform/tenants/:id'),
+    write('/platform/tenants/:id/trial'),
+    write('/platform/tenants/:id/coupon'),
+    write('/platform/tenants/:id/transfers/:billId'),
+    write('/platform/tenants/:id/suspension'),
+    write('/platform/tenants/:id/overrides'),
+    write('/platform/tenants/:id/overrides/:overrideId/end'),
+    get('/platform/licences'),
+    get('/platform/licences/:id/file'),
+    write('/platform/licences/:id/decision'),
+    get('/platform/log'),
+    get('/platform/settings'),
+    write('/platform/settings/company', 'PUT'),
+    write('/platform/settings/vat-rates'),
+    write('/platform/settings/min-app-versions'),
+  ]),
+};
+
+/** ONB-06: the owner of A at B's station. */
+export function licenceRoutes({ refused, unchanged }: RouteChecks): Record<string, RouteEntry> {
+  const file = { contentType: 'application/pdf', sizeBytes: 100 };
+  const ofB = async ({ adminUrl, b }: TwoTenants) => {
+    const id = randomUUID();
+    await withClient(adminUrl, (pg) =>
+      pg.query(
+        `INSERT INTO station_licences (id, tenant_id, station_id, object_path, content_type, size_bytes, uploaded_by)
+         VALUES ($1, $2, $3, $4, 'application/pdf', 100, $5)`,
+        [id, b.tenantId, b.stationId, `licences/${id}.pdf`, b.owner.userId],
+      ),
+    );
+    return id;
+  };
+  const write = (suffix: string): RouteEntry => ({
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const id = await ofB(env);
+      const path = `/stations/${env.b.stationId}/licence${suffix}`;
+      return unchanged(
+        env,
+        'SELECT count(*) AS value FROM station_licences WHERE tenant_id = $1',
+        [env.b.tenantId],
+        async () => refused(await env.ownerA.post(path, { ...file, id }), env.b, `POST ${path}`),
+      );
+    },
+  });
+  return {
+    'GET /stations/:id/licence': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        await ofB(env);
+        const answer = await env.ownerA.get(`/stations/${env.b.stationId}/licence`);
+        return refused(answer, env.b, 'GET /stations/:id/licence');
+      },
+    },
+    'POST /stations/:id/licence/upload': write('/upload'),
+    'POST /stations/:id/licence': write(''),
+  };
+}

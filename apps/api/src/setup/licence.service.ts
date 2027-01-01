@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   desc,
   eq,
@@ -52,13 +52,14 @@ export class LicenceService {
         .select({ archivedAt: stations.archivedAt })
         .from(stations)
         .where(eq(stations.id, stationId));
+      if (!station) throw new NotFoundException('No such station');
       const latest = await this.latest(tx, stationId);
       return {
         status: latest?.status ?? 'unverified',
         reason: latest?.reason ?? null,
         uploadedAt: latest?.uploadedAt.toISOString() ?? null,
         decidedAt: latest?.decidedAt?.toISOString() ?? null,
-        mayUpload: !!station && !station.archivedAt && maySetUp(auth, stationId),
+        mayUpload: !station.archivedAt && maySetUp(auth, stationId),
       };
     });
   }

@@ -264,7 +264,11 @@ export class BillingService {
       });
     const taken = await tx.select().from(billingCoupons);
     const same = taken.find((each) => each.couponId === coupon.id);
-    if (same && same.monthsLeft > 0) return;
+    if (same && same.monthsLeft > 0) {
+      // An owner may pay again with the code already theirs; an admin is told it changes nothing.
+      if (admin) throw couponRefused('COUPON_IN_USE', 'This business has this coupon already.');
+      return;
+    }
     if (same) throw couponRefused('COUPON_USED', 'Your business has already used this coupon.');
     const inUse = taken.find((each) => each.monthsLeft > 0);
     if (inUse)

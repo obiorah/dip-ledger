@@ -14,6 +14,7 @@ import { WET_STOCK_ROUTES } from './wet-stock-routes.js';
 import { DOCUMENT_ROUTES } from './documents-routes.js';
 import { EXPENSE_ROUTES } from './expenses-routes.js';
 import { billingRoutes } from './billing-routes.js';
+import { licenceRoutes, PLATFORM_ROUTES } from './platform-routes.js';
 import { martRoutes } from './mart-routes.js';
 import { martStockRoutes } from './mart-stock-routes.js';
 
@@ -34,6 +35,8 @@ export interface TwoTenants {
 export type RouteEntry =
   /** Serves no tenant data at all. Say why. */
   | { access: 'public'; reason: string }
+  /** The platform console's (ADR 0031): `refusals` lists who got in that should not. */
+  | { access: 'admin'; refusals: (env: TwoTenants) => Promise<string[]> }
   /**
    * Serves or changes tenant data. `crossTenant` must show that tenant A's caller gets none of
    * tenant B's data through this route; it returns the failures it finds.
@@ -1643,6 +1646,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   ...DOCUMENT_ROUTES,
   ...EXPENSE_ROUTES,
   ...billingRoutes({ clean, refused, unchanged }),
+  ...PLATFORM_ROUTES,
+  ...licenceRoutes({ clean, refused, unchanged }),
   ...martRoutes({ clean, refused, unchanged }),
   ...martStockRoutes({ clean, refused, unchanged }),
 };

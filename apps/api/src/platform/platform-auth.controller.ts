@@ -11,7 +11,6 @@ import {
 } from '@nestjs/common';
 import {
   and,
-  desc,
   eq,
   ne,
   platformAdmins,
@@ -99,10 +98,14 @@ export class PlatformAuthController {
     const answer = (await response.json().catch(() => ({}))) as Answer;
     if (response.ok) {
       const adminId = answer.user?.id ?? before?.admin.id;
-      if (adminId && answer.token && path.startsWith('/two-factor/verify'))
+      // Setting up the code app replaces the session, and then the answer names the old one: the cookie is right.
+      const token =
+        /session_token=([^.;]+)\./.exec(response.headers.getSetCookie().join('\n'))?.[1] ??
+        answer.token;
+      if (adminId && token && path.startsWith('/two-factor/verify'))
         await this.signedIn(database, {
           adminId,
-          token: answer.token,
+          token,
           code: path === '/two-factor/verify-totp' ? String(body.code) : null,
           firstTime: !!before && !before.admin.twoFactorEnabled,
         });
@@ -148,18 +151,12 @@ export class PlatformAuthController {
       }
       // Sessions opened with the password alone, before there was a code, end here.
       if (by.firstTime) {
-        const [newest] = await tx
-          .select({ id: platformAdminSessions.id })
-          .from(platformAdminSessions)
-          .where(eq(platformAdminSessions.userId, by.adminId))
-          .orderBy(desc(platformAdminSessions.createdAt))
-          .limit(1);
         await tx
           .delete(platformAdminSessions)
           .where(
             and(
               eq(platformAdminSessions.userId, by.adminId),
-              ne(platformAdminSessions.id, newest!.id),
+              ne(platformAdminSessions.token, by.token),
             ),
           );
       }
