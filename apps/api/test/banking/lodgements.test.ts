@@ -322,7 +322,9 @@ describe('RPT-09 who records and who sees', () => {
       ),
     );
     for (const line of lines) {
-      expect(BigInt(line.sales!)).toBe(BigInt(line.checked!) + BigInt(line.unchecked!));
+      expect(BigInt(line.sales!)).toBe(BigInt(line.checked ?? 0) + BigInt(line.unchecked!));
+      // Nothing checked is not recorded, never ₦0.00.
+      expect(line.checked === null).toBe(line.difference === null);
       if (line.difference !== null)
         expect(BigInt(line.terminals!) - BigInt(line.checked!)).toBe(BigInt(line.difference!));
     }

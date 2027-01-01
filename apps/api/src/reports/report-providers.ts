@@ -9,6 +9,7 @@ import { StationLogReports } from './nmdpra/station-logs.report.js';
 import { StockRecordReports } from './nmdpra/stock-records.report.js';
 import { OverviewService } from './overview.service.js';
 import { PaymentMixReport } from './payment-mix.report.js';
+import { ReportLogos } from './report-logo.js';
 import { ReportRegistry } from './report-registry.js';
 import { ReportsService } from './reports.service.js';
 import { WetStockReport } from './wet-stock.report.js';
@@ -24,6 +25,7 @@ import { ShopStockReports } from './shop/shop-stock.report.js';
  */
 export const REPORT_PROVIDERS: Provider[] = [
   ReportRegistry,
+  ReportLogos,
   ReportsService,
   OverviewService,
   PaymentMixReport,

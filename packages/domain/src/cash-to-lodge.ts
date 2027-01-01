@@ -15,6 +15,8 @@ export interface CashToLodge {
   declaredKobo: bigint;
   /** Approved expenses paid from that cash, out of the drawer before it was counted: shown, not taken off. */
   cashExpensesPaidKobo: bigint;
+  /** Drawers counted, shifts and mart tills: with none, the amounts are not recorded, which is not 0. */
+  counted: number;
   /** What goes to the bank. */
   toLodgeKobo: bigint;
 }
@@ -27,10 +29,12 @@ export function cashToLodge(
   approvedCashExpensesKobo: readonly bigint[],
 ): CashToLodge {
   let declaredKobo = 0n;
+  let counted = 0;
   for (const count of counts) {
     if (count.insideShift) continue;
+    counted += 1;
     declaredKobo += count.declaredCashKobo - (count.openingFloatKobo ?? 0n);
   }
   const cashExpensesPaidKobo = approvedCashExpensesKobo.reduce((all, each) => all + each, 0n);
-  return { declaredKobo, cashExpensesPaidKobo, toLodgeKobo: declaredKobo };
+  return { declaredKobo, cashExpensesPaidKobo, counted, toLodgeKobo: declaredKobo };
 }

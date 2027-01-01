@@ -80,7 +80,7 @@ describe('RPT-05 the gross margin of the shop', () => {
     const tillId = await openTill(-50);
     await sell(tillId, t.water, 10, -40);
     await sell(tillId, t.bread, 5, -35);
-    const { rows: lines, totals, notes } = await margin(dayOf(-60), today());
+    const { rows: lines, totals, warnings } = await margin(dayOf(-60), today());
     expect(lines.find((row) => row.product === 'Agege bread')).toMatchObject({
       sales: '600000',
       cost: null,
@@ -95,9 +95,17 @@ describe('RPT-05 the gross margin of the shop', () => {
       share: '5000',
       uncosted: '600000',
     });
-    expect(notes).toContainEqual(
-      expect.stringContaining('Cost missing: 37.50% of sales have no cost'),
-    );
+    expect(warnings).toEqual([
+      {
+        text: expect.stringContaining('Cost missing: 37.50% of sales have no cost'),
+        links: [
+          {
+            label: 'Shop goods with no cost at Main',
+            path: `/stock?tab=stock&station=${t.world.stationId}&cost=missing`,
+          },
+        ],
+      },
+    ]);
   });
 
   it('RPT-05 a voided sale is no sale, and damaged goods brought back are a loss at what they cost', async () => {
@@ -124,7 +132,7 @@ describe('RPT-05 the gross margin of the shop', () => {
     );
     const amount = (label: string) => profit.rows.find((row) => row.line === label)!.amount0;
     expect(amount('Shop write-offs')).toBe('-50000');
-    expect(amount('Stock count differences')).toBe('0');
+    expect(amount('Stock count differences')).toBeNull();
   });
 });
 

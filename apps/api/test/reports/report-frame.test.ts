@@ -3,7 +3,14 @@
 import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
-import type { Overview, ReportDocument, ReportListItem } from '@dip-ledger/contracts';
+import { unzipSync } from 'fflate';
+import sharp from 'sharp';
+import {
+  reportTables,
+  type Overview,
+  type ReportDocument,
+  type ReportListItem,
+} from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { uuidv7 } from '@dip-ledger/domain';
 import {
@@ -14,6 +21,7 @@ import {
   type ApiClient,
   type World,
 } from '../support/world.js';
+import { StorageService } from '../../src/storage/storage.service.js';
 import { minutesIntoOneDay, testNow } from '../support/clock.js';
 
 let app: INestApplication;
@@ -175,7 +183,114 @@ describe('RPT-07 the payment mix', () => {
   });
 });
 
+describe('RPT-13 what is not recorded', () => {
+  it('RPT-13 RPT-05 no report shows 0 for a station with nothing recorded', async () => {
+    const list = await read<ReportListItem[]>(await owner.get('/reports'));
+    expect(list.length).toBeGreaterThan(10);
+    const zeros: string[] = [];
+    for (const { key } of list) {
+      const response = await owner.get(
+        `/reports/${key}?stationId=${world.otherStationId}&from=${day}&to=${day}`,
+      );
+      expect(response.status, key).toBe(200);
+      const report = await read<ReportDocument>(response);
+      for (const { title, columns, rows: lines, totals } of reportTables(report))
+        for (const line of [...lines, ...(totals ? [totals] : [])])
+          for (const column of columns)
+            if (['naira', 'quantity', 'share'].includes(column.type) && line[column.key] === '0')
+              zeros.push(`${key}, ${title}: ${column.label}`);
+    }
+    expect(zeros).toEqual([]);
+  });
+
+  it('EXP1-05 RPT-05 beside a station with figures, one with none is "Not recorded" on every line', async () => {
+    const report = await read<ReportDocument>(
+      await owner.get(`/reports/station-profit?from=${day}&to=${day}`),
+    );
+    expect(report.columns.map(({ label }) => label)).toContain('Other (₦)');
+    expect(new Set(report.rows.map((row) => row.amount1))).toEqual(new Set([null]));
+  });
+
+  it('RPT-01 RPT-13 Home says so too: no shift and no till is no ₦0.00 of sales', async () => {
+    const home = await read<Overview>(await owner.get(`/overview?tradingDay=${day}`));
+    const other = home.stations.find((each) => each.stationId === world.otherStationId)!;
+    expect(other.figures).toMatchObject({
+      fuelRecorded: false,
+      shopKobo: null,
+      toLodgeKobo: null,
+    });
+    expect(home.figures).toMatchObject({ fuelRecorded: true, shopKobo: null });
+  });
+});
+
+describe('RPT-10 NFR-25 the logo on a file', () => {
+  const key = 'branding/logo-test.png';
+  const storage = () => app.get(StorageService);
+  const pictures = async () => {
+    const response = await owner.get(
+      `/reports/payment-mix/export?from=${day}&to=${day}&format=xlsx`,
+    );
+    expect(response.status).toBe(200);
+    const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+    const pdf = await owner.get(`/reports/payment-mix/export?from=${day}&to=${day}&format=pdf`);
+    expect(pdf.status).toBe(200);
+    return {
+      xlsx: Object.keys(files).some((name) => name.startsWith('xl/media/')),
+      pdf: Buffer.from(await pdf.arrayBuffer()).includes('/Subtype /Image'),
+    };
+  };
+  const setLogo = () => rows('UPDATE tenants SET logo = $2 WHERE id = $1', [world.tenantId, key]);
+
+  it('RPT-10 NFR-25 a business that has set a logo has it on Excel and PDF', async () => {
+    expect(await pictures()).toEqual({ xlsx: false, pdf: false });
+    const png = await sharp({
+      create: { width: 900, height: 300, channels: 3, background: '#0a5' },
+    })
+      .png()
+      .toBuffer();
+    await storage().put(world.tenantId, key, png, 'image/png');
+    await setLogo();
+    expect(await pictures()).toEqual({ xlsx: true, pdf: true });
+  });
+
+  it('RPT-10 a logo that is gone or broken never stops a report: the name stays', async () => {
+    await setLogo();
+    expect(await pictures()).toEqual({ xlsx: false, pdf: false });
+    await storage().put(world.tenantId, key, Buffer.from('no picture at all'), 'image/png');
+    expect(await pictures()).toEqual({ xlsx: false, pdf: false });
+  });
+});
+
 describe('RPT-14 who sees which report', () => {
+  it('RPT-14 RPT-05 a report with its own permission is not in a manager’s list, and its address and files are refused', async () => {
+    const keys = async (client: ApiClient) =>
+      (await read<ReportListItem[]>(await client.get('/reports'))).map((each) => each.key);
+    const own = ['gross-margin', 'station-profit'];
+    expect(await keys(owner)).toEqual(expect.arrayContaining(own));
+    const seen = await keys(manager);
+    for (const key of own) {
+      expect(seen).not.toContain(key);
+      const query = `stationId=${world.stationId}&from=${day}&to=${day}`;
+      for (const path of [
+        `${key}?${query}`,
+        `${key}?from=${day}&to=${day}`,
+        `${key}/export?${query}&format=xlsx`,
+        `${key}/export?${query}&format=pdf`,
+      ]) {
+        const response = await manager.get(`/reports/${path}`);
+        expect(response.status, path).toBe(403);
+        expect(await response.text()).toContain('for owners and accountants only');
+      }
+    }
+    // Every report left in the list opens.
+    for (const key of seen)
+      expect(
+        (await manager.get(`/reports/${key}?stationId=${world.stationId}&from=${day}&to=${day}`))
+          .status,
+        key,
+      ).toBe(200);
+  });
+
   it('RPT-14 the Reports list offers the payment mix to owners and managers, not to storekeepers', async () => {
     for (const client of [owner, manager]) {
       const list = await read<ReportListItem[]>(await client.get('/reports'));

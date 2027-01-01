@@ -1,17 +1,12 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { TenantDatabase } from '@dip-ledger/db';
-import {
-  addMarginSales,
-  formatShare,
-  marginOf,
-  shareOf,
-  type MarginSales,
-} from '@dip-ledger/domain';
+import { addMarginSales, marginOf, type MarginSales } from '@dip-ledger/domain';
 import type { ReportColumn, ReportRow } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { tenantContext } from '../../staff/staff-access.js';
 import { ReportRegistry, type ReportBody, type ReportContext } from '../report-registry.js';
-import { stationsWithCosts } from './margin-access.js';
+import { COSTS, stationsWithCosts } from './margin-access.js';
+import { uncostedWarning, type UncostedStation } from './uncosted.js';
 import { fuelFigures, productNames, shopFigures, type ProductSales } from './margin-figures.js';
 
 const COLUMNS: ReportColumn[] = [
@@ -52,7 +47,6 @@ export function marginNotes(of: {
     of.openShifts > 0 ? `${of.openShifts} shift${of.openShifts === 1 ? '' : 's'}` : null,
     of.openTills > 0 ? `${of.openTills} till${of.openTills === 1 ? '' : 's'}` : null,
   ].filter(Boolean);
-  const share = shareOf(uncostedSalesKobo, salesKobo);
   return [
     ...(open.length > 0
       ? [
@@ -61,9 +55,7 @@ export function marginNotes(of: {
       : of.endsToday
         ? ['Not final: today is not over, and a late upload can still add to it.']
         : []),
-    uncostedSalesKobo === 0n
-      ? 'Every sale here has a cost.'
-      : `Cost missing: ${share === null ? 'some' : formatShare(share)} of sales have no cost. They are left out of the cost and the margin. A sale has a cost once a delivery or goods receipt from before it does.`,
+    ...(salesKobo !== 0n && uncostedSalesKobo === 0n ? ['Every sale here has a cost.'] : []),
     ...of.deliveriesWithoutCost.map(
       ({ station, product, count }) =>
         `Cost missing on ${count} ${count === 1 ? 'delivery' : 'deliveries'} of ${product} at ${station}: the last known cost is used until it is entered.`,
@@ -90,6 +82,7 @@ export class GrossMarginReport implements OnModuleInit {
       group: 'Sales and cash',
       kind: 'cash',
       features: ['forecourt.shifts', 'mart.pos'],
+      permission: COSTS,
       build: (context) => this.build(context),
     });
   }
@@ -100,6 +93,7 @@ export class GrossMarginReport implements OnModuleInit {
       const rows: ReportRow[] = [];
       const all: ProductSales[] = [];
       const deliveriesWithoutCost: { station: string; product: string; count: number }[] = [];
+      const uncosted: UncostedStation[] = [];
       let openShifts = 0;
       let openTills = 0;
       for (const station of mine) {
@@ -117,6 +111,12 @@ export class GrossMarginReport implements OnModuleInit {
             product: names.get(productId)!.name,
             count,
           });
+        uncosted.push({
+          station,
+          fuel: addMarginSales(fuel.sales),
+          shop: addMarginSales(shop.sales),
+          deliveries: fuel.deliveriesWithoutCost,
+        });
         // Fuel first, then the shop, each by name.
         for (const lines of [fuel.sales, shop.sales])
           for (const line of lines
@@ -142,6 +142,11 @@ export class GrossMarginReport implements OnModuleInit {
         columns: COLUMNS,
         rows,
         totals: rows.length === 0 ? null : { station: 'Total', ...figures(total) },
+        warnings: uncostedWarning(
+          uncosted,
+          { from, to },
+          'They are left out of the cost and the margin, so the margin is not of all sales.',
+        ),
         notes: marginNotes({
           sales: total,
           openShifts,

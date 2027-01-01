@@ -145,6 +145,16 @@ describe('RPT-08 the stock reports', () => {
     expect((await report('shop-stock')).totals!.value).toBe('3330000');
   });
 
+  it('RPT-08 slow movers says why it is empty: nothing in stock, or every item sold', async () => {
+    expect((await report('slow-movers')).empty).toBe('No shop item was in stock.');
+    await receive(t.water, 20, 50000, -60);
+    const till = await openTill(-50);
+    await sell(till, t.water, 2, -40);
+    const { rows: slow, empty } = await report('slow-movers');
+    expect(slow).toEqual([]);
+    expect(empty).toBe('Every item was sold in this period.');
+  });
+
   it('RPT-08 slow movers: in stock, no sale in 30 days, with its last sale; not what came in within them', async () => {
     const [malt, gum] = (
       await rows<{ id: string }>(
