@@ -21,6 +21,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
+    "db:seed-year": "tsx scripts/seed-year.ts",
     "db:check-rls": "tsx scripts/check-rls.ts",
     "db:min-app-version": "tsx scripts/min-app-version.ts"
   },

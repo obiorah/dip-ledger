@@ -5,11 +5,11 @@ import {
   dips,
   documents,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
   lte,
-  ne,
   products,
   shiftClosings,
   shiftClosingSegments,
@@ -31,6 +31,7 @@ import {
   movementsOf,
   openingDipOf,
   reconcileDay,
+  stationsWithPermission,
   toleranceFor,
   type ToleranceSetting,
 } from '@dip-ledger/domain';
@@ -39,10 +40,15 @@ import {
   type WetStockDay,
   type WetStockDayQuery,
   type WetStockDayTank,
+  type WetStockToday,
+  type WetStockTodayQuery,
   type WetStockTrend,
+  type WetStockTrendDay,
   type WetStockTrendQuery,
 } from '@dip-ledger/contracts';
 import type { TenantAuth } from '../../common/http.js';
+import { anyId } from '../../common/any-id.js';
+import { groupBy } from '../../common/group-by.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { tenantContext } from '../../staff/staff-access.js';
 
@@ -64,6 +70,46 @@ export class ReconciliationService {
   }
 
   /**
+   * WET-07, WET-08 on Home: the tanks of every station whose reports the caller may see, or of one, on this day and the
+   * day before, in one set of queries: a business of 20 stations asked 40 times (ADR 0028).
+   */
+  async today(auth: TenantAuth, query: WetStockTodayQuery): Promise<WetStockToday> {
+    const where = stationsWithPermission(auth.assignments, 'reports.station.view');
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const mine = await tx
+        .select({ id: stations.id, name: stations.name })
+        .from(stations)
+        .where(
+          and(
+            isNull(stations.archivedAt),
+            where === 'all' ? undefined : inArray(stations.id, where),
+            query.stationId ? eq(stations.id, query.stationId) : undefined,
+          ),
+        )
+        .orderBy(asc(stations.name), asc(stations.id));
+      if (query.stationId && mine.length === 0)
+        throw new NotFoundException({ code: 'NOT_FOUND', message: 'No such station' });
+      const days = [dayBefore(query.tradingDay), query.tradingDay];
+      const byStation = await reconcileStations(
+        tx,
+        mine.map(({ id }) => id),
+        days,
+      );
+      return {
+        tradingDay: query.tradingDay,
+        tanks: mine.flatMap((station) =>
+          byStation.get(station.id)!.map(({ days: [before, today], ...tank }) => ({
+            stationId: station.id,
+            stationName: station.name,
+            tank: { ...tank, ...today! },
+            yesterday: trendDay(days[0]!, before!),
+          })),
+        ),
+      };
+    });
+  }
+
+  /**
    * WET-12: each tank's loss or gain on the TREND_DAYS trading days ending on `to`. TODO(PRD-GAP): a
    * tolerance changed within the 30 days. Default: every day is judged by the tolerance set now.
    */
@@ -81,13 +127,7 @@ export class ReconciliationService {
           productName: tank.productName,
           unit: tank.unit,
           toleranceBp: tank.toleranceBp,
-          days: tank.days.map((day, index) => ({
-            tradingDay: days[index]!,
-            varianceMilli: day.varianceMilli,
-            varianceBp: day.varianceBp,
-            status: day.status,
-            final: day.final,
-          })),
+          days: tank.days.map((day, index) => trendDay(days[index]!, day)),
         })),
       };
     });
@@ -118,27 +158,49 @@ type TankDay = Omit<
   'tankId' | 'tankName' | 'productId' | 'productName' | 'unit' | 'toleranceBp'
 >;
 
-/**
- * A station's tanks on each of `days` (oldest first, consecutive), in one set of queries. `withArchived` adds the tanks
- * archived since that have a dip or a movement in those days: a report of a past day still has them (RPT-04).
- */
+const trendDay = (tradingDay: string, day: TankDay): WetStockTrendDay => ({
+  tradingDay,
+  varianceMilli: day.varianceMilli,
+  varianceBp: day.varianceBp,
+  status: day.status,
+  final: day.final,
+});
+
+export type ReconciledTank = Pick<
+  WetStockDayTank,
+  'tankId' | 'tankName' | 'productId' | 'productName' | 'unit' | 'toleranceBp'
+> & { days: TankDay[] };
+
+/** A station's tanks on each of `days`, as reconcileStations. */
 export async function reconcile(
   tx: TenantTx,
   stationId: string,
   days: string[],
   withArchived = false,
-): Promise<
-  (Pick<
-    WetStockDayTank,
-    'tankId' | 'tankName' | 'productId' | 'productName' | 'unit' | 'toleranceBp'
-  > & { days: TankDay[] })[]
-> {
+): Promise<ReconciledTank[]> {
+  return (await reconcileStations(tx, [stationId], days, withArchived)).get(stationId)!;
+}
+
+/**
+ * The tanks of each station on each of `days` (oldest first, consecutive), in one set of queries for all of them.
+ * `withArchived` adds the tanks archived since that have a dip or a movement in those days: a report of a past day still
+ * has them (RPT-04).
+ */
+export async function reconcileStations(
+  tx: TenantTx,
+  stationIds: readonly string[],
+  days: string[],
+  withArchived = false,
+): Promise<Map<string, ReconciledTank[]>> {
+  const reconciled = new Map<string, ReconciledTank[]>(stationIds.map((id) => [id, []]));
+  if (stationIds.length === 0) return reconciled;
   const first = days[0]!;
   const last = days.at(-1)!;
   const everyTank = await tx
     .select({
       archivedAt: tanks.archivedAt,
       id: tanks.id,
+      stationId: tanks.stationId,
       name: tanks.name,
       productId: tanks.productId,
       productName: products.name,
@@ -147,9 +209,15 @@ export async function reconcile(
     })
     .from(tanks)
     .innerJoin(products, eq(products.id, tanks.productId))
-    .where(and(eq(tanks.stationId, stationId), withArchived ? undefined : isNull(tanks.archivedAt)))
+    .where(
+      and(
+        inArray(tanks.stationId, [...stationIds]),
+        withArchived ? undefined : isNull(tanks.archivedAt),
+      ),
+    )
     .orderBy(asc(tanks.name), asc(tanks.id));
-  if (everyTank.length === 0) return [];
+  if (everyTank.length === 0) return reconciled;
+  const tankIds = everyTank.map((tank) => tank.id);
 
   const dayDips = (
     await tx
@@ -164,7 +232,7 @@ export async function reconcile(
       .from(dips)
       .where(
         and(
-          eq(dips.stationId, stationId),
+          anyId(dips.tankId, tankIds),
           gte(dips.tradingDay, dayBefore(first)),
           lte(dips.tradingDay, last),
           inArray(dips.purpose, ['opening', 'closing']),
@@ -183,7 +251,7 @@ export async function reconcile(
               and(
                 eq(documents.docType, 'dip_photo'),
                 eq(documents.entityType, 'dip'),
-                inArray(
+                anyId(
                   documents.entityId,
                   dayDips.map((dip) => dip.id),
                 ),
@@ -204,7 +272,7 @@ export async function reconcile(
     .from(tankLedger)
     .where(
       and(
-        eq(tankLedger.stationId, stationId),
+        anyId(tankLedger.tankId, tankIds),
         gte(tankLedger.tradingDay, first),
         lte(tankLedger.tradingDay, last),
       ),
@@ -219,20 +287,31 @@ export async function reconcile(
           await tx
             .select({ id: tankLedger.id, entryType: tankLedger.entryType })
             .from(tankLedger)
-            .where(inArray(tankLedger.id, reversedIds))
+            .where(anyId(tankLedger.id, reversedIds))
         ).map((row) => [row.id, row.entryType]),
   );
+
+  const dayShifts = await tx
+    .select({ id: shifts.id, tradingDay: shifts.tradingDay, status: shifts.status })
+    .from(shifts)
+    .where(
+      and(
+        inArray(shifts.stationId, [...stationIds]),
+        gte(shifts.tradingDay, first),
+        lte(shifts.tradingDay, last),
+      ),
+    );
+  const shiftDay = new Map(dayShifts.map((shift) => [shift.id, shift.tradingDay]));
 
   // WET-08: pump tests of the version of each shift that counts, shown beside the sales.
   const tests = await tx
     .select({
       tankId: shiftNozzles.tankId,
-      tradingDay: shifts.tradingDay,
+      shiftId: shiftNozzles.shiftId,
       returnedMilli: shiftClosingSegments.returnedMilli,
     })
     .from(shiftClosingSegments)
     .innerJoin(shiftClosings, eq(shiftClosings.id, shiftClosingSegments.closingId))
-    .innerJoin(shifts, eq(shifts.id, shiftClosingSegments.shiftId))
     .innerJoin(
       shiftNozzles,
       and(
@@ -242,9 +321,8 @@ export async function reconcile(
     )
     .where(
       and(
-        eq(shifts.stationId, stationId),
-        gte(shifts.tradingDay, first),
-        lte(shifts.tradingDay, last),
+        anyId(shiftClosingSegments.shiftId, [...shiftDay.keys()]),
+        gt(shiftClosingSegments.returnedMilli, 0n),
         eq(
           shiftClosings.version,
           sql`(SELECT max(c.version) FROM shift_closings c WHERE c.shift_id = ${shiftClosings.shiftId})`,
@@ -254,22 +332,11 @@ export async function reconcile(
 
   // WET-07: a day is final once every shift of it on the tank is closed. TODO(PRD-GAP): does a shift whose
   // cash waits for approval hold the day? Default: yes, only `closed` counts as closed, as WET-07 says.
+  const waitingIds = dayShifts.filter(({ status }) => status !== 'closed').map(({ id }) => id);
   const waiting = await tx
-    .selectDistinct({
-      tankId: shiftNozzles.tankId,
-      tradingDay: shifts.tradingDay,
-      shiftId: shifts.id,
-    })
+    .selectDistinct({ tankId: shiftNozzles.tankId, shiftId: shiftNozzles.shiftId })
     .from(shiftNozzles)
-    .innerJoin(shifts, eq(shifts.id, shiftNozzles.shiftId))
-    .where(
-      and(
-        eq(shifts.stationId, stationId),
-        gte(shifts.tradingDay, first),
-        lte(shifts.tradingDay, last),
-        ne(shifts.status, 'closed'),
-      ),
-    );
+    .where(anyId(shiftNozzles.shiftId, waitingIds));
 
   const settings: ToleranceSetting[] = (
     await tx
@@ -282,10 +349,17 @@ export async function reconcile(
       .from(wetstockTolerances)
   ).map((row) => ({ ...row, setAt: row.setAt.toISOString() }));
 
+  const onDay = (row: { tankId: string; shiftId: string }) =>
+    `${row.tankId} ${shiftDay.get(row.shiftId)!}`;
+  const dipsBy = groupBy(dayDips, (dip) => dip.tankId);
+  const entriesBy = groupBy(entries, (entry) => `${entry.tankId} ${entry.tradingDay}`);
+  const testsBy = groupBy(tests, onDay);
+  const waitingBy = groupBy(waiting, onDay);
   const text = (value: bigint | null) => (value === null ? null : value.toString());
-  return tankRows.map((tank) => {
+  for (const tank of tankRows) {
     const toleranceBp = toleranceFor(tank, settings);
-    return {
+    const tankDips = dipsBy.get(tank.id) ?? [];
+    reconciled.get(tank.stationId)!.push({
       tankId: tank.id,
       tankName: tank.name,
       productId: tank.productId,
@@ -293,23 +367,21 @@ export async function reconcile(
       unit: tank.unit,
       toleranceBp,
       days: days.map((tradingDay): TankDay => {
-        const opening = openingDipOf(dayDips, tank.id, tradingDay);
-        const closing = dipThatCounts(dayDips, tank.id, tradingDay, 'closing');
+        const opening = openingDipOf(tankDips, tank.id, tradingDay);
+        const closing = dipThatCounts(tankDips, tank.id, tradingDay, 'closing');
+        const key = `${tank.id} ${tradingDay}`;
         const moved = movementsOf(
-          entries
-            .filter((entry) => entry.tankId === tank.id && entry.tradingDay === tradingDay)
-            .map((entry) => ({
-              entryType: entry.entryType,
-              reversesType: entry.reversesId ? (reversedType.get(entry.reversesId) ?? null) : null,
-              quantityMilli: entry.quantityMilli,
-            })),
+          (entriesBy.get(key) ?? []).map((entry) => ({
+            entryType: entry.entryType,
+            reversesType: entry.reversesId ? (reversedType.get(entry.reversesId) ?? null) : null,
+            quantityMilli: entry.quantityMilli,
+          })),
         );
-        const pumpTestsMilli = tests
-          .filter((test) => test.tankId === tank.id && test.tradingDay === tradingDay)
-          .reduce((sum, test) => sum + test.returnedMilli, 0n);
-        const waitingShifts = waiting.filter(
-          (row) => row.tankId === tank.id && row.tradingDay === tradingDay,
-        ).length;
+        const pumpTestsMilli = (testsBy.get(key) ?? []).reduce(
+          (sum, test) => sum + test.returnedMilli,
+          0n,
+        );
+        const waitingShifts = waitingBy.get(key)?.length ?? 0;
         const day = {
           openingMilli: opening?.volumeMilli ?? null,
           ...moved,
@@ -339,6 +411,7 @@ export async function reconcile(
           missing: result.missing,
         };
       }),
-    };
-  });
+    });
+  }
+  return reconciled;
 }

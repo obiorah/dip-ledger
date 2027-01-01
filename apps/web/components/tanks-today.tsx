@@ -7,7 +7,7 @@ import type { Station } from '../lib/api';
 import { api } from './api-client';
 import { Card, Loading, LoadError } from './ui';
 import { useData, useRefresh } from './useData';
-import { TanksTodayTable, type TankToday } from './wet-stock';
+import { TanksTodayTable } from './wet-stock';
 
 export function TanksCard({
   stations,
@@ -17,32 +17,14 @@ export function TanksCard({
   stations: readonly Station[];
   today: string;
 }) {
-  // The stations as text, so a new list of the same stations does not load again.
-  const wanted = JSON.stringify(stations.map((each) => ({ id: each.id, name: each.name })));
-  const load = useCallback(async () => {
-    const list = JSON.parse(wanted) as { id: string; name: string }[];
-    const days = await Promise.all(
-      list.map(async (station) => {
-        const [day, trend] = await Promise.all([
-          api.wetStock.reconciliation(station.id, today),
-          api.wetStock.trend(station.id, today),
-        ]);
-        return day.tanks.map((tank): TankToday => {
-          const days = trend.tanks.find((each) => each.tankId === tank.tankId)?.days ?? [];
-          return {
-            stationId: station.id,
-            stationName: station.name,
-            tank,
-            yesterday: days.length > 1 ? days[days.length - 2]! : null,
-          };
-        });
-      }),
-    );
-    return days.flat();
-  }, [wanted, today]);
+  const one = stations.length === 1 ? stations[0] : undefined;
+  const oneId = one?.id;
+  const load = useCallback(
+    async () => (await api.wetStock.today(today, oneId)).tanks,
+    [today, oneId],
+  );
   const { data, loadFailed, reload, refresh } = useData(load);
   useRefresh(refresh);
-  const one = stations.length === 1 ? stations[0] : undefined;
   return (
     <Card
       title="Tanks"

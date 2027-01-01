@@ -7,7 +7,6 @@ import type {
   ReorderList,
   StockAlertSettings,
   GoodsReceiptRow,
-  GoodsReceiptStatus,
   PurchaseOrderInput,
   PurchaseOrderRow,
   PurchaseOrderStatus,
@@ -73,10 +72,10 @@ export function stockApi(json: Json, call: Call) {
       json<StockLevelRow[]>('GET', `/mart/stock?stationId=${encodeURIComponent(stationId)}`),
     supplierPrices: (supplierId: string) =>
       json<SupplierPriceRow[]>('GET', `/mart/suppliers/${supplierId}/prices`),
-    receipts: (stationId: string, status?: GoodsReceiptStatus) =>
+    receipts: (stationId: string, limit: number) =>
       json<GoodsReceiptRow[]>(
         'GET',
-        `/mart/goods-receipts?${new URLSearchParams({ stationId, ...(status ? { status } : {}) }).toString()}`,
+        `/mart/goods-receipts?${new URLSearchParams({ stationId, limit: String(limit) }).toString()}`,
       ),
     receiptsToApprove: (stationId: string) =>
       json<GoodsReceiptRow[]>(

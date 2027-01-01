@@ -45,7 +45,7 @@ const read = (from: string, to: string) =>
   app
     .get<TenantDatabase>(TENANT_DATABASE)
     .withTenant({ tenantId: month.world.tenantId, userId: month.world.owner.userId }, (tx) =>
-      dailyFigures(tx, { stationIds: [month.world.stationId], from, to }),
+      dailyFigures(tx, { stationIds: [month.world.stationId], byCategory: true, from, to }),
     );
 
 beforeAll(async () => {

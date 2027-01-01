@@ -67,60 +67,75 @@ export async function runningTotals(
     .where(and(inArray(lodgementDays.stationId, stationIds), STANDS))
     .groupBy(lodgementDays.stationId);
   const firstOf = new Map(first.map((row) => [row.id, row.day]));
-  const totals: RunningTotal[] = [];
-  for (const { id: stationId, day: setDay } of set) {
+  const starts = set.map(({ id: stationId, day: setDay }) => {
     const startDay = runningStart(firstOf.get(stationId) ?? null, setDay);
-    const before = startDay !== null && startDay < of.from;
-    totals.push({
-      stationId,
-      startDay,
-      setDay,
-      broughtForwardKobo: before ? await differenceBetween(tx, stationId, startDay, of.from) : null,
-    });
-  }
-  return totals;
+    return { stationId, startDay, setDay };
+  });
+  const before = starts.flatMap(({ stationId, startDay }) =>
+    startDay !== null && startDay < of.from ? [{ stationId, startDay }] : [],
+  );
+  const differences = await differencesBefore(tx, before, of.from);
+  return starts.map((start) => ({
+    ...start,
+    broughtForwardKobo: differences.get(start.stationId) ?? null,
+  }));
 }
 
-/** Lodged less to lodge over the days from `from` until just before `until`. */
-async function differenceBetween(
+/**
+ * Lodged less to lodge of each of these stations, over the days from its start until just before `until`. All of them in
+ * one reading of their counts: after a year, going from shift to shift to its last count takes twice as long (ADR 0028).
+ */
+async function differencesBefore(
   tx: TenantTx,
-  stationId: string,
-  from: string,
+  starts: readonly { stationId: string; startDay: string }[],
   until: string,
-): Promise<bigint> {
+): Promise<Map<string, bigint>> {
+  if (starts.length === 0) return new Map();
+  const ids = sql`${sql.param(starts.map(({ stationId }) => stationId))}::uuid[]`;
+  const days = sql`${sql.param(starts.map(({ startDay }) => startDay))}::date[]`;
   const { rows } = await tx.execute<{
+    station_id: string;
     shifts: string;
     tills: string;
     floats: string;
     lodged: string;
   }>(sql`
-    SELECT
-      (SELECT coalesce(sum(count.kobo), 0) FROM shifts s
-         CROSS JOIN LATERAL (SELECT c.id FROM shift_closings c WHERE c.tenant_id = s.tenant_id AND c.shift_id = s.id
-           ORDER BY c.version DESC LIMIT 1) closing
-         CROSS JOIN LATERAL (SELECT d.declared_cash_kobo AS kobo FROM shift_declarations d
-           WHERE d.tenant_id = s.tenant_id AND d.closing_id = closing.id ORDER BY d.attempt DESC LIMIT 1) count
-        WHERE s.station_id = ${stationId} AND s.status <> 'open'
-          AND s.trading_day >= ${from} AND s.trading_day < ${until})::text AS shifts,
-      coalesce(till.kobo, 0)::text AS tills,
-      coalesce(till.float_kobo, 0)::text AS floats,
-      (SELECT coalesce(sum(${lodgementDays.amountKobo}), 0) FROM ${lodgementDays}
-        WHERE ${lodgementDays.stationId} = ${stationId} AND ${lodgementDays.coveredDay} >= ${from}
-          AND ${lodgementDays.coveredDay} < ${until} AND ${STANDS})::text AS lodged
-    FROM (SELECT sum(count.kobo) AS kobo, sum(count.float_kobo) AS float_kobo FROM till_sessions t
-       CROSS JOIN LATERAL (SELECT c.declared_cash_kobo AS kobo, c.opening_float_kobo AS float_kobo FROM till_closings c
-         WHERE c.tenant_id = t.tenant_id AND c.till_session_id = t.id ORDER BY c.attempt DESC LIMIT 1) count
-      WHERE t.station_id = ${stationId} AND t.shift_id IS NULL
-        AND t.trading_day >= ${from} AND t.trading_day < ${until}) till`);
-  const sums = rows[0]!;
-  const { toLodgeKobo } = cashToLodge(
-    [
-      { declaredCashKobo: BigInt(sums.shifts) },
-      { declaredCashKobo: BigInt(sums.tills), openingFloatKobo: BigInt(sums.floats) },
-    ],
-    [],
+    WITH start AS (SELECT * FROM unnest(${ids}, ${days}) AS u(station_id, day)),
+    shift_cash AS (
+      SELECT station_id, sum(kobo) AS kobo FROM (
+        SELECT DISTINCT ON (s.id) s.station_id, d.declared_cash_kobo AS kobo
+          FROM start JOIN shifts s ON s.station_id = start.station_id AND s.trading_day >= start.day
+          JOIN shift_closings c ON c.shift_id = s.id
+          LEFT JOIN shift_declarations d ON d.closing_id = c.id
+         WHERE s.status <> 'open' AND s.trading_day < ${until}
+         ORDER BY s.id, c.version DESC, d.attempt DESC NULLS LAST) last GROUP BY station_id),
+    till_cash AS (
+      SELECT station_id, sum(kobo) AS kobo, sum(float_kobo) AS float_kobo FROM (
+        SELECT DISTINCT ON (t.id) t.station_id, c.declared_cash_kobo AS kobo, c.opening_float_kobo AS float_kobo
+          FROM start JOIN till_sessions t ON t.station_id = start.station_id AND t.trading_day >= start.day
+          JOIN till_closings c ON c.till_session_id = t.id
+         WHERE t.shift_id IS NULL AND t.trading_day < ${until}
+         ORDER BY t.id, c.attempt DESC) last GROUP BY station_id),
+    lodged AS (
+      SELECT ${lodgementDays.stationId} AS station_id, sum(${lodgementDays.amountKobo}) AS kobo
+        FROM start JOIN ${lodgementDays} ON ${lodgementDays.stationId} = start.station_id
+         AND ${lodgementDays.coveredDay} >= start.day
+       WHERE ${lodgementDays.coveredDay} < ${until} AND ${STANDS} GROUP BY 1)
+    SELECT start.station_id, coalesce(shift_cash.kobo, 0)::text AS shifts, coalesce(till_cash.kobo, 0)::text AS tills,
+           coalesce(till_cash.float_kobo, 0)::text AS floats, coalesce(lodged.kobo, 0)::text AS lodged
+      FROM start LEFT JOIN shift_cash USING (station_id) LEFT JOIN till_cash USING (station_id) LEFT JOIN lodged USING (station_id)`);
+  return new Map(
+    rows.map((sums) => {
+      const { toLodgeKobo } = cashToLodge(
+        [
+          { declaredCashKobo: BigInt(sums.shifts) },
+          { declaredCashKobo: BigInt(sums.tills), openingFloatKobo: BigInt(sums.floats) },
+        ],
+        [],
+      );
+      return [sums.station_id, BigInt(sums.lodged) - toLodgeKobo];
+    }),
   );
-  return BigInt(sums.lodged) - toLodgeKobo;
 }
 
 /**

@@ -47,7 +47,10 @@ const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url)
  * Creates or updates the two roles (when an admin URL is given), then runs the checked-in SQL
  * migrations as app_owner. Safe to run again; of two runs at once the second waits for the first.
  */
-export async function migrateDatabase(urls: MigrateUrls): Promise<void> {
+export async function migrateDatabase(
+  urls: MigrateUrls,
+  folder: string = migrationsFolder,
+): Promise<void> {
   if (urls.adminUrl) await bootstrapRoles({ ...urls, adminUrl: urls.adminUrl });
   // Two containers that start together must not both apply a migration. The lock has its own connection, in this
   // database, and goes with it if the process dies.
@@ -56,7 +59,7 @@ export async function migrateDatabase(urls: MigrateUrls): Promise<void> {
   try {
     await lock.connect();
     await lock.query('SELECT pg_advisory_lock(hashtext($1))', ['dip-ledger:migrate']);
-    await migrate(drizzle(pool), { migrationsFolder });
+    await migrate(drizzle(pool), { migrationsFolder: folder });
     if (urls.replicationUrl) await grantPublishedTables(pool);
   } finally {
     await pool.end();

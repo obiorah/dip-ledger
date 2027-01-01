@@ -153,9 +153,11 @@ describe('RPT-09 the Transfers tab', () => {
             { ...record('f', { amountKobo: '777', openKobo: '777', covered: false }), mayBe: [] },
           ],
           bankOnly: [
-            { ...line('d'), mayBe: ['fuel_sale:c'] },
-            { ...line('g', { amountKobo: '999999' }), mayBe: [] },
+            { ...line('d'), mayBe: ['fuel_sale:c'], others: [] },
+            { ...line('g', { amountKobo: '999999' }), mayBe: [], others: [] },
           ],
+          choices: [record('c')],
+          counts: { suggested: 2, recordedOnly: 2, bankOnly: 900, matched: 1 },
           matched: [
             { id: 'm', line: line('h'), record: null, by: 'Ada', at: '2027-01-06T10:00:00Z' },
           ],
@@ -169,6 +171,7 @@ describe('RPT-09 the Transfers tab', () => {
     expect(html).toContain('Recorded, not in the bank');
     expect(html).toContain('In the bank, not recorded');
     expect(html).toContain('No statement for this day yet');
+    expect(html).toContain('The first 2 of 900. Choose fewer days');
     expect(html).toContain('Within a day');
     expect(html).toContain('None of this amount');
     expect(html).toContain('Voided or changed since');
