@@ -17,6 +17,7 @@ import {
   styles,
 } from '../ui';
 import type { StockItem, StockSnapshot, TransferState } from './stock-store';
+import { itemMatches, itemTitle } from './stock-store';
 
 /** INV-10: shop stock the phone sends to another station, each item in its base unit. */
 export interface NewStockTransfer {
@@ -262,7 +263,7 @@ function SendForm({
     query === ''
       ? []
       : items
-          .filter((each) => !chosen.includes(each.id) && each.name.toLowerCase().includes(query))
+          .filter((each) => !chosen.includes(each.id) && itemMatches(each, query))
           .slice(0, SHOWN);
 
   return (
@@ -325,7 +326,7 @@ function SendForm({
       {matches.map((each) => (
         <Button
           key={each.id}
-          title={each.name}
+          title={itemTitle(each)}
           variant="secondary"
           slim
           onPress={() => {

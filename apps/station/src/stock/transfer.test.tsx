@@ -57,6 +57,8 @@ const snapshot = (more: Partial<StockSnapshot> = {}): StockSnapshot => ({
       name: 'Agege bread',
       unit: 'loaf',
       trackExpiry: false,
+      sku: null,
+      barcodes: [],
       units: [{ id: null, name: 'loaf', factorMilli: 1000n }],
     },
     {
@@ -64,6 +66,8 @@ const snapshot = (more: Partial<StockSnapshot> = {}): StockSnapshot => ({
       name: 'Eva water 75cl',
       unit: 'bottle',
       trackExpiry: false,
+      sku: null,
+      barcodes: [],
       units: [{ id: null, name: 'bottle', factorMilli: 1000n }],
     },
   ],
@@ -109,6 +113,26 @@ describe('shop stock between stations on the phone', () => {
         note: 'Ikeja ran out',
         lines: [{ productId: BREAD, quantityMilli: 12_000n }],
       },
+    ]);
+  });
+
+  it('INV-10 finds an item to send by its SKU or barcode, and shows the SKU', async () => {
+    const { sent } = await transferScreen(
+      snapshot({
+        items: snapshot().items.map((item) =>
+          item.id === BREAD ? { ...item, sku: 'AGG-1', barcodes: ['6150000000017'] } : item,
+        ),
+      }),
+    );
+    await press('Send stock to another station');
+    await fireEvent.changeText(screen.getByLabelText('Find an item to send'), 'agg');
+    expect(screen.queryByRole('button', { name: 'Eva water 75cl' })).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText('Find an item to send'), '6150000000017');
+    await press('Agege bread · AGG-1');
+    await fireEvent.changeText(screen.getByLabelText('How many loaf?'), '3');
+    await press('Send the stock');
+    expect(sent).toEqual([
+      { toStationId: IKEJA, note: '', lines: [{ productId: BREAD, quantityMilli: 3_000n }] },
     ]);
   });
 
