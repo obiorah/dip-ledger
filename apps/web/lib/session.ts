@@ -1,5 +1,5 @@
 // PLT-08: which business the back office is working in. Pure, so it is tested without a browser.
-import { mayOpenReport, ROLE_NAMES, type Permission } from '@dip-ledger/domain';
+import { mayOpenReport, ROLE_NAMES, type FeatureKey, type Permission } from '@dip-ledger/domain';
 import type { Business, Me } from './api';
 
 export type TenantStep =
@@ -21,8 +21,10 @@ export function tenantStep(me: Me): TenantStep {
   const active = me.businesses.find((business) => business.id === me.activeTenantId);
   if (active) return { kind: 'ready', business: active };
   if (me.businesses.length === 0) return { kind: 'none' };
-  const [only] = me.businesses;
-  if (me.businesses.length === 1 && only) return { kind: 'activate', tenantId: only.id };
+  // ONB-05: sample data is opened by its button, never in place of the business.
+  const real = me.businesses.filter((business) => !business.sampleOf);
+  const [only] = real;
+  if (real.length === 1 && only) return { kind: 'activate', tenantId: only.id };
   return { kind: 'choose', businesses: me.businesses };
 }
 
@@ -33,6 +35,19 @@ export function can(me: Me | null, permission: Permission, stationId?: string | 
   if (where === 'all' || stationId === undefined) return true;
   return stationId !== null && where.includes(stationId);
 }
+
+/** ONB-05: the sample that is open, or undefined in a real business. */
+export function activeSample(me: Me): Business | undefined {
+  return me.businesses.find((one) => one.id === me.activeTenantId && one.sampleOf);
+}
+
+/** ONB-05: the plan's feature a page belongs to, where a plan can be without it. */
+export const PAGE_FEATURES: Readonly<Record<string, FeatureKey>> = {
+  '/shifts': 'forecourt.shifts',
+  '/shift-reports': 'forecourt.shifts',
+  '/mart': 'mart.pos',
+  '/stock': 'mart.pos',
+};
 
 export type MenuGroup = 'operations' | 'setup' | 'people' | 'records';
 export type IconName =
@@ -194,7 +209,10 @@ export const PAGES: readonly Page[] = [
 ];
 
 const mayOpenPage = (me: Me, page: Page) =>
-  can(me, page.permission) && (!page.cash || mayOpenReport(me.roles, 'cash', null));
+  can(me, page.permission) &&
+  // ONB-05: a sample has no plan of its own.
+  (page.href !== '/billing' || !activeSample(me)) &&
+  (!page.cash || mayOpenReport(me.roles, 'cash', null));
 
 /**
  * W150: the back-office page at `pathname` when the person lacks its permission, so the shell shows one
