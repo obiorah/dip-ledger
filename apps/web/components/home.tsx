@@ -1,9 +1,10 @@
 // RPT-01, RPT-14 (web redesign part A, README section 7): the parts of Home. Pure, so the tests render them.
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
-import type { Overview, OverviewTotals } from '@dip-ledger/contracts';
+import type { Overview, OverviewTotals, OverviewTrend } from '@dip-ledger/contracts';
 import { formatTenthsPercent, formatVolume, litresSplit, sharesInTenths } from '@dip-ledger/domain';
 import { naira } from '../lib/setup';
+import { LastWeek, shopNote } from './dashboard';
 import { Icon } from './Icon';
 import { NEEDS_ON_HOME, needText, NOTHING_NEEDS_YOU, type Need } from './needs';
 import { Card, differenceOf, Mark } from './ui';
@@ -156,29 +157,47 @@ export function openText(overview: Overview, several: boolean): string {
   return joinNames(open.map((shift) => (shift.attendantName ?? 'Unknown').split(' ')[0]!));
 }
 
+/** "today" after a label, for the day that runs only. */
+const onDay = (label: string, today: boolean) => (today ? `${label} today` : label);
+
 /** The four figures of the day. Sales and litres take closed and open shifts; the difference counted ones. */
-export function TodayFigures({ overview, several }: { overview: Overview; several: boolean }) {
+export function TodayFigures({
+  overview,
+  several,
+  lastWeek = null,
+}: {
+  overview: Overview;
+  several: boolean;
+  /** README section 7, part B: against the same weekday last week; null hides it. */
+  lastWeek?: OverviewTrend['lastWeek'];
+}) {
+  const { figures, today } = overview;
   const totals = overview.totals;
   const notes = incompleteNotes(overview);
-  const difference = differenceOf(totals.countedShifts > 0 ? totals.cashDifferenceKobo : null);
+  const difference = differenceOf(figures.cashDifferenceKobo);
   return (
-    <section className="kpis" aria-label="Today">
+    <section className="kpis" aria-label={today ? 'Today' : 'The day'}>
       <div className="card">
-        <div className="muted kpi-label">Sales value today</div>
+        <div className="muted kpi-label">{onDay('Sales value', today)}</div>
         <BigFigure text={naira(totals.salesKobo)} />
-        <p className="sm muted">{notes.length > 0 ? notes.join(' ') : 'Closed and open shifts.'}</p>
+        <LastWeek lastWeek={lastWeek} />
+        <p className="sm muted">
+          {notes.length > 0 ? notes.join(' ') : 'Closed and open shifts.'} {shopNote(overview)}
+        </p>
       </div>
-      <LitresCard totals={totals} notes={notes} />
+      <LitresCard totals={totals} notes={notes} today={today} />
       <div className="card">
-        <div className="muted kpi-label">Cash difference today</div>
-        {totals.countedShifts > 0 ? (
+        <div className="muted kpi-label">{onDay('Cash difference', today)}</div>
+        {figures.cashDifferenceKobo !== null ? (
           <BigFigure text={difference.words} mark={difference.mark} tone={difference.tone} />
         ) : (
           <div className="big-none">No shift counted yet</div>
         )}
         <p className="sm muted">
-          {plural(totals.countedShifts, 'counted shift')}, {totals.waitingShifts} waiting for a
-          decision.
+          {plural(totals.countedShifts, 'counted shift')}
+          {figures.countedTills > 0
+            ? ` and ${plural(figures.countedTills, 'counted till')}`
+            : ''}, {totals.waitingShifts + figures.waitingTills} waiting for a decision.
         </p>
       </div>
       <div className="card">
@@ -194,7 +213,15 @@ export function TodayFigures({ overview, several }: { overview: Overview; severa
  * RPT-01, CTO answer of 25 Dec 2026: PMS in ink, AGO in amber, every other litre fuel one slate part named
  * in the text; a fuel sold by the kg is never added to litres and has its own line.
  */
-export function LitresCard({ totals, notes }: { totals: OverviewTotals; notes: string[] }) {
+export function LitresCard({
+  totals,
+  notes,
+  today = true,
+}: {
+  totals: OverviewTotals;
+  notes: string[];
+  today?: boolean;
+}) {
   const split = litresSplit(
     totals.fuels.map((fuel) => ({
       name: fuel.name,
@@ -211,7 +238,7 @@ export function LitresCard({ totals, notes }: { totals: OverviewTotals; notes: s
   ].filter((part) => part.milli > 0n);
   return (
     <div className="card">
-      <div className="muted kpi-label">Litres sold today</div>
+      <div className="muted kpi-label">{onDay('Litres sold', today)}</div>
       <BigFigure text={`${formatVolume(split.litresMilli)} L`} />
       <div className="litre-bar" aria-hidden="true">
         {parts.map((part) => (
@@ -257,7 +284,13 @@ export function LitresCard({ totals, notes }: { totals: OverviewTotals; notes: s
 }
 
 /** RPT-01: how customers paid, closed and open shifts; cash is what the sales leave after card and transfer. */
-export function PaidCard({ paid }: { paid: OverviewTotals['paid'] }) {
+export function PaidCard({
+  paid,
+  today = true,
+}: {
+  paid: OverviewTotals['paid'];
+  today?: boolean;
+}) {
   const methods = [
     { name: 'Cash', kobo: paid.cashKobo },
     { name: 'Card', kobo: paid.cardKobo },
@@ -265,7 +298,7 @@ export function PaidCard({ paid }: { paid: OverviewTotals['paid'] }) {
   ];
   const shares = sharesInTenths(methods.map((method) => BigInt(method.kobo)));
   return (
-    <Card title="How customers paid today" sub="Closed and open shifts">
+    <Card title={onDay('How customers paid', today)} sub="Closed and open shifts">
       <div className="pay">
         {methods.map((method, index) => {
           return (

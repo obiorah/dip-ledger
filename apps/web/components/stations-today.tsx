@@ -5,6 +5,7 @@ import type { Overview, OverviewStation, OverviewTotals } from '@dip-ledger/cont
 import { formatQuantity, formatVolume, litresSplit } from '@dip-ledger/domain';
 import { naira } from '../lib/setup';
 import { whenText } from './needs';
+import { alertsText, CardDay, ExpensesDay, WetStockDay } from './dashboard';
 import { Card, Chip, DataTable, Difference, differenceOf, Mark, type Column } from './ui';
 
 /**
@@ -16,8 +17,10 @@ export function narrowOverview(overview: Overview, stationId: string | null): Ov
   if (!station) return overview;
   return {
     tradingDay: overview.tradingDay,
+    today: overview.today,
     stations: [station],
     totals: station.totals,
+    figures: station.figures,
     shifts: overview.shifts.filter((shift) => shift.stationId === station.stationId),
   };
 }
@@ -41,15 +44,10 @@ function fuelsOf(totals: OverviewTotals) {
   );
 }
 
-/** A station's cash difference, or null while it has no counted shift (never ₦0.00). */
-function cashOf(totals: OverviewTotals): string | null {
-  return totals.countedShifts > 0 ? totals.cashDifferenceKobo : null;
-}
-
 /** Largest shortage first; a station with nothing counted after every counted one. */
 export function stationsTodayRows(overview: Overview): OverviewStation[] {
   const key = (station: OverviewStation) => {
-    const cash = cashOf(station.totals);
+    const cash = station.figures.cashDifferenceKobo;
     return cash === null ? null : BigInt(cash);
   };
   return [...overview.stations].sort((a, b) => {
@@ -60,12 +58,6 @@ export function stationsTodayRows(overview: Overview): OverviewStation[] {
     }
     return x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name);
   });
-}
-
-/** BR-SHF-09: the card alert in words, as Difference shows a cash one; "No alert" within ₦500. */
-function CardDifference({ alertKobo }: { alertKobo: string | null }) {
-  if (alertKobo === null) return <span className="muted">No alert</span>;
-  return <Difference varianceKobo={alertKobo} />;
 }
 
 /** The fuels Stations today has a column for: PMS and AGO always, other fuels when one sold something. */
@@ -130,15 +122,27 @@ export function StationsToday({
       ),
     },
     ...fuels,
-    { label: 'Sales value', figure: true, cell: (row) => naira(row.totals.salesKobo) },
+    { label: 'Fuel sales', figure: true, cell: (row) => naira(row.totals.salesKobo) },
+    { label: 'Shop sales', figure: true, cell: (row) => naira(row.figures.shopKobo) },
     {
       label: 'Cash difference',
-      cell: (row) => <Difference varianceKobo={cashOf(row.totals)} />,
+      cell: (row) => <Difference varianceKobo={row.figures.cashDifferenceKobo} />,
     },
     {
       label: 'Card difference',
-      cell: (row) => <CardDifference alertKobo={row.cardAlertKobo} />,
+      cell: (row) => <CardDay kobo={row.figures.cardDifferenceKobo} />,
     },
+    {
+      label: 'Stock loss or gain',
+      figure: true,
+      cell: (row) => <WetStockDay wetStock={row.figures.wetStock} />,
+    },
+    {
+      label: 'Expenses',
+      figure: true,
+      cell: (row) => <ExpensesDay expenses={row.figures.expenses} />,
+    },
+    { label: 'Open alerts', cell: (row) => alertsText(row.figures.alerts) },
     {
       label: 'Last sync',
       cell: (row) => (
@@ -157,8 +161,7 @@ export function StationsToday({
     },
   ];
   const split = fuelsOf(overview.totals);
-  const alerts = overview.stations.filter((station) => station.cardAlertKobo !== null);
-  const cardTotal = alerts.reduce((sum, station) => sum + BigInt(station.cardAlertKobo!), 0n);
+  const title = overview.today ? 'Stations today' : 'Stations';
   const totalFuel = (label: string): string => {
     if (label === 'PMS') return `${formatVolume(split.pmsMilli)} L`;
     if (label === 'AGO') return `${formatVolume(split.agoMilli)} L`;
@@ -168,26 +171,30 @@ export function StationsToday({
     const named = overview.totals.fuels.find((fuel) => fuel.name === label);
     return `${formatQuantity(unit?.soldMilli ?? 0n)} ${named?.unit ?? ''}`.trim();
   };
-  const cash = differenceOf(cashOf(overview.totals));
+  const cash = differenceOf(overview.figures.cashDifferenceKobo);
   const footer = [
     <strong key="name">Total</strong>,
     ...fuels.map((column) => <strong key={column.label}>{totalFuel(column.label)}</strong>),
     <strong key="sales">{naira(overview.totals.salesKobo)}</strong>,
+    <strong key="shop">{naira(overview.figures.shopKobo)}</strong>,
     <span key="cash" className={`diff ${cash.tone}`}>
       {cash.mark ? <Mark>{cash.mark}</Mark> : null}
       <strong>{cash.words}</strong>
     </span>,
-    <CardDifference key="card" alertKobo={alerts.length > 0 ? String(cardTotal) : null} />,
-    '',
+    <CardDay key="card" kobo={overview.figures.cardDifferenceKobo} />,
+    <WetStockDay key="wet" wetStock={overview.figures.wetStock} />,
+    <ExpensesDay key="expenses" expenses={overview.figures.expenses} />,
+    alertsText(overview.figures.alerts),
+    overview.stations.some((station) => station.lateSync) ? 'Incomplete' : '',
   ];
   return (
-    <Card title="Stations today" className="stations-today">
+    <Card title={title} className="stations-today">
       <DataTable
-        caption="Stations today"
+        caption={title}
         columns={columns}
         rows={stationsTodayRows(overview)}
         rowKey={(row) => row.stationId}
-        empty="No station has a shift today yet."
+        empty="No station has a shift yet."
         footer={footer}
       />
     </Card>

@@ -50,6 +50,8 @@ const owner = me({
   'device.register': 'all',
 });
 const accountant = me({ 'reports.station.view': 'all' });
+import { dayFigures } from './support-overview';
+
 const NOW = new Date('2026-12-24T15:00:00Z'); // 4:00 pm in Lagos
 
 const approval = (more: Partial<ShiftApproval> = {}): ShiftApproval => ({
@@ -150,6 +152,8 @@ const shift = (more: Partial<OverviewShift> = {}): OverviewShift => ({
 
 const overview = (more: Partial<Overview> = {}): Overview => ({
   tradingDay: '2026-12-24',
+  today: true,
+  figures: dayFigures({ cashDifferenceKobo: '-500000' }),
   stations: [
     {
       stationId: 'ikeja',
@@ -159,6 +163,7 @@ const overview = (more: Partial<Overview> = {}): Overview => ({
       cardAlertKobo: null,
       cardAmounts: null,
       totals: totals(),
+      figures: dayFigures({ cashDifferenceKobo: '-500000' }),
     },
   ],
   totals: totals(),
@@ -388,6 +393,7 @@ describe('RPT-01 RPT-14 Home figures', () => {
       <TodayFigures
         overview={overview({
           totals: totals({ salesKobo: '12677889550', cashDifferenceKobo: '-123456789' }),
+          figures: dayFigures({ cashDifferenceKobo: '-123456789' }),
         })}
         several={false}
       />,
@@ -421,7 +427,10 @@ describe('RPT-01 RPT-14 Home figures', () => {
   it('RPT-01 no counted shift is never ₦0.00', () => {
     const html = renderToStaticMarkup(
       <TodayFigures
-        overview={overview({ totals: totals({ countedShifts: 0, cashDifferenceKobo: '0' }) })}
+        overview={overview({
+          totals: totals({ countedShifts: 0, cashDifferenceKobo: '0' }),
+          figures: dayFigures(),
+        })}
         several={false}
       />,
     );

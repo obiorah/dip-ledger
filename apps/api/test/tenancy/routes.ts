@@ -1060,6 +1060,28 @@ export const ROUTES: Record<string, RouteEntry> = {
     },
   },
 
+  'GET /overview/trend': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      // RPT-01, RPT-14: with B's waiting shift in the days, A sees nothing of it, and B's station is no such station.
+      await pendingShiftOfB(env);
+      const failures: string[] = [];
+      for (const caller of [env.ownerA, env.managerA]) {
+        const what = 'GET /overview/trend';
+        for (const [path, status] of [
+          ['/overview/trend', 200],
+          [`/overview/trend?stationId=${env.b.stationId}`, 404],
+        ] as const) {
+          const response = await caller.get(path);
+          if (response.status !== status)
+            failures.push(`${what}: expected ${status}, got ${response.status}`);
+          failures.push(...leaks(await response.text(), env.b).map((leak) => `${what}: ${leak}`));
+        }
+      }
+      return failures;
+    },
+  },
+
   'GET /shifts/:shiftId/sales': {
     access: 'tenant',
     crossTenant: async (env) => {

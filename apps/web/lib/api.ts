@@ -14,6 +14,7 @@ import type {
   NotificationPreferenceInput,
   Overview,
   OverviewShiftDetail,
+  OverviewTrend,
   OwnNumbers,
   OwnNumbersInput,
   PushSettings,
@@ -395,6 +396,13 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     // RPT-01, RPT-14: the day across the caller's stations, and one shift for the panel.
     overview: (tradingDay?: string) =>
       json<Overview>('GET', `/overview${tradingDay ? `?tradingDay=${tradingDay}` : ''}`),
+    overviewTrend: (tradingDay?: string, stationId?: string) => {
+      const query = new URLSearchParams({
+        ...(tradingDay ? { tradingDay } : {}),
+        ...(stationId ? { stationId } : {}),
+      }).toString();
+      return json<OverviewTrend>('GET', `/overview/trend${query ? `?${query}` : ''}`);
+    },
     overviewShift: (shiftId: string) =>
       json<OverviewShiftDetail>('GET', `/overview/shifts/${shiftId}`),
     // SHF-13, SHF-15.

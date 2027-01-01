@@ -20,6 +20,13 @@ import {
   StationPicker,
   StationsToday,
 } from '../../components/stations-today';
+import {
+  DayPicker,
+  pickedDay,
+  RestOfDay,
+  SalesByDay,
+  ShortThisWeek,
+} from '../../components/dashboard';
 import { NumbersAsk } from '../../components/numbers';
 import { PageHead } from '../../components/PageHead';
 import { SetupChecklist } from '../../components/setup-checklist';
@@ -35,10 +42,11 @@ import { Card, DataTable, Loading, LoadError, Toast } from '../../components/ui'
 import { useOpenShift, useShiftParam } from '../../components/useShiftParam';
 import { TanksCard } from '../../components/tanks-today';
 import { useRefresh } from '../../components/useData';
-import { useToday } from '../../components/useToday';
+import { usePastDay, useToday, useTrend } from '../../components/useToday';
 import { can, PAGES } from '../../lib/session';
+import { formatShortDay } from '../../lib/time';
 
-/** RPT-01, RPT-14, NOT-01 (web redesign part A, README section 7): what needs the person, and today. */
+/** RPT-01, RPT-14, NOT-01 (web redesign parts A and B, README section 7): what needs the person, and the day. */
 export default function HomePage() {
   const { me, stations } = useOffice();
   const title = homeTitle(stations);
@@ -84,29 +92,45 @@ function Today({ title }: { title: string }) {
   const several = stations.length > 1;
   // RPT-14: All stations, or one, kept in the address; Needs you stays for all of them.
   const station = several ? pickedStation(params.get('station'), stations) : null;
-  const pickStation = (id: string) => {
+  const pick = (name: 'station' | 'day', value: string) => {
     const next = new URLSearchParams(params.toString());
-    if (id) next.set('station', id);
-    else next.delete('station');
+    if (value) next.set(name, value);
+    else next.delete(name);
     const query = next.toString();
     router.replace(query ? `${path}?${query}` : path, { scroll: false });
   };
   const pickedName = stations.find((each) => each.id === station)?.name ?? null;
-  const heading = pickedName ? `${pickedName} today` : title;
   const owner = can(me, 'shift.variance.approve.tier2');
   const decides = can(me, 'shift.variance.approve.tier1');
   const mayReport = can(me, 'reports.station.view');
-  const whole = data?.overview ?? null;
-  const overview = whole ? narrowOverview(whole, station) : null;
   const today =
-    overview?.tradingDay ?? (tradingDayStart ? tradingDayOf(new Date(), tradingDayStart) : '');
+    data?.overview?.tradingDay ??
+    (tradingDayStart ? tradingDayOf(new Date(), tradingDayStart) : '');
+  // RPT-01: a day of the past, also in the address. Needs you and the tanks stay today's.
+  const day = pickedDay(params.get('day'), today);
+  const past = usePastDay(day, mayReport);
+  const trend = useTrend(day, station, mayReport && Boolean(data?.overview));
+  const place = pickedName ?? (several ? 'All stations' : (stations[0]?.name ?? title));
+  const heading = day
+    ? `${place}, ${formatShortDay(day)}`
+    : pickedName
+      ? `${pickedName} today`
+      : title;
+  const whole = (day ? past.data : data?.overview) ?? null;
+  const overview = whole ? narrowOverview(whole, station) : null;
+  const shown = day ?? today;
   const needs = data ? needsOf(me, data, inbox?.items ?? [], new Date(), several) : [];
   const all = data
     ? shiftRows(
         overview,
-        data.approvals.filter((approval) => !station || approval.stationId === station),
+        data.approvals.filter(
+          (approval) =>
+            (!station || approval.stationId === station) && (!day || approval.tradingDay === day),
+        ),
       )
     : [];
+  const allStations = several && station === null;
+  const shiftsTitle = day ? 'Shifts of the day' : 'Today’s shifts';
   const rows = homeRows(overview ? all : [], owner);
   // An accountant's rows and See all go to Shift reports (README section 7).
   const open = decides ? (row: ShiftRow) => openShift(row.shiftId) : null;
@@ -119,9 +143,18 @@ function Today({ title }: { title: string }) {
       <PageHead
         title={heading}
         actions={
-          several ? (
-            <StationPicker stations={stations} value={station} onChange={pickStation} />
-          ) : null
+          <>
+            {several ? (
+              <StationPicker
+                stations={stations}
+                value={station}
+                onChange={(id) => pick('station', id)}
+              />
+            ) : null}
+            {data?.overview ? (
+              <DayPicker value={day} today={today} onChange={(next) => pick('day', next)} />
+            ) : null}
+          </>
         }
       />
       <NumbersAsk />
@@ -144,23 +177,56 @@ function Today({ title }: { title: string }) {
         </Card>
       )}
       {/* CTO answer of 25 Dec 2026: without cash reports (none, or stock only), Needs you only. */}
+      {day && !past.data && data?.overview ? (
+        <Card>
+          {past.loadFailed ? (
+            <LoadError onRetry={past.reload}>The day could not be loaded.</LoadError>
+          ) : (
+            <Loading lines={4} label="Loading the day" />
+          )}
+        </Card>
+      ) : null}
       {overview ? (
         <>
-          <TodayFigures overview={overview} several={several && station === null} />
-          {several && station === null && whole ? (
+          <TodayFigures
+            overview={overview}
+            several={allStations}
+            lastWeek={trend.data?.lastWeek ?? null}
+          />
+          {allStations && whole ? (
             <StationsToday
               overview={whole}
               now={new Date()}
               hrefOf={(id) =>
-                decides
+                decides && !day
                   ? `/shifts?station=${encodeURIComponent(id)}`
-                  : `/shift-reports?station=${encodeURIComponent(id)}&day=${today}`
+                  : `/shift-reports?station=${encodeURIComponent(id)}&day=${shown}`
               }
             />
-          ) : null}
-          <PaidCard paid={overview.totals.paid} />
+          ) : (
+            <RestOfDay figures={overview.figures} />
+          )}
+          <div className="two">
+            {trend.data ? (
+              <SalesByDay days={trend.data.days} today={day ? null : today} />
+            ) : (
+              <Card title="Sales by day">
+                {trend.loadFailed ? (
+                  <LoadError onRetry={trend.reload}>Sales by day could not be loaded.</LoadError>
+                ) : (
+                  <Loading lines={6} label="Loading sales by day" />
+                )}
+              </Card>
+            )}
+            {allStations && trend.data ? (
+              <ShortThisWeek trend={trend.data} />
+            ) : allStations ? null : (
+              <PaidCard paid={overview.totals.paid} today={!day} />
+            )}
+          </div>
+          {allStations ? <PaidCard paid={overview.totals.paid} today={!day} /> : null}
           <Card
-            title="Today’s shifts"
+            title={shiftsTitle}
             actions={
               <Link className="btn alt" href={decides ? '/shifts' : '/shift-reports'}>
                 See all shifts
@@ -168,20 +234,20 @@ function Today({ title }: { title: string }) {
             }
           >
             <DataTable
-              caption="Today’s shifts"
-              columns={shiftColumns({ open, several: several && station === null, today, owner })}
+              caption={shiftsTitle}
+              columns={shiftColumns({ open, several: allStations, today: shown, owner })}
               rows={rows}
               rowKey={(row) => row.shiftId}
-              empty="No shift today yet."
+              empty={day ? 'No shift that day.' : 'No shift today yet.'}
               phoneRow={(row) => (
-                <ShiftPhoneRow row={row} owner={owner} today={today} onOpen={open} />
+                <ShiftPhoneRow row={row} owner={owner} today={shown} onOpen={open} />
               )}
             />
           </Card>
         </>
       ) : null}
       {/* WET-07, WET-08: litres only, so a stock-only grant sees it too. */}
-      {tankStations.length > 0 && today ? (
+      {tankStations.length > 0 && today && !day ? (
         <TanksCard stations={tankStations} today={today} />
       ) : null}
       {decides ? (

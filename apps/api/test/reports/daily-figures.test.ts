@@ -5,13 +5,20 @@ import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type {
   Overview,
+  OverviewTrend,
   ReportDocument,
   ShiftDay,
   TillDetail,
   TillSummary,
 } from '@dip-ledger/contracts';
 import type { TenantDatabase } from '@dip-ledger/db';
-import { addDayFigures, dayPaid, type DayFigures } from '@dip-ledger/domain';
+import {
+  addDayFigures,
+  changeInTenths,
+  dayPaid,
+  weekBefore,
+  type DayFigures,
+} from '@dip-ledger/domain';
 import { TENANT_DATABASE } from '../../src/database/database.module.js';
 import { dailyFigures } from '../../src/reports/daily-figures.js';
 import { bootApp } from '../support/world.js';
@@ -166,7 +173,68 @@ describe('RPT-13 the daily figures of a seeded month', () => {
         sum(fuel.fuels.map((line) => line.soldMilli)),
       );
       expect(sum(overview.shifts.map((shift) => shift.varianceKobo))).toBe(fuel.cashDifferenceKobo);
+      // RPT-01, part B: the rest of the day, from the book kept by hand.
+      const book = month.book.find((each) => each.tradingDay === tradingDay)!;
+      expect(overview.figures).toMatchObject({
+        shopKobo: (
+          sum(Object.values(book.shopPaid)) - sum(Object.values(book.shopRefunded))
+        ).toString(),
+        cashDifferenceKobo:
+          fuel.countedShifts + day.shop.countedTills === 0
+            ? null
+            : (book.shiftDifferenceKobo + book.tillDifferenceKobo).toString(),
+        cardDifferenceKobo: book.cardDifferenceKobo?.toString() ?? null,
+        expenses: {
+          approvedKobo: book.expenses.approved.toString(),
+          pendingKobo: book.expenses.pending.toString(),
+        },
+        toLodgeKobo: book.toLodgeKobo.toString(),
+      });
+      expect(overview.stations[0]!.figures).toEqual(overview.figures);
     }
+  });
+
+  it('RPT-13 RPT-01 Sales by day, the week and last week’s same day are the book’s days', async () => {
+    const trend = await json<OverviewTrend>(
+      await month.owner.get(`/overview/trend?tradingDay=${month.to}`),
+    );
+    const book = month.book.slice(-14);
+    const value = ({ fuels }: BookDay) => sum(Object.values(fuels).map((each) => each.valueKobo));
+    expect(
+      trend.days.map(({ tradingDay, pms, ago, other, total }) => ({
+        tradingDay,
+        pms,
+        ago,
+        other,
+        total,
+      })),
+    ).toEqual(
+      book.map((day) => {
+        const { PMS, AGO, LPG } = day.fuels;
+        return {
+          tradingDay: day.tradingDay,
+          pms: { litresMilli: `${PMS.soldMilli}`, valueKobo: `${PMS.valueKobo}` },
+          ago: { litresMilli: `${AGO.soldMilli}`, valueKobo: `${AGO.valueKobo}` },
+          // LPG is sold by the kilogram: in the value, never in the litres.
+          other: { litresMilli: '0', valueKobo: `${LPG.valueKobo}` },
+          total: { litresMilli: `${PMS.soldMilli + AGO.soldMilli}`, valueKobo: `${value(day)}` },
+        };
+      }),
+    );
+    expect(trend.week).toContainEqual({
+      stationId: month.world.stationId,
+      name: expect.any(String) as string,
+      differenceKobo: sum(
+        book.slice(-7).map((day) => day.shiftDifferenceKobo + day.tillDifferenceKobo),
+      ).toString(),
+    });
+    const before = month.book.find((day) => day.tradingDay === weekBefore(month.to))!;
+    const change = changeInTenths(value(month.book.at(-1)!), value(before));
+    expect(trend.lastWeek).toEqual(
+      change === null
+        ? null
+        : { tradingDay: before.tradingDay, changeTenths: change.toString(), upTo: null },
+    );
   });
 
   it('RPT-13 RPT-07 the payment mix has the same cash, card and transfer, each day and the month', async () => {
