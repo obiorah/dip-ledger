@@ -128,6 +128,22 @@ describe('RPT-01 the week and the day', () => {
     expect(none).toContain('Card difference No total entered');
     expect(none).toContain('Stock loss or gain No dips yet');
     expect(none).toContain('Open alerts None');
+    const nobody = text(
+      renderToStaticMarkup(
+        <RestOfDay
+          figures={dayFigures({
+            fuelRecorded: false,
+            shopKobo: null,
+            toLodgeKobo: null,
+            expenses: { approvedKobo: null, pendingKobo: '0' },
+          })}
+        />,
+      ),
+    );
+    expect(nobody).toContain('Shop sales Not recorded');
+    expect(nobody).toContain('Cash to lodge Not recorded');
+    expect(nobody).toContain('Expenses Not recorded');
+    expect(nobody).not.toContain('₦');
     expect(
       alertsText([
         { kind: 'tank', count: 1 },

@@ -3,7 +3,10 @@ import { alertsText, formatNaira, formatVolume } from '@dip-ledger/domain';
 
 // NOT-04: the daily summary in words, from the day's overview. Nothing is added up here.
 
-const money = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
+const money = (kobo: string | null) =>
+  kobo === null ? 'Not recorded' : `₦${formatNaira(BigInt(kobo))}`;
+const fuelSales = (totals: OverviewTotals, figures: OverviewFigures) =>
+  money(figures.fuelRecorded ? totals.salesKobo : null);
 
 function difference(kobo: string | null, none: string): string {
   if (kobo === null) return none;
@@ -32,7 +35,7 @@ function lines(totals: OverviewTotals, figures: OverviewFigures): string[] {
   const { approvedKobo, pendingKobo } = figures.expenses;
   return [
     ...totals.fuels.map((fuel) => `${fuel.name}: ${quantity(fuel.soldMilli, fuel.unit)}`),
-    `Fuel sales: ${money(totals.salesKobo)}`,
+    `Fuel sales: ${fuelSales(totals, figures)}`,
     `Shop sales: ${money(figures.shopKobo)}`,
     `Cash difference: ${difference(figures.cashDifferenceKobo, 'Not counted yet')}`,
     `Card difference: ${difference(figures.cardDifferenceKobo, 'No total entered')}`,
@@ -78,7 +81,7 @@ export function summaryLine(overview: Overview, when: SummaryWords['when']): str
   const { totals, figures } = overview;
   const missing = incomplete(overview, when);
   return [
-    `Fuel sales ${money(totals.salesKobo)}, shop sales ${money(figures.shopKobo)}.`,
+    `Fuel sales: ${fuelSales(totals, figures)}. Shop sales: ${money(figures.shopKobo)}.`,
     `Cash difference: ${difference(figures.cashDifferenceKobo, 'not counted yet')}.`,
     ...missing,
   ].join(' ');

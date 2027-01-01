@@ -47,7 +47,10 @@ jobs:
           docker compose -p kit ps -a
           ! docker compose -p kit ps --format '{{.Status}}' | grep -vq '(healthy)'
       - name: Restore drill
-        run: ./drill.sh
+        # The first backup can be older than the migrations. `check` has the log since then archived, and waits for it.
+        run: |
+          docker compose -p kit exec -T backup pgbackrest --stanza=dip-ledger check
+          ./drill.sh
       - name: Put the newest backup back
         run: |
           echo staging | ./restore.sh

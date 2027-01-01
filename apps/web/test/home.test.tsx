@@ -438,6 +438,22 @@ describe('RPT-01 RPT-14 Home figures', () => {
     expect(html).not.toContain('No difference');
   });
 
+  it('RPT-01 RPT-13 a day nobody recorded a shift on has no ₦0.00 and no 0 litres', () => {
+    const html = renderToStaticMarkup(
+      <TodayFigures
+        overview={overview({
+          totals: totals({ countedShifts: 0, salesKobo: '0', fuels: [] }),
+          figures: dayFigures({ fuelRecorded: false, shopKobo: null }),
+        })}
+        several={false}
+      />,
+    );
+    expect(html.match(/<div class="big-none">Not recorded<\/div>/g)).toHaveLength(2);
+    expect(html).toContain('Shop sales: Not recorded.');
+    expect(html).not.toContain('₦0');
+    expect(html).not.toContain('0 L');
+  });
+
   it('RPT-01 open shifts by first name at one station, by station across several', () => {
     const view = overview({
       shifts: [

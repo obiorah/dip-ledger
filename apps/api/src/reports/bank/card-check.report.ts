@@ -77,7 +77,8 @@ export class CardCheckReport implements OnModuleInit {
         day: day.tradingDay,
         sales: day.recorded ? day.sales.toString() : null,
         unchecked: day.recorded ? day.unchecked.toString() : null,
-        checked: day.recorded ? day.checked.toString() : null,
+        // Without a terminal's total nothing was checked, which is not ₦0.00 checked.
+        checked: day.difference === null ? null : day.checked.toString(),
         terminals: day.terminals?.toString() ?? null,
         difference: day.difference?.toString() ?? null,
       })),
@@ -86,7 +87,7 @@ export class CardCheckReport implements OnModuleInit {
             station: 'Total',
             sales: sum((day) => day.sales),
             unchecked: sum((day) => day.unchecked),
-            checked: sum((day) => day.checked),
+            checked: anyChecked ? sum((day) => day.checked) : null,
             terminals: anyChecked ? sum((day) => day.terminals) : null,
             difference: anyChecked ? sum((day) => day.difference) : null,
           }

@@ -185,7 +185,9 @@ describe('RPT-13 the daily figures of a seeded month', () => {
             : (book.shiftDifferenceKobo + book.tillDifferenceKobo).toString(),
         cardDifferenceKobo: book.cardDifferenceKobo?.toString() ?? null,
         expenses: {
-          approvedKobo: book.expenses.approved.toString(),
+          // Without an expense of any state there is nothing recorded, which is not ₦0.
+          approvedKobo:
+            sum(Object.values(book.expenses)) === 0n ? null : book.expenses.approved.toString(),
           pendingKobo: book.expenses.pending.toString(),
         },
         toLodgeKobo: book.toLodgeKobo.toString(),

@@ -9,6 +9,7 @@ import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { Card, Loading, LoadError } from '../../../components/ui';
 import { Outcome, useData, useRefresh } from '../../../components/useData';
+import { COST_MISSING, CostFilter } from '../../../components/CostFilter';
 import { DeliveryCard, DeliveryTable } from '../../../components/wet-stock';
 import { can } from '../../../lib/session';
 
@@ -95,6 +96,9 @@ function Deliveries() {
               onChange={(event) => setParam('to', event.target.value)}
             />
           </label>
+          {stationId && can(me, 'supplier.manage', stationId) ? (
+            <CostFilter value={params.get('cost')} onChange={(value) => setParam('cost', value)} />
+          ) : null}
         </div>
       </div>
       {!stationId ? (
@@ -115,6 +119,7 @@ function Deliveries() {
           stationId={stationId}
           from={from}
           to={to}
+          costMissing={params.get('cost') === COST_MISSING}
           mayManage={can(me, 'supplier.manage', stationId)}
         />
       )}
@@ -126,11 +131,14 @@ function List({
   stationId,
   from,
   to,
+  costMissing,
   mayManage,
 }: {
   stationId: string;
   from: string;
   to: string;
+  /** Only the deliveries with no cost. */
+  costMissing: boolean;
   mayManage: boolean;
 }) {
   const load = useCallback(
@@ -141,6 +149,10 @@ function List({
   useRefresh(refresh);
   const [openId, setOpenId] = useState<string | null>(null);
   const open = data?.deliveries.find((each) => each.id === openId) ?? null;
+  const shown =
+    costMissing && data?.seesCosts
+      ? data.deliveries.filter((each) => each.cost?.costMissing)
+      : (data?.deliveries ?? []);
   // A manager without costs has nothing to manage but an open claim.
   const manages =
     mayManage && data
@@ -153,7 +165,12 @@ function List({
       <Card title="Deliveries">
         {data ? (
           <DeliveryTable
-            deliveries={data.deliveries}
+            deliveries={shown}
+            empty={
+              costMissing && data.seesCosts
+                ? 'No delivery in these days is without a cost.'
+                : undefined
+            }
             seesCosts={data.seesCosts}
             onManage={data.deliveries.some(manages) ? (delivery) => setOpenId(delivery.id) : null}
             selected={openId}

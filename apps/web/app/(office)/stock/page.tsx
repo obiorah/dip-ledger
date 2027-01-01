@@ -7,6 +7,7 @@ import type {
   GoodsReceiptRow,
   StockAdjustmentLimitRow,
   StockCountRow,
+  StockLevelRow,
   StockTransferRow,
   StockWriteOffRow,
   SupplierRow,
@@ -29,6 +30,7 @@ import {
   StockLevelTable,
   SupplierPrices,
 } from '../../../components/stock-receipts';
+import { COST_MISSING, CostFilter } from '../../../components/CostFilter';
 import { CountPanel, CountSetup, CountTable } from '../../../components/stock-counts';
 import {
   AdjustmentLimitCard,
@@ -110,9 +112,10 @@ function Stock() {
   const [tab, openTab] = useTabParam(TABS);
   const asked = params.get('station');
   const stationId = stations.find((each) => each.id === asked)?.id ?? stations[0]?.id ?? '';
-  const setStation = (value: string) => {
+  const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params.toString());
-    next.set('station', value);
+    if (value) next.set(key, value);
+    else next.delete(key);
     router.replace(`${path}?${next.toString()}`, { scroll: false });
   };
   return (
@@ -132,7 +135,7 @@ function Stock() {
               <select
                 className="field"
                 value={stationId}
-                onChange={(event) => setStation(event.target.value)}
+                onChange={(event) => setParam('station', event.target.value)}
               >
                 {stations.map((each) => (
                   <option key={each.id} value={each.id}>
@@ -141,6 +144,9 @@ function Stock() {
                 ))}
               </select>
             </label>
+          ) : null}
+          {tab === 'stock' && stationId && can(me, 'supplier.manage', stationId) ? (
+            <CostFilter value={params.get('cost')} onChange={(value) => setParam('cost', value)} />
           ) : null}
         </div>
       </div>
@@ -155,6 +161,7 @@ function Stock() {
           key={stationId}
           stationId={stationId}
           showsCost={can(me, 'supplier.manage', stationId)}
+          costMissing={params.get('cost') === COST_MISSING}
         />
       ) : tab === 'reorder' ? (
         <Reorder
@@ -289,8 +296,26 @@ function Orders({ stationId }: { stationId: string }) {
   );
 }
 
+/** The items that never came in at a price, those that moved first: a catalogue can hold thousands that never did. */
+const withoutCost = (rows: readonly StockLevelRow[]) => {
+  const missing = rows.filter((row) => row.costMissing);
+  return [
+    ...missing.filter((row) => row.onHandMilli !== '0'),
+    ...missing.filter((row) => row.onHandMilli === '0'),
+  ];
+};
+
 /** INV-01, BR-MRT-01: the station's stock on hand; the average cost with supplier.manage only. */
-function Levels({ stationId, showsCost }: { stationId: string; showsCost: boolean }) {
+function Levels({
+  stationId,
+  showsCost,
+  costMissing,
+}: {
+  stationId: string;
+  showsCost: boolean;
+  /** Only the items that never came in at a price. */
+  costMissing: boolean;
+}) {
   const load = useCallback(() => api.stock.levels(stationId), [stationId]);
   const { data, loadFailed, reload } = useData(load);
   const [movesOf, setMovesOf] = useState<string | null>(null);
@@ -306,7 +331,9 @@ function Levels({ stationId, showsCost }: { stationId: string; showsCost: boolea
       >
         {data ? (
           <StockLevelTable
-            rows={data}
+            key={String(costMissing)}
+            rows={costMissing && showsCost ? withoutCost(data) : data}
+            empty={costMissing && showsCost ? 'No item is without a cost.' : undefined}
             showsCost={showsCost}
             openId={movesOf}
             onMovements={(row) => setMovesOf(row.productId)}
