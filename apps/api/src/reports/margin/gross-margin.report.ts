@@ -63,7 +63,7 @@ export function marginNotes(of: {
         : []),
     uncostedSalesKobo === 0n
       ? 'Every sale here has a cost.'
-      : `Cost missing: ${share === null ? 'some' : formatShare(share)} of sales have no cost. They are left out of the cost and the margin. Enter the cost on the delivery or the goods receipt and it joins.`,
+      : `Cost missing: ${share === null ? 'some' : formatShare(share)} of sales have no cost. They are left out of the cost and the margin. A sale has a cost once a delivery or goods receipt from before it does.`,
     ...of.deliveriesWithoutCost.map(
       ({ station, product, count }) =>
         `Cost missing on ${count} ${count === 1 ? 'delivery' : 'deliveries'} of ${product} at ${station}: the last known cost is used until it is entered.`,
