@@ -29,7 +29,6 @@ import {
   isLowStock,
   nearExpiry,
   nextStockDigest,
-  positionAt,
   quantityWithUnit,
   reorderPacks,
   replayBatches,
@@ -50,7 +49,8 @@ import { TENANT_DATABASE } from '../database/database.module.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { assertInScope } from '../setup/setup-access.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
-import { goodsOnTheWay, stationEvents } from './stock-levels.service.js';
+import { goodsOnTheWay } from './stock-levels.service.js';
+import { positionOf, positionsAt } from './stock-positions.js';
 
 /** INV-08: who hears that items are low: whoever receives goods at the station. */
 const LOW_STOCK_TO: Permission = 'goods.receive';
@@ -269,11 +269,11 @@ async function lowStock(tx: TenantTx, stationId: string): Promise<ReorderRow[]> 
     );
   if (levels.length === 0) return [];
   const ids = levels.map((row) => row.productId);
-  const events = await stationEvents(tx, stationId, ids);
+  const positions = await positionsAt(tx, stationId, { productIds: ids });
   const low = levels
     .map((row) => ({
       ...row,
-      onHandMilli: positionAt(events.get(row.productId) ?? [], stationId).onHandMilli,
+      onHandMilli: positionOf(positions, row.productId).onHandMilli,
     }))
     .filter((row) => isLowStock(row.onHandMilli, row.levelMilli));
   if (low.length === 0) return [];

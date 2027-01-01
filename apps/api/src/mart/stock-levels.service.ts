@@ -4,10 +4,12 @@ import {
   asc,
   desc,
   eq,
+  gt,
   goodsReceiptLines,
   goodsReceipts,
   inArray,
   isNull,
+  lte,
   ne,
   or,
   products,
@@ -15,12 +17,12 @@ import {
   type SQL,
   stations,
   stockCountItems,
-  stockCountLines,
   stockCounts,
+  stockEntryPositions,
   stockLedger,
-  stockTransferArrivalLines,
   stockTransferArrivals,
   stockTransferLines,
+  stockTransferTakeBacks,
   stockTransfers,
   suppliers,
   tenants,
@@ -31,12 +33,11 @@ import {
   DEFAULT_TRADING_DAY_START,
   effectiveGrant,
   onTheWayFrom,
-  positionAt,
   stockMovements,
   stockValuation,
   tradingDayBounds,
   tradingDayOf,
-  type StockEntryType,
+  type SentGoods,
   type StockEvent,
 } from '@dip-ledger/domain';
 import type {
@@ -50,11 +51,12 @@ import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { assertInScope, refuse } from '../setup/setup-access.js';
 import { tenantContext } from '../staff/staff-access.js';
+import { ledgerEvents, positionOf, positionsAt } from './stock-positions.js';
 
 /**
  * INV-01, BR-MRT-01: a station's mart stock, worked out on read from the ledger (ADR 0021): stock on hand
  * is the sum of entries, and the average cost per base unit is replayed from the receipts' costs. No
- * figure is stored. INV-11: a supplier's prices, from posted receipts.
+ * figure is stored but as a position worked out from the ledger (ADR 0023). INV-11: a supplier's prices, from posted receipts.
  */
 @Injectable()
 export class StockLevelsService {
@@ -79,7 +81,7 @@ export class StockLevelsService {
         .from(products)
         .where(and(eq(products.kind, 'mart'), isNull(products.archivedAt)))
         .orderBy(asc(sql`lower(${products.name})`));
-      const events = await stationEvents(tx, stationId);
+      const positions = await positionsAt(tx, stationId);
       const counting = new Set(
         (
           await tx
@@ -91,7 +93,7 @@ export class StockLevelsService {
       );
       const onTheWay = await goodsOnTheWay(tx, stationId);
       return items.map((item) => {
-        const position = positionAt(events.get(item.id) ?? [], stationId);
+        const position = positionOf(positions, item.id);
         const beingCounted = counting.has(item.id);
         return {
           productId: item.id,
@@ -132,23 +134,9 @@ export class StockLevelsService {
       // The end of the day: the last moment before the next one starts.
       const until =
         day === today ? now : new Date(tradingDayBounds(day, dayStart).to.getTime() - 1);
-      const events = await stationEvents(tx, station.id);
-      const valued = stockValuation(events, station.id, until);
+      const valued = stockValuation(await positionsAt(tx, station.id, { until }));
       // INV-10 (CTO, 1 Jan): what left here and had not arrived by then, outside the total.
-      const arrived = await tx
-        .select({
-          transferId: stockTransferArrivals.transferId,
-          at: stockTransferArrivals.arrivedAt,
-        })
-        .from(stockTransferArrivals)
-        .innerJoin(stockTransfers, eq(stockTransfers.id, stockTransferArrivals.transferId))
-        .where(eq(stockTransfers.stationId, station.id));
-      const away = onTheWayFrom(
-        events,
-        station.id,
-        new Map(arrived.map((row) => [row.transferId, row.at])),
-        until,
-      );
+      const away = onTheWayFrom(await sentFrom(tx, station.id, until), until);
       // Archived items too: one archived with stock still has value.
       const ids = [...new Set([...valued.items.keys(), ...away.items.keys()])];
       const items =
@@ -245,7 +233,7 @@ export class StockLevelsService {
             'This item is being counted: its stock shows after the count',
           );
       }
-      const events = (await stationEvents(tx, stationId, [productId])).get(productId) ?? [];
+      const events = await itemEvents(tx, stationId, productId);
       const moves = stockMovements(events, stationId);
       return {
         productId: item.id,
@@ -360,108 +348,64 @@ export async function goodsOnTheWay(
 }
 
 /**
- * Every stock-ledger entry of the station, by item, as the replay takes them: a receipt with the cost of
- * one base unit from its line, opening stock with the cost typed on its count line (BR-MRT-01), a
- * reversal with the entry it reverses, a transfer's sending and arrival with the transfer (INV-10). An
- * item the station received by transfer also brings every other station's entries of it, so the replay
- * finds the sender's average when it left, however the goods came to the sender.
+ * INV-10, INV-13: what the station had sent by a moment and what had not ended by then, with the cost it
+ * left with. `onTheWayFrom` decides what was on the way. Read after `positionsAt`, which brings the costs up
+ * to date.
  */
-export async function stationEvents(
-  tx: TenantTx,
-  stationId: string,
-  /** Only these items' entries; all the station's without. */
-  productIds?: readonly string[],
-): Promise<Map<string, StockEvent[]>> {
-  const own = await ledgerEvents(
-    tx,
-    and(
-      eq(stockLedger.stationId, stationId),
-      productIds ? inArray(stockLedger.productId, [...productIds]) : undefined,
-    ),
-  );
-  const transferred = [
-    ...new Set(own.filter((row) => row.event.type === 'transfer_in').map((row) => row.productId)),
-  ];
-  const others =
-    transferred.length === 0
-      ? []
-      : await ledgerEvents(
-          tx,
-          and(ne(stockLedger.stationId, stationId), inArray(stockLedger.productId, transferred)),
-        );
-  const byItem = new Map<string, StockEvent[]>();
-  for (const row of [...own, ...others]) {
-    const list = byItem.get(row.productId) ?? [];
-    list.push(row.event);
-    byItem.set(row.productId, list);
-  }
-  return byItem;
-}
-
-async function ledgerEvents(
-  tx: TenantTx,
-  where: SQL | undefined,
-): Promise<{ productId: string; event: StockEvent }[]> {
+async function sentFrom(tx: TenantTx, stationId: string, until: Date): Promise<SentGoods[]> {
   const rows = await tx
     .select({
-      id: stockLedger.id,
-      stationId: stockLedger.stationId,
-      productId: stockLedger.productId,
-      type: stockLedger.entryType,
-      at: stockLedger.occurredAt,
-      quantityMilli: stockLedger.quantityMilli,
-      reversesId: stockLedger.reversesId,
-      costMillikobo: goodsReceiptLines.costMillikobo,
-      openingCostMillikobo: stockCountLines.costMillikobo,
-      sentTransferId: stockTransferLines.transferId,
-      arrivedTransferId: stockTransferArrivals.transferId,
+      productId: stockTransferLines.productId,
+      sentAt: stockTransfers.sentAt,
+      quantityMilli: stockTransferLines.quantityMilli,
+      costMillikobo: stockEntryPositions.unitCostMillikobo,
+      arrivedAt: stockTransferArrivals.arrivedAt,
+      takenBackAt: stockTransferTakeBacks.takenBackAt,
     })
-    .from(stockLedger)
-    .leftJoin(
-      goodsReceiptLines,
-      and(eq(stockLedger.entryType, 'receipt'), eq(goodsReceiptLines.id, stockLedger.sourceId)),
-    )
-    .leftJoin(
-      stockCountLines,
-      and(eq(stockLedger.entryType, 'opening'), eq(stockCountLines.id, stockLedger.sourceId)),
-    )
-    .leftJoin(
-      stockTransferLines,
-      // INV-10: a take back comes home at the cost its transfer left with.
+    .from(stockTransfers)
+    .innerJoin(stockTransferLines, eq(stockTransferLines.transferId, stockTransfers.id))
+    .innerJoin(
+      stockLedger,
       and(
-        inArray(stockLedger.entryType, ['transfer_out', 'transfer_back']),
-        eq(stockTransferLines.id, stockLedger.sourceId),
+        eq(stockLedger.entryType, 'transfer_out'),
+        eq(stockLedger.sourceId, stockTransferLines.id),
       ),
     )
-    .leftJoin(
-      stockTransferArrivalLines,
+    .innerJoin(stockEntryPositions, eq(stockEntryPositions.entryId, stockLedger.id))
+    .leftJoin(stockTransferArrivals, eq(stockTransferArrivals.transferId, stockTransfers.id))
+    .leftJoin(stockTransferTakeBacks, eq(stockTransferTakeBacks.transferId, stockTransfers.id))
+    .where(
       and(
-        eq(stockLedger.entryType, 'transfer_in'),
-        eq(stockTransferArrivalLines.id, stockLedger.sourceId),
+        eq(stockTransfers.stationId, stationId),
+        lte(stockTransfers.sentAt, until),
+        or(isNull(stockTransferArrivals.arrivedAt), gt(stockTransferArrivals.arrivedAt, until)),
+        or(
+          isNull(stockTransferTakeBacks.takenBackAt),
+          gt(stockTransferTakeBacks.takenBackAt, until),
+        ),
       ),
-    )
-    .leftJoin(
-      stockTransferArrivals,
-      eq(stockTransferArrivals.id, stockTransferArrivalLines.arrivalId),
-    )
-    .where(where);
-  return rows.map((row) => {
-    const transferId = row.sentTransferId ?? row.arrivedTransferId;
-    return {
-      productId: row.productId,
-      event: {
-        id: row.id,
-        stationId: row.stationId,
-        type: row.type as StockEntryType,
-        at: row.at,
-        quantityMilli: row.quantityMilli,
-        ...(row.type === 'receipt' ? { costMillikobo: row.costMillikobo } : {}),
-        // BR-MRT-01: opening stock enters at the cost typed on its count line, or "Cost missing".
-        ...(row.type === 'opening' ? { costMillikobo: row.openingCostMillikobo } : {}),
-        // INV-10: an arrival enters at the sender's average when its transfer left.
-        ...(transferId ? { transferId } : {}),
-        ...(row.reversesId ? { reversesId: row.reversesId } : {}),
-      },
-    };
-  });
+    );
+  return rows.map(({ arrivedAt, takenBackAt, ...sent }) => ({
+    ...sent,
+    endedAt: arrivedAt ?? takenBackAt,
+  }));
+}
+
+/**
+ * INV-01: an item's entries at the station, for its movements. When it received some by transfer, every
+ * other station's entries too: an arrival counts no earlier than its sending.
+ */
+async function itemEvents(
+  tx: TenantTx,
+  stationId: string,
+  productId: string,
+): Promise<StockEvent[]> {
+  const of = async (where: SQL) =>
+    (await ledgerEvents(tx, and(eq(stockLedger.productId, productId), where))).map(
+      (row) => row.event,
+    );
+  const own = await of(eq(stockLedger.stationId, stationId));
+  return own.some((event) => event.type === 'transfer_in')
+    ? [...own, ...(await of(ne(stockLedger.stationId, stationId)))]
+    : own;
 }

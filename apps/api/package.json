@@ -17,7 +17,9 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:sync": "vitest run --config vitest.sync.config.ts",
+    "test:speed": "vitest run --config vitest.speed.config.ts",
     "sync:keygen": "node scripts/sync-keygen.mjs",
+    "stock:rebuild": "node ../../scripts/with-env.mjs node dist/mart/stock-rebuild-cli.js",
     "platform:admin": "node ../../scripts/with-env.mjs node dist/platform/cli.js",
     "paystack:fake": "pnpm --filter @dip-ledger/db exec tsx ../../apps/api/scripts/fake-paystack.ts"
   },

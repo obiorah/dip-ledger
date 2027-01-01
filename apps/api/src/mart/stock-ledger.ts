@@ -8,6 +8,7 @@ import {
   type TenantTx,
 } from '@dip-ledger/db';
 import { lateCountCorrection, type StockEntryType } from '@dip-ledger/domain';
+import { lockItems, workIn } from './stock-positions.js';
 import { tradingDayAt } from '../forecourt/shifts/shift-records.js';
 
 /** One stock-ledger entry to post (INV-01). */
@@ -52,7 +53,9 @@ export async function lockStationStock(
  * line of an already posted count was counted (an offline sale that arrives late, say) would be counted
  * twice, as the counter already saw its effect: a `count_correction` puts stock at that moment back to
  * what was counted, in the same transaction. A reversal is placed at its original's time, which the
- * caller passes as `occurredAt`. Every place that moves mart stock posts through here.
+ * caller passes as `occurredAt`. Every place that moves mart stock posts through here. The running positions
+ * of the items are brought up to date in the same transaction (ADR 0023); postings of the same item wait for
+ * each other.
  */
 export async function postStock(tx: TenantTx, entries: readonly StockEntry[]): Promise<void> {
   if (entries.length === 0) return;
@@ -60,7 +63,17 @@ export async function postStock(tx: TenantTx, entries: readonly StockEntry[]): P
     tx,
     entries.map((entry) => entry.stationId),
   );
-  const posted = await tx
+  const locked = await lockItems(tx, entries[0]!.tenantId, entries);
+  const posted = await add(tx, entries);
+  const corrections = await countCorrections(tx, posted);
+  if (corrections.length > 0) posted.push(...(await add(tx, corrections)));
+  await workIn(tx, locked, posted);
+}
+
+type Posted = Awaited<ReturnType<typeof add>>[number];
+
+function add(tx: TenantTx, entries: readonly StockEntry[]) {
+  return tx
     .insert(stockLedger)
     .values(entries.map((entry) => ({ ...entry })))
     .returning({
@@ -72,8 +85,12 @@ export async function postStock(tx: TenantTx, entries: readonly StockEntry[]): P
       entryType: stockLedger.entryType,
       occurredAt: stockLedger.occurredAt,
     });
+}
+
+/** BR-MRT-05: what puts stock back to what was counted, for entries from before a posted count line. */
+async function countCorrections(tx: TenantTx, posted: readonly Posted[]): Promise<StockEntry[]> {
   const movements = posted.filter((entry) => !COUNT_TYPES.has(entry.entryType as StockEntryType));
-  if (movements.length === 0) return;
+  if (movements.length === 0) return [];
   const earliest = new Date(Math.min(...movements.map((entry) => entry.occurredAt.getTime())));
   const lines = await tx
     .select({
@@ -90,8 +107,8 @@ export async function postStock(tx: TenantTx, entries: readonly StockEntry[]): P
         gte(stockCountLines.countedAt, earliest),
       ),
     );
-  if (lines.length === 0) return;
-  const corrections = [];
+  if (lines.length === 0) return [];
+  const corrections: StockEntry[] = [];
   for (const entry of movements) {
     const correction = lateCountCorrection(
       lines.filter((line) => line.productId === entry.productId),
@@ -110,5 +127,5 @@ export async function postStock(tx: TenantTx, entries: readonly StockEntry[]): P
       tradingDay: await tradingDayAt(tx, correction.at),
     });
   }
-  if (corrections.length > 0) await tx.insert(stockLedger).values(corrections);
+  return corrections;
 }

@@ -137,6 +137,8 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   nullable `customer_id`, and prices are keyed by (item, unit, scope). Phase 2 trade sales must not need a migration.
 - Stock and balances are derived from ledgers: `stock_ledger` (mart), `tank_ledger` (fuel), `customer_ledger`
   (wholesale). Cached balance tables are allowed but must be rebuildable from the ledger.
+  Shop stock has one (ADR 0023): read a position through `apps/api/src/mart/stock-positions.ts`, post through
+  `postStock`, and `pnpm stock:rebuild` makes it again.
 
 Core entities (Phase 1): tenants, users, memberships, role_assignments, roles, permissions, devices, plans, plan_versions,
 features (catalogue), limits (catalogue), plan_version_entitlements, plan_version_limits, addons, addon_versions,

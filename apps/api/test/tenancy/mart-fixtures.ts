@@ -378,6 +378,31 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
       trading_day: DAY,
     }),
   },
+  // ADR 0023: app_user keeps these up to date, and never takes a row away.
+  stock_positions: {
+    column: 'tenant_id',
+    noDelete: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      station_id: mart(refs).mart.secondStationId,
+      product_id: mart(refs).fuelProductId,
+    }),
+  },
+  stock_entry_positions: {
+    column: 'tenant_id',
+    noDelete: true,
+    values: (tenantId, refs) => ({
+      entry_id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      product_id: mart(refs).itemId,
+      counts_at: '2026-12-19T09:00:00Z',
+      tie_rank: 1,
+      on_hand_milli: '-1000',
+      happened: true,
+      revalued_kobo: '0',
+    }),
+  },
   quick_keys: {
     column: 'tenant_id',
     values: (tenantId, refs) => ({
