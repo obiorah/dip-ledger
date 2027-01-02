@@ -1060,6 +1060,7 @@ export function StationApp({
         return (
           <JoinScreen
             api={api}
+            Scanner={Scanner}
             device={phase.device}
             onJoined={(session) => signedIn(phase.device, session)}
             onCancel={() => setPhase({ kind: 'sign-in', device: phase.device })}
