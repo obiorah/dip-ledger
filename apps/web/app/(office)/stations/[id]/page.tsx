@@ -238,23 +238,21 @@ function ServiceForm({ pump, act }: { pump: Pump; act: Act }) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     void act(
-      () => api.setPumpService(pump.id, !out, out ? null : reason),
+      () => api.setPumpService(pump.id, !out, reason),
       out ? `${pump.name} is back in service.` : `${pump.name} is out of service.`,
     ).then((ok) => ok && setReason(''));
   };
   return (
     <form onSubmit={submit} className="form-row setup-form">
-      {out ? null : (
-        <input
-          className="field grow"
-          aria-label="Reason"
-          placeholder="Reason, e.g. leaking hose"
-          required
-          maxLength={300}
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-        />
-      )}
+      <input
+        className="field grow"
+        aria-label="Reason"
+        placeholder={out ? 'Reason, e.g. hose replaced' : 'Reason, e.g. leaking hose'}
+        required
+        maxLength={300}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+      />
       <button type="submit" className={out ? 'btn' : 'btn danger'}>
         {out ? 'Put back in service' : 'Take out of service'}
       </button>

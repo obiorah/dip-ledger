@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { Announcement, StoredAnswer, SyncToken } from '@dip-ledger/contracts';
 import type { TillDb, TillTx } from '../till/till-store';
 
@@ -12,7 +13,7 @@ export const STARTS_SOMETHING: readonly string[] = ['shifts', 'till_sessions'];
 /** BR-SUB-03: nothing new may be started; the screens say why before anybody gets this far. */
 export class ReadOnlyError extends Error {
   constructor() {
-    super('This business is read-only: no new shift or till');
+    super(t('readOnly.nothingNew'));
     this.name = 'ReadOnlyError';
   }
 }

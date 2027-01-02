@@ -541,7 +541,7 @@ export function StationApp({
             ? {
                 kind: 'sign-in',
                 device: current.device,
-                notice: `You were signed out when the connection came back. ${messageFor(error)}`,
+                notice: t('signIn.outOnReconnect', { why: messageFor(error) }),
               }
             : current,
         );
@@ -587,7 +587,7 @@ export function StationApp({
         setPhase({
           kind: 'sign-in',
           device: current.device,
-          notice: 'Your session was ended. Sign in again.',
+          notice: t('signIn.sessionEnded'),
         });
       }),
     [syncRefusals, onRemoved, staff, now],
@@ -643,7 +643,7 @@ export function StationApp({
 
   /** DEV-03: saves on the device, or says why not; the screen that was saving shows it. */
   const save = async (table: string, values: SaveValues, session: StaffSession) => {
-    if (!local) throw new Error('This device has no local database.');
+    if (!local) throw new Error(t('common.noDatabase'));
     return local.save(table, values, session.userId);
   };
   const data = sync ?? EMPTY_SNAPSHOT;
@@ -1047,6 +1047,7 @@ export function StationApp({
             device={phase.device}
             notice={phase.notice}
             noticeTone={phase.noticeTone}
+            people={() => staff.people(phase.device.credential)}
             onSignedIn={(session) => signedIn(phase.device, session)}
             onJoin={() => setPhase({ kind: 'join', device: phase.device })}
           />
