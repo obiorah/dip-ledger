@@ -1,7 +1,7 @@
 // SHF-13, SHF-15, SHF-17: the presentational parts of the shift reports, the card terminals' totals and the
 // correction of a closed shift.
 import Image from 'next/image';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useState, type FormEvent, type ReactNode } from 'react';
 import type {
   CardCheckItem,
   TerminalChangeItem,
@@ -625,14 +625,16 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
   return (
     <div className="lines">
       {card.terminals.map((terminal) => (
-        <Line key={terminal.label} label={terminal.label} className="num">
-          {naira(terminal.totalKobo)}
+        <Fragment key={terminal.label}>
+          <Line label={terminal.label} className="num">
+            {naira(terminal.totalKobo)}
+          </Line>
           {(terminal.changes ?? []).map((change) => (
-            <span key={change.at} className="muted sm block">
+            <p key={change.at} className="muted sm">
               {changeText(change)}
-            </span>
+            </p>
           ))}
-        </Line>
+        </Fragment>
       ))}
       <Line label={salesLabel} className="num">
         {naira(card.cardSalesKobo)}
