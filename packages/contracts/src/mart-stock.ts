@@ -859,12 +859,23 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date');
 const positiveKobo = z.string().regex(/^[1-9]\d{0,14}$/, 'Use an amount above zero');
 const reason = z.string().trim().min(1, 'Give a reason').max(500);
 
-/** INV-12: an invoice recorded from posted receipts of one supplier; its amount is their value. */
+/**
+ * INV-12: a line of an invoice that is no goods: above zero, and a discount is taken off. Its note says what it is for.
+ */
+export const supplierInvoiceCharge = z.object({
+  kind: z.enum(['delivery', 'other', 'discount']),
+  amountKobo: positiveKobo,
+  note: z.string().trim().min(1, 'Say what each charge or discount is for').max(200),
+});
+export type SupplierInvoiceCharge = z.infer<typeof supplierInvoiceCharge>;
+
+/** INV-12: an invoice recorded from posted receipts of one supplier: their value, with its charges and discounts. */
 export const supplierInvoiceInput = z.object({
   id,
   invoiceNo: z.string().trim().min(1, 'Give the invoice number').max(60),
   invoiceDate: day,
   receiptIds: z.array(id).min(1, 'Choose the goods received this invoice is for').max(100),
+  charges: z.array(supplierInvoiceCharge).max(20, 'Use at most 20 of these lines').default([]),
   note: optionalText(500),
 });
 export type SupplierInvoiceInput = z.infer<typeof supplierInvoiceInput>;
@@ -932,6 +943,8 @@ export interface SupplierInvoiceRow {
   voidedByName: string | null;
   voidReason: string | null;
   receipts: { id: string; stationName: string; receivedAt: string; amountKobo: string }[];
+  /** What it has besides its receipts, in the order typed. */
+  charges: SupplierInvoiceCharge[];
 }
 
 export interface SupplierPaymentRow {

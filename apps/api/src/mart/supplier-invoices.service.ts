@@ -9,6 +9,7 @@ import {
   purchaseOrders,
   sql,
   stations,
+  supplierInvoiceCharges,
   supplierInvoiceReceipts,
   supplierInvoices,
   supplierInvoiceVoids,
@@ -29,6 +30,7 @@ import {
   purchaseOrderNumber,
   receiptValueKobo,
   supplierAgeing,
+  supplierInvoiceKobo,
   tradingDayOf,
   type DayStart,
 } from '@dip-ledger/domain';
@@ -36,6 +38,7 @@ import type {
   ReceiptToInvoice,
   SupplierAgeingRow,
   SupplierBalanceRow,
+  SupplierInvoiceCharge,
   SupplierInvoiceInput,
   SupplierInvoiceRow,
   SupplierPaymentInput,
@@ -115,9 +118,9 @@ export class SupplierInvoicesService {
   }
 
   /**
-   * INV-12: an invoice from posted receipts of the supplier, worth their value as received. TODO(PRD-GAP): may
-   * an invoice differ from its receipts (a delivery charge, a discount)? Meanwhile: no, it is their value,
-   * and the supplier's own figure is checked by eye against it.
+   * INV-12: an invoice from posted receipts of the supplier, worth their value as received with its charges and
+   * discounts (ADR 0017). TODO(PRD-GAP): should a delivery charge or a discount change what the goods cost, and so the
+   * margin? Meanwhile (CTO, 2 Jan 2027): no, it changes only what is owed.
    */
   recordInvoice(auth: TenantAuth, supplierId: string, input: SupplierInvoiceInput) {
     return this.db.withTenant(tenantContext(auth), async (tx) => {
@@ -156,8 +159,18 @@ export class SupplierInvoicesService {
           'Each receipt must be goods in stock from this supplier, not on another invoice',
         );
       const rows = chosen as ReceiptToInvoice[];
-      const amountKobo = rows.reduce((sum, row) => sum + BigInt(row.valueKobo), 0n);
-      if (amountKobo <= 0n) refuse('INVOICE_NOTHING', 'These receipts are worth nothing');
+      const charges = input.charges.map((each) => ({
+        ...each,
+        amountKobo: BigInt(each.amountKobo),
+      }));
+      const amountKobo = supplierInvoiceKobo(
+        rows.map((row) => BigInt(row.valueKobo)),
+        charges,
+      );
+      if (amountKobo === null)
+        refuse('INVOICE_BELOW_ZERO', 'The discount is more than the rest of the invoice');
+      if (amountKobo === 0n && charges.length === 0)
+        refuse('INVOICE_NOTHING', 'These receipts are worth nothing');
       const invoice: Invoice = {
         id: input.id,
         tenantId: auth.tenantId,
@@ -180,6 +193,15 @@ export class SupplierInvoicesService {
           amountKobo: BigInt(row.valueKobo),
         })),
       );
+      if (charges.length > 0)
+        await tx.insert(supplierInvoiceCharges).values(
+          charges.map((each, index) => ({
+            tenantId: auth.tenantId,
+            invoiceId: input.id,
+            lineNo: index + 1,
+            ...each,
+          })),
+        );
       await this.audit.record(tx, actorOf(auth), {
         action: 'supplier_invoice.record',
         entityType: 'supplier_invoice',
@@ -192,6 +214,7 @@ export class SupplierInvoicesService {
           dueOn: invoice.dueOn,
           amountKobo: amountKobo.toString(),
           receiptIds,
+          ...(charges.length > 0 ? { charges: input.charges } : {}),
         },
       });
       return this.statementOf(tx, auth, supplierId, new Date());
@@ -533,6 +556,20 @@ export class SupplierInvoicesService {
           amountKobo: row.amountKobo.toString(),
         },
       ]);
+    const chargesOf = new Map<string, SupplierInvoiceCharge[]>();
+    for (const row of await tx
+      .select()
+      .from(supplierInvoiceCharges)
+      .where(inArray(supplierInvoiceCharges.invoiceId, ids))
+      .orderBy(asc(supplierInvoiceCharges.lineNo)))
+      chargesOf.set(row.invoiceId, [
+        ...(chargesOf.get(row.invoiceId) ?? []),
+        {
+          kind: row.kind as SupplierInvoiceCharge['kind'],
+          amountKobo: row.amountKobo.toString(),
+          note: row.note,
+        },
+      ]);
     const people = await namesOf(tx, [
       ...new Set(
         rows.flatMap(({ invoice, voided }) =>
@@ -561,6 +598,7 @@ export class SupplierInvoicesService {
         voidedByName: voided ? people(voided.voidedBy) : null,
         voidReason: voided?.reason ?? null,
         receipts: receiptsOf.get(invoice.id) ?? [],
+        charges: chargesOf.get(invoice.id) ?? [],
       };
     });
   }

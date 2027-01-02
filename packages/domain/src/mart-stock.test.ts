@@ -8,6 +8,7 @@ import {
   invoiceDueOn,
   receiptValueKobo,
   supplierAgeing,
+  supplierInvoiceKobo,
   orderLineTotalKobo,
   orderStatusAfterReceipts,
   receiptLineTotalKobo,
@@ -1045,6 +1046,18 @@ describe('supplier invoices and ageing (INV-12)', () => {
         { quantityMilli: 3000n, unitCostKobo: 50000n },
       ]),
     ).toBe(308638n + 150000n);
+  });
+
+  it('INV-12 an invoice is worth its receipts plus the charges, less the discounts, and never below zero', () => {
+    const delivery = { kind: 'delivery', amountKobo: 50_000n } as const;
+    const other = { kind: 'other', amountKobo: 1_250n } as const;
+    const discount = (amountKobo: bigint) => ({ kind: 'discount', amountKobo }) as const;
+    expect(supplierInvoiceKobo([240_000n, 75_250n], [])).toBe(315_250n);
+    expect(supplierInvoiceKobo([240_000n, 75_250n], [delivery, discount(15_000n), other])).toBe(
+      351_500n,
+    );
+    expect(supplierInvoiceKobo([240_000n], [discount(240_000n)])).toBe(0n);
+    expect(supplierInvoiceKobo([240_000n], [discount(290_001n), delivery])).toBeNull();
   });
 
   it('INV-12 ages what is owed: not due, 1–30, 31–60, 61–90 and over 90 days past due', () => {

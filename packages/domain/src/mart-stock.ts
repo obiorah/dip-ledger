@@ -916,6 +916,24 @@ export function receiptValueKobo(
   return orderTotalKobo(lines);
 }
 
+export const SUPPLIER_CHARGE_KINDS = ['delivery', 'other', 'discount'] as const;
+export type SupplierChargeKind = (typeof SUPPLIER_CHARGE_KINDS)[number];
+
+/**
+ * INV-12 (CTO, 2 Jan 2027, ADR 0017): an invoice is worth its receipts, plus its delivery and other charges, less its
+ * discounts. Every line is typed above zero; its kind says which way it counts. Null when the discounts are more than
+ * all the rest: an invoice is never below zero.
+ */
+export function supplierInvoiceKobo(
+  receiptsKobo: readonly bigint[],
+  charges: readonly { kind: SupplierChargeKind; amountKobo: bigint }[],
+): bigint | null {
+  let total = receiptsKobo.reduce((sum, each) => sum + each, 0n);
+  for (const { kind, amountKobo } of charges)
+    total += kind === 'discount' ? -amountKobo : amountKobo;
+  return total < 0n ? null : total;
+}
+
 export const AGEING_BUCKETS = [
   'not_due',
   'days_1_30',
