@@ -3,7 +3,7 @@
 // INV-12: what is owed to suppliers. Every supplier's balance and ageing; one supplier's statement, with its
 // invoices (recorded from goods received) and payments. Only for supplier.manage (owner, accountant).
 import { useCallback, useState, type FormEvent } from 'react';
-import { formatNaira } from '@dip-ledger/domain';
+import { SUPPLIER_CHARGE_KINDS, formatNaira } from '@dip-ledger/domain';
 import {
   AGEING_BUCKET_LABEL,
   SUPPLIER_PAYMENT_METHODS,
@@ -23,17 +23,21 @@ import { api } from './api-client';
 import { Card, Chip, DataTable, ErrorNote, LoadError, Loading, type Column } from './ui';
 import { Outcome, errorText, useData } from './useData';
 import {
+  CHARGE_LABEL,
   PAYMENT_METHOD_LABEL,
   STATEMENT_KIND_LABEL,
   formatShortDay,
   invoiceInputOf,
+  invoiceTotalKobo,
   overdueText,
   payInFull,
   paymentInputOf,
   paymentTotalKobo,
+  type ChargeForm,
   type PaymentForm,
 } from '../lib/supplier-money';
 import { formatLagos } from '../lib/time';
+import { Writes } from './plan-access';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
 const BUCKETS = Object.keys(AGEING_BUCKET_LABEL) as AgeingBucketKey[];
@@ -173,6 +177,22 @@ export function SupplierStatementCard({
         row.receipts
           .map((each) => `${each.stationName}, ${formatLagos(each.receivedAt)}`)
           .join('; '),
+    },
+    {
+      label: 'Besides the goods',
+      cell: (row) =>
+        row.charges.length === 0 ? (
+          <span className="muted">None</span>
+        ) : (
+          <ul className="audit-lines">
+            {row.charges.map((each, index) => (
+              <li key={index}>
+                {CHARGE_LABEL[each.kind]} {each.kind === 'discount' ? '−' : ''}
+                {naira(each.amountKobo)}: {each.note}
+              </li>
+            ))}
+          </ul>
+        ),
     },
     {
       label: 'Correct',
@@ -315,7 +335,7 @@ export function SupplierStatementCard({
   );
 }
 
-/** INV-12: an invoice from the supplier's goods received; its amount is what they were received at. */
+/** INV-12: an invoice from the supplier's goods received, with what the supplier charges or takes off besides. */
 export function RecordInvoiceCard({
   supplierName,
   today,
@@ -332,10 +352,12 @@ export function RecordInvoiceCard({
   const [invoiceNo, setInvoiceNo] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(today);
   const [ticked, setTicked] = useState<string[]>([]);
+  const [charges, setCharges] = useState<ChargeForm[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
-  const total = receipts
-    .filter((each) => ticked.includes(each.id))
-    .reduce((sum, each) => sum + BigInt(each.valueKobo), 0n);
+  const total = invoiceTotalKobo(
+    receipts.filter((each) => ticked.includes(each.id)).map((each) => BigInt(each.valueKobo)),
+    charges,
+  );
   const toggle = (receipt: ReceiptToInvoice) => {
     const next = ticked.includes(receipt.id)
       ? ticked.filter((id) => id !== receipt.id)
@@ -349,7 +371,10 @@ export function RecordInvoiceCard({
     setProblem(null);
     let input: SupplierInvoiceInput;
     try {
-      input = invoiceInputOf({ invoiceNo, invoiceDate, receiptIds: ticked, note: '' }, newId());
+      input = invoiceInputOf(
+        { invoiceNo, invoiceDate, receiptIds: ticked, note: '', charges },
+        newId(),
+      );
     } catch (error) {
       setProblem(errorText(error));
       return;
@@ -358,6 +383,7 @@ export function RecordInvoiceCard({
       if (done) {
         setInvoiceNo('');
         setTicked([]);
+        setCharges([]);
       }
     });
   };
@@ -383,7 +409,7 @@ export function RecordInvoiceCard({
   return (
     <Card
       title={`Record an invoice from ${supplierName}`}
-      sub="Tick the goods received it is for. The amount is what they were received at."
+      sub="Tick the goods received it is for. Add a line for a delivery charge, another charge or a discount."
     >
       <Problem text={problem} />
       <DataTable
@@ -416,8 +442,12 @@ export function RecordInvoiceCard({
               onChange={(event) => setInvoiceDate(event.target.value)}
             />
           </label>
-          <p className="num">Amount: ₦{formatNaira(total)}</p>
-          {/* TODO(PRD-GAP): may an invoice differ from its goods (a delivery charge, a discount)? Meanwhile: no. */}
+          <ChargeLines charges={charges} onChange={setCharges} />
+          {total === null ? (
+            <ErrorNote>The discount is more than the rest of the invoice.</ErrorNote>
+          ) : (
+            <p className="num">Amount: ₦{formatNaira(total)}</p>
+          )}
           <div className="actions">
             <button type="submit" className="btn">
               Record the invoice
@@ -426,6 +456,85 @@ export function RecordInvoiceCard({
         </form>
       ) : null}
     </Card>
+  );
+}
+
+/** INV-12, ADR 0017: the lines of an invoice that are no goods, each with what it is for. */
+export function ChargeLines({
+  charges,
+  onChange,
+}: {
+  charges: readonly ChargeForm[];
+  onChange: (charges: ChargeForm[]) => void;
+}) {
+  const change = (index: number, more: Partial<ChargeForm>) =>
+    onChange(charges.map((each, at) => (at === index ? { ...each, ...more } : each)));
+  return (
+    <>
+      {charges.map((charge, index) => (
+        <fieldset key={index} className="order-line">
+          <legend>{CHARGE_LABEL[charge.kind]}</legend>
+          <label>
+            What is it?
+            <select
+              className="field"
+              value={charge.kind}
+              onChange={(event) =>
+                change(index, { kind: event.target.value as ChargeForm['kind'] })
+              }
+            >
+              {SUPPLIER_CHARGE_KINDS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {CHARGE_LABEL[kind]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {charge.kind === 'discount' ? 'Amount taken off (₦)' : 'Amount (₦)'}
+            <input
+              className="field num"
+              inputMode="decimal"
+              required
+              value={charge.amount}
+              onChange={(event) => change(index, { amount: event.target.value })}
+            />
+          </label>
+          <label>
+            What is it for?
+            <input
+              className="field"
+              required
+              maxLength={200}
+              value={charge.note}
+              onChange={(event) => change(index, { note: event.target.value })}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn alt"
+            onClick={() => onChange(charges.filter((_, at) => at !== index))}
+          >
+            Remove this line
+          </button>
+        </fieldset>
+      ))}
+      <div className="actions">
+        <button
+          type="button"
+          className="btn alt"
+          disabled={charges.length >= 20}
+          onClick={() => onChange([...charges, { kind: 'delivery', amount: '', note: '' }])}
+        >
+          Add a charge or discount
+        </button>
+      </div>
+      {/* TODO(PRD-GAP): should a delivery charge or a discount change what the goods cost? Meanwhile: no. */}
+      <p className="sm muted">
+        Charges and discounts change what you owe the supplier. They do not change the cost of the
+        stock or the margin.
+      </p>
+    </>
   );
 }
 
@@ -643,34 +752,38 @@ export function SupplierMoney({
               )
             }
           />
-          <RecordInvoiceCard
-            key={`invoice-${statement.supplierId}`}
-            supplierName={statement.supplierName}
-            today={statement.today}
-            receipts={data.receipts}
-            newId={newId}
-            onSave={(input) =>
-              act(
-                async () => api.stock.recordSupplierInvoice(statement.supplierId, input),
-                'Invoice recorded.',
-              )
-            }
-          />
-          <RecordPaymentCard
-            key={`payment-${statement.supplierId}`}
-            supplierName={statement.supplierName}
-            today={statement.today}
-            open={statement.invoices.filter(
-              (invoice) => !invoice.voidedAt && BigInt(invoice.outstandingKobo) > 0n,
-            )}
-            newId={newId}
-            onSave={(input) =>
-              act(
-                async () => api.stock.recordSupplierPayment(statement.supplierId, input),
-                'Payment recorded.',
-              )
-            }
-          />
+          <Writes>
+            <RecordInvoiceCard
+              key={`invoice-${statement.supplierId}`}
+              supplierName={statement.supplierName}
+              today={statement.today}
+              receipts={data.receipts}
+              newId={newId}
+              onSave={(input) =>
+                act(
+                  async () => api.stock.recordSupplierInvoice(statement.supplierId, input),
+                  'Invoice recorded.',
+                )
+              }
+            />
+          </Writes>
+          <Writes>
+            <RecordPaymentCard
+              key={`payment-${statement.supplierId}`}
+              supplierName={statement.supplierName}
+              today={statement.today}
+              open={statement.invoices.filter(
+                (invoice) => !invoice.voidedAt && BigInt(invoice.outstandingKobo) > 0n,
+              )}
+              newId={newId}
+              onSave={(input) =>
+                act(
+                  async () => api.stock.recordSupplierPayment(statement.supplierId, input),
+                  'Payment recorded.',
+                )
+              }
+            />
+          </Writes>
         </>
       ) : openId && !loadFailed ? (
         <Loading lines={6} label="Loading the statement" />

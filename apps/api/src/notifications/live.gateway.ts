@@ -14,7 +14,7 @@ import { AUTH } from '../auth/auth.tokens.js';
 import type { Auth } from '../auth/auth.config.js';
 import { toHeaders } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
-import { LiveBus, type InboxChanged } from './live-bus.js';
+import { LiveBus, type LiveChange } from './live-bus.js';
 
 export const LIVE_PATH = '/live';
 const PING_MS = 30_000;
@@ -22,8 +22,8 @@ const PING_MS = 30_000;
 const MAX_AGE_MS = 30 * 60_000;
 
 /**
- * NOT-01: tells an open back office page that its inbox changed. The message says only that; the page
- * fetches the inbox through the API as usual. (A station device gets its inbox from PowerSync, which keeps its
+ * NOT-01, PERF-5: tells an open back office page that its inbox changed ('inbox'), or that something was recorded in
+ * its business ('changed'). The message says only that; the page fetches what it shows through the API as usual. (A station device gets its inbox from PowerSync, which keeps its
  * own connection open.)
  */
 @Injectable()
@@ -48,7 +48,13 @@ export class LiveGateway implements OnApplicationBootstrap, OnModuleDestroy {
       });
     });
     this.bus.subscribe((change) => {
-      for (const socket of this.sockets.get(keyOf(change)) ?? []) socket.send('inbox');
+      if (change.userId !== null) {
+        for (const socket of this.sockets.get(keyOf(change)) ?? []) socket.send('inbox');
+        return;
+      }
+      for (const [key, open] of this.sockets)
+        if (key.startsWith(`${change.tenantId}:`))
+          for (const socket of open) socket.send('changed');
     });
   }
 
@@ -67,7 +73,7 @@ export class LiveGateway implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** PLT-08, PLT-10: the session's person in its active business, if they still work there. */
-  private async person(request: IncomingMessage): Promise<InboxChanged | null> {
+  private async person(request: IncomingMessage): Promise<LiveChange | null> {
     const found = await this.db.withUser(null, () =>
       this.auth.api.getSession({ headers: toHeaders(request.headers) }),
     );
@@ -84,7 +90,7 @@ export class LiveGateway implements OnApplicationBootstrap, OnModuleDestroy {
     return member ? { tenantId, userId } : null;
   }
 
-  private keep(socket: WebSocket, person: InboxChanged): void {
+  private keep(socket: WebSocket, person: LiveChange): void {
     const key = keyOf(person);
     const open = this.sockets.get(key) ?? new Set<WebSocket>();
     this.sockets.set(key, open.add(socket));
@@ -115,4 +121,4 @@ export class LiveGateway implements OnApplicationBootstrap, OnModuleDestroy {
   }
 }
 
-const keyOf = ({ tenantId, userId }: InboxChanged) => `${tenantId}:${userId}`;
+const keyOf = ({ tenantId, userId }: LiveChange) => `${tenantId}:${userId}`;

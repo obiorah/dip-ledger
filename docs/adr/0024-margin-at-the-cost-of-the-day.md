@@ -16,6 +16,7 @@ ledgers already hold what each movement cost when it happened, so the margin is 
    their ledger entry (0023). Fuel is replayed from the tank ledger and the deliveries by `fuelSteps`
    (`packages/domain/src/margin.ts`), which is the shop's `stockSteps` with fuel's rules; the deliveries page now
    reads the same function in place of `averageCosts`. A shift's fuel costs the average when the shift closed.
+   Fuel that came by transfer brings the sender's cost (0016).
 2. **A return takes its own sale's cost back**, whatever the average is by then. It enters stock at the average, so
    the difference is a cost correction. Damaged goods brought back are a loss at their sale's cost, also while their
    write-off waits for approval: they are gone either way.

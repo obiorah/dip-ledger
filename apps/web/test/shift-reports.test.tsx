@@ -5,6 +5,8 @@ import {
   askedReport,
   reportAddress,
   cardText,
+  changeText,
+  replacesTotal,
   correctionInput,
   DayReport,
   PrintHeader,
@@ -107,6 +109,7 @@ describe('shift reports', () => {
             businessName="Adaeze Energy Ltd"
             stationName="Ikeja Station"
             tradingDay="2026-12-19"
+            logoUrl="https://files.example/logo.png"
           />
         }
       />,
@@ -118,6 +121,10 @@ describe('shift reports', () => {
     expect(page.match(/<div class="report" id="shift-/g)).toHaveLength(2);
     expect(page).toContain('<div class="print-business">Adaeze Energy Ltd</div>');
     expect(page).toContain('Ikeja Station · Trading day 2026-12-19');
+    // NFR-25: the business's logo heads every printed page.
+    expect(
+      page.match(/<img class="print-logo" src="https:\/\/files.example\/logo.png"/g),
+    ).toHaveLength(3);
     expect(page).toContain('Powered by Dip Ledger');
     expect(page).toContain('/brand/dipledger-gauge-mono.svg');
     expect(page).not.toContain('dipledger-logo.svg');
@@ -236,6 +243,32 @@ describe('shift reports', () => {
     expect(page).toContain('POS 1');
     expect(page).toContain('<strong class="error-text">');
     expect(html()).not.toContain('<strong class="error-text">');
+  });
+
+  it('SHF-13 a corrected total shows what was before, who, when and why, and replacing one asks why (PRD-GAPS 10)', () => {
+    const change = {
+      beforeKobo: '900000',
+      totalKobo: '950000',
+      at: '2026-12-23T17:05:00.000Z',
+      byName: 'Grace Obi',
+      reason: 'One slip was missed.',
+      late: true,
+    };
+    const card = {
+      ...none,
+      terminals: [{ label: 'POS 1', totalKobo: '950000', changes: [change] }],
+      differenceKobo: '0',
+    };
+    const page = html({ card });
+    expect(page).toContain('by Grace Obi: ₦9,000.00 before, ₦9,500.00 after.');
+    expect(page).toContain('Reason: One slip was missed. It arrived after the trading day ended.');
+    expect(changeText({ ...change, reason: null, byName: null, late: false })).toMatch(
+      /^Corrected on [^:]+:\d\d[^:]*: .* No reason was given\.$/,
+    );
+    expect(replacesTotal(card, ' pos 1 ', '9,500')).toBe(false);
+    expect(replacesTotal(card, 'pos 1', '9,600')).toBe(true);
+    expect(replacesTotal(card, 'POS 2', '9,600')).toBe(false);
+    expect(html({ card, mayReplace: false })).toContain('only an owner can correct a total');
   });
 
   it('BR-SHF-09 says which terminal totals each card difference used (ADR 0007)', () => {

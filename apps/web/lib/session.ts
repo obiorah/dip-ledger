@@ -41,13 +41,37 @@ export function activeSample(me: Me): Business | undefined {
   return me.businesses.find((one) => one.id === me.activeTenantId && one.sampleOf);
 }
 
-/** ONB-05: the plan's feature a page belongs to, where a plan can be without it. */
-export const PAGE_FEATURES: Readonly<Record<string, FeatureKey>> = {
-  '/shifts': 'forecourt.shifts',
-  '/shift-reports': 'forecourt.shifts',
-  '/mart': 'mart.pos',
-  '/stock': 'mart.pos',
+const ANY_FEATURE = ['forecourt.shifts', 'mart.pos'] as const;
+
+/** BIL-08, ONB-05: the plan's features a page belongs to; any one of them is enough, as on the API. */
+export const PAGE_FEATURES: Readonly<Record<string, readonly FeatureKey[]>> = {
+  '/shifts': ['forecourt.shifts'],
+  '/shift-reports': ['forecourt.shifts'],
+  '/tanks': ['forecourt.shifts'],
+  '/deliveries': ['forecourt.shifts'],
+  '/mart': ['mart.pos'],
+  '/stock': ['mart.pos'],
+  '/expenses': ANY_FEATURE,
+  '/bank': ANY_FEATURE,
+  '/reports': ANY_FEATURE,
 };
+
+/** What the plan gives of some features. */
+export interface PlanFeatures {
+  features: Record<string, boolean>;
+  /** BR-SUB-09: features the plan lost whose records can still be looked at and exported. */
+  viewOnly?: string[];
+}
+export type FeatureAccess = 'all' | 'view' | 'none';
+
+/** BIL-08, BR-SUB-09. Without a plan to read (null) everything shows: the API checks each request anyway. */
+export function featureAccess(
+  plan: PlanFeatures | null,
+  needs: readonly FeatureKey[] | undefined,
+): FeatureAccess {
+  if (!plan || !needs || needs.some((key) => plan.features[key])) return 'all';
+  return needs.some((key) => plan.viewOnly?.includes(key)) ? 'view' : 'none';
+}
 
 export type MenuGroup = 'operations' | 'setup' | 'people' | 'records';
 export type IconName =
@@ -172,6 +196,7 @@ export const PAGES: readonly Page[] = [
     permission: 'reports.station.view',
     group: 'operations',
     icon: 'basket',
+    cash: true,
   },
   // INV-02, INV-11: purchase orders and suppliers; later receipts, counts and valuation (P1.6).
   {
@@ -214,15 +239,17 @@ const mayOpenPage = (me: Me, page: Page) =>
   (page.href !== '/billing' || !activeSample(me)) &&
   (!page.cash || mayOpenReport(me.roles, 'cash', null));
 
+/** The page at `pathname`, or the page it is inside. */
+export const pageAt = (pathname: string): Page | undefined =>
+  PAGES.find((page) => pathname === page.href || pathname.startsWith(`${page.href}/`));
+
 /**
  * W150: the back-office page at `pathname` when the person lacks its permission, so the shell shows one
  * no-access state that never names the permission. The API refuses the page's data either way.
  */
 export function barredPage(me: Me, pathname: string): Page | undefined {
-  return PAGES.find(
-    (page) =>
-      (pathname === page.href || pathname.startsWith(`${page.href}/`)) && !mayOpenPage(me, page),
-  );
+  const page = pageAt(pathname);
+  return page && !mayOpenPage(me, page) ? page : undefined;
 }
 
 const GROUP_TITLES: readonly [MenuGroup, string][] = [
@@ -237,6 +264,8 @@ export interface MenuItem {
   label: string;
   icon: IconName;
   current: boolean;
+  /** BR-SUB-09: the plan has the page's feature no more; its records can be looked at. */
+  viewOnly?: true;
 }
 
 /** Home and Settings are for everyone signed in, so they ask for no permission. */
@@ -252,22 +281,32 @@ export function isCurrent(href: string, pathname: string): boolean {
 /**
  * ROLE-06, NFR-25: the side menu. Home stands alone, then each group with the pages this person may
  * open; a group with none is left out. "Stations" reads "My station" for someone who sets up one
- * station only. The API checks every page again.
+ * station only. BIL-08: a page whose feature the plan never had is left out. The API checks every page again.
  */
 export function menuFor(
   me: Me,
   pathname: string,
+  plan: PlanFeatures | null = null,
 ): { home: MenuItem; groups: { title: string; items: MenuItem[] }[] } {
   const setupAt = me.permissions['station.setup'];
   const oneStation = Array.isArray(setupAt) && setupAt.length === 1;
   const groups = GROUP_TITLES.map(([group, title]) => ({
     title,
-    items: PAGES.filter((page) => page.group === group && mayOpenPage(me, page)).map((page) => ({
-      href: page.href,
-      label: page.href === '/stations' && oneStation ? 'My station' : page.label,
-      icon: page.icon,
-      current: isCurrent(page.href, pathname),
-    })),
+    items: PAGES.filter((page) => page.group === group && mayOpenPage(me, page)).flatMap(
+      (page): MenuItem[] => {
+        const access = featureAccess(plan, PAGE_FEATURES[page.href]);
+        if (access === 'none') return [];
+        return [
+          {
+            href: page.href,
+            label: page.href === '/stations' && oneStation ? 'My station' : page.label,
+            icon: page.icon,
+            current: isCurrent(page.href, pathname),
+            ...(access === 'view' ? { viewOnly: true } : {}),
+          },
+        ];
+      },
+    ),
   })).filter((group) => group.items.length > 0);
   return { home: { ...HOME, current: isCurrent('/', pathname) }, groups };
 }

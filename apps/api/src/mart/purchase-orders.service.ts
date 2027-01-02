@@ -36,6 +36,7 @@ import { actorOf, tenantContext } from '../staff/staff-access.js';
 import { assertActiveStation, assertInScope, plain, refuse } from '../setup/setup-access.js';
 import { RateLimiter } from '../common/rate-limiter.js';
 import { PurchaseOrderEmailQueue } from './purchase-order-email-queue.js';
+import { ReportLogos } from '../reports/report-logo.js';
 import { purchaseOrderPdf, type PurchaseOrderDocument } from './purchase-order-pdf.js';
 
 type Order = typeof purchaseOrders.$inferSelect;
@@ -51,6 +52,7 @@ export class PurchaseOrdersService {
     private readonly audit: AuditService,
     private readonly emails: PurchaseOrderEmailQueue,
     private readonly limits: RateLimiter,
+    private readonly logos: ReportLogos,
   ) {}
 
   list(
@@ -283,7 +285,8 @@ export class PurchaseOrdersService {
       await this.load(tx, auth, id);
       return orderDocument(tx, id);
     });
-    return { filename: `${document.number}.pdf`, bytes: await purchaseOrderPdf(document) };
+    const logo = await this.logos.read(auth.tenantId);
+    return { filename: `${document.number}.pdf`, bytes: await purchaseOrderPdf(document, logo) };
   }
 
   /** The order, if the caller may order at its station; otherwise it does not exist for them. */

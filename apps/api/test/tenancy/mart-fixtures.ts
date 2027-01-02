@@ -636,6 +636,18 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
       amount_kobo: '300000',
     }),
   },
+  supplier_invoice_charges: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      invoice_id: mart(refs).mart.supplierInvoiceId,
+      line_no: 1,
+      kind: 'delivery',
+      amount_kobo: '5000',
+      note: 'Battery van',
+    }),
+  },
   supplier_invoice_voids: {
     column: 'tenant_id',
     appendOnly: true,

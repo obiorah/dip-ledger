@@ -3,10 +3,13 @@ import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { jobsCaptured, redisUrl } from './job-queue.js';
 
-/** Whose inbox changed. No content: whoever is told fetches it with their own session. */
-export interface InboxChanged {
+/**
+ * Whose inbox changed, or, without a person, that something was recorded in the business (PERF-5). No content: whoever is
+ * told fetches it with their own session.
+ */
+export interface LiveChange {
   tenantId: string;
-  userId: string;
+  userId: string | null;
 }
 
 const CHANNEL = 'dip-ledger:inbox';
@@ -18,9 +21,9 @@ export class LiveBus implements OnModuleDestroy {
   private readonly logger = new Logger(LiveBus.name);
   private publisher: Redis | null = null;
   private subscriber: Redis | null = null;
-  private heard: ((change: InboxChanged) => void) | null = null;
+  private heard: ((change: LiveChange) => void) | null = null;
 
-  async publish(change: InboxChanged): Promise<void> {
+  async publish(change: LiveChange): Promise<void> {
     if (jobsCaptured()) {
       inProcess.emit(CHANNEL, change);
       return;
@@ -29,7 +32,7 @@ export class LiveBus implements OnModuleDestroy {
     await this.publisher.publish(CHANNEL, JSON.stringify(change));
   }
 
-  subscribe(heard: (change: InboxChanged) => void): void {
+  subscribe(heard: (change: LiveChange) => void): void {
     if (jobsCaptured()) {
       this.heard = heard;
       inProcess.on(CHANNEL, heard);
@@ -37,7 +40,7 @@ export class LiveBus implements OnModuleDestroy {
     }
     this.subscriber = this.connect();
     this.subscriber.on('message', (_channel, text: string) =>
-      heard(JSON.parse(text) as InboxChanged),
+      heard(JSON.parse(text) as LiveChange),
     );
     // The client subscribes again by itself after a lost connection.
     this.subscriber

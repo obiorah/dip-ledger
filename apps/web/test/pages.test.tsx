@@ -4,7 +4,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, AuditEntry, Device, Invitation, StaffMember } from '../lib/api';
 import { AttentionTable, DealtForm, DecisionForm, moreText } from '../components/attention';
-import { auditFilters, AuditPager, AuditTable, EMPTY_AUDIT_FORM } from '../components/audit';
+import {
+  auditFilters,
+  auditLines,
+  AuditPager,
+  AuditTable,
+  EMPTY_AUDIT_FORM,
+} from '../components/audit';
 import { BusinessChooser } from '../components/BusinessChooser';
 import { clockText, DeviceTable, revokeDeviceQuestion } from '../components/devices';
 import {
@@ -575,7 +581,7 @@ describe('audit log', () => {
     expect(html).toContain('Main');
     expect(text).toContain('staff.pin_reset');
     expect(html).toContain('membership 0d5c8a1e');
-    expect(html).toContain('{&quot;mustChangePin&quot;:true}');
+    expect(html).toContain('Must change PIN: Yes');
     expect(html).toContain('Forgot PIN');
   });
 });
@@ -627,6 +633,70 @@ describe('audit log, stacked', () => {
         <AuditTable entries={[]} userName={() => ''} stationName={stationName} />,
       ),
     ).toContain('No entries match.');
+  });
+});
+
+describe('audit values', () => {
+  it('PLT-13 before and after are read in words: no raw data and no "null"', () => {
+    expect(
+      auditLines({
+        price_kobo: '95000',
+        receiptFooter: null,
+        active: true,
+        volumeMilli: '1500',
+        markedAt: '2026-12-16T09:15:00.000Z',
+        station_id: '0d5c8a1e-0000-4000-8000-000000000001',
+        channels: ['email', 'push'],
+        tradingDay: '2027-01-02',
+        status: 'pending_approval',
+        lines: [{ name: 'Bread', qty_milli: '2000' }],
+        plan: { name: 'Starter', limit: null },
+      }),
+    ).toEqual([
+      'Price: ₦950.00',
+      'Receipt footer: Not set',
+      'Active: Yes',
+      'Volume: 1.5',
+      expect.stringMatching(/^Marked: 16 Dec 2026, 10:15\Wam$/),
+      'Station ID: 0d5c8a1e',
+      'Channels: email, push',
+      'Trading day: Saturday 2 January 2027',
+      'Status: pending approval',
+      'Lines 1 name: Bread',
+      'Lines 1 qty: 2',
+      'Plan name: Starter',
+      'Plan limit: Not set',
+    ]);
+    expect(auditLines(null)).toEqual([]);
+    expect(auditLines('approved')).toEqual(['approved']);
+  });
+
+  it('PLT-13 a long entry shows its first lines and says how many more there are', () => {
+    const after = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`field${i}`, i]));
+    const html = renderToStaticMarkup(
+      <AuditTable
+        entries={[
+          {
+            seq: '1',
+            serverAt: '2026-12-16T09:15:00Z',
+            deviceAt: null,
+            userId: null,
+            deviceId: null,
+            stationId: null,
+            action: 'a.b',
+            entityType: 'x',
+            entityId: null,
+            before: { a: null },
+            after,
+            reason: null,
+          },
+        ]}
+        userName={() => ''}
+        stationName={stationName}
+      />,
+    );
+    expect(html).toContain('and 3 more, in the CSV file');
+    expect(html).not.toMatch(/null|[{}]/);
   });
 });
 

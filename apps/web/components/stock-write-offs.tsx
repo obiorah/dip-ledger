@@ -27,6 +27,7 @@ import {
   type WriteOffForm,
 } from '../lib/stock-write-offs';
 import { formatLagos } from '../lib/time';
+import { useViewOnly } from './plan-access';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
 const quantity = (milli: string, unit: string) => quantityWithUnit(BigInt(milli), unit);
@@ -252,6 +253,8 @@ export function WriteOffPanel({
   onClose: () => void;
   onDecide: (decision: 'approve' | 'reject', note: string) => Promise<boolean>;
 }) {
+  const viewOnly = useViewOnly();
+
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const row = writeOff;
@@ -296,7 +299,7 @@ export function WriteOffPanel({
             </p>
           ) : null}
           <Problem text={problem} />
-          {row.status === 'pending_approval' && row.mayDecide ? (
+          {row.status === 'pending_approval' && row.mayDecide && !viewOnly ? (
             <form
               className="limits"
               onSubmit={(event) => {

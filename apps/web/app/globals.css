@@ -1788,6 +1788,16 @@ html:has(dialog[open]) {
     margin-bottom: 1rem;
   }
 
+  .print-logo {
+    max-width: 40mm;
+    max-height: 16mm;
+    object-fit: contain;
+  }
+
+  .print-names {
+    flex: 1;
+  }
+
   .print-business {
     font-family: var(--dl-font-display);
     font-weight: 700;
@@ -2533,6 +2543,23 @@ main.auth {
   border-radius: 9px;
   font-size: 12px;
   line-height: 18px;
+}
+
+.nav .plan-tag {
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+.nav .grow:has(+ .plan-tag) {
+  margin-right: -6px;
+  white-space: nowrap;
+}
+
+.audit-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
 }
 
 .news-list {

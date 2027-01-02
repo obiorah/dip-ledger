@@ -64,7 +64,7 @@ that `.env.example` has.
 `pnpm db:seed-year` makes a second database, `dip_ledger_year`, on your own machine: a business of 20 stations with a
 year of work and 199 small ones (about 5 minutes and 6 GB of disk; it replaces the one from before). It never touches the
 demo data. Run the API with the `DATABASE_*` addresses pointed at that database, then
-`node apps/api/test-speed/year/load.mjs people`. The targets and the last results are in `docs/adr/0028`.
+`node apps/api/test-speed/year/load.mjs people` (`open` adds 20 open dashboards, ADR 0015). The targets and the last results are in `docs/adr/0028`.
 
 ### Run it for a demo or rehearsal
 

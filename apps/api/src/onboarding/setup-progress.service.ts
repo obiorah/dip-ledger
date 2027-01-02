@@ -14,14 +14,25 @@ import {
   setupOpen,
   setupProgress,
   SETUP_STEPS,
+  type FeatureKey,
   type SetupFacts,
   type SetupProgress,
   type SetupStepKey,
 } from '@dip-ledger/domain';
 import { AuditService } from '../audit/audit.service.js';
+import { EntitlementService } from '../auth/entitlement.service.js';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
+
+/** BIL-08: a step the plan does not include is not asked for: its page would refuse every record. */
+const STEP_FEATURE: Partial<Record<SetupStepKey, FeatureKey>> = {
+  tanks: 'forecourt.shifts',
+  pumps: 'forecourt.shifts',
+  prices: 'forecourt.shifts',
+  catalogue: 'mart.pos',
+  first_shift: 'forecourt.shifts',
+};
 
 /** ONB-03, ONB-04: how far the business has set itself up, read from its own records each time. */
 @Injectable()
@@ -29,6 +40,7 @@ export class SetupProgressService {
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly audit: AuditService,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   progress(auth: TenantAuth): Promise<SetupProgress> {
@@ -64,7 +76,10 @@ export class SetupProgressService {
   private async read(tx: TenantTx): Promise<SetupProgress> {
     const dismissed = await tx.select({ step: setupDismissals.step }).from(setupDismissals);
     const keys = new Set(dismissed.map((row) => row.step as SetupStepKey));
-    const steps = setupProgress(await facts(tx), keys);
+    const { entitlements } = await this.entitlements.load(tx);
+    const steps = setupProgress(await facts(tx), keys).filter(
+      ({ key }) => !STEP_FEATURE[key] || entitlements.features[STEP_FEATURE[key]],
+    );
     const videos = guideVideos(process.env.SETUP_GUIDE_VIDEOS);
     return {
       open: setupOpen(steps),

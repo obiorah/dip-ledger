@@ -6,7 +6,8 @@ import { useCallback } from 'react';
 import type { Station } from '../lib/api';
 import { api } from './api-client';
 import { Card, Loading, LoadError } from './ui';
-import { useData, useRefresh } from './useData';
+import { useData } from './useData';
+import { useLiveRefresh } from './useLiveRefresh';
 import { TanksTodayTable } from './wet-stock';
 
 export function TanksCard({
@@ -24,7 +25,7 @@ export function TanksCard({
     [today, oneId],
   );
   const { data, loadFailed, reload, refresh } = useData(load);
-  useRefresh(refresh);
+  useLiveRefresh(refresh);
   return (
     <Card
       title="Tanks"

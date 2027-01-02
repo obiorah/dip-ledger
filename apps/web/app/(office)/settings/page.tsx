@@ -3,6 +3,7 @@
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { BusinessDetails } from '../../../components/BusinessForm';
+import { DaySettings } from '../../../components/DaySettings';
 import { DailySummaryCard } from '../../../components/daily-summary';
 import { MyNumbers } from '../../../components/numbers';
 import { PageHead } from '../../../components/PageHead';
@@ -77,6 +78,7 @@ export default function SettingsPage() {
       {me.support || activeSample(me) ? null : <MyNumbers />}
       {can(me, 'company.settings.manage') ? <DailySummaryCard /> : null}
       {can(me, 'company.settings.manage') ? <BusinessDetails /> : null}
+      {can(me, 'company.settings.manage') ? <DaySettings /> : null}
       {can(me, 'company.settings.manage') ? <StockRecordLayoutCard /> : null}
       {can(me, 'company.settings.manage') && !me.support && !activeSample(me) ? (
         <SupportAccessCard />
