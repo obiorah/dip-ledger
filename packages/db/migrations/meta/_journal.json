@@ -498,6 +498,69 @@
       "when": 1798877372452,
       "tag": "0070_stock_drum_openings",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798878129304,
+      "tag": "0071_terminal_total_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798880787360,
+      "tag": "0072_day_starts",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798880804363,
+      "tag": "0073_invoice_charges",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798880804364,
+      "tag": "0074_record_time_lines",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798880804365,
+      "tag": "0075_pin_approvals",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798880804366,
+      "tag": "0076_device_people_known",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798880804367,
+      "tag": "0077_legal_acceptances",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798880804368,
+      "tag": "0078_business_exports",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1798880804369,
+      "tag": "0079_privacy_requests",
+      "breakpoints": true
     }
   ]
 }

@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { LEGAL_VERSIONS } from '@dip-ledger/domain';
 import { api } from '../../components/api-client';
 import { numbersToSend, offersAnswer } from '../../components/numbers';
 import { AccountExists, SignUpCode, SignUpForm, type SignUpValues } from '../../components/sign-up';
@@ -23,13 +24,16 @@ export default function SignUpPage() {
   }, []);
 
   const start = async (next: SignUpValues) => {
-    const { stationCount, numbers, offers, ...rest } = next;
+    const { stationCount, numbers, offers, accepted, ...rest } = next;
+    if (!accepted) throw new Error('Accept the terms to go on.');
     const { phone, whatsapp } = numbersToSend(numbers);
     const started = await api.signUp({
       ...rest,
       phone: phone ?? '',
       whatsapp,
       marketing: offersAnswer(offers),
+      // The versions this page was built with, which are the ones it links to.
+      accepted: LEGAL_VERSIONS,
       stationCount: Number(stationCount),
     });
     setValues(next);

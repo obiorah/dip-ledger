@@ -12,6 +12,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { DayStart } from '@dip-ledger/domain';
 import type { NotificationInbox } from '@dip-ledger/contracts';
 import { ApiError, type Me, type Station } from '../lib/api';
 import { forgetPush, thisBrowser, type PushState } from '../lib/push';
@@ -40,7 +41,7 @@ import { PlanBanner } from './plan-hint';
 import { SampleBar, type SamplePlan } from './sample';
 import { SupportBar } from './support';
 import { SideMenu } from './SideMenu';
-import { useInbox } from './useInbox';
+import { useInbox, type RecordChanges } from './useInbox';
 import { usePush } from './usePush';
 
 interface Office {
@@ -50,11 +51,13 @@ interface Office {
   /** NOT-01: null until it has loaded. */
   inbox: NotificationInbox | null;
   reloadInbox: () => Promise<void>;
+  /** PERF-5: when something was recorded in the business. */
+  records: RecordChanges;
   /** NOT-07: push messages in this browser. null until it is known. */
   push: PushState | null;
   turnPush: (on: boolean) => Promise<void>;
   /** BR-NUM-04: when the business's trading day starts; null if it could not be read. */
-  tradingDayStart: string | null;
+  tradingDayStart: DayStart | null;
   /** SHF-11: the count on Shifts in the menu; call after a decision. */
   reloadWaiting: () => void;
   /** NOT-01: opens the notifications panel (README section 7). */
@@ -83,7 +86,7 @@ type State =
       kind: 'ready';
       me: Me;
       stations: Station[];
-      tradingDayStart: string | null;
+      tradingDayStart: DayStart | null;
       /** BIL-08: what the plan includes; null if it could not be read. */
       plan: Entitlements | null;
       /** ONB-05: in sample data, its plan. */
@@ -95,7 +98,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [state, setState] = useState<State>({ kind: 'loading' });
-  const { inbox, reload } = useInbox(
+  const { inbox, reload, records } = useInbox(
     state.kind === 'ready' ? state.me.activeTenantId : null,
     !(state.kind === 'ready' && state.me.support),
   );
@@ -287,6 +290,7 @@ export function BackOffice({ children }: { children: ReactNode }) {
     reloadWaiting,
     openNotifications,
     markSeen,
+    records,
   };
   const menu = (
     <SideMenu
@@ -413,7 +417,7 @@ async function resolveState(message: string | null): Promise<State | 'signed-out
       kind: 'ready',
       me,
       stations,
-      tradingDayStart: settings?.tradingDayStart ?? null,
+      tradingDayStart: settings?.tradingDays ?? null,
       plan,
       sample:
         activeSample(me) && plan?.plan

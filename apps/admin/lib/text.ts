@@ -80,6 +80,8 @@ const ACTIONS: Record<string, string> = {
   'ai_cap.changed': 'Changed the platform’s AI cap',
   'announcement.published': 'Published an announcement',
   'announcement.stopped': 'Stopped an announcement',
+  'privacy_request.added': 'Wrote down a request about personal data',
+  'privacy_request.answered': 'Answered a request about personal data',
   'coupon.created': 'Added a coupon',
   'coupon.ended': 'Ended a coupon',
   'settings.trial_days': 'Changed the length of the trial',

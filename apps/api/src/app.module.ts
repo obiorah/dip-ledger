@@ -5,6 +5,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { ShiftsModule } from './forecourt/shifts/shifts.module.js';
 import { MartModule } from './mart/mart.module.js';
 import { InboxModule, NotificationsModule } from './notifications/notifications.module.js';
+import { BusinessExportModule } from './business-export/business-export.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { SetupModule } from './setup/setup.module.js';
 import { StaffModule } from './staff/staff.module.js';
@@ -29,6 +30,7 @@ import { OnboardingModule } from './onboarding/onboarding.module.js';
     SetupModule,
     ShiftsModule,
     ReportsModule,
+    BusinessExportModule,
     InboxModule,
     MartModule,
     WetStockModule,

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { tradingDayBounds, uuidv7 } from '@dip-ledger/domain';
+import { tradingDayBounds, uuidv7, type DayStart } from '@dip-ledger/domain';
 
 // ONB-05 (ADR 0034): a made-up week of one station, as the records its phone would have sent. Everything is worked out from
 // fixed lists, so that two samples tell the same story, and the totals agree because the services work them out.
@@ -46,7 +46,7 @@ export interface SampleWorld {
   stationId: string;
   /** The first of the seven trading days, and the days after it. */
   days: readonly string[];
-  dayStart: string;
+  dayStart: DayStart;
   deviceCode: number;
   products: { PMS: string; AGO: string };
   tanks: { PMS: string; AGO: string };

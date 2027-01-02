@@ -107,6 +107,39 @@ export function reportRoutes(
       },
     },
 
+    'GET /business-exports': {
+      access: 'tenant',
+      crossTenant: async (env) =>
+        clean(await env.ownerA.get('/business-exports'), env.b, 'GET /business-exports'),
+    },
+    'POST /business-exports': {
+      access: 'tenant',
+      // What is in the file: test/business-export.
+      crossTenant: async (env) =>
+        clean(await env.ownerA.post('/business-exports', {}), env.b, 'POST /business-exports'),
+    },
+    'POST /business-exports/:id/file': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const [row] = await withClient(
+          env.adminUrl,
+          async (admin) =>
+            (
+              await admin.query<{ id: string }>(
+                `INSERT INTO business_exports (tenant_id, requested_by, status, filename, expires_at)
+                 VALUES ($1, $2, 'ready', 'of-b.zip', now() + interval '1 day') RETURNING id`,
+                [env.b.tenantId, env.b.owner.userId],
+              )
+            ).rows,
+        );
+        return refused(
+          await env.ownerA.post(`/business-exports/${row!.id}/file`, {}),
+          env.b,
+          'POST /business-exports/:id/file',
+        );
+      },
+    },
+
     'GET /reports/exports/:id': exportOfB((id) => `/reports/exports/${id}`),
     'GET /reports/exports/:id/file': exportOfB((id) => `/reports/exports/${id}/file`),
   };

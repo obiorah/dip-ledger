@@ -48,7 +48,19 @@ it('ONB-04 every step has a guide in words', () => {
 it('ONB-03 the business step asks for the RC number, TIN, address and logo', () => {
   const html = renderToStaticMarkup(
     <BusinessForm
-      details={{ name: 'Obi Fuels', address: null, rcNumber: 'RC 1', tin: null, logoUrl: null }}
+      details={{
+        name: 'Obi Fuels',
+        address: null,
+        rcNumber: 'RC 1',
+        tin: null,
+        logoUrl: null,
+        tradingDayStart: '06:00',
+        nextDayStart: null,
+        tradingDays: '06:00',
+        currencyDisplay: 'symbol',
+        receiptFooter: null,
+        deviceIdleMinutes: 5,
+      }}
       onSubmit={() => undefined}
     />,
   );

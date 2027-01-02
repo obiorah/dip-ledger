@@ -1,5 +1,6 @@
 import { lineAmountKobo } from './money.js';
 import { nextPriceChange, priceInForce, type PriceRecord } from './prices.js';
+import { tradingDayBounds } from './trading-day.js';
 
 // BR-SHF: the shift maths, shared by the app (a preview) and the API (the record). Quantities are
 // thousandths of the product's unit, money is kobo, and nothing here touches a floating-point number.
@@ -319,6 +320,48 @@ export function standingTerminalTotals<T extends TerminalTotal>(entries: readonl
   return [...last.values()];
 }
 
+const terminalKey = (label: string) => label.trim().toLowerCase();
+
+/** PRD-GAPS No. 10 (ADR 0038): the total a new one for this terminal would replace, or null for its first. */
+export function terminalTotalToReplace<T extends TerminalTotal>(
+  entries: readonly T[],
+  label: string,
+): T | null {
+  return (
+    standingTerminalTotals(entries).find(
+      (entry) => terminalKey(entry.label) === terminalKey(label),
+    ) ?? null
+  );
+}
+
+/** One change of a terminal's total: what stood before, and the entry that replaced it. */
+export interface TerminalChange<T extends TerminalTotal> {
+  before: T;
+  entry: T;
+}
+
+/**
+ * PRD-GAPS No. 10 (ADR 0038): every change of a terminal's total, oldest first, so that a second total never makes a
+ * difference disappear unseen. The same total entered again changes nothing and is none.
+ */
+export function terminalChanges<T extends TerminalTotal>(
+  entries: readonly T[],
+  label: string,
+): TerminalChange<T>[] {
+  const mine = entries
+    .filter((entry) => terminalKey(entry.label) === terminalKey(label))
+    .sort((a, b) => a.enteredAt.getTime() - b.enteredAt.getTime());
+  return mine.flatMap((entry, index) => {
+    const before = mine[index - 1];
+    return before && before.totalKobo !== entry.totalKobo ? [{ before, entry }] : [];
+  });
+}
+
+/** PRD-GAPS No. 10 (ADR 0038): once its trading day has ended, only an owner replaces a terminal's total. */
+export function terminalTotalsSettled(tradingDay: string, dayStart: string, at: Date): boolean {
+  return at.getTime() >= tradingDayBounds(tradingDay, dayStart).to.getTime();
+}
+
 /**
  * BR-SHF-09 (ADR 0007 item 9): which terminal totals a card difference comes from, so every report can say
  * so: a shift's own, or the day's.
@@ -347,8 +390,6 @@ export function cardCheck(
   const totals = terminals.map(({ totalKobo }) => totalKobo);
   return { cardSalesKobo, ...cardDifference(totals, cardSalesKobo), basis };
 }
-
-const terminalKey = (label: string) => label.trim().toLowerCase();
 
 /**
  * BR-SHF-09 (ADR 0007 item 9): whether a shift's card sales went through the day's terminals: it has no

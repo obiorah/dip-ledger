@@ -27,5 +27,7 @@ export const NO_PERMISSION: Record<string, string> = {
   'POST /support/page-views': 'support access alone; the route refuses everyone else (ADM-06)',
   'POST /sync/token': 'any device session; the token holds its own station alone (DEV-08)',
   'POST /sync/upload': 'each record’s handler names the permission, checked per record (DEV-03)',
+  'GET /sync/pin-approvals': 'the caller’s own approvals (SHF-06, POS-09)',
+  'POST /sync/pin-approvals/:id/not-me': 'the caller’s own approvals (SHF-06, POS-09)',
   'POST /sync/decisions': 'what managers decided about this device’s own changes (DEV-09)',
 };

@@ -11,6 +11,7 @@ import type {
 import { Scan, SignIn } from '../components/sign-in';
 import { AddonsView } from '../components/addons';
 import { AnnouncementsView } from '../components/announcements';
+import { PrivacyRequestsView } from '../components/privacy-requests';
 import { MetricsView } from '../components/metrics';
 import { ContactList } from '../components/contacts';
 import { PlansView, Preview, termsOfCoupon } from '../components/plans';
@@ -475,6 +476,44 @@ describe('ADM-05 ADM-10 the plans page', () => {
     for (const part of ['Every business', '1 Feb 2027 to 3 Feb 2027', 'Stop it', 'on Growth'])
       expect(shown('shown')).toContain(part);
     expect(shown('ended')).not.toContain('Stop it');
+  });
+
+  it('NFR-08 a request about personal data shows who, what and how long there is; an answered one who answered', () => {
+    const asked = {
+      id: '1',
+      kind: 'erase' as const,
+      personName: 'Bola Ade',
+      contact: 'bola@example.com',
+      business: null,
+      details: null,
+      receivedOn: '2027-01-02',
+      dueOn: '2027-02-01',
+      daysLeft: -1,
+      addedBy: 'a@dipledger.com',
+      answeredAt: null,
+      answeredBy: null,
+      answer: null,
+    };
+    const page = text(
+      <PrivacyRequestsView
+        data={{
+          open: [asked, { ...asked, id: '2', daysLeft: 0 }, { ...asked, id: '3', daysLeft: 12 }],
+          answered: [
+            {
+              ...asked,
+              daysLeft: null,
+              answeredAt: '2027-01-05T09:00:00Z',
+              answeredBy: 'b@dipledger.com',
+              answer: 'Removed.',
+            },
+          ],
+        }}
+        onChange={() => undefined}
+      />,
+    );
+    for (const part of ['Remove their data', '1 Feb 2027', '1 day late', 'Today', '12 days left'])
+      expect(page).toContain(part);
+    expect(page).toContain('5 Jan 2027 by b@dipledger.com');
   });
 
   it('BIL-13 reads the form of an add-on: what is empty gives nothing, and a plan must be ticked', () => {

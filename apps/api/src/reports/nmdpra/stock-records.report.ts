@@ -9,6 +9,7 @@ import {
   lte,
   tanks,
   tenants,
+  tradingDays,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -199,7 +200,7 @@ async function stocksOf(
 ): Promise<Stock[]> {
   const stationIds = stations.map(({ id }) => id);
   const read = await wetStockDays(tx, { stationIds, from, to });
-  const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
+  const [tenant] = await tx.select({ dayStart: tradingDays }).from(tenants);
   const archivedDays = new Map(
     (
       await tx

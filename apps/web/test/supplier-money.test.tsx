@@ -9,6 +9,7 @@ import type {
   SupplierStatement,
 } from '@dip-ledger/contracts';
 import {
+  ChargeLines,
   RecordInvoiceCard,
   RecordPaymentCard,
   SupplierBalancesTable,
@@ -17,6 +18,7 @@ import {
 import {
   formatShortDay,
   invoiceInputOf,
+  invoiceTotalKobo,
   overdueText,
   payInFull,
   paymentInputOf,
@@ -65,6 +67,7 @@ const invoice = (more: Partial<SupplierInvoiceRow> = {}): SupplierInvoiceRow => 
       amountKobo: '5000000',
     },
   ],
+  charges: [],
   ...more,
 });
 const payment = (more: Partial<SupplierPaymentRow> = {}): SupplierPaymentRow => ({
@@ -137,19 +140,25 @@ describe('the supplier invoice and payment forms', () => {
   it('INV-12 an invoice needs its number and at least one delivery, and keeps the note blank as null', () => {
     expect(() =>
       invoiceInputOf(
-        { invoiceNo: ' ', invoiceDate: '2026-12-30', receiptIds: [RECEIPT], note: '' },
+        { invoiceNo: ' ', invoiceDate: '2026-12-30', receiptIds: [RECEIPT], note: '', charges: [] },
         uuid(9),
       ),
     ).toThrow('Give the invoice number.');
     expect(() =>
       invoiceInputOf(
-        { invoiceNo: 'A1', invoiceDate: '2026-12-30', receiptIds: [], note: '' },
+        { invoiceNo: 'A1', invoiceDate: '2026-12-30', receiptIds: [], note: '', charges: [] },
         uuid(9),
       ),
     ).toThrow('Tick the goods received this invoice is for.');
     expect(
       invoiceInputOf(
-        { invoiceNo: ' A1 ', invoiceDate: '2026-12-30', receiptIds: [RECEIPT], note: ' ' },
+        {
+          invoiceNo: ' A1 ',
+          invoiceDate: '2026-12-30',
+          receiptIds: [RECEIPT],
+          note: ' ',
+          charges: [],
+        },
         uuid(9),
       ),
     ).toEqual({
@@ -157,6 +166,7 @@ describe('the supplier invoice and payment forms', () => {
       invoiceNo: 'A1',
       invoiceDate: '2026-12-30',
       receiptIds: [RECEIPT],
+      charges: [],
       note: null,
     });
   });
@@ -320,6 +330,57 @@ describe('the supplier money screens', () => {
     );
     expect(none).toContain('Every delivery from this supplier is on an invoice.');
     expect(none).not.toContain('Record the invoice');
+  });
+
+  it('INV-12 a charge or discount is a line of its own with a note, and the page says the stock’s cost stays', () => {
+    const charges = [
+      { kind: 'delivery', amount: '500', note: 'Van from Mushin' },
+      { kind: 'discount', amount: '1,000.50', note: '10 cartons' },
+    ] as const;
+    const html = renderToStaticMarkup(<ChargeLines charges={charges} onChange={() => undefined} />);
+    expect(html).toContain('Delivery charge</legend>');
+    expect(html).toContain('Amount taken off (₦)');
+    expect(html).toContain('They do not change the cost of the stock or the margin.');
+
+    expect(invoiceTotalKobo([1_250_050n], charges)).toBe(1_200_000n);
+    expect(invoiceTotalKobo([100n], charges)).toBeNull();
+    const typed = (more: object) =>
+      invoiceInputOf(
+        {
+          invoiceNo: 'A',
+          invoiceDate: '2026-12-30',
+          receiptIds: [RECEIPT],
+          note: '',
+          charges: [{ kind: 'discount', amount: '5', note: 'Rebate', ...more }],
+        },
+        uuid(9),
+      );
+    expect(typed({}).charges).toEqual([{ kind: 'discount', amountKobo: '500', note: 'Rebate' }]);
+    expect(() => typed({ amount: '0' })).toThrow('Type the discount as an amount of naira above');
+    expect(() => typed({ amount: '-5' })).toThrow('Type the discount as an amount of naira above');
+    expect(() => typed({ note: ' ' })).toThrow('Say what the discount is for.');
+  });
+
+  it('INV-12 the statement lists what an invoice has besides its goods, a discount with its minus', () => {
+    const html = renderToStaticMarkup(
+      <SupplierStatementCard
+        statement={statement({
+          invoices: [
+            invoice({
+              charges: [
+                { kind: 'delivery', amountKobo: '50000', note: 'Van' },
+                { kind: 'discount', amountKobo: '15000', note: '10 cartons' },
+              ],
+            }),
+          ],
+        })}
+        onVoid={yes}
+        onReverse={yes}
+        onClose={() => undefined}
+      />,
+    );
+    expect(html).toContain('Delivery charge ₦500.00: Van');
+    expect(html).toContain('Discount −₦150.00: 10 cartons');
   });
 
   it('INV-12 a payment is typed per invoice still owed; cash here does not touch a till', () => {

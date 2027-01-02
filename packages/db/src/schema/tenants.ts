@@ -20,6 +20,11 @@ export const tenants = pgTable('tenants', {
   tin: text('tin'),
   /** Africa/Lagos time at which a trading day starts (PLT-14). */
   tradingDayStart: time('trading_day_start').notNull().default('06:00'),
+  /**
+   * PLT-14: every day start with the trading day it counts from, once it was changed (domain DayStart); empty before.
+   * Read `tradingDays` below, never `trading_day_start`: that one is what the station phones are given (ADR 0015).
+   */
+  tradingDayStarts: jsonb('trading_day_starts').notNull().default([]),
   /** 'symbol' shows ₦1,250.00, 'code' shows NGN 1,250.00. */
   currencyDisplay: text('currency_display').notNull().default('symbol'),
   receiptFooter: text('receipt_footer'),
@@ -61,3 +66,8 @@ export const tenants = pgTable('tenants', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** BR-NUM-04, PLT-14: the tenant's day starts (domain DayStart) for a select from `tenants`. */
+export const tradingDays = sql<
+  string | { from: string | null; start: string }[]
+>`CASE WHEN ${tenants.tradingDayStarts} = '[]'::jsonb THEN to_jsonb(to_char(${tenants.tradingDayStart}, 'HH24:MI')) ELSE ${tenants.tradingDayStarts} END`;

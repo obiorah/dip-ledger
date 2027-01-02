@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import {
   APP_VERSION_HEADER,
+  notMeInput,
   syncApproveInput,
   syncAttentionQuery,
   syncDealtInput,
@@ -30,6 +31,7 @@ import { parse, type ApiRequest, type TenantAuth } from '../common/http.js';
 import type { SyncSettings } from './sync-keys.js';
 import { SYNC_SETTINGS, SyncTokenService } from './sync-token.service.js';
 import { SyncUploadService } from './sync-upload.service.js';
+import { PinApprovalsService } from './pin-approvals.service.js';
 import { SyncAttentionService } from './sync-attention.service.js';
 
 /** DEV-02: the station app's sync calls, and the key PowerSync checks its tokens with. */
@@ -39,6 +41,7 @@ export class SyncController {
     private readonly tokens: SyncTokenService,
     private readonly uploads: SyncUploadService,
     private readonly attention: SyncAttentionService,
+    private readonly approvals: PinApprovalsService,
     @Inject(SYNC_SETTINGS) private readonly settings: SyncSettings,
   ) {}
 
@@ -51,8 +54,8 @@ export class SyncController {
 
   @Post('token')
   @HttpCode(200)
-  token(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
-    return this.tokens.issue(auth, parse(syncTokenInput, body ?? {}));
+  token(@TenantCaller() auth: TenantAuth, @Req() req: ApiRequest, @Body() body: unknown) {
+    return this.tokens.issue(auth, parse(syncTokenInput, body ?? {}), appVersionOf(req));
   }
 
   /**
@@ -107,6 +110,23 @@ export class SyncController {
     await this.attention.refuse(auth, id, parse(syncRefuseInput, body).reason);
   }
 
+  /** SHF-06, POS-09: what the caller approved with their PIN on a phone. */
+  @Get('pin-approvals')
+  pinApprovals(@TenantCaller() auth: TenantAuth) {
+    return this.approvals.mine(auth);
+  }
+
+  /** SHF-06, POS-09: "This was not me", about one of the caller's own. */
+  @Post('pin-approvals/:id/not-me')
+  @HttpCode(204)
+  async notMe(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    await this.approvals.notMe(auth, id, parse(notMeInput, body ?? {}));
+  }
+
   /** DEV-09: a device asks what managers decided about the changes it was told are held. */
   @Post('decisions')
   @HttpCode(200)
@@ -124,8 +144,7 @@ export class SyncController {
   upload(@Req() req: ApiRequest, @Body() body: unknown) {
     const input = parse(syncUploadInput, body);
     if (req.revokedDevice) return this.uploads.fromRevokedDevice(req.revokedDevice, input);
-    const header = req.headers[APP_VERSION_HEADER];
-    const version = typeof header === 'string' ? header : null;
+    const version = appVersionOf(req);
     if (req.credentialDevice) {
       const { tenantId, deviceId } = req.credentialDevice;
       return this.uploads.fromDevice(
@@ -139,4 +158,10 @@ export class SyncController {
       throw new Error('AuthGuard let a non-tenant caller in');
     return this.uploads.fromDevice(auth as TenantAuth, input, version);
   }
+}
+
+/** DEV-12: the version the station app sends with every call; null from a build that sends none. */
+function appVersionOf(req: ApiRequest): string | null {
+  const header = req.headers[APP_VERSION_HEADER];
+  return typeof header === 'string' ? header : null;
 }

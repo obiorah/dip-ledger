@@ -1,5 +1,5 @@
 // NOT-04: when the daily owner summary goes out, and which trading day it covers.
-import { tradingDayBounds, tradingDayOf } from './trading-day.js';
+import { tradingDayBounds, tradingDayOf, type DayStart } from './trading-day.js';
 import { dayBefore } from './wet-stock.js';
 
 const MINUTE = 60_000;
@@ -30,7 +30,7 @@ export interface SummaryRun {
  * The summary sent at `time` on a date in Lagos. Examples, with a trading day from 06:00: 22:00 on the 5th covers the 5th
  * so far; 06:30 on the 6th covers the whole 5th; 02:00 on the 6th covers the 5th so far, which runs until 06:00.
  */
-export function summaryRunOn(date: string, time: string, dayStart: string): SummaryRun {
+export function summaryRunOn(date: string, time: string, dayStart: DayStart): SummaryRun {
   const at = tradingDayBounds(date, time).from;
   const running = tradingDayOf(at, dayStart);
   const whole =
@@ -39,12 +39,12 @@ export function summaryRunOn(date: string, time: string, dayStart: string): Summ
 }
 
 /** The last time the summary was due, at or before `now`. */
-export function lastSummaryRun(now: Date, time: string, dayStart: string): SummaryRun {
+export function lastSummaryRun(now: Date, time: string, dayStart: DayStart): SummaryRun {
   return summaryRunOn(tradingDayOf(now, time), time, dayStart);
 }
 
 /** The next one after `now`. */
-export function nextSummaryRun(now: Date, time: string, dayStart: string): SummaryRun {
+export function nextSummaryRun(now: Date, time: string, dayStart: DayStart): SummaryRun {
   return summaryRunOn(tradingDayOf(new Date(now.getTime() + DAY_MS), time), time, dayStart);
 }
 
@@ -54,7 +54,7 @@ export function nextSummaryRun(now: Date, time: string, dayStart: string): Summa
  */
 export function dueSummary(
   now: Date,
-  of: { time: string; dayStart: string; setAt: Date },
+  of: { time: string; dayStart: DayStart; setAt: Date },
 ): SummaryRun | null {
   const last = lastSummaryRun(now, of.time, of.dayStart);
   const tooLate = now.getTime() - last.at.getTime() > STILL_SENT_MS;

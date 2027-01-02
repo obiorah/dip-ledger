@@ -534,6 +534,8 @@ export const terminalTotals = pgTable(
     shiftId: uuid('shift_id'),
     label: text('label').notNull(),
     totalKobo: bigint('total_kobo', { mode: 'bigint' }).notNull(),
+    /** PRD-GAPS No. 10 (ADR 0038): why it replaces an earlier total. */
+    reason: text('reason'),
     enteredAt: at('entered_at').notNull(),
     createdBy: uuid('created_by').notNull(),
     /** null when entered in the back office. */

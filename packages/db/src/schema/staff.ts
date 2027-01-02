@@ -178,6 +178,8 @@ export const devices = pgTable(
      * the device clock is behind). null until a device sends its clock.
      */
     clockOffsetMs: bigint('clock_offset_ms', { mode: 'number' }),
+    /** ROLE-05: as of when the device says it has kept what the people on it may do. null from an older app. */
+    peopleKnownAt: timestamp('people_known_at', { withTimezone: true }),
     /** DEV-10: what the device reported at its last contact. null until it reports. */
     pendingUploads: integer('pending_uploads'),
     appVersion: text('app_version'),

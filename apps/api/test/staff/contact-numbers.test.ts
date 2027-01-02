@@ -4,7 +4,7 @@ import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { OwnNumbers, PlatformContactList } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
-import { MARKETING_WORDING } from '@dip-ledger/domain';
+import { LEGAL_VERSIONS, MARKETING_WORDING } from '@dip-ledger/domain';
 import type { MailMessage } from '../../src/mail/mail.service.js';
 import { readRows } from '../../src/setup/spreadsheet.js';
 import { newAdmin, type TestAdmin } from '../support/console.js';
@@ -73,6 +73,7 @@ describe('ONB-01 the owner at sign-up', () => {
     password: 'a-long-password',
     businessName: 'Obi Fuels Ltd',
     stationCount: 2,
+    accepted: LEGAL_VERSIONS,
     ...over,
   });
   const signUp = async (email: string, over: object) => {
