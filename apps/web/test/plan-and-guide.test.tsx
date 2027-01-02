@@ -28,6 +28,7 @@ it('BIL-08 at a limit or a missing feature it says what the plan includes and wh
   const plan = {
     plan: { key: 'starter', name: 'Starter', version: 1 },
     status: 'active',
+    features: { 'forecourt.shifts': true, 'mart.pos': false },
     limits: { stations: null, users: '30', devices: '6' },
   };
   const hint = (code: string | undefined, owner: boolean) => {
@@ -39,9 +40,11 @@ it('BIL-08 at a limit or a missing feature it says what the plan includes and wh
     }
   };
   for (const code of ['PLAN_LIMIT_REACHED', 'FEATURE_NOT_IN_PLAN']) {
-    expect(hint(code, true)).toContain('Your Starter plan includes unlimited stations, 30 users');
+    expect(hint(code, true)).toContain(
+      'Your Starter plan includes Fuel shifts, unlimited stations, 30 users',
+    );
     expect(hint(code, true)).toContain('<a href="/billing">See the plans</a>');
-    expect(hint(code, false)).toContain('The owner can change the plan');
+    expect(hint(code, false)).toContain('Ask the owner to change the plan.');
     expect(hint(code, false)).not.toContain('href');
   }
   expect(hint('PERMISSION_DENIED', true)).toBe('');

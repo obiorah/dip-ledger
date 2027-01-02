@@ -67,6 +67,32 @@ export const setPeriod = (
     ),
   );
 
+/** A business on a plan version of its own, below the real ones, with these features and no limits. */
+export async function planWith(
+  adminUrl: string,
+  tenantId: string,
+  features: Record<string, boolean>,
+): Promise<void> {
+  await withClient(adminUrl, async (admin) => {
+    const version = randomUUID();
+    await admin.query(
+      `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
+       VALUES ($1, '00000000-0000-4000-8000-000000000001',
+               (SELECT min(version) - 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
+      [version],
+    );
+    for (const [key, enabled] of Object.entries(features))
+      await admin.query(
+        `INSERT INTO plan_version_features (plan_version_id, feature_key, enabled) VALUES ($1, $2, $3)`,
+        [version, key, enabled],
+      );
+    await admin.query('UPDATE subscriptions SET plan_version_id = $1 WHERE tenant_id = $2', [
+      version,
+      tenantId,
+    ]);
+  });
+}
+
 /** A station as the back office sends it. */
 export const newStation = (code = 'NEW') => ({
   name: `Station ${code}`,

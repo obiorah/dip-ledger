@@ -55,6 +55,7 @@ import {
   type Column,
 } from './ui';
 import { errorText, useData } from './useData';
+import { useViewOnly } from './plan-access';
 
 const BAND_TEXT: Record<string, string> = {
   automatic: 'Within the automatic limit',
@@ -223,6 +224,8 @@ export function TillPanel({
   onClose: () => void;
   onDecided: (text: string) => void;
 }) {
+  const viewOnly = useViewOnly();
+
   const load = useCallback(
     () => (tillId ? api.mart.till(tillId) : Promise.resolve(null)),
     [tillId],
@@ -282,7 +285,9 @@ export function TillPanel({
               <p>{problem}</p>
             </ErrorNote>
           ) : null}
-          {waiting && mayDecide(till.stationId) ? <TillDecision onDecide={decide} /> : null}
+          {waiting && mayDecide(till.stationId) && !viewOnly ? (
+            <TillDecision onDecide={decide} />
+          ) : null}
           {last ? <CountLines count={last} /> : <p className="muted">Not counted yet.</p>}
           <CashExpenseList expenses={till.expenses} />
           {till.counts.length > 0 ? (
@@ -335,6 +340,7 @@ export function QuickKeysEditor({
   set: QuickKeySet;
   onSave: (keys: ReturnType<typeof keysOf>) => void;
 }) {
+  const viewOnly = useViewOnly();
   const [draft, setDraft] = useState(() => draftOf(set));
   const [page, setPage] = useState(1);
   const [chosen, setChosen] = useState<number | null>(null);
@@ -364,7 +370,9 @@ export function QuickKeysEditor({
       sub={
         set.mayEdit
           ? 'Choose a key, then the item and pack it sells. The station app shows the keys after its next sync.'
-          : 'Only someone who sets up the station changes the keys.'
+          : viewOnly
+            ? undefined
+            : 'Only someone who sets up the station changes the keys.'
       }
       actions={
         set.mayEdit ? (
@@ -483,6 +491,7 @@ export function TillLimitsForm({
   mayChange: boolean;
   onSave: (settings: TillSettings) => void;
 }) {
+  const viewOnly = useViewOnly();
   const text = (kobo: string) => formatNaira(BigInt(kobo));
   const [form, setForm] = useState({
     float: text(settings.tillOpeningFloatKobo),
@@ -535,7 +544,7 @@ export function TillLimitsForm({
           <button type="submit" className="btn">
             Save till limits
           </button>
-        ) : (
+        ) : viewOnly ? null : (
           <p className="muted sm">Only someone who manages the business settings changes these.</p>
         )}
       </form>

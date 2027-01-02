@@ -13,6 +13,7 @@ import type {
 } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { bootApp, signIn, type ApiClient } from '../support/world.js';
+import { planWith } from '../support/billing.js';
 import { seedMonth, type SeededMonth } from '../reports/seeded-month.js';
 
 let app: INestApplication;
@@ -331,6 +332,50 @@ describe('RPT-09 who records and who sees', () => {
     expect(totals!.sales).toBe(
       lines.reduce((sum, line) => sum + BigInt(line.sales!), 0n).toString(),
     );
+  });
+
+  it('BR-SUB-09 with every feature gone from the plan, the banking can be read and exported, and nothing new recorded', async () => {
+    const days = `from=${month.from}&to=${month.to}`;
+    const query = `${days}&stationId=${month.world.stationId}`;
+    const before = [
+      await pageOf(month.from, month.to),
+      await report('cash-lodged', month.from, month.to),
+    ];
+    const listed = async () =>
+      (await json<ReportListItem[]>(await owner.get('/reports'))).map((each) => each.key);
+    const reports = await listed();
+    const adminUrl = inject('testDatabase').adminUrl;
+    const [had] = await rows<{ id: string }>(
+      'SELECT plan_version_id AS id FROM subscriptions WHERE tenant_id = $1',
+    );
+    await planWith(adminUrl, month.world.tenantId, {});
+    try {
+      const after = [
+        await pageOf(month.from, month.to),
+        await report('cash-lodged', month.from, month.to),
+      ];
+      expect((after[0] as LodgementsPage).days).toEqual((before[0] as LodgementsPage).days);
+      expect((after[1] as ReportDocument).rows).toEqual((before[1] as ReportDocument).rows);
+      expect(await listed()).toEqual(reports);
+      for (const format of ['xlsx', 'pdf'])
+        expect(
+          (await owner.get(`/reports/cash-lodged/export?${query}&format=${format}`)).status,
+        ).toBe(200);
+      for (const path of ['/bank/accounts', `/bank/matches?${days}`, '/bank/statements'])
+        expect([path, (await owner.get(path)).status]).toEqual([path, 200]);
+
+      const taken = [
+        await lodge(input(100n, [book(0).tradingDay])),
+        await owner.post('/bank/accounts', { bankName: 'GTB', name: 'New', lastDigits: '1111' }),
+      ];
+      for (const response of taken)
+        expect(await json(response, 403)).toMatchObject({
+          code: 'FEATURE_NOT_IN_PLAN',
+          message: 'Your plan does not include Fuel shifts or Mart till.',
+        });
+    } finally {
+      await rows('UPDATE subscriptions SET plan_version_id = $2 WHERE tenant_id = $1', [had!.id]);
+    }
   });
 
   // Last: it changes the manager's role.
