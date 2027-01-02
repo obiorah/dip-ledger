@@ -1,6 +1,7 @@
 import { createHmac, randomInt, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
+  ConflictException,
   HttpException,
   HttpStatus,
   Inject,
@@ -18,6 +19,7 @@ import {
   firstSteps,
   gt,
   isNull,
+  legalAcceptances,
   lt,
   memberships,
   planVersions,
@@ -34,14 +36,17 @@ import {
   type TenantTx,
 } from '@dip-ledger/db';
 import type {
+  LegalVersions,
   SignUpDone,
   SignUpInput,
   SignUpStarted,
   SignUpVerifyInput,
 } from '@dip-ledger/contracts';
 import {
+  areLegalVersionsCurrent,
   EMAIL_CODE_LENGTH,
   EMAIL_CODE_TTL_SECONDS,
+  LEGAL_DOCUMENTS,
   MAX_SIGN_UP_CODES_PER_HOUR,
   MAX_SIGN_UP_CODE_TRIES,
   SIGN_UP_RESEND_SECONDS,
@@ -86,6 +91,7 @@ export class SignUpService {
     const numbers = readNumbers(input, { phoneNeeded: true });
     assertUncommonPassword(input.password);
     if (input.marketing) assertWording(input.marketing);
+    assertLegalVersions(input.accepted);
     const signUpId = randomUUID();
     const code = newCode();
     // First of all, and kept whatever follows: a refused request costs no password hash and no email.
@@ -104,6 +110,7 @@ export class SignUpService {
         whatsapp: numbers.whatsapp,
         marketingAgreed: input.marketing?.agreed ?? false,
         marketingWording: input.marketing?.wording ?? null,
+        accepted: input.accepted,
         passwordHash,
         businessName: input.businessName,
         stationCount: input.stationCount,
@@ -210,6 +217,17 @@ export class SignUpService {
         agreed: signUp.marketingAgreed,
         wording: signUp.marketingWording,
       });
+    // NFR-08: by whom, for which business and when. A sign-up from before the question has nothing to keep.
+    if (signUp.accepted)
+      await tx.insert(legalAcceptances).values(
+        LEGAL_DOCUMENTS.map((document) => ({
+          tenantId,
+          userId,
+          document,
+          version: signUp.accepted![document],
+          acceptedAt: signUp.createdAt,
+        })),
+      );
     const [membership] = await tx
       .insert(memberships)
       .values({ tenantId, userId, staffNumber: '0001' })
@@ -388,3 +406,12 @@ function hashCode(signUpId: string, code: string): string {
 
 const codeExpiry = () => new Date(Date.now() + EMAIL_CODE_TTL_SECONDS * 1000);
 const resendAt = () => new Date(Date.now() + SIGN_UP_RESEND_SECONDS * 1000).toISOString();
+
+/** NFR-08: nobody says yes to a text they did not see. */
+function assertLegalVersions(accepted: LegalVersions): void {
+  if (!areLegalVersionsCurrent(accepted))
+    throw new ConflictException({
+      code: 'TERMS_CHANGED',
+      message: 'Our terms have changed. Load the page again and read them.',
+    });
+}

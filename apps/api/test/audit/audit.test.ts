@@ -1,11 +1,17 @@
 // PLT-11 audit fields, PLT-12 append-only audit log, PLT-13 search and CSV export, PLT-14 settings.
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { Test } from '@nestjs/testing';
 import { withClient } from '@dip-ledger/db/testing';
+import { tradingDayBounds, tradingDayOf } from '@dip-ledger/domain';
+import { DeliveryService } from '../../src/notifications/delivery.service.js';
+import { JobQueue } from '../../src/notifications/job-queue.js';
+import { JobsModule } from '../../src/worker.module.js';
 import { bootApp, createWorld, signIn, type ApiClient, type World } from '../support/world.js';
 
 let app: INestApplication;
 let baseUrl: string;
+const { adminUrl } = inject('testDatabase');
 let world: World;
 let owner: ApiClient;
 
@@ -63,6 +69,59 @@ describe('PLT-14 company settings', () => {
     const change = { name: `${world.name} Energy`, currencyDisplay: shown };
     expect((await owner.patch('/settings', change)).status).toBe(200);
     expect(await (await owner.get('/settings')).json()).toMatchObject(change);
+  });
+
+  it('PLT-14 a new day start counts from the next trading day, and no record moves', async () => {
+    const settings = async () => (await owner.get('/settings')).json();
+    const today = tradingDayOf(new Date(), '06:00');
+    const tomorrow = tradingDayOf(tradingDayBounds(today, '06:00').to, '06:00');
+    const old = tradingDayBounds('2026-12-01', '06:00');
+    const response = await owner.patch('/settings', { tradingDayStart: '08:30' });
+    expect(response.status).toBe(200);
+    const after = await settings();
+    expect(after).toMatchObject({
+      tradingDayStart: '06:00',
+      nextDayStart: { from: tomorrow, start: '08:30' },
+    });
+    expect(tradingDayBounds('2026-12-01', after.tradingDays)).toEqual(old);
+    // PLT-13: the entry names the day it counts from. The phones keep the old one until then.
+    const [entry] = await entries('?action=settings.update');
+    expect(entry).toMatchObject({
+      before: { tradingDayStart: '06:00' },
+      after: { tradingDayStart: `08:30 from ${tomorrow}` },
+    });
+    const given = () =>
+      withClient(adminUrl, async (admin) => {
+        const { rows } = await admin.query<{ start: string }>(
+          'SELECT trading_day_start::text AS start FROM tenants WHERE id = $1',
+          [world.tenantId],
+        );
+        return rows[0]!.start;
+      });
+    expect(await given()).toBe('06:00:00');
+    expect(app.get(JobQueue).captured).toContainEqual(
+      expect.objectContaining({ name: 'tanks', tenantId: world.tenantId }),
+    );
+
+    // The worker comes back when it begins, and gives it to the phones.
+    const worker = await Test.createTestingModule({ imports: [JobsModule] }).compile();
+    try {
+      const delivery = worker.get(DeliveryService);
+      await delivery.tanks(world.tenantId);
+      expect(await given()).toBe('06:00:00');
+      await delivery.tanks(world.tenantId, new Date(tradingDayBounds(tomorrow, '06:00').from));
+      expect(await given()).toBe('08:30:00');
+    } finally {
+      await worker.close();
+    }
+    // Taken back before it began.
+    await owner.patch('/settings', { tradingDayStart: '06:00' });
+    expect(await settings()).toMatchObject({
+      tradingDayStart: '06:00',
+      nextDayStart: null,
+      tradingDays: '06:00',
+    });
+    expect(await given()).toBe('06:00:00');
   });
 
   it('PLT-14 rejects unknown or invalid settings', async () => {

@@ -26,3 +26,4 @@ export * from './provider-settings.js';
 export * from './reports.js';
 export * from './banking.js';
 export * from './pin-approvals.js';
+export * from './legal.js';

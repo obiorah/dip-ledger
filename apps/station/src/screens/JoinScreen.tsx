@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { t } from '../i18n';
+import { LegalLinks } from '../legal-links';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import { isInviteCode, isValidPin } from '@dip-ledger/domain';
 import { PinEntry } from '../pin-pad';
@@ -103,6 +104,7 @@ export function JoinScreen({
       {mismatch ? <Text style={styles.error}>{t('pin.mismatch')}</Text> : null}
       <ErrorText>{error}</ErrorText>
       <Button title={t('join.back')} variant="secondary" onPress={onCancel} disabled={busy} />
+      <LegalLinks />
     </Screen>
   );
 }

@@ -50,6 +50,11 @@ export const JOBS: Record<string, Work> = {
     by: `${ONE}, as the person who asked`,
     proof: 'reports/report-exports.test.ts',
   },
+  BusinessExportRunner: {
+    does: 'Makes the file with all records of a business, and takes it away after its time',
+    by: `${ONE}, asked by somebody who must still be an owner`,
+    proof: 'business-export/business-export.test.ts',
+  },
   BillingWorker: {
     does: 'Charges subscriptions that are due and sends their emails',
     by: EVERY,
@@ -69,6 +74,11 @@ export const JOBS: Record<string, Work> = {
 
 /** What the server says on `/live`. The page can say nothing: whatever it sends is not read. */
 export const MESSAGES: Record<string, Work> = {
+  changed: {
+    does: 'Says that something was recorded in the business, not what nor where; at most once in two seconds',
+    by: 'every signed-in member, from our own page, in that active business; at most 30 minutes, then asked again',
+    proof: 'notifications/notifications.test.ts',
+  },
   inbox: {
     does: 'Says that the person’s inbox changed, and no more',
     by: 'a signed-in member, from our own page, in their active business; at most 30 minutes, then asked again',

@@ -3,19 +3,25 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import type { SignUpInput } from '@dip-ledger/contracts';
+import { LegalLinks, LegalTick } from './legal';
 import { NO_NUMBERS, NumberFields, OffersTick, type TypedNumbers } from './numbers';
 
-type Texts = Omit<SignUpInput, 'stationCount' | 'phone' | 'whatsapp' | 'marketing'> & {
+type Texts = Omit<SignUpInput, 'stationCount' | 'phone' | 'whatsapp' | 'marketing' | 'accepted'> & {
   stationCount: string;
 };
 /** The form as typed; the page turns it into what the API takes. */
-export type SignUpValues = Texts & { numbers: TypedNumbers; offers: boolean };
+export type SignUpValues = Texts & {
+  numbers: TypedNumbers;
+  offers: boolean;
+  accepted: boolean;
+};
 
 const EMPTY: SignUpValues = {
   name: '',
   email: '',
   numbers: NO_NUMBERS,
   offers: false,
+  accepted: false,
   password: '',
   businessName: '',
   stationCount: '1',
@@ -115,6 +121,10 @@ export function SignUpForm({
           agreed={values.offers}
           onChange={(offers) => setValues((now) => ({ ...now, offers }))}
         />
+        <LegalTick
+          accepted={values.accepted}
+          onChange={(accepted) => setValues((now) => ({ ...now, accepted }))}
+        />
         <Problem message={message} />
         <button type="submit" className="btn" disabled={busy}>
           Email me a code
@@ -123,6 +133,7 @@ export function SignUpForm({
       <p className="muted">
         Already have an account? <Link href="/sign-in">Sign in</Link>
       </p>
+      <LegalLinks />
     </>
   );
 }
