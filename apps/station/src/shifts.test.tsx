@@ -20,11 +20,13 @@ import { ApiError, NetworkError, type StaffSession, type StationApi } from './ap
 import { memoryDeviceStore } from './device-store';
 import { t } from './i18n';
 import { en } from './i18n/en';
-import { StationApp } from './StationApp';
+import { StationApp, type StationServices } from './StationApp';
 import { FACES } from './type';
 import { pressBack } from './ui';
 import { memoryStaffVault } from './staff-vault';
-import { memoryLocalSync, type SyncSnapshot } from './sync/local-sync';
+import { memoryLocalSync, type LocalSync, type SyncSnapshot } from './sync/local-sync';
+import { memoryTillStore } from './till/till-store';
+import type { ReceiptPrinter } from './till/printer';
 import {
   hasLateReading,
   knownShifts,
@@ -212,7 +214,12 @@ const tick = (name: string) => fireEvent.press(screen.getByRole('checkbox', { na
 const faceOf = (text: string) =>
   StyleSheet.flatten(screen.getByText(text).props.style as StyleProp<TextStyle>)?.fontFamily;
 
-async function signedIn(as: StaffSession, data: Partial<SyncSnapshot> = {}) {
+async function signedIn(
+  as: StaffSession,
+  data: Partial<SyncSnapshot> = {},
+  /** SHF-15: the phone's printer and what it keeps of it and of the logo. */
+  more: Pick<StationServices, 'printer'> & Pick<LocalSync, 'till' | 'logo'> = {},
+) {
   const network = { up: true };
   const signIn = jest.fn(async (_credential: string, staffNumber: string, pin: string) => {
     if (!network.up) throw new NetworkError();
@@ -236,7 +243,10 @@ async function signedIn(as: StaffSession, data: Partial<SyncSnapshot> = {}) {
     },
   );
   const api = { signIn, signOut, shiftDay, shiftSales } as unknown as StationApi;
-  const local = memoryLocalSync({ ...STATION_DATA, ...data });
+  const local = Object.assign(memoryLocalSync({ ...STATION_DATA, ...data }), {
+    till: more.till,
+    logo: more.logo,
+  });
   const clock = { now: NOW };
   const sharePdf = jest.fn<Promise<void>, [html: string, title: string, fileName?: string]>(
     async () => undefined,
@@ -251,6 +261,7 @@ async function signedIn(as: StaffSession, data: Partial<SyncSnapshot> = {}) {
       Scanner={() => null}
       local={local}
       sharePdf={sharePdf}
+      printer={more.printer}
       now={() => clock.now}
     />,
   );
@@ -960,7 +971,7 @@ describe('SHF-09 closing a shift on the device', () => {
     });
     // PLT-07: closing their own shift ends the session.
     expect(await screen.findByText('Your shift is closed. Short by ₦500.00.')).toBeTruthy();
-    expect(screen.getByLabelText('Staff number')).toBeTruthy();
+    expect(screen.getByText('Who is signing in?')).toBeTruthy();
     expect(signOut).toHaveBeenCalledWith('token-0003');
   });
 
@@ -2233,6 +2244,68 @@ describe('SHF-15 the shift report on the device', () => {
     expect(screen.getByText(/^Tunde Bakare, Station manager · /)).toBeTruthy();
     await press('Share as PDF');
     expect(sharePdf.mock.calls[0]![0]).toContain('Tunde Bakare, Station manager · ');
+  });
+
+  it('SHF-15 prints on the phone’s printer with no network; a printer that is off leaves the report here, to try again', async () => {
+    const print = jest.fn<Promise<void>, [address: string, bytes: Uint8Array]>(
+      async () => undefined,
+    );
+    const printer = { print } as unknown as ReceiptPrinter;
+    const till = memoryTillStore({
+      printer: { address: 'AA:BB', name: 'MTP-II', paper: 58, logo: null },
+    });
+    const { network } = await signedIn(MANAGER, { reports: [report()] }, { printer, till });
+    network.up = false;
+    await press('Shift reports');
+    await press(/, Pump 1 A, /);
+    print.mockRejectedValueOnce(new Error('not connected'));
+    await press('Print');
+    expect(await screen.findByText(t('report.notPrinted'))).toBeTruthy();
+    expect(screen.getByText('1,000.0 to 1,120.0')).toBeTruthy();
+    await press('Try again');
+    expect(await screen.findByText(t('report.printed'))).toBeTruthy();
+    expect(screen.queryByText(t('report.notPrinted'))).toBeNull();
+    const [address, bytes] = print.mock.calls[1]!;
+    expect(address).toBe('AA:BB');
+    expect(String.fromCharCode(...bytes)).toMatch(/Musa Bello/);
+  });
+
+  it('SHF-15 with no printer chosen, Print opens the choice of a printer, and Back returns to the report', async () => {
+    const print = jest.fn(async () => undefined);
+    const printer = {
+      print,
+      paired: async () => [{ name: 'MTP-II', address: 'AA:BB' }],
+    } as unknown as ReceiptPrinter;
+    await signedIn(MANAGER, { reports: [report()] }, { printer, till: memoryTillStore() });
+    await press('Shift reports');
+    await press(/, Pump 1 A, /);
+    await press('Print');
+    await press('Find paired printers');
+    await choose('MTP-II');
+    await press('Use this printer');
+    await act(async () => void pressBack());
+    await press('Print');
+    expect(await screen.findByText(t('report.printed'))).toBeTruthy();
+    expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it('NFR-25 SHF-15 the PDF carries the logo kept on the phone, and goes without it when there is none', async () => {
+    const logo = {
+      address: jest.fn(async () => 'data:image/png;base64,iVBORw0KGgo='),
+      refresh: async () => undefined,
+    };
+    const { sharePdf } = await signedIn(MANAGER, { reports: [report()] }, { logo });
+    await press('Shift reports');
+    await press(/, Pump 1 A, /);
+    await press('Share as PDF');
+    const header = (html: string) =>
+      html.slice(html.indexOf('<div class="print-header">'), html.indexOf('<h1>'));
+    expect(header(sharePdf.mock.calls[0]![0])).toContain(
+      '<img class="logo" alt="" src="data:image/png;base64,iVBORw0KGgo=">',
+    );
+    logo.address.mockRejectedValueOnce(new Error('no file'));
+    await press('Share as PDF');
+    expect(header(sharePdf.mock.calls[1]![0])).not.toContain('<img');
   });
 
   it('SHF-15 says so when the PDF cannot be made', async () => {

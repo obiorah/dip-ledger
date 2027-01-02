@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { UUIDV7_RANDOM_BYTES, uuidv7 } from '@dip-ledger/domain';
 import { requireOptionalNativeModule } from 'expo';
 
@@ -12,9 +13,7 @@ interface RandomSource {
 /** Its message is written for the person using the app: the screen that was saving shows it. */
 export class SecureRandomUnavailableError extends Error {
   constructor() {
-    super(
-      'This phone’s app cannot create records safely, so nothing was saved. Update Dip Ledger.',
-    );
+    super(t('error.noSecureIds'));
     this.name = 'SecureRandomUnavailableError';
   }
 }

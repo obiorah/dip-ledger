@@ -1,10 +1,12 @@
 import {
+  alias,
   and,
   eq,
   goodsReceiptLines,
   inArray,
   sql,
   stockCountLines,
+  stockEntryPositions,
   stockLedger,
   stockPositions,
   stockTransferArrivalLines,
@@ -51,7 +53,8 @@ const NO_STOCK: StockPosition = { onHandMilli: 0n, averageMillikobo: null };
 
 /**
  * Takes the positions of these items, at every station of the business, for the rest of the transaction:
- * postings of the same item wait for each other, so neither is lost. At every station, because a late
+ * postings of the same item wait for each other, so neither is lost. The items its drums were opened into come
+ * along (ADR 0037): a late cost of a drum is theirs too. At every station, because a late
  * entry here can change what a transfer brought there. Always in the same order, so two postings never
  * wait for each other both ways.
  */
@@ -73,7 +76,13 @@ async function held(tx: TenantTx, productIds: readonly string[]): Promise<Locked
   const heads = await tx
     .select()
     .from(stockPositions)
-    .where(inArray(stockPositions.productId, [...productIds]))
+    .where(
+      sql`${stockPositions.productId} IN (
+        SELECT item::uuid FROM jsonb_array_elements_text(${JSON.stringify(productIds)}::jsonb) AS item
+        UNION
+        SELECT o.into_product_id FROM jsonb_array_elements_text(${JSON.stringify(productIds)}::jsonb) AS item
+          JOIN stock_drum_openings o ON o.tenant_id = ${TENANT} AND o.product_id = item::uuid)`,
+    )
     .orderBy(stockPositions.productId, stockPositions.stationId)
     .for('update');
   const locked: LockedItems = new Map();
@@ -86,13 +95,77 @@ async function held(tx: TenantTx, productIds: readonly string[]): Promise<Locked
  * Works entries just added to the ledger into the positions, in the same transaction. `locked` is from
  * before they were added. An entry later than everything known of its item is added on. Anything else (a late
  * entry, a late cost, a reversal) replays the item at its station from that moment on, and at every station
- * when the item left in a transfer since, as it arrived there at a cost that may have changed.
+ * when the item left in a transfer since, as it arrived there at a cost that may have changed. What an opened drum
+ * brings is worked in after the drum, whose value it takes; and when the value of a drum opened earlier changes, the
+ * item it was opened into follows (BR-MRT-03, ADR 0037).
  */
 export async function workIn(
   tx: TenantTx,
   locked: LockedItems,
   entries: readonly NewEntry[],
 ): Promise<void> {
+  const fromDrums = entries.filter((entry) => entry.entryType === 'drum_in');
+  const rest = entries.filter((entry) => entry.entryType !== 'drum_in');
+  const replayed = await workInNow(tx, locked, rest);
+  if (fromDrums.length > 0) {
+    const both = new Set(rest.map((entry) => entry.productId));
+    const again = fromDrums.map((entry) => entry.productId).filter((id) => both.has(id));
+    const heads = again.length > 0 ? new Map([...locked, ...(await held(tx, again))]) : locked;
+    replayed.push(...(await workInNow(tx, heads, fromDrums)));
+  }
+  await settleDrums(tx, replayed);
+}
+
+/** A chain of drums opened into each other is never this long: the setup refuses more than one step. */
+const MOST_STEPS = 50;
+
+/**
+ * BR-MRT-03, ADR 0037: after these items were replayed: wherever an opened drum is no longer worth what its litres
+ * came in at, the item it was opened into is replayed from that moment.
+ */
+async function settleDrums(tx: TenantTx, productIds: readonly string[]): Promise<void> {
+  let from = [...new Set(productIds)];
+  for (let step = 0; from.length > 0; step += 1) {
+    if (step === MOST_STEPS) throw new Error('Drums are opened into each other in a circle');
+    const { rows } = await tx.execute<{
+      id: string;
+      station_id: string;
+      product_id: string;
+      at: string;
+      quantity: string;
+    }>(sql`
+      SELECT into_entry.id, into_entry.station_id, into_entry.product_id, into_entry.quantity_milli AS quantity,
+             (extract(epoch FROM into_entry.occurred_at) * 1000)::bigint AS at
+        FROM jsonb_array_elements_text(${JSON.stringify(from)}::jsonb) AS item
+        JOIN stock_drum_openings o ON o.tenant_id = ${TENANT} AND o.product_id = item::uuid
+        JOIN stock_ledger out_entry ON out_entry.tenant_id = o.tenant_id AND out_entry.entry_type = 'drum_out'
+                                   AND out_entry.source_id = o.id
+        JOIN stock_entry_positions was_out ON was_out.entry_id = out_entry.id
+        JOIN stock_ledger into_entry ON into_entry.tenant_id = o.tenant_id AND into_entry.entry_type = 'drum_in'
+                                    AND into_entry.source_id = o.id
+        JOIN stock_entry_positions was_in ON was_in.entry_id = into_entry.id
+       WHERE was_in.value_kobo IS DISTINCT FROM -was_out.value_kobo`);
+    if (rows.length === 0) return;
+    const entries = rows.map((row) => ({
+      id: row.id,
+      stationId: row.station_id,
+      productId: row.product_id,
+      entryType: 'drum_in',
+      occurredAt: new Date(Number(row.at)),
+      quantityMilli: BigInt(row.quantity),
+    }));
+    from = [...new Set(entries.map((entry) => entry.productId))];
+    await workInNow(tx, await held(tx, from), entries);
+  }
+}
+
+/** Works entries in and gives the items whose earlier entries were replayed with them. */
+async function workInNow(
+  tx: TenantTx,
+  locked: LockedItems,
+  entries: readonly NewEntry[],
+): Promise<string[]> {
+  if (entries.length === 0) return [];
   const added = new Map<string, StockEvent[]>();
   for (const { productId, event } of await asEvents(tx, entries))
     added.set(productId, [...(added.get(productId) ?? []), event]);
@@ -123,6 +196,7 @@ export async function workIn(
   }));
   if (steps.length > 0) await write(tx, steps);
   if (whole.length > 0) await workOutWhole(tx, whole);
+  return work.filter((item) => !item.inOrder).map((item) => item.productId);
 }
 
 /** An entry as it was just added to the ledger. */
@@ -140,6 +214,7 @@ const LOOKED_UP: ReadonlySet<string> = new Set<StockEntryType>([
   'transfer_out',
   'transfer_in',
   'transfer_back',
+  'drum_in',
   'reversal',
 ]);
 
@@ -200,7 +275,12 @@ async function loadLater(tx: TenantTx, work: readonly ItemWork[]): Promise<void>
             ON p.product_id = place."productId" AND p.station_id = place."stationId"
            AND p.counts_at >= place."from")`,
     );
-    for (const row of rows) byProduct.get(row.productId)!.events.push(row.event);
+    for (const row of rows) {
+      const { events } = byProduct.get(row.productId)!;
+      // An opened drum worked in again (ADR 0037) is there already.
+      if (row.event.type !== 'drum_in' || !events.some((event) => event.id === row.event.id))
+        events.push(row.event);
+    }
   };
   await load(
     late.flatMap(({ productId, own, from }) =>
@@ -360,6 +440,8 @@ export async function workOutWhole(tx: TenantTx, productIds: readonly string[]):
       [...events].map(([productId, own]) => ({ productId, steps: stockSteps(own) })),
     );
   }
+  // Here the items come in any order, so litres may have been worked out before their drum.
+  await settleDrums(tx, ids);
   return changed;
 }
 
@@ -479,12 +561,14 @@ async function lastUpTo(
 /**
  * Stock-ledger entries as the replay takes them: a receipt with the cost of one base unit from its line,
  * opening stock with the cost typed on its count line (BR-MRT-01), a reversal with the entry it reverses, a
- * transfer's sending, arrival and take back with the transfer (INV-10).
+ * transfer's sending, arrival and take back with the transfer (INV-10), and the litres of an opened drum with what
+ * the drum was worth as it was opened (BR-MRT-03).
  */
 export async function ledgerEvents(
   tx: TenantTx,
   where: SQL | undefined,
 ): Promise<{ productId: string; event: StockEvent }[]> {
+  const drum = alias(stockLedger, 'drum');
   const rows = await tx
     .select({
       id: stockLedger.id,
@@ -498,6 +582,7 @@ export async function ledgerEvents(
       openingCostMillikobo: stockCountLines.costMillikobo,
       sentTransferId: stockTransferLines.transferId,
       arrivedTransferId: stockTransferArrivals.transferId,
+      drumValueKobo: stockEntryPositions.valueKobo,
     })
     .from(stockLedger)
     .leftJoin(
@@ -527,6 +612,16 @@ export async function ledgerEvents(
       stockTransferArrivals,
       eq(stockTransferArrivals.id, stockTransferArrivalLines.arrivalId),
     )
+    .leftJoin(
+      drum,
+      and(
+        eq(stockLedger.entryType, 'drum_in'),
+        eq(drum.tenantId, stockLedger.tenantId),
+        eq(drum.entryType, 'drum_out'),
+        eq(drum.sourceId, stockLedger.sourceId),
+      ),
+    )
+    .leftJoin(stockEntryPositions, eq(stockEntryPositions.entryId, drum.id))
     .where(where);
   return rows.map((row) => {
     const transferId = row.sentTransferId ?? row.arrivedTransferId;
@@ -541,6 +636,10 @@ export async function ledgerEvents(
         ...(row.type === 'receipt' ? { costMillikobo: row.costMillikobo } : {}),
         // BR-MRT-01: opening stock enters at the cost typed on its count line, or "Cost missing".
         ...(row.type === 'opening' ? { costMillikobo: row.openingCostMillikobo } : {}),
+        // BR-MRT-03: the litres are worth what the drums were.
+        ...(row.type === 'drum_in'
+          ? { totalKobo: row.drumValueKobo === null ? null : -row.drumValueKobo }
+          : {}),
         // INV-10: an arrival enters at the sender's average when its transfer left.
         ...(transferId ? { transferId } : {}),
         ...(row.reversesId ? { reversesId: row.reversesId } : {}),

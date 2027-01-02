@@ -1,6 +1,6 @@
 {
-  "id": "ec7fc25b-c611-4c1e-8d71-535ec5d77b30",
-  "prevId": "0b857e20-1a2a-4640-9668-025019a7c5e7",
+  "id": "0a995710-6c30-4062-b217-4f76eb280857",
+  "prevId": "3afcc486-3b09-43f3-8e44-1c3f6b852e40",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4403,6 +4403,18 @@
           "notNull": true,
           "default": false
         },
+        "opens_into_id": {
+          "name": "opens_into_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "opens_into_milli": {
+          "name": "opens_into_milli",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "custom_fields": {
           "name": "custom_fields",
           "type": "jsonb",
@@ -4446,6 +4458,21 @@
           "columnsFrom": [
             "tenant_id",
             "category_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "products_opens_into_fk": {
+          "name": "products_opens_into_fk",
+          "tableFrom": "products",
+          "tableTo": "products",
+          "columnsFrom": [
+            "tenant_id",
+            "opens_into_id"
           ],
           "columnsTo": [
             "tenant_id",
@@ -13694,6 +13721,179 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.stock_drum_openings": {
+      "name": "stock_drum_openings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "station_id": {
+          "name": "station_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "drums_milli": {
+          "name": "drums_milli",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "into_product_id": {
+          "name": "into_product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "litres_milli": {
+          "name": "litres_milli",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opened_by": {
+          "name": "opened_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trading_day": {
+          "name": "trading_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "device_id": {
+          "name": "device_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "stock_drum_openings_product_idx": {
+          "name": "stock_drum_openings_product_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "stock_drum_openings_tenant_id_tenants_id_fk": {
+          "name": "stock_drum_openings_tenant_id_tenants_id_fk",
+          "tableFrom": "stock_drum_openings",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "stock_drum_openings_station_fk": {
+          "name": "stock_drum_openings_station_fk",
+          "tableFrom": "stock_drum_openings",
+          "tableTo": "stations",
+          "columnsFrom": [
+            "tenant_id",
+            "station_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "stock_drum_openings_product_fk": {
+          "name": "stock_drum_openings_product_fk",
+          "tableFrom": "stock_drum_openings",
+          "tableTo": "products",
+          "columnsFrom": [
+            "tenant_id",
+            "product_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "stock_drum_openings_into_fk": {
+          "name": "stock_drum_openings_into_fk",
+          "tableFrom": "stock_drum_openings",
+          "tableTo": "products",
+          "columnsFrom": [
+            "tenant_id",
+            "into_product_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.stock_entry_positions": {
       "name": "stock_entry_positions",
       "schema": "",
@@ -21260,284 +21460,6 @@
             "tenant_id",
             "station_id",
             "id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.pin_approval_denials": {
-      "name": "pin_approval_denials",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "approval_id": {
-          "name": "approval_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "denied_by": {
-          "name": "denied_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "denied_at": {
-          "name": "denied_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "pin_approval_denials_tenant_id_tenants_id_fk": {
-          "name": "pin_approval_denials_tenant_id_tenants_id_fk",
-          "tableFrom": "pin_approval_denials",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "pin_approval_denials_approval_fk": {
-          "name": "pin_approval_denials_approval_fk",
-          "tableFrom": "pin_approval_denials",
-          "tableTo": "pin_approvals",
-          "columnsFrom": [
-            "tenant_id",
-            "approval_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "pin_approval_denials_approval_key": {
-          "name": "pin_approval_denials_approval_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "approval_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.pin_approvals": {
-      "name": "pin_approvals",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "station_id": {
-          "name": "station_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "table_name": {
-          "name": "table_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "record_id": {
-          "name": "record_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_kobo": {
-          "name": "amount_kobo",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "about": {
-          "name": "about",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "approver_id": {
-          "name": "approver_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "asked_by": {
-          "name": "asked_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "approved_at": {
-          "name": "approved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "received_at": {
-          "name": "received_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "problem": {
-          "name": "problem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "pin_approvals_approver_idx": {
-          "name": "pin_approvals_approver_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "approver_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "received_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "pin_approvals_tenant_id_tenants_id_fk": {
-          "name": "pin_approvals_tenant_id_tenants_id_fk",
-          "tableFrom": "pin_approvals",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "pin_approvals_station_fk": {
-          "name": "pin_approvals_station_fk",
-          "tableFrom": "pin_approvals",
-          "tableTo": "stations",
-          "columnsFrom": [
-            "tenant_id",
-            "station_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "pin_approvals_device_fk": {
-          "name": "pin_approvals_device_fk",
-          "tableFrom": "pin_approvals",
-          "tableTo": "devices",
-          "columnsFrom": [
-            "tenant_id",
-            "device_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "pin_approvals_tenant_id_id_key": {
-          "name": "pin_approvals_tenant_id_id_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "id"
-          ]
-        },
-        "pin_approvals_record_key": {
-          "name": "pin_approvals_record_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "table_name",
-            "record_id"
           ]
         }
       },

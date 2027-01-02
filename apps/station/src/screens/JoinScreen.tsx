@@ -37,7 +37,7 @@ export function JoinScreen({
     } catch (failure) {
       setError(
         failure instanceof ApiError && failure.status === 404
-          ? 'This invite code is wrong, used or expired. Ask a manager for a new one.'
+          ? t('join.wrongCode')
           : messageFor(failure),
       );
     } finally {

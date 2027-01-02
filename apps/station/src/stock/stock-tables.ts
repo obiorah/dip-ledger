@@ -196,6 +196,25 @@ const stock_transfer_arrivals = new Table(
   { trackMetadata: true },
 );
 
+/** BR-MRT-03: a drum opened on this phone, until it is sent; none come down. */
+const stock_drum_openings = new Table(
+  {
+    product_id: column.text,
+    drums_milli: column.text,
+    into_product_id: column.text,
+    litres_each_milli: column.text,
+    note: column.text,
+    opened_at: column.text,
+  },
+  { trackMetadata: true },
+);
+
+/** BR-MRT-03: the drum items and what each turns into, by the last sync token. Its id is the drum item's; local only. */
+const stock_drums = new Table(
+  { into_product_id: column.text, litres_milli: column.text },
+  { localOnly: true },
+);
+
 export const STOCK_TABLES = {
   mart_suppliers,
   purchase_orders,
@@ -210,4 +229,6 @@ export const STOCK_TABLES = {
   stock_transfers,
   stock_transfer_lines,
   stock_transfer_arrivals,
+  stock_drum_openings,
+  stock_drums,
 };

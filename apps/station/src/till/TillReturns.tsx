@@ -34,6 +34,8 @@ import {
 import { AmountField } from './fields';
 import { parseDiscount } from './cart';
 import { receiptEmail } from './receipt-data';
+import { scannedReceiptNo } from './receipt-qr';
+import type { BarcodeCamera } from './TillApp';
 import type {
   ReceiptForReturn,
   ReceiptLine,
@@ -484,6 +486,7 @@ export function freeItemsToAsk(
  */
 export function ReturnScreen({
   store,
+  Camera,
   returnLimitKobo,
   isManager,
   checkManager,
@@ -493,6 +496,8 @@ export function ReturnScreen({
   promotions = [],
 }: {
   store: Pick<TillStore, 'receipt'>;
+  /** POS-09: scans the QR code of the receipt; without it the number is typed. */
+  Camera?: BarcodeCamera;
   /** POS-06: the station's promotions, to see a free item a return no longer earns. */
   promotions?: readonly StationPromotion[];
   /** POS-09: an older receipt from the server; left out when signed in offline. */
@@ -513,8 +518,10 @@ export function ReturnScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const find = async () => {
-    const wanted = number.trim();
+  const [scanning, setScanning] = useState(false);
+
+  const find = async (typed = number) => {
+    const wanted = typed.trim();
     if (!wanted) return;
     setError(null);
     let found: ReceiptForReturn | null;
@@ -540,6 +547,20 @@ export function ReturnScreen({
     setMethod('cash');
   };
 
+  if (scanning && Camera)
+    return (
+      <Camera
+        receipt
+        onCancel={() => setScanning(false)}
+        onScanned={(code) => {
+          setScanning(false);
+          const scanned = scannedReceiptNo(code);
+          if (!scanned) return setError(t('till.return.notReceipt'));
+          setNumber(scanned);
+          void find(scanned);
+        }}
+      />
+    );
   if (!receipt)
     return (
       <Screen
@@ -554,6 +575,16 @@ export function ReturnScreen({
           />
         }
       >
+        {Camera ? (
+          <Button
+            title={t('till.return.scan')}
+            variant="secondary"
+            onPress={() => {
+              setError(null);
+              setScanning(true);
+            }}
+          />
+        ) : null}
         <Field
           label={t('till.return.receipt')}
           autoCapitalize="characters"

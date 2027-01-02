@@ -495,29 +495,36 @@
     {
       "idx": 70,
       "version": "7",
-      "when": 1798876157546,
-      "tag": "0070_record_time_lines",
+      "when": 1798877372452,
+      "tag": "0070_stock_drum_openings",
       "breakpoints": true
     },
     {
       "idx": 71,
       "version": "7",
-      "when": 1798876551129,
-      "tag": "0071_pin_approvals",
+      "when": 1798877372453,
+      "tag": "0071_record_time_lines",
       "breakpoints": true
     },
     {
       "idx": 72,
       "version": "7",
-      "when": 1798877517735,
-      "tag": "0072_device_people_known",
+      "when": 1798877372454,
+      "tag": "0072_pin_approvals",
       "breakpoints": true
     },
     {
       "idx": 73,
       "version": "7",
+      "when": 1798877517735,
+      "tag": "0073_device_people_known",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
       "when": 1798878010651,
-      "tag": "0073_legal_acceptances",
+      "tag": "0074_legal_acceptances",
       "breakpoints": true
     }
   ]
