@@ -81,6 +81,10 @@ export const products = pgTable(
     trackExpiry: boolean('track_expiry').notNull().default(false),
     /** POS-12: a mart item attendants may sell from their shift, such as a lubricant or a gas cylinder. */
     forecourt: boolean('forecourt').notNull().default(false),
+    /** BR-MRT-03: a drum: the item, kept in litres, that one base unit of this turns into when opened. */
+    opensIntoId: uuid('opens_into_id'),
+    /** BR-MRT-02, BR-MRT-03: and how many litres that is, thousandths. */
+    opensIntoMilli: bigint('opens_into_milli', { mode: 'bigint' }),
     /** SET-07: values of the tenant's custom fields, by field id. */
     customFields: jsonb('custom_fields').$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
@@ -94,6 +98,11 @@ export const products = pgTable(
       name: 'products_category_fk',
       columns: [table.tenantId, table.categoryId],
       foreignColumns: [productCategories.tenantId, productCategories.id],
+    }),
+    foreignKey({
+      name: 'products_opens_into_fk',
+      columns: [table.tenantId, table.opensIntoId],
+      foreignColumns: [table.tenantId, table.id],
     }),
   ],
 );

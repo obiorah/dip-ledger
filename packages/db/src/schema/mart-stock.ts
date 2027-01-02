@@ -547,6 +547,52 @@ export const stockWriteOffs = pgTable(
 );
 
 /**
+ * BR-MRT-03, ADR 0037: whole drums opened at a station: the drum item goes down (`drum_out`) and the item it is sold
+ * loose as goes up by its litres (`drum_in`), at the moment it was opened and worth the same. Append-only.
+ */
+export const stockDrumOpenings = pgTable(
+  'stock_drum_openings',
+  {
+    /** From the device (UUIDv7). */
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    /** The drum item. */
+    productId: uuid('product_id').notNull(),
+    /** Whole drums, in thousandths of the drum item's base unit. */
+    drumsMilli: kobo('drums_milli').notNull(),
+    /** The item in litres, as the drum item was set up then. */
+    intoProductId: uuid('into_product_id').notNull(),
+    /** All the litres that came out, thousandths. */
+    litresMilli: kobo('litres_milli').notNull(),
+    note: text('note'),
+    openedAt: at('opened_at').notNull(),
+    openedBy: uuid('opened_by').notNull(),
+    tradingDay: date('trading_day').notNull(),
+    deviceId: uuid('device_id'),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'stock_drum_openings_station_fk',
+      columns: [table.tenantId, table.stationId],
+      foreignColumns: [stations.tenantId, stations.id],
+    }),
+    foreignKey({
+      name: 'stock_drum_openings_product_fk',
+      columns: [table.tenantId, table.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+    foreignKey({
+      name: 'stock_drum_openings_into_fk',
+      columns: [table.tenantId, table.intoProductId],
+      foreignColumns: [products.tenantId, products.id],
+    }),
+    index('stock_drum_openings_product_idx').on(table.tenantId, table.productId),
+  ],
+);
+
+/**
  * INV-10: shop stock sent from one station of the business to another. `station_id` is the sender, so the
  * sending station's rules and sync follow it; `to_station_id` receives. Stock leaves the sender when it is
  * sent (a `transfer_out` per line) and enters the receiver when it arrives (a `transfer_in` per arrival
