@@ -73,6 +73,7 @@ h2{font-size:15px;margin:18px 0 4px}
 p{margin:4px 0}
 .print-header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:1px solid var(--dl-line);padding-bottom:8px;margin-bottom:16px}
 .business{font-size:20px}
+.logo{display:block;max-width:180px;max-height:60px;margin-bottom:6px}
 .powered-by{display:flex;align-items:center;gap:4px;color:var(--dl-slate);font-size:10px;white-space:nowrap}
 .powered-by svg{width:12px;height:12px}
 table{width:100%;border-collapse:collapse}
@@ -89,23 +90,59 @@ const GAUGE =
   '<path d="M36 18H42M36 26H40M36 34H42" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>' +
   '</g></svg>';
 
+/** Who the report is headed by. */
+export interface ReportStation {
+  businessName: string;
+  stationName: string;
+  /** NFR-25: the business's logo as a data address, when this phone has it. */
+  logo?: string | null;
+}
+
+/** SHF-15: how the expected cash comes about and what was declared, as the PDF and the printed report give it. */
+export function moneyRows(report: ReportState): (readonly [string, string])[] {
+  const last = report.counts.at(-1)!;
+  const shop = shopLines(last, report.shop);
+  return [
+    [t('cash.sales'), money(last.expectedSalesKobo)],
+    [t('cash.card'), money(last.cardKobo)],
+    [t('cash.transfer'), money(last.transferKobo)],
+    ...shop.before,
+    [t('cash.expected'), money(last.expectedCashKobo)],
+    [t('cash.declared'), money(last.declaredCashKobo)],
+    [t('cash.variance'), varianceText(last.varianceKobo)],
+    // EXP1-03: an expense decided after the count; the count stays as it was.
+    ...((last.afterExpenses
+      ? [
+          [t('cash.expectedAfter'), money(last.afterExpenses.expectedCashKobo)],
+          [t('cash.varianceAfter'), varianceText(last.afterExpenses.varianceKobo)],
+        ]
+      : []) as [string, string][]),
+    ...shop.after,
+  ];
+}
+
+/** SHF-15, BR-SHF-09: the terminals' totals against the card sales. */
+export function cardRows(card: CardReport): (readonly [string, string])[] {
+  return [
+    ...card.terminals.map(({ label, totalKobo }) => [label, money(totalKobo)] as const),
+    [t('card.sales'), money(card.cardSalesKobo)],
+    [t('report.cardDifference'), [cardText(card), basisText(card)].filter(Boolean).join(' ')],
+  ];
+}
+
 /**
  * NFR-16: a tenant's report is headed by the tenant, as the web printout is (PrintHeader): the business, then the
  * station and trading day, with Dip Ledger only as a small "Powered by" mark.
  */
-const header = (businessName: string, stationName: string, tradingDay: string) =>
-  `<div class="print-header"><div><div class="business">${esc(businessName)}</div>` +
+const header = ({ businessName, stationName, logo }: ReportStation, tradingDay: string) =>
+  `<div class="print-header"><div>${logo ? `<img class="logo" alt="" src="${esc(logo)}">` : ''}` +
+  `<div class="business">${esc(businessName)}</div>` +
   `<div>${esc(t('report.headerLine', { station: stationName, day: tradingDay }))}</div></div>` +
   `<div class="powered-by">${GAUGE}${esc(t('report.poweredBy'))}</div></div>`;
 
-export function reportHtml(
-  report: ReportState,
-  card: CardReport,
-  station: { businessName: string; stationName: string },
-): string {
-  const last = report.counts.at(-1)!;
+export function reportHtml(report: ReportState, card: CardReport, station: ReportStation): string {
   const body = [
-    header(station.businessName, station.stationName, report.tradingDay),
+    header(station, report.tradingDay),
     `<h1>${esc(t('report.title'))}</h1>`,
     line([workerText(report), timesText(report)].filter(Boolean).join(' · ')),
     ...stateTexts(report).map(line),
@@ -113,30 +150,10 @@ export function reportHtml(
     report.latePriceReading ? line(t('close.late')) : '',
     section(
       t('report.money'),
-      [
-        [t('cash.sales'), money(last.expectedSalesKobo)],
-        [t('cash.card'), money(last.cardKobo)],
-        [t('cash.transfer'), money(last.transferKobo)],
-        ...shopLines(last, report.shop).before,
-        [t('cash.expected'), money(last.expectedCashKobo)],
-        [t('cash.declared'), money(last.declaredCashKobo)],
-        [t('cash.variance'), varianceText(last.varianceKobo)],
-        // EXP1-03: an expense decided after the count; the count stays as it was.
-        ...((last.afterExpenses
-          ? [
-              [t('cash.expectedAfter'), money(last.afterExpenses.expectedCashKobo)],
-              [t('cash.varianceAfter'), varianceText(last.afterExpenses.varianceKobo)],
-            ]
-          : []) as [string, string][]),
-        ...shopLines(last, report.shop).after,
-      ],
+      moneyRows(report),
       isUncharged(report) ? line(t('report.uncharged')) : '',
     ),
-    section(t('card.title'), [
-      ...card.terminals.map(({ label, totalKobo }) => [label, money(totalKobo)] as const),
-      [t('card.sales'), money(card.cardSalesKobo)],
-      [t('report.cardDifference'), [cardText(card), basisText(card)].filter(Boolean).join(' ')],
-    ]),
+    section(t('card.title'), cardRows(card)),
     `<h2>${esc(t('report.counts'))}</h2>`,
     ...report.counts.map((_, index) => line(countText(report, index))),
   ].join('\n');

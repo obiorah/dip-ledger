@@ -1,3 +1,4 @@
+import type { BusinessLogo } from '../business-logo';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
 import {
   correctedTime,
@@ -158,6 +159,8 @@ export interface LocalSync {
   photos?: PhotoStore;
   /** EXP1-01 to EXP1-06: expenses; missing where there is none (older tests and previews). */
   expenses?: ExpenseStore;
+  /** NFR-25: the business's logo; missing where there is none (older tests and previews). */
+  logo?: BusinessLogo;
 }
 
 /** For tests and previews: keeps everything in memory. */
