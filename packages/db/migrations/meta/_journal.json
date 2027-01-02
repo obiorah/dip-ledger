@@ -505,6 +505,13 @@
       "when": 1798876551129,
       "tag": "0071_pin_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798877517735,
+      "tag": "0072_device_people_known",
+      "breakpoints": true
     }
   ]
 }

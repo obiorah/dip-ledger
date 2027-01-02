@@ -54,8 +54,8 @@ export class SyncController {
 
   @Post('token')
   @HttpCode(200)
-  token(@TenantCaller() auth: TenantAuth, @Body() body: unknown) {
-    return this.tokens.issue(auth, parse(syncTokenInput, body ?? {}));
+  token(@TenantCaller() auth: TenantAuth, @Req() req: ApiRequest, @Body() body: unknown) {
+    return this.tokens.issue(auth, parse(syncTokenInput, body ?? {}), appVersionOf(req));
   }
 
   /**
@@ -144,8 +144,7 @@ export class SyncController {
   upload(@Req() req: ApiRequest, @Body() body: unknown) {
     const input = parse(syncUploadInput, body);
     if (req.revokedDevice) return this.uploads.fromRevokedDevice(req.revokedDevice, input);
-    const header = req.headers[APP_VERSION_HEADER];
-    const version = typeof header === 'string' ? header : null;
+    const version = appVersionOf(req);
     if (req.credentialDevice) {
       const { tenantId, deviceId } = req.credentialDevice;
       return this.uploads.fromDevice(
@@ -159,4 +158,10 @@ export class SyncController {
       throw new Error('AuthGuard let a non-tenant caller in');
     return this.uploads.fromDevice(auth as TenantAuth, input, version);
   }
+}
+
+/** DEV-12: the version the station app sends with every call; null from a build that sends none. */
+function appVersionOf(req: ApiRequest): string | null {
+  const header = req.headers[APP_VERSION_HEADER];
+  return typeof header === 'string' ? header : null;
 }

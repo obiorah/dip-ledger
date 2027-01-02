@@ -2,9 +2,11 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 import {
   and,
   auditLog,
+  desc,
   eq,
   inArray,
   isNull,
+  lte,
   memberships,
   roleAssignments,
   stations,
@@ -84,12 +86,12 @@ export async function activeAssignments(
   return rows.map((row) => ({ role: row.role as RoleKey, stationId: row.stationId }));
 }
 
-/** DEV-03: a member's roles at a moment, and the ones they hold now; null for someone not in the tenant. */
+/** DEV-03: a member's roles at a moment, all they held until then, and the ones they hold now; null for someone not in the tenant. */
 export async function rolesAt(
   tx: TenantTx,
   userId: string,
   at: Date,
-): Promise<{ then: RoleAssignment[]; now: RoleAssignment[] } | null> {
+): Promise<{ then: RoleAssignment[]; before: RoleAssignment[]; now: RoleAssignment[] } | null> {
   const [membership] = await tx
     .select({ id: memberships.id, deactivatedAt: memberships.deactivatedAt })
     .from(memberships)
@@ -116,8 +118,32 @@ export async function rolesAt(
           .filter((row) => row.createdAt <= at && (!row.revokedAt || row.revokedAt > at))
           .map(role)
       : [],
+    before: known.filter((row) => row.createdAt <= at).map(role),
     now: membership.deactivatedAt ? [] : known.filter((row) => !row.revokedAt).map(role),
   };
+}
+
+/** ROLE-05: when this person last signed in on this device before a moment: then it knew what they may do. */
+export async function lastSignInBefore(
+  tx: TenantTx,
+  userId: string,
+  deviceId: string,
+  at: Date,
+): Promise<Date | null> {
+  const [seen] = await tx
+    .select({ at: auditLog.serverAt })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.userId, userId),
+        eq(auditLog.deviceId, deviceId),
+        inArray(auditLog.action, ['device.sign_in', 'staff.invite.accept']),
+        lte(auditLog.serverAt, at),
+      ),
+    )
+    .orderBy(desc(auditLog.serverAt))
+    .limit(1);
+  return seen?.at ?? null;
 }
 
 /** DEV-03: this person has signed in on this device, so a record from it may name them. */

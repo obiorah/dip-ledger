@@ -16,9 +16,31 @@ export const APP_VERSION_HEADER = 'x-app-version';
  */
 export const APP_UPDATE_REQUIRED = 'APP_UPDATE_REQUIRED';
 
+/**
+ * ROLE-05, PLT-06, PLT-10: one person who has signed in on this device, as they stand on the server now. The app puts it
+ * beside its own copy for the offline PIN sign-in (DEV-07).
+ */
+export const devicePerson = z.object({
+  userId: z.uuid(),
+  staffNumber: z.string().nullable(),
+  name: z.string(),
+  /** False for somebody deactivated, or with no role at this device's station: the app drops its offline copy. */
+  maySignIn: z.boolean(),
+  /** What they may do at this device's station, as POST /device/sign-in gives it. Empty when they may not sign in. */
+  permissions: z.array(z.string()),
+  /** PLT-06: a manager reset their PIN, so the one the device knows is no longer theirs. */
+  mustChangePin: z.boolean(),
+  /** When their PIN was last set; null for somebody without one. */
+  pinSetAt: z.iso.datetime().nullable(),
+});
+export type DevicePerson = z.infer<typeof devicePerson>;
+
 /** What the station app gets to connect to PowerSync. */
 export const syncToken = z.object({
-  /** A short-lived JWT for the PowerSync service. */
+  /**
+   * A short-lived JWT for the PowerSync service. DEV-12: empty for an app older than `minimumAppVersion`, which gets no
+   * new data until it is updated; the rest of the answer still says how things stand.
+   */
   token: z.string(),
   expiresAt: z.iso.datetime(),
   /** The PowerSync service URL (SYNC_URL). */
@@ -37,8 +59,17 @@ export const syncToken = z.object({
    * (see clockOffsetMs in @dip-ledger/domain).
    */
   serverTime: z.iso.datetime(),
-  /** DEV-12: the oldest app version that may upload; null when there is no minimum. */
+  /** DEV-12: the oldest app version that may sync; null when there is no minimum. */
   minimumAppVersion: z.string().nullable(),
+  /** DEV-12: this app is older than that: what to tell the person. Missing when the app is new enough. */
+  updateRequired: z
+    .object({ code: z.literal(APP_UPDATE_REQUIRED), message: z.string(), version: z.string() })
+    .optional(),
+  /**
+   * ROLE-05: everybody who has signed in on this device, as of `serverTime`. Somebody missing from it may not sign in.
+   * Missing from older servers.
+   */
+  people: z.array(devicePerson).optional(),
   /** POS-08: the device's till numbering; missing from older servers and before a code is set. */
   mart: tillDeviceInfo.optional(),
 });
@@ -75,6 +106,11 @@ export const syncTokenInput = z
       .object({
         readOnly: z.boolean(),
         features: z.record(z.string().max(100), z.boolean()).default({}),
+        /**
+         * ROLE-05: the `serverTime` of the answer whose `people` the device has kept. What somebody records after a right
+         * was taken away, and before the device knew, is kept for a manager and never refused.
+         */
+        peopleAt: z.iso.datetime().optional(),
       })
       .optional(),
   })

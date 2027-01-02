@@ -34,7 +34,7 @@ import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { namesOf } from '../forecourt/shifts/shift-records.js';
-import { hasUsedDevice, rolesAt } from '../staff/staff-access.js';
+import { hasUsedDevice, lastSignInBefore, rolesAt } from '../staff/staff-access.js';
 import { READ_ONLY_SYNC_TABLES } from '../billing/read-only-access.js';
 import { READ_ONLY_KEY } from './sync-token.service.js';
 import { recordTimeFlag } from './record-time.js';
@@ -76,6 +76,10 @@ type Origin = Pick<Uploader, 'tenantId' | 'deviceId' | 'stationId'> & { userId: 
 interface Creator {
   userId: string;
   then: RoleAssignment[];
+  /** All they held until then. */
+  before: RoleAssignment[];
+  /** ROLE-05: the right was gone when they made it, and this device did not know yet. */
+  unaware?: true;
   now: RoleAssignment[];
 }
 
@@ -268,8 +272,9 @@ export class SyncUploadService {
       return {
         status: 'held',
         code: CREATOR_CHANGED,
-        reason:
-          'The person who made this has since been deactivated or lost the role. Kept for a manager to approve.',
+        reason: checked.creator.unaware
+          ? 'The person who made this was deactivated or lost the role before, and this device did not know yet. Kept for a manager to approve.'
+          : 'The person who made this has since been deactivated or lost the role. Kept for a manager to approve.',
       };
     }
     return this.run(tx, uploader, entry, features, checked, new Date());
@@ -311,6 +316,13 @@ export class SyncUploadService {
     // then, but the creator has since been deactivated or lost the role: accepted and held for a
     // manager to approve, not applied and not refused.
     if (!allowed(creator.then, needs, uploader.stationId)) {
+      // ROLE-05: taken away before it was made, and the device could not know: kept for a manager, never refused. Once a
+      // manager approves it (no session), what counts is that the creator ever had the right.
+      const known = sessionRoles
+        ? await this.rolesDeviceKnew(tx, uploader.deviceId, creator.userId, madeAt)
+        : creator.before;
+      if (allowed(known, needs, uploader.stationId))
+        return { handler: needs, creator: { ...creator, then: known, unaware: true } };
       return refuse(
         'PERMISSION_DENIED',
         needs.permission ? `Missing permission ${needs.permission}` : 'No role at this station',
@@ -418,10 +430,30 @@ export class SyncUploadService {
     const self = uploader.userId !== null && userId === uploader.userId;
     if (!self && !(await hasUsedDevice(tx, userId, uploader.deviceId))) return null;
     const roles = await rolesAt(tx, userId, madeAt);
-    if (!roles) return self ? null : { userId, then: [], now: [] };
+    if (!roles) return self ? null : { userId, then: [], before: [], now: [] };
     // The uploader's roles now are the ones their session was signed in with.
     const now = self && sessionRoles ? sessionRoles : roles.now;
-    return { userId, then: roles.then, now };
+    return { userId, then: roles.then, before: roles.before, now };
+  }
+
+  /**
+   * ROLE-05: the roles this device knew somebody to have when they made a record: from their last sign-in on it, or from
+   * the last list of its people it says it has kept (POST /sync/token). Kept since then, that says nothing of before.
+   */
+  private async rolesDeviceKnew(
+    tx: TenantTx,
+    deviceId: string,
+    userId: string,
+    madeAt: Date,
+  ): Promise<RoleAssignment[]> {
+    const [device] = await tx
+      .select({ at: devices.peopleKnownAt })
+      .from(devices)
+      .where(eq(devices.id, deviceId));
+    const signedIn = await lastSignInBefore(tx, userId, deviceId, madeAt);
+    const listed = device?.at && device.at <= madeAt ? device.at : null;
+    const knownAt = listed && (!signedIn || listed > signedIn) ? listed : signedIn;
+    return knownAt ? ((await rolesAt(tx, userId, knownAt))?.then ?? []) : [];
   }
 
   /**
