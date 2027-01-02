@@ -502,15 +502,8 @@
     {
       "idx": 71,
       "version": "7",
-      "when": 1798879190313,
-      "tag": "0071_day_starts",
-      "breakpoints": true
-    },
-    {
-      "idx": 72,
-      "version": "7",
-      "when": 1798879283991,
-      "tag": "0072_invoice_charges",
+      "when": 1798878129304,
+      "tag": "0071_terminal_total_reason",
       "breakpoints": true
     }
   ]

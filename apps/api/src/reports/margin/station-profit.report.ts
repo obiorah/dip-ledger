@@ -66,7 +66,7 @@ export class StationProfitReport implements OnModuleInit {
             .from(expenseCategories)
         ).map((row) => [row.id, row.name]),
       );
-      const read = [];
+      const read: ({ station: (typeof mine)[number] } & StationRead)[] = [];
       for (const station of mine)
         read.push({
           station,
@@ -93,6 +93,16 @@ export class StationProfitReport implements OnModuleInit {
         ...(read.length > 1 ? [{ name: 'All stations', lines: linesOf(everyStation) }] : []),
       ];
       const tankDaysOut = read.reduce((all, each) => all + each.tankDaysOut, 0);
+      const withoutCost = (
+        of: (one: (typeof read)[number]) => { productId: string; count: number }[],
+      ) =>
+        read.flatMap((one) =>
+          of(one).map(({ productId, count }) => ({
+            station: one.station.name,
+            product: one.products.get(productId)!.name,
+            count,
+          })),
+        );
       const uncostedLosses = read.reduce((all, each) => all + each.uncostedLosses, 0);
       return {
         ...table(blocks, read.length <= SIDE_BY_SIDE),
@@ -115,13 +125,8 @@ export class StationProfitReport implements OnModuleInit {
             openShifts: read.reduce((all, each) => all + each.openShifts, 0),
             openTills: read.reduce((all, each) => all + each.openTills, 0),
             endsToday: to === today,
-            deliveriesWithoutCost: read.flatMap(({ station, missing, products }) =>
-              missing.map(({ productId, count }) => ({
-                station: station.name,
-                product: products.get(productId)!.name,
-                count,
-              })),
-            ),
+            deliveriesWithoutCost: withoutCost((one) => one.missing),
+            arrivalsWithoutCost: withoutCost((one) => one.missingArrivals),
           }),
           ...(tankDaysOut > 0
             ? [
@@ -147,6 +152,7 @@ interface StationRead {
   tankDaysOut: number;
   uncostedLosses: number;
   missing: FuelFigures['deliveriesWithoutCost'];
+  missingArrivals: FuelFigures['arrivalsWithoutCost'];
   products: Awaited<ReturnType<typeof productNames>>;
 }
 
@@ -162,7 +168,7 @@ async function readStation(
   const spent = await expenseFigures(tx, { stationIds: [station.id], ...period });
   const products = await productNames(
     tx,
-    fuel.deliveriesWithoutCost.map((line) => line.productId),
+    [...fuel.deliveriesWithoutCost, ...fuel.arrivalsWithoutCost].map((line) => line.productId),
   );
   return {
     input: {
@@ -189,6 +195,7 @@ async function readStation(
     tankDaysOut: fuel.tankDaysOut,
     uncostedLosses: fuel.uncostedLosses + shop.uncostedLosses + goodsLost.uncosted,
     missing: fuel.deliveriesWithoutCost,
+    missingArrivals: fuel.arrivalsWithoutCost,
     products,
   };
 }

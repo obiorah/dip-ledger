@@ -34,13 +34,20 @@ function figures(sales: MarginSales) {
   };
 }
 
+interface WithoutCost {
+  station: string;
+  product: string;
+  count: number;
+}
+
 /** The sentences both margin reports say under their table. */
 export function marginNotes(of: {
   sales: MarginSales;
   openShifts: number;
   openTills: number;
   endsToday: boolean;
-  deliveriesWithoutCost: readonly { station: string; product: string; count: number }[];
+  deliveriesWithoutCost: readonly WithoutCost[];
+  arrivalsWithoutCost: readonly WithoutCost[];
 }): string[] {
   const { salesKobo, uncostedSalesKobo } = marginOf(of.sales);
   const open = [
@@ -59,6 +66,10 @@ export function marginNotes(of: {
     ...of.deliveriesWithoutCost.map(
       ({ station, product, count }) =>
         `Cost missing on ${count} ${count === 1 ? 'delivery' : 'deliveries'} of ${product} at ${station}: the last known cost is used until it is entered.`,
+    ),
+    ...of.arrivalsWithoutCost.map(
+      ({ station, product, count }) =>
+        `Cost missing on ${count} transfer${count === 1 ? '' : 's'} of ${product} that arrived at ${station}, as the sending station had no cost for it: the last known cost is used until it is entered there.`,
     ),
     'Each sale is costed at the average cost at the time it was made; something brought back takes its own cost back.',
     'Sales are without the VAT owed on them, and costs are as typed, VAT included, so the margin is not shown too high.',
@@ -92,7 +103,8 @@ export class GrossMarginReport implements OnModuleInit {
     return this.db.withTenant(tenantContext(auth), async (tx) => {
       const rows: ReportRow[] = [];
       const all: ProductSales[] = [];
-      const deliveriesWithoutCost: { station: string; product: string; count: number }[] = [];
+      const deliveriesWithoutCost: WithoutCost[] = [];
+      const arrivalsWithoutCost: WithoutCost[] = [];
       const uncosted: UncostedStation[] = [];
       let openShifts = 0;
       let openTills = 0;
@@ -104,13 +116,14 @@ export class GrossMarginReport implements OnModuleInit {
         const names = await productNames(tx, [
           ...[...fuel.sales, ...shop.sales].map((line) => line.productId),
           ...fuel.deliveriesWithoutCost.map((line) => line.productId),
+          ...fuel.arrivalsWithoutCost.map((line) => line.productId),
         ]);
-        for (const { productId, count } of fuel.deliveriesWithoutCost)
-          deliveriesWithoutCost.push({
-            station: station.name,
-            product: names.get(productId)!.name,
-            count,
-          });
+        for (const [found, lines] of [
+          [deliveriesWithoutCost, fuel.deliveriesWithoutCost],
+          [arrivalsWithoutCost, fuel.arrivalsWithoutCost],
+        ] as const)
+          for (const { productId, count } of lines)
+            found.push({ station: station.name, product: names.get(productId)!.name, count });
         uncosted.push({
           station,
           fuel: addMarginSales(fuel.sales),
@@ -153,6 +166,7 @@ export class GrossMarginReport implements OnModuleInit {
           openTills,
           endsToday: to === today,
           deliveriesWithoutCost,
+          arrivalsWithoutCost,
         }),
       };
     });

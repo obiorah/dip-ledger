@@ -45,6 +45,20 @@ export const syncToken = z.object({
   drums: z
     .array(z.object({ productId: z.uuid(), intoProductId: z.uuid(), litresMilli: z.string() }))
     .optional(),
+  /**
+   * PRD-GAPS No. 10 (ADR 0038): what the synced terminal totals leave out, for those that replaced another. Missing
+   * from older servers.
+   */
+  terminalNotes: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        byName: z.string().nullable(),
+        reason: z.string().nullable(),
+        late: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 export type SyncToken = z.infer<typeof syncToken>;
 

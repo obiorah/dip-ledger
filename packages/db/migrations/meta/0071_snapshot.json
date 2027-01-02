@@ -1,5 +1,5 @@
 {
-  "id": "1ede2548-0914-4917-84ea-59576efaf630",
+  "id": "e414e61e-f669-4845-82b6-2a493a1b439e",
   "prevId": "3afcc486-3b09-43f3-8e44-1c3f6b852e40",
   "version": "7",
   "dialect": "postgresql",
@@ -63,13 +63,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'06:00'"
-        },
-        "trading_day_starts": {
-          "name": "trading_day_starts",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "currency_display": {
           "name": "currency_display",
@@ -6896,6 +6889,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "entered_at": {
           "name": "entered_at",

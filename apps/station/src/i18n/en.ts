@@ -263,7 +263,16 @@ export const en = {
   'card.fromShift': 'From this shift’s own terminal totals.',
   'card.fromDay': 'From the day’s terminal totals.',
   'card.inDay': 'Checked in the day’s terminal totals, with the other shifts.',
-  'card.correct': 'To correct a total, enter the same terminal again.',
+  'card.correct': 'To correct a total, enter the same terminal again and say why.',
+  'card.reason': 'Why the total changes',
+  'card.ownerOnly':
+    'The trading day has ended, so only an owner can correct a total that was entered.',
+  'card.corrected': 'Corrected',
+  'card.changed': '{when}: ₦{before} before, ₦{after} after.',
+  'card.changedBy': '{when}, {name}: ₦{before} before, ₦{after} after.',
+  'card.changeReason': 'Reason: {reason}',
+  'card.noReason': 'No reason was given.',
+  'card.late': 'It arrived after the trading day ended.',
 
   'open.title': 'Open a shift',
   'open.attendant': 'Attendant',

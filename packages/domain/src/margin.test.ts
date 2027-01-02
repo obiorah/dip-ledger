@@ -7,6 +7,7 @@ import {
   type FuelMove,
   soldFuelCost,
 } from './margin.js';
+import { positionValueKobo } from './mart-stock.js';
 
 const naira = (n: number) => BigInt(n) * 100n;
 const L = (litres: number) => BigInt(litres) * 1000n;
@@ -127,6 +128,131 @@ describe('the cost of fuel sold (BR-WET-06, RPT-05)', () => {
       ]);
       expect(costOf(steps, delivery).after.averageMillikobo).toBe(85_000_000n);
     }
+  });
+});
+
+describe('WET-13 BR-WET-06 the cost of fuel that arrives by transfer', () => {
+  const at = (hour: number) => new Date(Date.UTC(2027, 0, 1, 0, hour * 60));
+  const delivery = (
+    stationId: string,
+    hour: number,
+    litres: number,
+    price: number | null,
+  ): FuelMove => ({
+    id: `${stationId}-d${hour}`,
+    stationId,
+    type: 'delivery',
+    at: at(hour),
+    quantityMilli: L(litres),
+    landedKobo: price === null ? null : naira(litres * price),
+  });
+  const sent = (hour: number, litres: number, from = 'A', transferId = 't'): FuelMove => ({
+    id: `${transferId}-out`,
+    stationId: from,
+    type: 'transfer_out',
+    at: at(hour),
+    quantityMilli: -L(litres),
+    transferId,
+  });
+  const arrived = (hour: number, litres: number, to = 'B', transferId = 't'): FuelMove => ({
+    id: `${transferId}-in`,
+    stationId: to,
+    type: 'transfer_in',
+    at: at(hour),
+    quantityMilli: L(litres),
+    transferId,
+  });
+  const sale = (stationId: string, hour: number, litres: number): FuelMove => ({
+    id: `${stationId}-s${hour}`,
+    stationId,
+    type: 'sale',
+    at: at(hour),
+    quantityMilli: -L(litres),
+  });
+  const last = (moves: FuelMove[], stationId: string) =>
+    fuelSteps(moves).findLast((step) => step.event.stationId === stationId)?.after;
+  const value = (moves: FuelMove[]) =>
+    ['A', 'B'].reduce((total, stationId) => {
+      const position = last(moves, stationId);
+      return total + (position ? positionValueKobo(position)! : 0n);
+    }, 0n);
+  const stocked = [delivery('A', 1, 10_000, 800), delivery('B', 1, 5_000, 950)];
+
+  it('WET-13 it brings the sender’s average of that moment, and the receiver’s is worked out again', () => {
+    const moves = [...stocked, sent(2, 5_000), delivery('A', 3, 5_000, 1_000), arrived(4, 5_000)];
+    // (5,000 × 950 + 5,000 × 800) ÷ 10,000 = ₦875; what A bought after sending is no part of it.
+    expect(last(moves, 'B')).toEqual({ onHandMilli: L(10_000), averageMillikobo: 87_500_000n });
+    expect(last(moves, 'A')).toEqual({ onHandMilli: L(10_000), averageMillikobo: 90_000_000n });
+  });
+
+  it('WET-13 the two stations together are worth the same before and after', () => {
+    expect(value([...stocked, sent(2, 3_000), arrived(4, 3_000)])).toBe(value(stocked));
+    // And back again, from stock that is mixed by then: to the kobo that an average rounds.
+    const both = [
+      ...stocked,
+      sent(2, 3_000),
+      arrived(3, 3_000),
+      sent(4, 1_234, 'B', 'u'),
+      arrived(5, 1_234, 'A', 'u'),
+    ];
+    const difference = value(both) - value(stocked);
+    expect(difference >= -20n && difference <= 20n).toBe(true);
+  });
+
+  it('WET-13 a transfer taken back changes neither station, and what it brought is gone again', () => {
+    const back = (of: FuelMove): FuelMove => ({
+      id: `${of.id}-r`,
+      stationId: of.stationId,
+      type: 'reversal',
+      at: at(6),
+      quantityMilli: -of.quantityMilli,
+      reversesId: of.id,
+    });
+    const [out, into] = [sent(2, 3_000), arrived(3, 3_000)];
+    const moves = [...stocked, out, into, back(out), back(into)];
+    for (const station of ['A', 'B']) expect(last(moves, station)).toEqual(last(stocked, station));
+    // Before it arrived, too.
+    expect(last([...stocked, out, back(out)], 'A')).toEqual(last(stocked, 'A'));
+  });
+
+  it('WET-13 an arrival uploaded late lands at its own time, in whatever order it came', () => {
+    const moves = [...stocked, sent(2, 5_000), sale('B', 5, 2_000), arrived(3, 5_000)];
+    const costOf = (all: FuelMove[]) =>
+      fuelSteps(all).find((step) => step.event.id === 'B-s5')!.unitCostMillikobo;
+    expect(costOf(moves)).toBe(87_500_000n);
+    expect(costOf([...moves].reverse())).toBe(87_500_000n);
+    expect(costOf(moves.slice(0, -1))).toBe(95_000_000n);
+  });
+
+  it('WET-13 WET-11 without a cost at the sender it has none at the receiver, never ₦0, until one is typed', () => {
+    const arrivalIn = (moves: FuelMove[]) =>
+      fuelSteps(moves).find((step) => step.event.id === 't-in')!;
+    const none = [delivery('A', 1, 10_000, null), sent(2, 5_000), arrived(4, 5_000)];
+    expect(arrivalIn(none)).toMatchObject({
+      unitCostMillikobo: null,
+      valueKobo: null,
+      after: { onHandMilli: L(5_000), averageMillikobo: null },
+    });
+    // A receiver with a cost of its own keeps it, as for a delivery without one.
+    expect(last([...none, delivery('B', 1, 5_000, 950)], 'B')?.averageMillikobo).toBe(95_000_000n);
+    const typed = [delivery('A', 1, 10_000, 800), ...none.slice(1)];
+    expect(arrivalIn(typed).after.averageMillikobo).toBe(80_000_000n);
+  });
+
+  it('WET-13 BR-WET-06 a transfer between two tanks of a station changes no average', () => {
+    const moves = [...stocked, sent(2, 3_000), arrived(2, 3_000, 'A')];
+    expect(last(moves, 'A')).toEqual(last(stocked, 'A'));
+  });
+
+  it('WET-13 fuel sent on by the receiver carries its new average to the third station', () => {
+    const moves = [
+      ...stocked,
+      sent(2, 5_000),
+      arrived(3, 5_000),
+      sent(4, 1_000, 'B', 'u'),
+      arrived(5, 1_000, 'C', 'u'),
+    ];
+    expect(last(moves, 'C')).toEqual({ onHandMilli: L(1_000), averageMillikobo: 87_500_000n });
   });
 });
 

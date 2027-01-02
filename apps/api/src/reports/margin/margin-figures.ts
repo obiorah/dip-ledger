@@ -109,6 +109,8 @@ export interface FuelFigures {
   openShifts: number;
   /** WET-11: deliveries up to the period's end with no cost yet, by product: costed at the last known average. */
   deliveriesWithoutCost: { productId: string; count: number; since: string }[];
+  /** WET-13: fuel that arrived up to the period's end from a station that had no cost for it. */
+  arrivalsWithoutCost: { productId: string; count: number }[];
 }
 
 export const TENANT = sql`nullif(current_setting('app.tenant_id', true), '')::uuid`;
@@ -441,11 +443,20 @@ export async function fuelFigures(
   let tankDaysOut = 0;
   let uncostedLosses = 0;
   let lostOnTheWayKobo: bigint | null = null;
+  const arrivalsWithoutCost: FuelFigures['arrivalsWithoutCost'] = [];
   const today = tradingDayOf(new Date(), moments.dayStart);
   for (const productId of productIds) {
     const own = moves.filter((move) => move.productId === productId);
     const moveOf = new Map(own.map((move) => [move.id, move]));
-    const steps = fuelSteps(own, stationId);
+    const steps = fuelSteps(own).filter((step) => step.event.stationId === stationId);
+    const unpriced = steps.filter(
+      (step) =>
+        step.event.type === 'transfer_in' &&
+        step.happened &&
+        step.unitCostMillikobo === null &&
+        step.countsAt < moments.to,
+    ).length;
+    if (unpriced > 0) arrivalsWithoutCost.push({ productId, count: unpriced });
     const from = (type: FuelMoveRow['type'], sourceType: string) => {
       const found = new Map<string, StockStep[]>();
       for (const step of steps) {
@@ -506,6 +517,7 @@ export async function fuelFigures(
     lostOnTheWayKobo,
     closedShifts: closings.length,
     openShifts: open!.count,
+    arrivalsWithoutCost,
     deliveriesWithoutCost: productIds.flatMap((productId) => {
       const days = deliveries
         .filter(
