@@ -9,6 +9,8 @@ import {
   receiptValueKobo,
   supplierAgeing,
   supplierInvoiceKobo,
+  isLitreUnit,
+  openedLitresMilli,
   orderLineTotalKobo,
   orderStatusAfterReceipts,
   receiptLineTotalKobo,
@@ -526,6 +528,83 @@ describe('BR-MRT-01 average cost per station and item', () => {
     ]);
     expect(moves[2]?.countsAt).toEqual(at('09:00'));
     expect(moves.at(-1)?.onHandAfterMilli).toBe(stockAt(ledger, IKEJA, at('23:00')));
+  });
+});
+
+describe('BR-MRT-03 a drum opened into litres', () => {
+  const drums = [
+    entry({
+      type: 'receipt',
+      at: at('08:00'),
+      quantityMilli: units(3),
+      costMillikobo: packUnitCostMillikobo(35_000_001n, 1_000n),
+    }),
+    entry({ id: 'out', type: 'drum_out', at: at('09:00'), quantityMilli: -units(1) }),
+  ];
+
+  it('BR-MRT-03 the litres come in worth what the drum was, to the kobo, also where it does not divide', () => {
+    const out = stockSteps(drums).find((step) => step.event.id === 'out')!;
+    expect(out.valueKobo).toBe(-35_000_001n);
+    const [into] = stockSteps([
+      entry({
+        type: 'drum_in',
+        at: at('09:00'),
+        quantityMilli: units(208),
+        totalKobo: -out.valueKobo!,
+      }),
+    ]);
+    // ₦350,000.01 in 208 litres is ₦1,682.69235… a litre.
+    expect(into).toMatchObject({
+      valueKobo: 35_000_001n,
+      revaluedKobo: 0n,
+      unitCostMillikobo: 168_269_236n,
+      after: { onHandMilli: units(208), averageMillikobo: 168_269_236n },
+    });
+  });
+
+  it('BR-MRT-03 BR-MRT-01 litres already there are averaged with what the drum was worth', () => {
+    const steps = stockSteps([
+      entry({
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(92),
+        costMillikobo: perUnit(1_000),
+      }),
+      entry({
+        type: 'drum_in',
+        at: at('09:00'),
+        quantityMilli: units(208),
+        totalKobo: 35_000_000n,
+      }),
+    ]);
+    // (92 × ₦1,000 + ₦350,000) ÷ 300 = ₦1,473.33333.
+    expect(steps[1]!.after).toEqual({ onHandMilli: units(300), averageMillikobo: 147_333_333n });
+    expect(steps[1]!.valueKobo).toBe(35_000_000n);
+  });
+
+  it('BR-MRT-03 a drum with no known cost adds its litres and keeps their average', () => {
+    const steps = stockSteps([
+      entry({
+        type: 'receipt',
+        at: at('08:00'),
+        quantityMilli: units(10),
+        costMillikobo: perUnit(1_000),
+      }),
+      entry({ type: 'drum_in', at: at('09:00'), quantityMilli: units(208), totalKobo: null }),
+    ]);
+    expect(steps[1]).toMatchObject({
+      valueKobo: null,
+      after: { onHandMilli: units(218), averageMillikobo: perUnit(1_000) },
+    });
+  });
+
+  it('BR-MRT-03 BR-MRT-02 only whole drums are opened, each into its fixed litres', () => {
+    expect(openedLitresMilli(2_000n, 208_000n)).toBe(416_000n);
+    for (const drumsMilli of [0n, -1_000n, 1_500n])
+      expect(() => openedLitresMilli(drumsMilli, 208_000n)).toThrow('whole drums');
+    expect(() => openedLitresMilli(1_000n, 0n)).toThrow('more than zero');
+    expect(['litre', 'Litres', ' L '].every(isLitreUnit)).toBe(true);
+    expect(['bottle', 'kg', 'drum'].some(isLitreUnit)).toBe(false);
   });
 });
 

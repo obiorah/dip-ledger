@@ -231,6 +231,7 @@ describe('products and the catalogue', () => {
     mayEdit: true,
     categories: [{ id: 'c-1', name: 'Oils', archived: false, starterKey: 'lubricants' }],
     customFields: [{ id: 'f-1', name: 'Shelf', archived: false }],
+    litreItems: [{ id: 'i-9', name: 'Engine oil, loose' }],
     starterCategories: [
       { key: 'lubricants', name: 'Lubricants', grades: ['20W-50'], sizes: ['4L'], loaded: true },
     ],
@@ -269,6 +270,7 @@ describe('products and the catalogue', () => {
           vatStatus: 'standard',
           trackExpiry: false,
           forecourt: false,
+          opensInto: null,
           reorderLevels: [{ stationId: 's-1', levelMilli: '24000' }],
           customFields: { 'f-1': 'B2' },
           archived: false,
@@ -377,11 +379,34 @@ describe('products and the catalogue', () => {
     vatStatus: 'standard' as const,
     trackExpiry: false,
     forecourt: false,
+    opensInto: null,
     reorderLevels: [{ stationId: 's-1', levelMilli: '24000' }],
     customFields: { 'f-1': 'B2' },
     archived: false,
     mayEdit: false,
   };
+
+  it('BR-MRT-03 the item form says what a drum is opened into and how many litres it holds', () => {
+    const shown = (given: {
+      opensInto?: { productId: string; litresMilli: string };
+      id?: string;
+    }) =>
+      renderToStaticMarkup(
+        <ItemForm
+          options={options}
+          stations={[]}
+          onSubmit={nothing}
+          item={{ ...engineOil, unit: 'drum', mayEdit: true, ...given }}
+        />,
+      );
+    const drum = shown({ opensInto: { productId: 'i-9', litresMilli: '208000' } });
+    expect(drum).toMatch(/<option value="i-9" selected="">Engine oil, loose<\/option>/);
+    expect(drum).toMatch(/Litres in one drum<input[^>]*value="208"/);
+    expect(shown({})).toContain('It is not opened');
+    expect(shown({})).not.toContain('Litres in one');
+    // The litres themselves are not opened into anything, least of all themselves.
+    expect(shown({ id: 'i-9' })).not.toContain('Opening a drum');
+  });
 
   it('POS-12 the item form marks an item that attendants sell at the pumps', () => {
     const shown = (forecourt: boolean) =>

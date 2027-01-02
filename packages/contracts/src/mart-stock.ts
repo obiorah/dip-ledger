@@ -614,6 +614,25 @@ export const stockWriteOffUpload = z
   })
   .refine(otherNeedsNote, { path: ['note'], message: 'Say what happened' });
 
+/**
+ * BR-MRT-03, ADR 0037: whole drums opened on a phone, through /sync/upload. The item and the litres are what the phone
+ * showed; the server compares them with the drum item's own setup and never takes litres from a phone.
+ */
+export const stockDrumOpeningUpload = z
+  .object({
+    product_id: id,
+    /** Whole drums, in thousandths of the drum item's base unit. */
+    drums_milli: milli,
+    into_product_id: id,
+    /** The litres in one drum as shown, thousandths. */
+    litres_each_milli: milli,
+    note: z.string().trim().max(500).default(''),
+  })
+  .refine((opening) => BigInt(opening.drums_milli) % 1000n === 0n, {
+    path: ['drums_milli'],
+    message: 'Only whole drums are opened',
+  });
+
 export const stockWriteOffQuery = z.object({
   stationId: id,
   status: z.enum(WRITE_OFF_STATUSES).optional(),
@@ -1061,6 +1080,8 @@ export const STOCK_MOVEMENT_LABEL = {
   transfer_out: 'Sent to another station',
   transfer_in: 'Received from another station',
   transfer_back: 'Transfer taken back',
+  drum_out: 'Drum opened',
+  drum_in: 'From an opened drum',
   reversal: 'Reversed',
 } as const;
 export type StockMovementType = keyof typeof STOCK_MOVEMENT_LABEL;

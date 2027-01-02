@@ -1,5 +1,5 @@
 {
-  "id": "28b6155f-a87c-4fed-8f9d-94695a783fce",
+  "id": "3afcc486-3b09-43f3-8e44-1c3f6b852e40",
   "prevId": "48dfb1e9-25ce-4524-acf8-d31fbf5fdde4",
   "version": "7",
   "dialect": "postgresql",
@@ -63,13 +63,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'06:00'"
-        },
-        "trading_day_starts": {
-          "name": "trading_day_starts",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "currency_display": {
           "name": "currency_display",
@@ -4376,6 +4369,18 @@
           "notNull": true,
           "default": false
         },
+        "opens_into_id": {
+          "name": "opens_into_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "opens_into_milli": {
+          "name": "opens_into_milli",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "custom_fields": {
           "name": "custom_fields",
           "type": "jsonb",
@@ -4419,6 +4424,21 @@
           "columnsFrom": [
             "tenant_id",
             "category_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "products_opens_into_fk": {
+          "name": "products_opens_into_fk",
+          "tableFrom": "products",
+          "tableTo": "products",
+          "columnsFrom": [
+            "tenant_id",
+            "opens_into_id"
           ],
           "columnsTo": [
             "tenant_id",
@@ -13663,6 +13683,179 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.stock_drum_openings": {
+      "name": "stock_drum_openings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "station_id": {
+          "name": "station_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "drums_milli": {
+          "name": "drums_milli",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "into_product_id": {
+          "name": "into_product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "litres_milli": {
+          "name": "litres_milli",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opened_by": {
+          "name": "opened_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trading_day": {
+          "name": "trading_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "device_id": {
+          "name": "device_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "stock_drum_openings_product_idx": {
+          "name": "stock_drum_openings_product_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "stock_drum_openings_tenant_id_tenants_id_fk": {
+          "name": "stock_drum_openings_tenant_id_tenants_id_fk",
+          "tableFrom": "stock_drum_openings",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "stock_drum_openings_station_fk": {
+          "name": "stock_drum_openings_station_fk",
+          "tableFrom": "stock_drum_openings",
+          "tableTo": "stations",
+          "columnsFrom": [
+            "tenant_id",
+            "station_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "stock_drum_openings_product_fk": {
+          "name": "stock_drum_openings_product_fk",
+          "tableFrom": "stock_drum_openings",
+          "tableTo": "products",
+          "columnsFrom": [
+            "tenant_id",
+            "product_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "stock_drum_openings_into_fk": {
+          "name": "stock_drum_openings_into_fk",
+          "tableFrom": "stock_drum_openings",
+          "tableTo": "products",
+          "columnsFrom": [
+            "tenant_id",
+            "into_product_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

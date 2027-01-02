@@ -560,6 +560,22 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
       limit_kobo: '2000000',
     }),
   },
+  stock_drum_openings: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      product_id: mart(refs).itemId,
+      drums_milli: '1000',
+      into_product_id: mart(refs).fuelProductId,
+      litres_milli: '208000',
+      opened_at: '2026-12-19T09:00:00Z',
+      opened_by: mart(refs).userId,
+      trading_day: '2026-12-19',
+    }),
+  },
   stock_transfers: {
     column: 'tenant_id',
     appendOnly: true,

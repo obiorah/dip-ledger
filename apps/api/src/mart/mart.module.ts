@@ -13,6 +13,7 @@ import { ReceiptEmailQueue } from './receipt-email-queue.js';
 import { ReceiptEmailsService } from './receipt-emails.service.js';
 import { StockAlertsService } from './stock-alerts.service.js';
 import { StockCountsService } from './stock-counts.service.js';
+import { StockDrumsService } from './stock-drums.service.js';
 import { StockLevelsService } from './stock-levels.service.js';
 import { StockTransfersService } from './stock-transfers.service.js';
 import { StockWriteOffsService } from './stock-write-offs.service.js';
@@ -47,6 +48,7 @@ import { TillSalesService } from './till-sales.service.js';
     StockLevelsService,
     StockCountsService,
     StockWriteOffsService,
+    StockDrumsService,
     StockTransfersService,
     StockAlertsService,
     SupplierInvoicesService,
