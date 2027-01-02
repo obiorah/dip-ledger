@@ -505,6 +505,13 @@
       "when": 1798878129304,
       "tag": "0071_terminal_total_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798878914808,
+      "tag": "0072_till_terminal_totals",
+      "breakpoints": true
     }
   ]
 }

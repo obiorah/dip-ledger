@@ -238,16 +238,19 @@ export const shiftCorrectionInput = z.object({
 });
 export type ShiftCorrectionInput = z.input<typeof shiftCorrectionInput>;
 
+/** SHF-13: a card terminal's name, as its slips or the staff call it. */
+export const terminalLabel = z.string().trim().min(1, 'Name the terminal').max(40);
+
 const terminal = {
   /** Null for a terminal that served the whole station that day. */
   shift_id: id.nullable(),
   trading_day: z.iso.date('Choose a day'),
-  label: z.string().trim().min(1, 'Name the terminal').max(40),
+  label: terminalLabel,
   total_kobo: amount,
 };
 
 /** PRD-GAPS No. 10 (ADR 0038): why a total replaces an earlier one; only then is it needed. */
-const terminalReason = z
+export const terminalReason = z
   .string()
   .trim()
   .max(300)
@@ -454,6 +457,11 @@ export const shiftDay = z.object({
   openShifts: z.number().int(),
   /** The terminals that served the whole station. */
   card: cardCheckItem,
+  /**
+   * PRD-GAPS No. 112 (ADR 0038): `card` also covers a shop till that shared a terminal with the forecourt. Missing from
+   * an older server.
+   */
+  withShop: z.boolean().optional(),
   /** The caller may enter terminal totals. */
   mayEnter: z.boolean(),
   /**

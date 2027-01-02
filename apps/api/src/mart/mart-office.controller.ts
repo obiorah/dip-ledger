@@ -18,12 +18,14 @@ import {
   tillDayQuery,
   tillDecisionInput,
   tillSettingsInput,
+  tillTerminalInput,
 } from '@dip-ledger/contracts';
 import { RequireEntitlement, RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
 import { MartOfficeService } from './mart-office.service.js';
 import { MartPromotionsService } from './mart-promotions.service.js';
 import { TillReceiptsService } from './till-receipts.service.js';
+import { TillTerminalsService } from './till-terminals.js';
 
 /** POS-02, POS-06, POS-11: the mart in the back office. Station scope is in the service. */
 @Controller('mart')
@@ -32,6 +34,7 @@ export class MartOfficeController {
     private readonly office: MartOfficeService,
     private readonly promotions: MartPromotionsService,
     private readonly receipts: TillReceiptsService,
+    private readonly terminals: TillTerminalsService,
   ) {}
 
   @Get('quick-keys')
@@ -89,6 +92,19 @@ export class MartOfficeController {
     @Body() body: unknown,
   ): Promise<void> {
     return this.office.decide(auth, tillId, parse(tillDecisionInput, body));
+  }
+
+  /** PRD-GAPS No. 112 (ADR 0038): a card terminal's total of a closed shop till. */
+  @Post('tills/:tillId/terminals')
+  @HttpCode(204)
+  @RequirePermission('till.close')
+  @RequireEntitlement('mart.pos')
+  terminal(
+    @TenantCaller() auth: TenantAuth,
+    @Param('tillId', ParseUUIDPipe) tillId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    return this.terminals.enter(auth, tillId, parse(tillTerminalInput, body));
   }
 
   /** POS-09: an older receipt for a return, read live by the till of its own station. */

@@ -35,6 +35,7 @@ import {
   type SyncContext,
 } from '../sync/sync-handlers.js';
 import { managesHere } from './till-records.js';
+import { TillTerminalsService } from './till-terminals.js';
 
 type Closing = (typeof tillClosingUpload)['_output'];
 type Decision = (typeof tillDecisionUpload)['_output'];
@@ -62,6 +63,7 @@ export class TillCloseService implements OnModuleInit {
     private readonly audit: AuditService,
     private readonly handlers: SyncHandlerRegistry,
     private readonly notifications: NotificationsService,
+    private readonly terminals: TillTerminalsService,
   ) {}
 
   onModuleInit(): void {
@@ -210,6 +212,19 @@ export class TillCloseService implements OnModuleInit {
       },
       deviceAt: context.deviceAt,
     });
+    // PRD-GAPS No. 112: null from an older phone, or when there was none to give. The till report says "not entered".
+    return this.terminals.atClose(
+      tx,
+      till,
+      input.terminals ?? [],
+      {
+        userId: context.userId,
+        assignments: context.assignments,
+        deviceId: context.deviceId,
+        at: context.deviceAt,
+      },
+      auditActorFor(context),
+    );
   }
 
   /**

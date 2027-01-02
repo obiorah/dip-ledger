@@ -349,6 +349,20 @@ export const MART_FIXTURES: Record<string, TableFixture> = {
     appendOnly: true,
     values: (tenantId, refs) => tillClosingRow(tenantId, mart(refs), randomUUID(), 2),
   },
+  till_terminal_totals: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      id: randomUUID(),
+      tenant_id: tenantId,
+      station_id: mart(refs).stationId,
+      till_session_id: mart(refs).mart.tillSessionId,
+      label: 'POS 2',
+      total_kobo: '100',
+      entered_at: '2026-12-19T09:00:00Z',
+      created_by: mart(refs).userId,
+    }),
+  },
   till_decisions: {
     column: 'tenant_id',
     appendOnly: true,

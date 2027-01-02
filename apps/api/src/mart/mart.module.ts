@@ -22,6 +22,7 @@ import { TillCloseService } from './till-close.service.js';
 import { TillReceiptsService } from './till-receipts.service.js';
 import { TillReturnsService } from './till-returns.service.js';
 import { TillSalesService } from './till-sales.service.js';
+import { TillTerminalsService } from './till-terminals.js';
 
 // POS-01 to POS-14: the mart till. Devices make these records; they arrive through /sync/upload. The back
 // office sets the till up and decides its differences (MartOfficeController). INV-01 to INV-13: its stock,
@@ -35,6 +36,7 @@ import { TillSalesService } from './till-sales.service.js';
     TillSalesService,
     TillReturnsService,
     TillCloseService,
+    TillTerminalsService,
     TillReceiptsService,
     BarcodeLinksService,
     ReceiptEmailQueue,

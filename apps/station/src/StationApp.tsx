@@ -1032,6 +1032,8 @@ export function StationApp({
             ? { kind: 'report', device, session, day: tradingToday(), shiftId: item.shiftId }
             : { kind: 'reports', device, session, from: 'home' },
         );
+      case 'tillCard':
+        return setPhase({ kind: 'reports', device, session, from: 'home' });
     }
   };
 
@@ -1187,6 +1189,7 @@ export function StationApp({
                     inbox: inboxOf(phase.session),
                     reports: data.reports,
                     terminals: data.terminals,
+                    shopTills: data.shopTills,
                     today: tradingToday(),
                   })
                 : []
@@ -1493,7 +1496,7 @@ export function StationApp({
         const report = wholeStation
           ? data.reports.find((each) => each.shiftId === shiftId)
           : undefined;
-        const card = report && shiftCard(report, data.terminals);
+        const card = report && shiftCard(report, data.terminals, data.shopTills);
         const here = { device, session, shiftId, from: 'shift' as const };
         const via = phase.from ? { shiftFrom: phase.from } : {};
         return (
@@ -1865,6 +1868,7 @@ export function StationApp({
             onDay={(next) => setPhase({ ...phase, day: next })}
             reports={data.reports}
             terminals={data.terminals}
+            shopTills={data.shopTills}
             openShifts={
               data.shifts.filter(
                 (shift) => shift.status === 'open' && dayOf(shift.openedAt.getTime()) === day,
@@ -1933,7 +1937,9 @@ export function StationApp({
                 },
           );
         if (!report) return shiftGone(t('report.title'), back, 'report.gone');
-        const card = past ? past.cards[report.shiftId]! : shiftCard(report, data.terminals);
+        const card = past
+          ? past.cards[report.shiftId]!
+          : shiftCard(report, data.terminals, data.shopTills);
         return (
           <ShiftReportScreen
             report={report}

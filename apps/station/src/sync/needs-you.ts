@@ -1,5 +1,6 @@
 import type { InboxItem } from './notifications';
-import { dayCard, shiftCard, type ReportState, type TerminalState } from './reports';
+import { dayCard, shiftCard, shopTillCards, type ReportState, type TerminalState } from './reports';
+import type { ShopTill } from '../till/shop-tills';
 import { varianceStep, type ShiftState } from './shifts';
 
 // NFR-16 (station redesign, Home): what waits for this person, in the order it must be done. Meters due at a
@@ -15,7 +16,9 @@ export type NeedItem =
   /** BR-SHF-03, NOT-01: an opening meter that did not match, still unread. */
   | { kind: 'meter'; alert: InboxItem }
   /** BR-SHF-09: a card terminal's total over the limit today; `shiftId` null for the day's terminals. */
-  | { kind: 'card'; differenceKobo: bigint; shiftId: string | null; name: string | null };
+  | { kind: 'card'; differenceKobo: bigint; shiftId: string | null; name: string | null }
+  /** PRD-GAPS No. 112: the same for a shop till's own terminals. */
+  | { kind: 'tillCard'; differenceKobo: bigint; tillId: string; name: string | null };
 
 export function needsYou({
   userId,
@@ -26,6 +29,7 @@ export function needsYou({
   inbox,
   reports,
   terminals,
+  shopTills = [],
   today,
 }: {
   userId: string;
@@ -40,6 +44,7 @@ export function needsYou({
   inbox: readonly InboxItem[];
   reports: readonly ReportState[];
   terminals: readonly TerminalState[];
+  shopTills?: readonly ShopTill[];
   today: string;
 }): NeedItem[] {
   const items: NeedItem[] = [];
@@ -53,12 +58,12 @@ export function needsYou({
   for (const alert of inbox)
     if (alert.type === 'meter_anomaly' && !alert.read) items.push({ kind: 'meter', alert });
   if (manages) {
-    const day = dayCard(today, reports, terminals);
+    const day = dayCard(today, reports, terminals, shopTills);
     if (day.alert && day.differenceKobo !== null)
       items.push({ kind: 'card', differenceKobo: day.differenceKobo, shiftId: null, name: null });
     for (const report of reports) {
       if (report.tradingDay !== today) continue;
-      const card = shiftCard(report, terminals);
+      const card = shiftCard(report, terminals, shopTills);
       if (card.alert && card.basis === 'shift' && card.differenceKobo !== null)
         items.push({
           kind: 'card',
@@ -66,6 +71,15 @@ export function needsYou({
           shiftId: report.shiftId,
           name: report.attendantName,
         });
+    }
+    for (const { till, card } of shopTillCards(today, reports, terminals, shopTills)) {
+      if (!card.alert || card.differenceKobo === null) continue;
+      items.push({
+        kind: 'tillCard',
+        differenceKobo: card.differenceKobo,
+        tillId: till.tillId,
+        name: till.cashierName,
+      });
     }
   }
   return items;

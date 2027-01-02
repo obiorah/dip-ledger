@@ -7,6 +7,7 @@ import { t } from '../i18n';
 import {
   dayCard,
   shiftCard,
+  shopTillCards,
   type CardReport,
   type PastDay,
   type ReportState,
@@ -16,6 +17,7 @@ import { Button, Notice, Screen, SectionHeading, styles, Switch, type ChipTone }
 import { CardTerminals, type EnterTerminal } from './CardTerminals';
 import { DayPicker } from './DayPicker';
 import { ReportCard } from './ShiftsScreen';
+import type { ShopTill } from '../till/shop-tills';
 
 type Pick = 'today' | 'yesterday' | 'other';
 
@@ -39,6 +41,7 @@ export function ShiftReportsScreen({
   onDay,
   reports,
   terminals,
+  shopTills = [],
   openShifts,
   chipOf,
   onEnter,
@@ -57,6 +60,7 @@ export function ShiftReportsScreen({
   /** Of every day on this phone. */
   reports: readonly ReportState[];
   terminals: readonly TerminalState[];
+  shopTills?: readonly ShopTill[];
   /** Shifts of this day on the phone that have not closed. */
   openShifts: number;
   /** A waiting shift's chip, as Shifts shows it. */
@@ -125,15 +129,28 @@ export function ShiftReportsScreen({
 
   const phoneDay = (readOnly: boolean) => (
     <>
-      {list(mine, readOnly ? 0 : openShifts, (report) => shiftCard(report, terminals), onReport)}
+      {list(
+        mine,
+        readOnly ? 0 : openShifts,
+        (report) => shiftCard(report, terminals, shopTills),
+        onReport,
+      )}
       {/* Another day starts with an empty form. */}
       <CardTerminals
         key={day}
-        card={dayCard(day, reports, terminals)}
+        card={dayCard(day, reports, terminals, shopTills)}
         onEnter={readOnly ? undefined : onEnter}
         mayReplace={mayReplace}
         note={readOnly ? undefined : t('reports.wholeStation')}
       />
+      {shopTillCards(day, reports, terminals, shopTills).map(({ till, card }) => (
+        <CardTerminals
+          key={till.tillId}
+          card={card}
+          tillOf={till.cashierName ?? t('till.decide.aCashier')}
+          note={t('card.tillLater')}
+        />
+      ))}
     </>
   );
 

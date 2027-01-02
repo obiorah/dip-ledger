@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { OTHER_NEEDS_NOTE } from './shifts.js';
+import { OTHER_NEEDS_NOTE, terminalLabel } from './shifts.js';
 
 // POS-01 to POS-14: what a device uploads for a till, a sale, a void, a return, a till close, a decision
 // on a till difference and a receipt to email. Field names are the synced columns'. Amounts and
@@ -176,6 +176,14 @@ export const tillClosingUpload = z.object({
   declared_cash_kobo: amount,
   cash_count: json
     .pipe(tillCashCount)
+    .nullish()
+    .transform((value) => value ?? null),
+  /**
+   * PRD-GAPS No. 112 (ADR 0038): the end-of-day total of each card terminal the till used. Null when the cashier had
+   * none to give, and from a phone of before 0.3.0: "not entered", never 0.
+   */
+  terminals: json
+    .pipe(z.array(z.object({ label: terminalLabel, total_kobo: amount })).max(20))
     .nullish()
     .transform((value) => value ?? null),
 });

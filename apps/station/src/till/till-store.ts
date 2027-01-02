@@ -5,6 +5,7 @@ import {
   nextReceiptSeq,
   receiptNumber,
   type PriceRecord,
+  type TerminalTotal,
   type VarianceBand,
   type VarianceThresholds,
   type ReceiptData,
@@ -30,6 +31,7 @@ import {
 import type { PrinterChoice } from './printer';
 import { NO_HEADER, readHeader, savedReceipt, type ReceiptHeader } from './receipt-data';
 import { NO_SHOP_TAKINGS, readShopTakings, type ShopTakings } from './shop-takings';
+import { readShopTills } from './shop-tills';
 
 // POS-01 to POS-05, POS-08, POS-10, POS-14: the till's view of the device's database. It reads the synced
 // mart tables itself, so the fuel screens' snapshot (powersync.ts) stays as it is, and keeps two tables
@@ -86,6 +88,8 @@ export interface TillState {
   counts: TillCount[];
   /** POS-11, BR-MRT-04: what it took, net of voids and refunds, as this device knows it. */
   takings: TillTakings;
+  /** PRD-GAPS No. 112: the card terminals' totals of its last count, for a recount to start from. */
+  terminals?: TerminalTotal[];
 }
 
 /** POS-11: one count of a till at its close, with the decision on it if any. */
@@ -221,6 +225,8 @@ export interface TillSnapshot {
   dayStart: string;
   /** POS-12: this station's shifts still open on the phone; a forecourt till opens only for one. */
   openShiftIds: string[];
+  /** PRD-GAPS No. 112: the card terminals this station has named before, so that each keeps one name. */
+  terminalNames?: string[];
 }
 
 export const EMPTY_TILL: TillSnapshot = {
@@ -269,6 +275,8 @@ export const TILL_TABLES = [
   'mart_return_lines',
   'till_closings',
   'till_decisions',
+  'terminal_totals',
+  'shop_tills',
   'parked_sales',
   'till_device',
   'tenants',
@@ -397,6 +405,11 @@ export function tillReader(db: TillDb) {
       [stationId],
     );
     const takings = takingsByTill(paid, refunds);
+    const shopTills = await readShopTills(db, DEFAULT_TRADING_DAY_START);
+    const shared = await db.getAll<{ label: string }>(
+      'SELECT label FROM terminal_totals WHERE station_id = ? ORDER BY entered_at DESC',
+      [stationId],
+    );
     const parked = await db.getAll<Record<string, string>>(
       'SELECT id, till_session_id, cashier_id, parked_at, cart FROM parked_sales ORDER BY parked_at',
     );
@@ -478,7 +491,12 @@ export function tillReader(db: TillDb) {
             decidedByName: count.decided_by_name === null ? null : String(count.decided_by_name),
           })),
         takings: takings.get(row.id!) ?? NO_TAKINGS,
+        terminals: shopTills.find((each) => each.tillId === row.id)?.terminals ?? [],
       })),
+      terminalNames: terminalNames([
+        ...shopTills.flatMap((each) => each.terminals.map(({ label }) => label)),
+        ...shared.map(({ label }) => label),
+      ]),
       sales: sales.map((row) => ({
         id: row.id!,
         tillId: row.till_session_id!,
@@ -623,6 +641,16 @@ export function takingsByTill(
     else if (refund.refund_method === 'transfer') till.transferKobo -= amount;
   }
   return byTill;
+}
+
+/** Each terminal once, by name; the newest spelling of it. */
+function terminalNames(labels: readonly string[]): string[] {
+  const names = new Map<string, string>();
+  for (const label of labels) {
+    const key = label.trim().toLowerCase();
+    if (!names.has(key)) names.set(key, label.trim());
+  }
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
 }
 
 function parseRates(text: string | null): VatRate[] {

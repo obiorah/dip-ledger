@@ -74,6 +74,7 @@ import { createUploads, laterOf, type QueuedBatch, type UploadStore } from './up
 import { insertStatement, newMetadata, settleHeld, type AttentionItem } from './outbox';
 import { MART_TABLES } from './mart-tables';
 import { readShopTakings, withShopReports } from '../till/shop-takings';
+import { readShopTills, rememberShopTills } from '../till/shop-tills';
 import { rememberTillDevice, sqliteTillStore } from '../till/till-store';
 import { LOGO_TABLES, sqliteBusinessLogo } from '../business-logo';
 import { TILL_LOCAL_TABLES } from '../till/till-tables';
@@ -662,6 +663,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         ]);
         await rememberEntitlements(tx, token);
         await rememberDrums(tx, token.drums);
+        await rememberShopTills(tx, token.shopTills);
         // An older server says nothing: then nothing changes.
         if (token.terminalNotes) await tx.execute('DELETE FROM terminal_notes');
         for (const note of token.terminalNotes ?? [])
@@ -892,6 +894,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         },
       ),
       terminals: terminalStates(terminals),
+      shopTills: await readShopTills(db, tradingDayStart),
       inbox: inboxItems(notificationRows),
       tradingDayStart,
     });
@@ -1037,6 +1040,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
             'shift_declarations',
             'shift_decisions',
             'terminal_totals',
+            'till_closings',
+            'shop_tills',
             'tenants',
             'station_attendants',
             'notifications',
