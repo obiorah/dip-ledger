@@ -337,6 +337,8 @@ export class PlansService {
         action: 'coupon.ended',
         entityType: 'coupon',
         entityId: ended.code,
+        before: { active: true },
+        after: { active: false },
       });
     });
   }

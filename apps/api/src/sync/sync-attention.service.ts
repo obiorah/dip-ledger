@@ -41,6 +41,7 @@ import {
   type SyncUploadEntry,
 } from '@dip-ledger/contracts';
 import type { TenantAuth } from '../common/http.js';
+import { TERMINAL_TOTAL_CHANGED } from '../forecourt/shifts/terminal-changes.js';
 import { MADE_BEFORE_COUNT } from '../mart/till-records.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -60,6 +61,7 @@ const FLAGGED: string[] = [
   FREE_ITEM_TO_CHECK,
   MADE_BEFORE_COUNT,
   RECORD_TIME,
+  TERMINAL_TOTAL_CHANGED,
 ];
 
 /** What "Needs attention" lists: held and refused uploads, and applied ones that were flagged. */

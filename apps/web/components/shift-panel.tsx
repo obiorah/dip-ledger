@@ -41,6 +41,7 @@ import {
   type Column,
 } from './ui';
 import { errorText, useData } from './useData';
+import { Writes } from './plan-access';
 
 /** A shift as Shifts and Home list it: today's from the overview, an earlier day's from the approvals. */
 export type ShiftRow = OverviewShift & { approval?: ShiftApproval };
@@ -656,10 +657,12 @@ export function ShiftDetails({
       ) : null}
       {error}
       {approval?.canDecide && last && !last.decision ? (
-        <DecisionForm
-          key={last.id}
-          onDecide={(decision, comment) => onDecide(last.id, decision, comment)}
-        />
+        <Writes needs={['forecourt.shifts']}>
+          <DecisionForm
+            key={last.id}
+            onDecide={(decision, comment) => onDecide(last.id, decision, comment)}
+          />
+        </Writes>
       ) : null}
       {counted && mayReport ? (
         <Link className="btn alt" href={reportHref(row)}>

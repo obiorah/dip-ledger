@@ -9,6 +9,7 @@ import {
   roleText,
   SETTINGS,
   type MenuItem,
+  type PlanFeatures,
 } from '../lib/session';
 import { Icon } from './Icon';
 import type { SamplePlan } from './sample';
@@ -20,7 +21,7 @@ function Item({
 }: {
   item: MenuItem;
   count?: number | null;
-  /** ONB-05: the plan this page needs, when the owner's own has it not. */
+  /** ONB-05: the plan this page needs, when the owner's own has it not. BR-SUB-09: or that it is to look at only. */
   plan?: string | null;
 }) {
   return (
@@ -46,6 +47,7 @@ export function SideMenu({
   pathname,
   scope,
   waiting,
+  plan,
   sample,
   onChooseBusiness,
   onSignOut,
@@ -56,13 +58,15 @@ export function SideMenu({
   scope: string;
   /** SHF-11: shifts whose difference waits for a decision or a recount, at the stations this person sees. */
   waiting: number | null;
+  /** BIL-08: what the plan includes; null shows every page. */
+  plan?: PlanFeatures | null;
   /** ONB-05: in sample data, its plan and what the owner's own lacks. */
   sample?: SamplePlan | null;
   onChooseBusiness: (tenantId: string) => void;
   onSignOut: () => void;
 }) {
   const id = useId();
-  const { home, groups } = menuFor(me, pathname);
+  const { home, groups } = menuFor(me, pathname, plan);
   const business = me.businesses.find((one) => one.id === me.activeTenantId) ?? me.businesses[0];
   return (
     <>
@@ -106,7 +110,14 @@ export function SideMenu({
               key={item.href}
               item={item}
               count={item.href === '/shifts' ? waiting : null}
-              plan={sample?.lacks.includes(PAGE_FEATURES[item.href] ?? '') ? sample.name : null}
+              plan={
+                item.viewOnly
+                  ? 'View only'
+                  : sample &&
+                      PAGE_FEATURES[item.href]?.every((feature) => sample.lacks.includes(feature))
+                    ? sample.name
+                    : null
+              }
             />
           ))}
         </div>
