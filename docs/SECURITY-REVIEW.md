@@ -139,7 +139,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 
 <!-- prettier-ignore-start -->
 
-### Endpoints (291)
+### Endpoints (292)
 
 | Endpoint | Who may call it | Permission | Plan feature | Proof |
 | --- | --- | --- | --- | --- |
@@ -167,6 +167,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `GET /expenses/categories` | Owner, Station manager, Pump attendant, Mart cashier, Storekeeper, Accountant | `expense.request` | `forecourt.shifts` or `mart.pos` | B, N, I, F |
 | `GET /expenses/settings` | Owner, Station manager, Pump attendant, Mart cashier, Storekeeper, Accountant | `expense.request` | `forecourt.shifts` or `mart.pos` | B, N, I, F |
 | `GET /expenses/settings/:stationId/approvers` | Owner | `company.settings.manage` | `forecourt.shifts` or `mart.pos` | B, N, R, I, F |
+| `GET /legal/:document` | Anybody: NFR-08: sends a phone to the privacy notice and the terms on the web; reads no data. | – | – | P |
 | `GET /mart/adjustment-limit` | Owner, Station manager, Accountant | `stock.adjustment.approve` | `mart.pos` | B, N, R, I, F |
 | `GET /mart/goods-receipts` | Owner, Station manager, Storekeeper | `goods.receive` | `mart.pos` | B, N, R, I, F |
 | `GET /mart/goods-receipts/:id` | Owner, Station manager, Storekeeper | `goods.receive` | `mart.pos` | B, N, R, I, F |

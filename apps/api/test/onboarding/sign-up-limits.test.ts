@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { LEGAL_VERSIONS } from '@dip-ledger/domain';
 import type { PlatformSettings, PlatformTenantDetail } from '@dip-ledger/contracts';
 import { createTestDatabase, withClient, type TestDatabase } from '@dip-ledger/db/testing';
 import { RateLimiter } from '../../src/common/rate-limiter.js';
@@ -43,6 +44,7 @@ const form = (email = newAddress()) => ({
   password: 'a-long-password',
   businessName: 'Obi Fuels Ltd',
   stationCount: 2,
+  accepted: LEGAL_VERSIONS,
 });
 const read = async (response: Response) => ({
   status: response.status,

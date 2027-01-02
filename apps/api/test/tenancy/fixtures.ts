@@ -209,6 +209,17 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
     }),
   },
   // SHF-06, POS-09 (CTO, 2 Jan 2027): what a manager approved with their PIN, and "This was not me".
+  legal_acceptances: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      user_id: need(refs).userId,
+      document: 'terms',
+      version: 'battery',
+      accepted_at: '2026-12-20T09:00:00Z',
+    }),
+  },
   pin_approvals: {
     column: 'tenant_id',
     appendOnly: true,

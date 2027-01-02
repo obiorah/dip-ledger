@@ -322,6 +322,7 @@ export const APPEND_ONLY_TABLES = [
   'stock_adjustment_settings',
   'sync_attention_dealt',
   'pin_approvals',
+  'legal_acceptances',
   'pin_approval_denials',
   'expense_settings',
   'expense_decisions',

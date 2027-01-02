@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, expect, inject, it, vi } from 'vitest';
-import type { SetupProgress, SetupStepKey } from '@dip-ledger/domain';
+import { LEGAL_VERSIONS, type SetupProgress, type SetupStepKey } from '@dip-ledger/domain';
 import { withClient } from '@dip-ledger/db/testing';
 import type { MailMessage } from '../../src/mail/mail.service.js';
 import { bootApp, client, PASSWORD, signIn, type ApiClient } from '../support/world.js';
@@ -25,6 +25,7 @@ beforeAll(async () => {
     password: PASSWORD,
     businessName: 'Obi Fuels Ltd',
     stationCount: 1,
+    accepted: LEGAL_VERSIONS,
   });
   const { signUpId } = (await started.json()) as { signUpId: string };
   const code = /\b(\d{6})\b/.exec(mail.find((each) => each.to === email)!.text)![1]!;

@@ -2159,6 +2159,41 @@ main.auth {
   }
 }
 
+/* NFR-08: the privacy notice and the terms, open to everybody, and the links to them. */
+main.legal {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 16px 48px;
+  line-height: 1.6;
+}
+
+.legal h1 {
+  margin: 24px 0 12px;
+}
+
+.legal h2 {
+  margin: 28px 0 8px;
+  font-size: 20px;
+}
+
+.legal li {
+  margin-bottom: 6px;
+}
+
+.legal-draft {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 16px;
+  font-size: 14px;
+}
+
 /* POS-02: the Mart page's quick keys, twelve to a page as on the till (4 across, 3 on phones). */
 .key-grid {
   list-style: none;
