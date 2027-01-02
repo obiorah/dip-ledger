@@ -46,6 +46,7 @@ import { ShiftsScreen } from './screens/ShiftsScreen';
 import { ShiftScreen, shiftChip } from './screens/ShiftScreen';
 import { NotificationsScreen, targetOf, type InboxTarget } from './screens/NotificationsScreen';
 import { reportsOf } from './error-reports';
+import { tellSaved } from './speed';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
 import { visibleAttention } from './sync/attention-filter';
@@ -696,7 +697,10 @@ export function StationApp({
   /** DEV-03: saves on the device, or says why not; the screen that was saving shows it. */
   const save = async (table: string, values: SaveValues, session: StaffSession) => {
     if (!local) throw new Error(t('common.noDatabase'));
-    return local.save(table, values, session.userId);
+    const startedAt = Date.now();
+    const id = await local.save(table, values, session.userId);
+    tellSaved(table, startedAt);
+    return id;
   };
   const data = sync ?? EMPTY_SNAPSHOT;
   // BIL-08: what the plan lacks is not offered. What is open can be finished, and what was recorded read.

@@ -2,12 +2,13 @@
   "expo": {
     "name": "Dip Ledger",
     "slug": "dip-ledger-station",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "platforms": ["android"],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.dipledger.station",
+      "versionCode": 3,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",

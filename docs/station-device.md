@@ -68,6 +68,15 @@ Without them the app works, but gets no push messages.
 
 Rebuild only after a native dependency or `app.json` changes. JavaScript changes reload from Metro.
 
+## 3a. An APK that needs no Metro
+
+`pnpm --filter station apk` builds the profile `phone-check`: a release build with its own code inside, for a phone whose server is
+this PC over USB. Use it for speed, for the soak test and for phone checks; [the check of 0.3.0](PHONE-CHECK-0.3.0.md) says how it is
+made and installed. It goes over the development build, or back, with `adb install -r`, and the data stays. A release build may talk to
+a server without https only when that is `localhost` (`app.config.ts`).
+
+A release build needs the workspace packages built; `eas-build-post-install` in `apps/station/package.json` does that in Expo's cloud.
+
 ## 4. Run
 
 ```sh

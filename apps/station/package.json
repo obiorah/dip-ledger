@@ -9,6 +9,9 @@
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "jest",
+    "apk": "node scripts/apk.mjs",
+    "phone-check": "node soak/phone-check.mjs",
+    "eas-build-post-install": "pnpm --filter 'station^...' run --if-present build",
     "soak": "node --env-file-if-exists=../../.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON soak/soak.mjs"
   },
   "dependencies": {

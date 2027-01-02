@@ -11,6 +11,21 @@
       "android": {
         "buildType": "apk"
       }
+    },
+    "phone-check": {
+      "distribution": "internal",
+      "environment": "development",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://localhost:4000",
+        "EXPO_PUBLIC_APP_ENVIRONMENT": "phone-check",
+        "EXPO_PUBLIC_GLITCHTIP_DSN": "http://phone@localhost:4040/1"
+      },
+      "android": {
+        "buildType": "apk",
+        "buildArtifactPaths": [
+          "android/app/build/generated/sourcemaps/react/release/index.android.bundle.map"
+        ]
+      }
     }
   }
 }
