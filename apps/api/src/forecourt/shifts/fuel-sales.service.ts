@@ -21,7 +21,7 @@ import {
 import { fuelSaleUpload, fuelSaleVoidUpload, PRICE_CORRECTED } from '@dip-ledger/contracts';
 import { AuditService } from '../../audit/audit.service.js';
 import { ShiftAlertsService } from '../../notifications/shift-alerts.service.js';
-import { hasUsedDevice, rolesAt } from '../../staff/staff-access.js';
+import { keepPinApproval, namedApprover, type NamedApprover } from '../../sync/pin-approvals.js';
 import {
   auditActorFor,
   SyncHandlerRegistry,
@@ -136,7 +136,12 @@ export class FuelSalesService implements OnModuleInit {
     return priceCorrected(input, inForce);
   }
 
-  private async void(tx: TenantTx, id: string, input: Void, context: SyncContext) {
+  private async void(
+    tx: TenantTx,
+    id: string,
+    input: Void,
+    context: SyncContext,
+  ): Promise<SyncFlag | undefined> {
     const [sale] = await tx
       .select({
         id: fuelSales.id,
@@ -149,9 +154,13 @@ export class FuelSalesService implements OnModuleInit {
         attendantId: shifts.attendantId,
         status: shifts.status,
         voidId: fuelSaleVoids.id,
+        pump: pumps.name,
+        nozzle: nozzles.name,
       })
       .from(fuelSales)
       .innerJoin(shifts, eq(shifts.id, fuelSales.shiftId))
+      .innerJoin(nozzles, eq(nozzles.id, fuelSales.nozzleId))
+      .innerJoin(pumps, eq(pumps.id, nozzles.pumpId))
       .leftJoin(fuelSaleVoids, eq(fuelSaleVoids.saleId, fuelSales.id))
       .where(and(eq(fuelSales.id, input.sale_id), eq(fuelSales.stationId, context.stationId)))
       .for('share', { of: shifts });
@@ -159,7 +168,12 @@ export class FuelSalesService implements OnModuleInit {
     assertOwnShift(sale.attendantId, context);
     if (sale.voidId) throw new SyncRejection('ALREADY_VOIDED', 'This sale is already voided.');
     if (sale.status !== 'open') throw new SyncRejection('SHIFT_CLOSED', 'The shift is closed.');
-    const approvedBy = await this.approver(tx, sale.soldAt, input.approved_by ?? null, context);
+    const { approvedBy, pin } = await this.approver(
+      tx,
+      sale.soldAt,
+      input.approved_by ?? null,
+      context,
+    );
     await tx.insert(fuelSaleVoids).values({
       id,
       tenantId: context.tenantId,
@@ -188,29 +202,35 @@ export class FuelSalesService implements OnModuleInit {
       reason: input.note ? `${input.reason}: ${input.note}` : input.reason,
       deviceAt: context.deviceAt,
     });
+    return keepPinApproval(tx, pin, context, {
+      kind: 'fuel_void',
+      table: 'fuel_sale_voids',
+      recordId: id,
+      amountKobo: sale.amountKobo,
+      about: `Fuel sale on ${sale.pump} ${sale.nozzle}`,
+    });
   }
 
   /**
    * SHF-06: null when the attendant voids within two minutes. Otherwise a manager: the person voiding, when
-   * they manage the station, or the one whose PIN the device checked. The server can't check a PIN entered
-   * offline, so it takes only a manager of this station who has signed in on this device.
+   * they manage the station, or the one whose PIN the device checked (`pin`), who finds it on their own list.
    */
   private async approver(
     tx: TenantTx,
     soldAt: Date,
     named: string | null,
     context: SyncContext,
-  ): Promise<string | null> {
-    if (isManager(context.assignments, context.stationId)) return context.userId;
+  ): Promise<{ approvedBy: string | null; pin: NamedApprover | null }> {
+    if (isManager(context.assignments, context.stationId))
+      return { approvedBy: context.userId, pin: null };
     if (named) {
-      const roles = await rolesAt(tx, named, context.deviceAt);
-      if (
-        roles &&
-        isManager(roles.then, context.stationId) &&
-        (await hasUsedDevice(tx, named, context.deviceId))
-      )
-        return named;
-      throw new SyncRejection('NOT_A_MANAGER', 'The void was not approved by a manager here.');
+      const pin = await namedApprover(
+        tx,
+        named,
+        (roles) => isManager(roles, context.stationId),
+        context,
+      );
+      return { approvedBy: pin.userId, pin };
     }
     const age = context.deviceAt.getTime() - soldAt.getTime();
     if (age > ATTENDANT_VOID_MS)
@@ -218,7 +238,7 @@ export class FuelSalesService implements OnModuleInit {
         'MANAGER_PIN_REQUIRED',
         'After 2 minutes a manager must approve a void.',
       );
-    return null;
+    return { approvedBy: null, pin: null };
   }
 
   private async priceAt(tx: TenantTx, productId: string, context: SyncContext) {

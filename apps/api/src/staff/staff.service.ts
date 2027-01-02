@@ -29,6 +29,8 @@ import type { ResetPinInput, RoleAssignmentInput, UnlockPinInput } from '@dip-le
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
+import { namesOf } from '../forecourt/shifts/shift-records.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { NO_EMAIL_DOMAIN } from '../mail/mail.service.js';
 import type { TenantAuth } from '../common/http.js';
 import { hashPin } from '../auth/tokens.js';
@@ -38,6 +40,8 @@ import {
   actorOf,
   assertMayGrant,
   assertMayManage,
+  assertMayResetPin,
+  assertNotSimplePin,
   assertStationExists,
   tenantContext,
 } from './staff-access.js';
@@ -49,6 +53,7 @@ export class StaffService {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly audit: AuditService,
     private readonly entitlements: EntitlementService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list(auth: TenantAuth) {
@@ -254,8 +259,10 @@ export class StaffService {
 
   /** PLT-06: a manager sets a temporary PIN; the person must change it at next sign-in. */
   async resetPin(auth: TenantAuth, membershipId: string, input: ResetPinInput): Promise<void> {
+    assertNotSimplePin(input.temporaryPin);
     await this.db.withTenant(tenantContext(auth), async (tx) => {
       const target = await assertMayManage(tx, auth, 'staff.edit', membershipId);
+      await assertMayResetPin(tx, auth, membershipId);
       if (target.deactivatedAt) throw new ConflictException('This person is deactivated');
       const values = {
         pinHash: await hashPin(input.temporaryPin),
@@ -277,7 +284,20 @@ export class StaffService {
         entityType: 'membership',
         entityId: membershipId,
       });
+      // PLT-06 (CTO, 2 Jan 2027): the person is told, in case they did not ask for it.
+      const person = (await namesOf(tx, [auth.userId]))(auth.userId);
+      await this.notifications.raise(tx, {
+        tenantId: auth.tenantId,
+        stationId: null,
+        type: 'security_notice',
+        entityType: 'membership',
+        entityId: membershipId,
+        dedupeKey: `pin-reset:${membershipId}:${values.setAt.toISOString()}`,
+        params: { record: 'pin_reset', ...(person ? { person } : {}) },
+        to: [target.userId],
+      });
     });
+    this.notifications.announce(auth.tenantId);
   }
 
   /** PLT-05: a manager unlocks a person on one device after five wrong PINs. */

@@ -1,0 +1,1 @@
+ALTER TABLE "devices" ADD COLUMN "people_known_at" timestamp with time zone;

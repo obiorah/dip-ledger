@@ -1,0 +1,2 @@
+ALTER TABLE "sync_uploads" ADD COLUMN "about_id" uuid;--> statement-breakpoint
+CREATE INDEX "sync_uploads_about_idx" ON "sync_uploads" USING btree ("tenant_id","device_id","about_id") WHERE "sync_uploads"."about_id" IS NOT NULL;

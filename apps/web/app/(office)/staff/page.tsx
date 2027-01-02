@@ -2,7 +2,7 @@
 
 import { PageHead } from '../../../components/PageHead';
 import { useCallback, useState, type FormEvent } from 'react';
-import { isValidPin } from '@dip-ledger/domain';
+import { PinReset } from '../../../components/pin-reset';
 import type { Device, StaffMember } from '../../../lib/api';
 import { can } from '../../../lib/session';
 import { formatLagos } from '../../../lib/time';
@@ -118,9 +118,8 @@ function ManagePerson({
   ask: ReturnType<typeof useConfirm>[0];
   onClose: () => void;
 }) {
-  const { stations, stationName } = useOffice();
+  const { me, stations, stationName } = useOffice();
   const [roleChoice, setRoleChoice] = useState('');
-  const [temporaryPin, setTemporaryPin] = useState('');
   const [deviceId, setDeviceId] = useState('');
   const [reason, setReason] = useState('');
   const inactive = person.deactivatedAt !== null;
@@ -129,13 +128,6 @@ function ManagePerson({
     event.preventDefault();
     const role = parseRoleChoice(roleChoice);
     if (role) void run(() => api.assignRole(person.membershipId, role), 'Role given.');
-  };
-  const resetPin = (event: FormEvent) => {
-    event.preventDefault();
-    void run(
-      () => api.resetPin(person.membershipId, temporaryPin),
-      `Temporary PIN set. ${person.name} must change it at next sign-in.`,
-    ).then((ok) => ok && setTemporaryPin(''));
   };
   const unlock = (event: FormEvent) => {
     event.preventDefault();
@@ -223,19 +215,7 @@ function ManagePerson({
           </form>
 
           <h3>PIN</h3>
-          <form onSubmit={resetPin} className="form-row">
-            <input
-              className="field grow"
-              aria-label="Temporary PIN"
-              inputMode="numeric"
-              placeholder="Temporary PIN (4-6 digits)"
-              value={temporaryPin}
-              onChange={(event) => setTemporaryPin(event.target.value)}
-            />
-            <button type="submit" className="btn" disabled={!isValidPin(temporaryPin)}>
-              Reset PIN
-            </button>
-          </form>
+          <PinReset person={person} byOwner={can(me, 'company.settings.manage')} act={run} />
           {tills.length > 0 ? (
             <form onSubmit={unlock} className="form-row">
               <select

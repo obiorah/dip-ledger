@@ -128,6 +128,19 @@ async function refuseForB(env: TwoTenants): Promise<string> {
   });
 }
 
+/** A void that B's manager approved with their PIN. */
+async function pinApprovalOfB({ adminUrl, b }: TwoTenants): Promise<string> {
+  return withClient(adminUrl, async (admin) => {
+    const { rows } = await admin.query<{ id: string }>(
+      `INSERT INTO pin_approvals (tenant_id, station_id, device_id, kind, table_name, record_id, amount_kobo,
+         about, approver_id, asked_by, approved_at)
+       VALUES ($1, $2, $3, 'shop_void', 'mart_sale_voids', $4, 100, 'Receipt X', $5, $6, now()) RETURNING id`,
+      [b.tenantId, b.stationId, b.device.id, randomUUID(), b.manager.userId, b.attendant.userId],
+    );
+    return rows[0]!.id;
+  });
+}
+
 /** DEV-09: neither holder of sync.attention.decide in A finds B's held change, and it stays held. */
 async function decideHeldOfB(env: TwoTenants, decision: 'approve' | 'refuse'): Promise<string[]> {
   const { id } = await holdForB(env);
@@ -607,7 +620,7 @@ export const ROUTES: Record<string, RouteEntry> = {
       unchanged(env, membershipState, [env.b.attendant.membershipId], async () =>
         refused(
           await env.ownerA.post(`/staff/${env.b.attendant.membershipId}/pin/reset`, {
-            temporaryPin: '9999',
+            temporaryPin: '9182',
           }),
           env.b,
           "reset B's attendant's PIN",
@@ -1257,6 +1270,41 @@ export const ROUTES: Record<string, RouteEntry> = {
                 failures.push(`${what}: expected 403 or 404, got ${response.status}`);
               failures.push(...(await refused(response, env.b, what)));
             }
+          return failures;
+        },
+      );
+    },
+  },
+
+  'GET /sync/pin-approvals': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      await pinApprovalOfB(env);
+      const what = 'GET /sync/pin-approvals';
+      return [
+        ...(await clean(await env.ownerA.get('/sync/pin-approvals'), env.b, what)),
+        ...(await clean(await env.managerA.get('/sync/pin-approvals'), env.b, what)),
+      ];
+    },
+  },
+
+  'POST /sync/pin-approvals/:id/not-me': {
+    access: 'tenant',
+    crossTenant: async (env) => {
+      const id = await pinApprovalOfB(env);
+      const what = 'POST /sync/pin-approvals/:id/not-me';
+      return unchanged(
+        env,
+        'SELECT count(*)::text AS value FROM pin_approval_denials WHERE approval_id = $1',
+        [id],
+        async () => {
+          const failures: string[] = [];
+          for (const caller of [env.ownerA, env.managerA]) {
+            const response = await caller.post(`/sync/pin-approvals/${id}/not-me`, {});
+            if (response.status !== 404)
+              failures.push(`${what}: expected 404, got ${response.status}`);
+            failures.push(...(await refused(response, env.b, what)));
+          }
           return failures;
         },
       );

@@ -1,5 +1,5 @@
 {
-  "id": "db7ef64d-b80a-4a0d-9bbc-4bff944f3691",
+  "id": "7c32b6bc-cc2e-41ac-9193-febb2f9e31b1",
   "prevId": "e414e61e-f669-4845-82b6-2a493a1b439e",
   "version": "7",
   "dialect": "postgresql",
@@ -3220,6 +3220,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "about_id": {
+          "name": "about_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "from_revoked_device": {
           "name": "from_revoked_device",
           "type": "boolean",
@@ -3282,6 +3288,34 @@
           ],
           "isUnique": false,
           "where": "\"sync_uploads\".\"status\" IN ('held', 'rejected') OR \"sync_uploads\".\"code\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sync_uploads_about_idx": {
+          "name": "sync_uploads_about_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "device_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "about_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"sync_uploads\".\"about_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -9982,139 +10016,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.till_terminal_totals": {
-      "name": "till_terminal_totals",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "station_id": {
-          "name": "station_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "till_session_id": {
-          "name": "till_session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "total_kobo": {
-          "name": "total_kobo",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "entered_at": {
-          "name": "entered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "received_at": {
-          "name": "received_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "till_terminal_totals_till_idx": {
-          "name": "till_terminal_totals_till_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "till_session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "till_terminal_totals_tenant_id_tenants_id_fk": {
-          "name": "till_terminal_totals_tenant_id_tenants_id_fk",
-          "tableFrom": "till_terminal_totals",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "till_terminal_totals_till_fk": {
-          "name": "till_terminal_totals_till_fk",
-          "tableFrom": "till_terminal_totals",
-          "tableTo": "till_sessions",
-          "columnsFrom": [
-            "tenant_id",
-            "station_id",
-            "till_session_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "station_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

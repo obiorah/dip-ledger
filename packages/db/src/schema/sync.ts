@@ -45,6 +45,8 @@ export const syncUploads = pgTable(
     status: text('status').notNull(),
     code: text('code'),
     reason: text('reason'),
+    /** DEV-04: the shift or till (or device) that the line about a record's time is about; null on every other row. */
+    aboutId: uuid('about_id'),
     /** DEV-02: "from revoked device". */
     fromRevokedDevice: boolean('from_revoked_device').notNull().default(false),
     receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
@@ -63,6 +65,9 @@ export const syncUploads = pgTable(
     index('sync_uploads_attention_idx')
       .on(table.tenantId, table.receivedAt)
       .where(sql`${table.status} IN ('held', 'rejected') OR ${table.code} IS NOT NULL`),
+    index('sync_uploads_about_idx')
+      .on(table.tenantId, table.deviceId, table.aboutId)
+      .where(sql`${table.aboutId} IS NOT NULL`),
     foreignKey({
       name: 'sync_uploads_device_fk',
       columns: [table.tenantId, table.deviceId],

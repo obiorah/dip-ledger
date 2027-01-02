@@ -14,6 +14,7 @@ import {
   type Overview,
   type ReportDocument,
   type SyncAttentionItem,
+  type SyncToken,
   type SyncUploadEntry,
 } from '@dip-ledger/contracts';
 import { auditLog, sha256, type TenantTx } from '@dip-ledger/db';
@@ -25,6 +26,7 @@ import {
   SyncRejection,
   type SyncContext,
 } from '../../src/sync/sync-handlers.js';
+import type { DeviceSession } from '../../src/device/device.service.js';
 import { SYNC_AUDIENCE } from '../../src/sync/sync-keys.js';
 import {
   bootApp,
@@ -676,7 +678,7 @@ describe('uploads while nobody is signed in (DEV-06, ADR 0010)', () => {
 
 /** Runs SQL against the test database as the admin role. */
 async function adminQuery(text: string, values: unknown[] = []) {
-  await withClient(adminUrl, (admin) => admin.query(text, values));
+  return withClient(adminUrl, (admin) => admin.query(text, values));
 }
 
 describe("the creator's roles when the record was made (DEV-03, CTO decision 18 Dec 2026)", () => {
@@ -862,6 +864,52 @@ describe('minimum supported app version (DEV-12)', () => {
     expect(await probeRows(world)).toHaveLength(1);
   });
 
+  it('DEV-12 an older app gets no new data and learns why, and everything uploads after the update', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-min-version-data' });
+    const device = await deviceClient(baseUrl, world, world.attendant);
+    const tokenFor = async (version: string) =>
+      (await (
+        await device.request('POST', '/sync/token', {}, { 'x-app-version': version })
+      ).json()) as SyncToken;
+    const syncedAt = async () =>
+      (await adminQuery('SELECT last_synced_at FROM devices WHERE id = $1', [world.device.id]))
+        .rows[0];
+    await setMinimum(null);
+    const before = await tokenFor('0.1.0');
+    expect(before.token).not.toBe('');
+    expect(before.updateRequired).toBeUndefined();
+    const last = await syncedAt();
+
+    await setMinimum('0.2.0');
+    const queue = Array.from({ length: 120 }, () => entry(world));
+    for (const version of ['0.1.0', '']) {
+      const answer = await tokenFor(version);
+      expect(answer).toMatchObject({ token: '' });
+      expect(answer.updateRequired).toMatchObject({ code: APP_UPDATE_REQUIRED, version: '0.2.0' });
+      expect(answer.updateRequired!.message).toContain('Nothing is lost');
+      // What it needs to go on working is still there.
+      expect(answer.features['mart.pos']).toBeDefined();
+      expect(answer.people).toHaveLength(1);
+      expect((await uploadFrom(device, version, queue.slice(0, 50))).status).toBe(426);
+    }
+    // It has not synced, and the Devices page does not say so.
+    expect(await syncedAt()).toEqual(last);
+    expect(await journal(world)).toEqual([]);
+
+    const updated = await tokenFor('0.2.0');
+    expect(updated.token).not.toBe('');
+    expect(updated.updateRequired).toBeUndefined();
+    for (let i = 0; i < queue.length; i += 50) {
+      const batch = queue.slice(i, i + 50);
+      const { status, body } = await uploadFrom(device, '0.2.0', batch);
+      expect(status).toBe(200);
+      expect(body.results).toEqual(
+        batch.map((change) => ({ opId: change.opId, status: 'applied' })),
+      );
+    }
+    expect(await probeRows(world)).toHaveLength(queue.length);
+  });
+
   it('DEV-12 a minimum counts from its effective time, and can be ended', async () => {
     const world = await createWorld(adminUrl, { label: 'sync-min-version-later' });
     const device = await deviceClient(baseUrl, world, world.attendant);
@@ -901,6 +949,101 @@ describe('minimum supported app version (DEV-12)', () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ results: [{ status: 'held' }] });
+  });
+});
+
+describe('what the people on a device may do (ROLE-05)', () => {
+  const tokenOf = async (device: ApiClient, body: object = {}) =>
+    (await (await device.post('/sync/token', body)).json()) as SyncToken;
+  const people = async (device: ApiClient) => (await tokenOf(device)).people!;
+  const loseRole = (world: World) =>
+    adminQuery('UPDATE role_assignments SET revoked_at = now() WHERE membership_id = $1', [
+      world.attendant.membershipId,
+    ]);
+
+  const outcome = async (device: ApiClient, change: SyncUploadEntry) =>
+    ((await upload(device, [change])).body.results as object[])[0];
+
+  it('ROLE-05 PLT-06 PLT-10 a sync says what everybody who signed in on the device may do now', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-people' });
+    const signedIn = (await (
+      await deviceSignIn(baseUrl, world, world.attendant)
+    ).json()) as DeviceSession;
+    const device = await deviceClient(baseUrl, world, world.manager);
+    // Nobody who has not signed in here: the owner and the others of the business are missing.
+    const before = await people(device);
+    expect(before.map((person) => person.userId).sort()).toEqual(
+      [world.attendant.userId, world.manager.userId].sort(),
+    );
+    const attendant = () =>
+      people(device).then((all) => all.find((each) => each.userId === world.attendant.userId)!);
+    // The same as the answer to the PIN sign-in, which the offline copy is made of.
+    expect(await attendant()).toMatchObject({
+      name: signedIn.name,
+      staffNumber: signedIn.staffNumber,
+      permissions: signedIn.permissions,
+      maySignIn: true,
+      mustChangePin: false,
+    });
+    expect(JSON.stringify(before)).not.toContain('scrypt');
+
+    const web = await signIn(baseUrl, world.owner.email, world.tenantId);
+    await web.post(`/staff/${world.attendant.membershipId}/pin/reset`, { temporaryPin: '9182' });
+    const reset = await attendant();
+    expect(reset.mustChangePin).toBe(true);
+    expect(Date.parse(reset.pinSetAt!)).toBeGreaterThan(Date.now() - 60_000);
+
+    await loseRole(world);
+    expect(await attendant()).toMatchObject({ maySignIn: false, permissions: [] });
+  });
+
+  it('ROLE-05 DEV-09 a record made after a right was taken away, which the device did not know, is kept for a manager', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-right-gone' });
+    const attendant = await deviceClient(baseUrl, world, world.attendant);
+    const manager = await deviceClient(baseUrl, world, world.manager);
+    const known = (await tokenOf(attendant)).serverTime;
+    await loseRole(world);
+    const offline = entry(world);
+    expect((await upload(manager, [offline])).body.results).toEqual([
+      expect.objectContaining({ opId: offline.opId, status: 'held', code: CREATOR_CHANGED }),
+    ]);
+    // A list kept before the change says nothing else.
+    await tokenOf(manager, { stored: { readOnly: false, peopleAt: known } });
+    const second = entry(world);
+    expect(await outcome(manager, second)).toMatchObject({ status: 'held' });
+
+    // Approved, it counts.
+    const web = await signIn(baseUrl, world.owner.email, world.tenantId);
+    const held = (await (await web.get('/sync/attention')).json()) as SyncAttentionItem[];
+    for (const item of held)
+      expect((await web.post(`/sync/attention/${item.id}/approve`, {})).status).toBe(204);
+    expect(applied).toContain(offline.opId);
+    expect(applied).toContain(second.opId);
+
+    // Once the device has kept the new list, what it records for them after that is refused, as before.
+    const { serverTime } = await tokenOf(manager);
+    await tokenOf(manager, { stored: { readOnly: false, peopleAt: serverTime } });
+    const aware = entry(world);
+    expect(await outcome(manager, aware)).toMatchObject({
+      status: 'rejected',
+      code: 'PERMISSION_DENIED',
+    });
+    // One from before the list still waits for a manager.
+    const older = entry(world, {
+      createdAt: new Date(Date.parse(serverTime) - 1).toISOString(),
+    });
+    expect(await outcome(manager, older)).toMatchObject({ status: 'held' });
+  });
+
+  it('ROLE-05 what somebody never had the right to do is still refused', async () => {
+    const world = await createWorld(adminUrl, { label: 'sync-never-right' });
+    await deviceClient(baseUrl, world, world.attendant);
+    const manager = await deviceClient(baseUrl, world, world.manager);
+    const change = entry(world, { table: 'probe_managers' });
+    expect(await outcome(manager, change)).toMatchObject({
+      status: 'rejected',
+      code: 'PERMISSION_DENIED',
+    });
   });
 });
 
