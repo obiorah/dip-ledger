@@ -27,6 +27,7 @@ import { LicenceCard } from '../../../../components/licence';
 import { pumpStatus, PumpTable, TankTable } from '../../../../components/stations';
 import { Card, Chip, LoadError, Loading } from '../../../../components/ui';
 import { errorText, Outcome, useData, type Act } from '../../../../components/useData';
+import { usePlanAccess } from '../../../../components/plan-access';
 
 /** SET-01, SET-03 to SET-06, SET-14: one station: details, tanks, pumps and nozzles. */
 export default function StationPage({ params }: { params: Promise<{ id: string }> }) {
@@ -37,6 +38,8 @@ export default function StationPage({ params }: { params: Promise<{ id: string }
   }, [id]);
   const { data, act, message, loadFailed, reload } = useData(fetcher);
   const [tankId, setTankId] = useState<string | null>(null);
+  // BIL-08: tanks and pumps belong to the fuel shifts.
+  const fuelAccess = usePlanAccess(['forecourt.shifts']);
   const [pumpId, setPumpId] = useState<string | null>(null);
   const [ask, confirmDialog] = useConfirm();
   const allStations = (
@@ -58,7 +61,9 @@ export default function StationPage({ params }: { params: Promise<{ id: string }
         </Card>
       </>
     );
-  const { station, tanks, pumps, mayEdit, maySetPumpService, fuel } = data;
+  const { station, tanks, pumps, mayEdit, fuel } = data;
+  const maySetPumps = mayEdit && fuelAccess === 'all';
+  const maySetPumpService = data.maySetPumpService && fuelAccess === 'all';
   const tank = tanks.find((one) => one.id === tankId);
   const pump = pumps.find((one) => one.id === pumpId);
   const activeTanks = tanks.filter((one) => !one.archived);
@@ -90,84 +95,94 @@ export default function StationPage({ params }: { params: Promise<{ id: string }
       <Outcome message={message} />
       {confirmDialog}
       <div className="cards">
-        <Card title="Tanks">
-          <TankTable tanks={tanks} selectedId={tankId} onSelect={mayEdit ? setTankId : null} />
-          {mayEdit ? (
-            <details className="add-form">
-              <summary>Add a tank</summary>
-              <NewTankForm stationId={id} products={fuel} act={act} />
-            </details>
-          ) : null}
-        </Card>
-        {tank && mayEdit ? (
-          <Card
-            key={tank.id}
-            focus
-            className="change-card"
-            title={`Change ${tank.name}`}
-            sub={`${tank.productName} · alert now: ${lowLevelText(tank)}`}
-            actions={<CloseButton onClose={() => setTankId(null)} />}
-          >
-            <TankForm tank={tank} act={act} />
-            <ChartForm tank={tank} act={act} />
-            <ArchiveButton
-              what={tank}
-              ask={ask}
-              onToggle={(archived) =>
-                act(
-                  () => api.updateTank(tank.id, { archived }),
-                  archived ? 'Tank archived.' : 'Tank is active again.',
-                )
-              }
-            />
-          </Card>
-        ) : null}
+        {fuelAccess === 'none' ? null : (
+          <>
+            <Card title="Tanks">
+              <TankTable
+                tanks={tanks}
+                selectedId={tankId}
+                onSelect={maySetPumps ? setTankId : null}
+              />
+              {maySetPumps ? (
+                <details className="add-form">
+                  <summary>Add a tank</summary>
+                  <NewTankForm stationId={id} products={fuel} act={act} />
+                </details>
+              ) : null}
+            </Card>
+            {tank && maySetPumps ? (
+              <Card
+                key={tank.id}
+                focus
+                className="change-card"
+                title={`Change ${tank.name}`}
+                sub={`${tank.productName} · alert now: ${lowLevelText(tank)}`}
+                actions={<CloseButton onClose={() => setTankId(null)} />}
+              >
+                <TankForm tank={tank} act={act} />
+                <ChartForm tank={tank} act={act} />
+                <ArchiveButton
+                  what={tank}
+                  ask={ask}
+                  onToggle={(archived) =>
+                    act(
+                      () => api.updateTank(tank.id, { archived }),
+                      archived ? 'Tank archived.' : 'Tank is active again.',
+                    )
+                  }
+                />
+              </Card>
+            ) : null}
 
-        <Card title="Pumps and nozzles">
-          <PumpTable
-            pumps={pumps}
-            tanks={tanks}
-            selectedId={pumpId}
-            actions={
-              mayEdit || maySetPumpService
-                ? (one) => (
-                    <button
-                      type="button"
-                      className="btn alt"
-                      aria-label={`Change ${one.name}`}
-                      aria-expanded={one.id === pumpId}
-                      onClick={() => setPumpId(one.id)}
-                    >
-                      Change
-                    </button>
-                  )
-                : undefined
-            }
-          />
-          {mayEdit ? (
-            <details className="add-form">
-              <summary>Add a pump</summary>
-              {activeTanks.length === 0 ? (
-                <p>Add a tank first: every nozzle draws from one.</p>
-              ) : (
-                <NewPumpForm stationId={id} tanks={activeTanks} act={act} />
-              )}
-            </details>
-          ) : null}
-        </Card>
-        {pump ? (
-          <Card
-            key={pump.id}
-            focus
-            className="change-card"
-            title={`Change ${pump.name}`}
-            sub={pumpStatus(pump)}
-            actions={<CloseButton onClose={() => setPumpId(null)} />}
-          >
-            {maySetPumpService ? <ServiceForm pump={pump} act={act} /> : null}
-            {mayEdit ? <PumpForms pump={pump} tanks={activeTanks} act={act} ask={ask} /> : null}
-          </Card>
-        ) : null}
+            <Card title="Pumps and nozzles">
+              <PumpTable
+                pumps={pumps}
+                tanks={tanks}
+                selectedId={pumpId}
+                actions={
+                  maySetPumps || maySetPumpService
+                    ? (one) => (
+                        <button
+                          type="button"
+                          className="btn alt"
+                          aria-label={`Change ${one.name}`}
+                          aria-expanded={one.id === pumpId}
+                          onClick={() => setPumpId(one.id)}
+                        >
+                          Change
+                        </button>
+                      )
+                    : undefined
+                }
+              />
+              {maySetPumps ? (
+                <details className="add-form">
+                  <summary>Add a pump</summary>
+                  {activeTanks.length === 0 ? (
+                    <p>Add a tank first: every nozzle draws from one.</p>
+                  ) : (
+                    <NewPumpForm stationId={id} tanks={activeTanks} act={act} />
+                  )}
+                </details>
+              ) : null}
+            </Card>
+            {pump ? (
+              <Card
+                key={pump.id}
+                focus
+                className="change-card"
+                title={`Change ${pump.name}`}
+                sub={pumpStatus(pump)}
+                actions={<CloseButton onClose={() => setPumpId(null)} />}
+              >
+                {maySetPumpService ? <ServiceForm pump={pump} act={act} /> : null}
+                {maySetPumps ? (
+                  <PumpForms pump={pump} tanks={activeTanks} act={act} ask={ask} />
+                ) : null}
+              </Card>
+            ) : null}
+          </>
+        )}
 
         <LicenceCard stationId={id} />
         {mayEdit ? (

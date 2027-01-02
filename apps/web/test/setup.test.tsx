@@ -470,7 +470,8 @@ describe('products and the catalogue', () => {
     );
     // A new history entry for each tab, so Back goes to the tab before.
     expect(read('components', 'useTabParam.ts')).toContain('router.push(tabHref(');
-    for (const name of ['products', 'prices']) expect(page(name)).toContain('useTabParam(');
+    expect(read('components', 'usePlanTabs.ts')).toContain('useTabParam(');
+    for (const name of ['products', 'prices']) expect(page(name)).toContain('usePlanTabs(');
   });
 
   it('says which value of a form is wrong, not only that the request is invalid', async () => {

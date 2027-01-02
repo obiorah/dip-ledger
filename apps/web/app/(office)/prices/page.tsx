@@ -1,5 +1,6 @@
 'use client';
 
+import type { FeatureKey } from '@dip-ledger/domain';
 import { PageHead } from '../../../components/PageHead';
 import { Suspense, useCallback, useState, type FormEvent } from 'react';
 import type { CatalogueRow, PriceHistoryFilters } from '../../../lib/setup';
@@ -16,10 +17,16 @@ import { useConfirm } from '../../../components/Confirm';
 import { SetPriceForm } from '../../../components/SetPriceForm';
 import { Card, Loading, LoadError, Switch } from '../../../components/ui';
 import { Outcome, saveFile, useData } from '../../../components/useData';
-import { useTabParam } from '../../../components/useTabParam';
+import { FeaturePart, useViewOnly } from '../../../components/plan-access';
+import { usePlanTabs } from '../../../components/usePlanTabs';
 
 const PRICE_TABS = ['fuel', 'mart', 'history'] as const;
 type Tab = (typeof PRICE_TABS)[number];
+/** BIL-08: a price is set for what the plan has; the history of prices is for everyone. */
+const TAB_FEATURE: Partial<Record<Tab, readonly FeatureKey[]>> = {
+  fuel: ['forecourt.shifts'],
+  mart: ['mart.pos'],
+};
 const TAB_LABEL: Record<Tab, string> = {
   fuel: 'Fuel prices',
   mart: 'Mart prices',
@@ -46,7 +53,7 @@ export default function PricesPage() {
 
 function PricesTabs() {
   // README section 8: each tab has its own address, so Back goes to the tab before.
-  const [tab, setTab] = useTabParam(PRICE_TABS);
+  const [tab, setTab, tabs] = usePlanTabs(PRICE_TABS, TAB_FEATURE);
   return (
     <>
       <PageHead title="Prices" />
@@ -55,12 +62,14 @@ function PricesTabs() {
           label="Prices"
           value={tab}
           onChange={setTab}
-          options={PRICE_TABS.map((key) => ({ value: key, label: TAB_LABEL[key] }))}
+          options={tabs.map((key) => ({ value: key, label: TAB_LABEL[key] }))}
         />
       </div>
-      {tab === 'fuel' ? <Prices /> : null}
-      {tab === 'mart' ? <MartPrices /> : null}
-      {tab === 'history' ? <History /> : null}
+      <FeaturePart needs={TAB_FEATURE[tab]}>
+        {tab === 'fuel' ? <Prices /> : null}
+        {tab === 'mart' ? <MartPrices /> : null}
+        {tab === 'history' ? <History /> : null}
+      </FeaturePart>
     </>
   );
 }
@@ -68,7 +77,9 @@ function PricesTabs() {
 /** Every fuel product's prices, or one mart item's. */
 function Prices({ productId }: { productId?: string }) {
   const fetcher = useCallback(() => api.prices(productId), [productId]);
-  const { data, act, message, loadFailed, reload } = useData(fetcher);
+  const { data: loaded, act, message, loadFailed, reload } = useData(fetcher);
+  const viewOnly = useViewOnly();
+  const data = loaded && viewOnly ? { ...loaded, maySet: false } : loaded;
   const [ask, dialog] = useConfirm();
   const [returning, setReturning] = useState<ReturnTarget | null>(null);
   const returnToCompany = ({ label, scheduled, productId, unitId, stationId }: ReturnTarget) => {

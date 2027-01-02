@@ -16,7 +16,6 @@ import {
   lodgements,
   shiftNozzles,
   shifts,
-  sql,
   stockWriteOffs,
   terminalTotals,
   type TenantDatabase,
@@ -300,10 +299,8 @@ export class DocumentsService {
   /** BR-SUB-04, NFR-22: the plan's storage (storage_gb, per tenant) holds one more file of this size. */
   private async assertRoom(tx: TenantTx, adding: bigint): Promise<void> {
     const { entitlements } = await this.entitlements.load(tx);
-    const [used] = await tx
-      .select({ bytes: sql<string>`coalesce(sum(${documents.sizeBytes}), 0)` })
-      .from(documents);
-    if (hasRoomFor(BigInt(used?.bytes ?? '0'), adding, entitlements.limits.storage_gb)) return;
+    const used = await this.entitlements.storageBytes(tx);
+    if (hasRoomFor(used, adding, entitlements.limits.storage_gb)) return;
     throw new ForbiddenException({
       code: 'PLAN_LIMIT_REACHED',
       message:
