@@ -17,6 +17,7 @@ import {
   supplierPayments,
   suppliers,
   tenants,
+  tradingDays,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -29,6 +30,7 @@ import {
   receiptValueKobo,
   supplierAgeing,
   tradingDayOf,
+  type DayStart,
 } from '@dip-ledger/domain';
 import type {
   ReceiptToInvoice,
@@ -84,8 +86,8 @@ async function lockSupplier(tx: TenantTx, supplierId: string): Promise<void> {
 }
 
 async function today(tx: TenantTx, now: Date): Promise<string> {
-  const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
-  return tradingDayOf(now, tenant?.dayStart.slice(0, 5) ?? DEFAULT_TRADING_DAY_START);
+  const [tenant] = await tx.select({ dayStart: tradingDays }).from(tenants);
+  return tradingDayOf(now, tenant?.dayStart ?? DEFAULT_TRADING_DAY_START);
 }
 
 const ageingRow = (ageing: ReturnType<typeof supplierAgeing>): SupplierAgeingRow => ({
@@ -715,8 +717,8 @@ export class SupplierInvoicesService {
     };
   }
 
-  private async dayStart(tx: TenantTx): Promise<string> {
-    const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
-    return tenant?.dayStart.slice(0, 5) ?? DEFAULT_TRADING_DAY_START;
+  private async dayStart(tx: TenantTx): Promise<DayStart> {
+    const [tenant] = await tx.select({ dayStart: tradingDays }).from(tenants);
+    return tenant?.dayStart ?? DEFAULT_TRADING_DAY_START;
   }
 }

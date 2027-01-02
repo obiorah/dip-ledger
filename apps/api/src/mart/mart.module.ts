@@ -7,6 +7,7 @@ import { MartOfficeService } from './mart-office.service.js';
 import { MartPromotionsService } from './mart-promotions.service.js';
 import { MartStockController } from './mart-stock.controller.js';
 import { PurchaseOrderEmailQueue } from './purchase-order-email-queue.js';
+import { ReportLogos } from '../reports/report-logo.js';
 import { PurchaseOrdersService } from './purchase-orders.service.js';
 import { ReceiptEmailQueue } from './receipt-email-queue.js';
 import { ReceiptEmailsService } from './receipt-emails.service.js';
@@ -40,6 +41,7 @@ import { TillSalesService } from './till-sales.service.js';
     ReceiptEmailsService,
     SuppliersService,
     PurchaseOrdersService,
+    ReportLogos,
     PurchaseOrderEmailQueue,
     GoodsReceiptsService,
     StockLevelsService,

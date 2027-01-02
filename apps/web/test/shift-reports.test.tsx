@@ -107,6 +107,7 @@ describe('shift reports', () => {
             businessName="Adaeze Energy Ltd"
             stationName="Ikeja Station"
             tradingDay="2026-12-19"
+            logoUrl="https://files.example/logo.png"
           />
         }
       />,
@@ -118,6 +119,10 @@ describe('shift reports', () => {
     expect(page.match(/<div class="report" id="shift-/g)).toHaveLength(2);
     expect(page).toContain('<div class="print-business">Adaeze Energy Ltd</div>');
     expect(page).toContain('Ikeja Station · Trading day 2026-12-19');
+    // NFR-25: the business's logo heads every printed page.
+    expect(
+      page.match(/<img class="print-logo" src="https:\/\/files.example\/logo.png"/g),
+    ).toHaveLength(3);
     expect(page).toContain('Powered by Dip Ledger');
     expect(page).toContain('/brand/dipledger-gauge-mono.svg');
     expect(page).not.toContain('dipledger-logo.svg');

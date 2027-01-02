@@ -15,6 +15,7 @@ import {
   tankTransferArrivals,
   tankTransfers,
   tenants,
+  tradingDays,
   tillSessions,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -28,6 +29,7 @@ import {
   tradingDayOf,
   type MarginSales,
   type StockStep,
+  type DayStart,
 } from '@dip-ledger/domain';
 import { fuelMoves, type FuelMoveRow } from '../../forecourt/wet-stock/fuel-costs.js';
 import { reconcile } from '../../forecourt/wet-stock/reconciliation.service.js';
@@ -116,9 +118,9 @@ const big = (value: string | null) => BigInt(value ?? 0);
 export async function periodMoments(
   tx: TenantTx,
   { from, to }: Period,
-): Promise<{ dayStart: string; from: Date; to: Date }> {
-  const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
-  const dayStart = tenant?.dayStart.slice(0, 5) ?? DEFAULT_TRADING_DAY_START;
+): Promise<{ dayStart: DayStart; from: Date; to: Date }> {
+  const [tenant] = await tx.select({ dayStart: tradingDays }).from(tenants);
+  const dayStart = tenant?.dayStart ?? DEFAULT_TRADING_DAY_START;
   return {
     dayStart,
     from: tradingDayBounds(from, dayStart).from,

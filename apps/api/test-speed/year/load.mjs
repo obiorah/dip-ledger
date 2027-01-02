@@ -1,9 +1,13 @@
-/* global AbortSignal, console, fetch, performance, process, setTimeout */
+/* global AbortSignal, clearInterval, console, fetch, performance, process, setInterval, setTimeout */
 // PRD 7.1, ADR 0028: 20 people at work in the back office of a business after a year, against a running API on the
 // database of `pnpm db:seed-year`. A page is every call the office makes for it, at the same time.
 //   node apps/api/test-speed/year/load.mjs each            every page once, alone
 //   node apps/api/test-speed/year/load.mjs people [secs]   20 people for a minute, 1 to 3 seconds between pages
+//   node apps/api/test-speed/year/load.mjs open [secs]     the same 20 people, and 20 open dashboards (PERF-5) while
+//                                                          something is recorded every 2 seconds
 //   node apps/api/test-speed/year/load.mjs reports         every report of 31 days, alone
+import { WebSocket } from 'ws';
+
 const API = process.env.API_URL ?? 'http://localhost:4000';
 const ORIGIN = process.env.APP_URL ?? 'http://localhost:3000';
 const [mode = 'each', seconds = '60'] = process.argv.slice(2);
@@ -32,7 +36,7 @@ async function person(email) {
   const me = await call('/me');
   await call('/auth/organization/set-active', { organizationId: me.businesses[0].id });
   const stations = (await call('/stations')).map((one) => one.id);
-  return { email, call, stations, refused: new Set() };
+  return { email, call, stations, refused: new Set(), cookie: () => cookie };
 }
 
 const SHELL = [
@@ -175,12 +179,62 @@ function table() {
   for (const [message, count] of failed) console.log(`FAILED ${count} times: ${message}`);
 }
 
-if (mode === 'people') {
+/** apps/web/lib/live-refresh.ts, and the part of Home that it loads again. */
+const LEAST_MS = 30_000;
+const SPREAD_MS = 10_000;
+function dashboard(who, until) {
+  const seen = { loads: 0, slowest: 0, told: 0 };
+  let last = Date.now();
+  let asked = null;
+  const load = async () => {
+    const from = asked;
+    asked = null;
+    last = Date.now();
+    if (last > until) return;
+    const at = performance.now();
+    await Promise.all(
+      [
+        '/shifts/approvals',
+        '/devices',
+        '/settings',
+        ...pages(who, who.stations[0]).Home.slice(1),
+      ].map((path) =>
+        who.call(path).catch((error) => {
+          if (!error.message.startsWith('403 ')) failed.set(error.message.slice(0, 200), 1);
+        }),
+      ),
+    );
+    note('An open dashboard, loaded again', performance.now() - at);
+    seen.loads += 1;
+    seen.slowest = Math.max(seen.slowest, Date.now() - from);
+  };
+  const socket = new WebSocket(`${API.replace(/^http/, 'ws')}/live`, {
+    headers: { origin: ORIGIN, cookie: who.cookie() },
+  });
+  socket.on('message', (data) => {
+    if (data.toString() !== 'changed') return;
+    seen.told += 1;
+    if (asked !== null) return;
+    asked = Date.now();
+    setTimeout(load, Math.max(last + LEAST_MS - Date.now(), 0) + Math.random() * SPREAD_MS);
+  });
+  return { seen, close: () => socket.terminate() };
+}
+
+if (mode === 'people' || mode === 'open') {
   const everyone = [];
   for (let n = 0; n < 4; n += 1) everyone.push(await person('owner.year@example.com'));
   for (let n = 0; n < 3; n += 1) everyone.push(await person('accountant.year@example.com'));
   for (let n = 1; n <= 13; n += 1) everyone.push(await person(`manager${n}.year@example.com`));
   const until = Date.now() + Number(seconds) * 1000;
+  const dashboards = mode === 'open' ? everyone.map((who) => dashboard(who, until)) : [];
+  // Any request that is no GET tells the dashboards; this one only signs a link.
+  const records = dashboards.length
+    ? setInterval(
+        () => void everyone[0].call('/settings/logo-upload', { contentType: 'image/png' }),
+        2_000,
+      )
+    : undefined;
   await Promise.all(
     everyone.map(async (who, n) => {
       await new Promise((done) => setTimeout(done, n * 100));
@@ -193,6 +247,15 @@ if (mode === 'people') {
       }
     }),
   );
+  clearInterval(records);
+  for (const { close } of dashboards) close();
+  if (dashboards.length) {
+    const all = dashboards.map(({ seen }) => seen);
+    const most = (of) => Math.max(...all.map(of));
+    console.log(
+      `20 open dashboards: told up to ${most(({ told }) => told)} times, loaded again up to ${most(({ loads }) => loads)} times; the oldest record waited ${Math.round(most(({ slowest }) => slowest) / 1000)} s to show.`,
+    );
+  }
 } else {
   const who = await person('owner.year@example.com');
   for (const [name, calls] of Object.entries(

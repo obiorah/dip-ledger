@@ -25,6 +25,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export default function ShiftReportsPage() {
   const [stations, setStations] = useState<Station[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [stationId, setStationId] = useState('');
   const [tradingDay, setTradingDay] = useState('');
   useEffect(() => {
@@ -34,9 +35,10 @@ export default function ShiftReportsPage() {
         const asked = askedReport(
           window.location.search,
           list.map((each) => each.id),
-          tradingDayOf(new Date(), settings.tradingDayStart),
+          tradingDayOf(new Date(), settings.tradingDays),
         );
         setStations(list);
+        setLogoUrl(settings.logoUrl);
         setStationId(asked.stationId);
         setTradingDay(asked.tradingDay);
       },
@@ -105,13 +107,26 @@ export default function ShiftReportsPage() {
       )}
       {station && tradingDay ? (
         // A new station or day starts afresh, so a report never shows under another day's name.
-        <Day key={`${stationId} ${tradingDay}`} station={station} tradingDay={tradingDay} />
+        <Day
+          key={`${stationId} ${tradingDay}`}
+          station={station}
+          tradingDay={tradingDay}
+          logoUrl={logoUrl}
+        />
       ) : null}
     </>
   );
 }
 
-function Day({ station, tradingDay }: { station: Station; tradingDay: string }) {
+function Day({
+  station,
+  tradingDay,
+  logoUrl,
+}: {
+  station: Station;
+  tradingDay: string;
+  logoUrl: string | null;
+}) {
   const load = useCallback(
     () =>
       api.shiftReports(station.id, tradingDay).catch((error: unknown) => {
@@ -143,6 +158,7 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
               businessName={business?.name ?? ''}
               stationName={station.name}
               tradingDay={tradingDay}
+              logoUrl={logoUrl}
             />
           }
           onEnter={async (shiftId, label, total, photo) => {

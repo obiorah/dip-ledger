@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { RowProblem } from '@dip-ledger/domain';
 import { ApiError } from '../lib/api';
+import type { VisibleDocument } from '../lib/live-refresh';
 import { PlanHint } from './plan-hint';
 import { ErrorNote, Toast } from './ui';
 
@@ -104,13 +105,6 @@ export const REFRESH_MS = 5 * 60 * 1000;
  */
 export function useRefresh(refresh: () => unknown, every: number = REFRESH_MS) {
   useEffect(() => watchVisible(document, refresh, every), [refresh, every]);
-}
-
-/** The part of `document` that useRefresh needs, so a test can stand in for it. */
-export interface VisibleDocument {
-  visibilityState: DocumentVisibilityState;
-  addEventListener(type: 'visibilitychange', listener: () => void): void;
-  removeEventListener(type: 'visibilitychange', listener: () => void): void;
 }
 
 /** Calls `refresh` on coming back to the tab and every `every` ms while visible; returns the stop. */

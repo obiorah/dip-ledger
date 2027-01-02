@@ -4,7 +4,7 @@
  * everything is placed by when it happened, never by when it reached the server.
  */
 import { divideHalfUp, lineAmountKobo } from './money.js';
-import { tradingDayBounds, tradingDayOf } from './trading-day.js';
+import { tradingDayBounds, tradingDayOf, type DayStart } from './trading-day.js';
 import { stockValueKobo } from './wet-stock.js';
 
 const THOUSANDTHS = 1000n;
@@ -814,7 +814,7 @@ export function reorderPacks(input: {
 export const STOCK_DIGEST_AFTER_START_MS = 30 * 60_000;
 
 /** INV-08, INV-09: when the trading day's digests are due. */
-export function stockDigestAt(tradingDay: string, dayStart: string): Date {
+export function stockDigestAt(tradingDay: string, dayStart: DayStart): Date {
   return new Date(
     tradingDayBounds(tradingDay, dayStart).from.getTime() + STOCK_DIGEST_AFTER_START_MS,
   );
@@ -831,7 +831,7 @@ export function isMonday(tradingDay: string): boolean {
  */
 export function dueStockDigests(
   now: Date,
-  dayStart: string,
+  dayStart: DayStart,
 ): { tradingDay: string; lowStock: boolean; nearExpiry: boolean } {
   const tradingDay = tradingDayOf(now, dayStart);
   const due = stockDigestAt(tradingDay, dayStart).getTime() <= now.getTime();
@@ -839,7 +839,7 @@ export function dueStockDigests(
 }
 
 /** INV-08, INV-09: the first digest time after `now`: today's, or the next trading day's. */
-export function nextStockDigest(now: Date, dayStart: string): Date {
+export function nextStockDigest(now: Date, dayStart: DayStart): Date {
   const tradingDay = tradingDayOf(now, dayStart);
   const today = stockDigestAt(tradingDay, dayStart);
   if (today.getTime() > now.getTime()) return today;

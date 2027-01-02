@@ -2,11 +2,15 @@ import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import { formatNaira, formatQuantity, unitNameFor } from '@dip-ledger/domain';
 import { color } from '@dip-ledger/ui';
+import { logoSize, type ReportLogo } from '../reports/report-logo.js';
 import { stampSample } from '../common/sample-stamp.js';
 
 // INV-02, NFR-25: a purchase order as the PDF the supplier receives. It is the tenant's document: headed by
 // the business's name, in the brand's colours and faces, with Dip Ledger only as a small "Powered by" mark.
 // pdfkit (ADR 0022) embeds the brand faces as static TTFs made from the web's WOFF2 files (assets/fonts).
+
+/** The size of the logo on a report, so that all papers of a business look alike. */
+const LOGO_BOX = { width: 130, height: 42 };
 
 const FONTS = fileURLToPath(new URL('../../assets/fonts/', import.meta.url));
 const FACE = {
@@ -59,8 +63,11 @@ function dayOf(iso: string): string {
   return LAGOS_DAY.format(new Date(`${iso}T12:00:00Z`));
 }
 
-/** The order as PDF bytes. */
-export function purchaseOrderPdf(order: PurchaseOrderDocument): Promise<Buffer> {
+/** The order as PDF bytes, with the business's logo at the top right when it has one. */
+export function purchaseOrderPdf(
+  order: PurchaseOrderDocument,
+  logo: ReportLogo | null = null,
+): Promise<Buffer> {
   const money = (kobo: bigint) => `${order.currency === 'code' ? 'NGN ' : '₦'}${formatNaira(kobo)}`;
   const doc = new PDFDocument({
     size: 'A4',
@@ -84,15 +91,15 @@ export function purchaseOrderPdf(order: PurchaseOrderDocument): Promise<Buffer> 
   const width = doc.page.width - left - doc.page.margins.right;
 
   // Header: the business, then the document's name and number.
-  doc
-    .font('display')
-    .fontSize(18)
-    .fillColor(color.ink)
-    .text(order.businessName, left, 48, { width });
+  const drawn = logo ? logoSize(logo, LOGO_BOX) : null;
+  if (logo && drawn) doc.image(logo.png, left + width - drawn.width, 48, drawn);
+  const beside = { width: width - (drawn ? drawn.width + 16 : 0) };
+  doc.font('display').fontSize(18).fillColor(color.ink).text(order.businessName, left, 48, beside);
   const details = [order.businessAddress, order.businessTin ? `TIN ${order.businessTin}` : null]
     .filter(Boolean)
     .join(' · ');
-  if (details) doc.font('body').fontSize(9).fillColor(color.slate).text(details, { width });
+  if (details) doc.font('body').fontSize(9).fillColor(color.slate).text(details, beside);
+  if (drawn) doc.y = Math.max(doc.y, 48 + drawn.height);
   doc.moveDown(0.8);
   doc.rect(left, doc.y, width, 2).fill(color.amber);
   doc.moveDown(0.8);

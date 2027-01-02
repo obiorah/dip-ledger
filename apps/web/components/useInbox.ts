@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NotificationInbox } from '@dip-ledger/contracts';
 import { api } from './api-client';
 
@@ -10,6 +10,14 @@ const LAST_RETRY_MS = 60_000;
 export interface Inbox {
   inbox: NotificationInbox | null;
   reload: () => Promise<void>;
+  records: RecordChanges;
+}
+
+/** PERF-5: for an open dashboard: when something was recorded, and whether the page is told of it at all. */
+export interface RecordChanges {
+  /** Returns how to stop listening. */
+  listen: (changed: () => void) => () => void;
+  connected: () => boolean;
 }
 
 /**
@@ -19,6 +27,16 @@ export interface Inbox {
  */
 export function useInbox(tenantId: string | null, live = true): Inbox {
   const [held, setHeld] = useState<{ tenantId: string; inbox: NotificationInbox } | null>(null);
+
+  const listeners = useRef(new Set<() => void>());
+  const connected = useRef(false);
+  const [records] = useState<RecordChanges>(() => ({
+    listen: (changed) => {
+      listeners.current.add(changed);
+      return () => listeners.current.delete(changed);
+    },
+    connected: () => connected.current,
+  }));
 
   const reload = useCallback(async () => {
     if (!tenantId) return;
@@ -35,14 +53,26 @@ export function useInbox(tenantId: string | null, live = true): Inbox {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let retry = FIRST_RETRY_MS;
     let open = true;
+    let before = false;
+    const changed = () => {
+      for (const listener of listeners.current) listener();
+    };
     const connect = () => {
       socket = new WebSocket(api.liveUrl);
       socket.onopen = () => {
         retry = FIRST_RETRY_MS;
+        connected.current = true;
+        // Whatever was recorded while the connection was away.
+        if (before) changed();
+        before = true;
       };
-      // Sent once on connecting, and then for every change.
-      socket.onmessage = () => void reload();
+      // 'inbox' once on connecting, and then for every change of it; 'changed' when something was recorded.
+      socket.onmessage = (message) => {
+        if (message.data === 'changed') changed();
+        else void reload();
+      };
       socket.onclose = () => {
+        connected.current = false;
         if (!open) return;
         timer = setTimeout(connect, retry);
         retry = Math.min(retry * 2, LAST_RETRY_MS);
@@ -55,10 +85,11 @@ export function useInbox(tenantId: string | null, live = true): Inbox {
     }, 0);
     return () => {
       open = false;
+      connected.current = false;
       clearTimeout(timer);
       socket?.close();
     };
   }, [tenantId, live, reload]);
 
-  return { inbox: held && held.tenantId === tenantId ? held.inbox : null, reload };
+  return { inbox: held && held.tenantId === tenantId ? held.inbox : null, reload, records };
 }

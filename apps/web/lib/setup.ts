@@ -2,6 +2,7 @@
 // rules the forms share. Amounts are strings of kobo digits and quantities strings of thousandths,
 // because JSON numbers are floating point (BR-NUM-01).
 import {
+  type DayStart,
   formatNaira,
   formatQuantity,
   parseQuantity,
@@ -21,6 +22,15 @@ export interface CompanyDetails {
   rcNumber: string | null;
   tin: string | null;
   logoUrl: string | null;
+  /** HH:MM: of the trading day that runs now. */
+  tradingDayStart: string;
+  /** PLT-14: a start that counts from a day to come. */
+  nextDayStart: { from: string; start: string } | null;
+  /** Every start with its first day, for tradingDayOf. */
+  tradingDays: DayStart;
+  currencyDisplay: 'symbol' | 'code';
+  receiptFooter: string | null;
+  deviceIdleMinutes: number;
 }
 
 /** BR-SHF-11: how the station records its sales. */
