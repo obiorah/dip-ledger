@@ -86,7 +86,7 @@ import { PHOTO_TABLES } from '../photos/photo-tables';
 import { EXPENSE_TABLES } from '../expenses/expense-tables';
 import { sqliteExpenseStore } from '../expenses/expense-store';
 import { sqlitePhotoStore } from '../photos/photo-store';
-import { reportError } from '../error-reports';
+import { reportError } from '../report-error';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
 // mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is

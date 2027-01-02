@@ -32,7 +32,7 @@ import type { PrinterChoice } from './printer';
 import { NO_HEADER, readHeader, savedReceipt, type ReceiptHeader } from './receipt-data';
 import { NO_SHOP_TAKINGS, readShopTakings, type ShopTakings } from './shop-takings';
 import { readShopTills } from './shop-tills';
-import { reportError } from '../error-reports';
+import { reportError } from '../report-error';
 
 // POS-01 to POS-05, POS-08, POS-10, POS-14: the till's view of the device's database. It reads the synced
 // mart tables itself, so the fuel screens' snapshot (powersync.ts) stays as it is, and keeps two tables
