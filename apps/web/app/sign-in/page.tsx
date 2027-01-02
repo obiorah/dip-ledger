@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
+import { LegalLinks } from '../../components/legal';
 import { api } from '../../components/api-client';
 import { ownPath } from '../../lib/own-path';
 import { Switch } from '../../components/ui';
@@ -133,6 +134,7 @@ export default function SignInPage() {
         <p className="muted">
           New to Dip Ledger? <Link href="/sign-up">Start a free trial</Link>
         </p>
+        <LegalLinks />
       </div>
     </main>
   );

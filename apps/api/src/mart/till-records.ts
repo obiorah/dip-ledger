@@ -9,7 +9,7 @@ import {
   type TenantTx,
 } from '@dip-ledger/db';
 import { effectiveGrant, formatNaira, vatRateAt, type Permission } from '@dip-ledger/domain';
-import { hasUsedDevice, rolesAt } from '../staff/staff-access.js';
+import { namedApprover, type NamedApprover } from '../sync/pin-approvals.js';
 import { SyncRejection, type SyncContext, type SyncFlag } from '../sync/sync-handlers.js';
 
 /** ROLE-02: whoever holds a permission at station or company scope here manages the till's records. */
@@ -105,9 +105,8 @@ export async function vatRateBpAt(tx: TenantTx, at: Date): Promise<number> {
 
 /**
  * POS-06, POS-09 (like SHF-06): the person who allowed something above the cashier's limit. The person
- * doing it, when they hold the permission here, or the manager whose PIN the device checked. The server
- * can't check a PIN entered offline, so it takes only a manager of this station who has signed in on this
- * device. Null when nobody did and nobody had to.
+ * doing it, when they hold the permission here, or the manager whose PIN the device checked (`pin`), whom
+ * keepPinApproval asks on their own list. Nobody when nobody did and nobody had to.
  */
 export async function approverOf(
   tx: TenantTx,
@@ -115,23 +114,19 @@ export async function approverOf(
   named: string | null,
   needed: boolean,
   context: SyncContext,
-): Promise<string | null> {
+): Promise<{ approvedBy: string | null; pin: NamedApprover | null }> {
   if (managesHere(context.assignments, permission, context.stationId))
-    return needed || named ? context.userId : null;
+    return { approvedBy: needed || named ? context.userId : null, pin: null };
   if (named) {
-    // ROLE-03, BR-APR-04: nobody approves their own.
-    if (named !== context.userId) {
-      const roles = await rolesAt(tx, named, context.deviceAt);
-      if (
-        roles &&
-        managesHere(roles.then, permission, context.stationId) &&
-        (await hasUsedDevice(tx, named, context.deviceId))
-      )
-        return named;
-    }
-    throw new SyncRejection('NOT_A_MANAGER', 'This was not approved by a manager here.');
+    const pin = await namedApprover(
+      tx,
+      named,
+      (roles) => managesHere(roles, permission, context.stationId),
+      context,
+    );
+    return { approvedBy: pin.userId, pin };
   }
   if (needed)
     throw new SyncRejection('MANAGER_PIN_REQUIRED', 'A manager must approve this with their PIN.');
-  return null;
+  return { approvedBy: null, pin: null };
 }

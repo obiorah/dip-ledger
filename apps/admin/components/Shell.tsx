@@ -14,6 +14,7 @@ const PAGES = [
   ['/plans', 'Plans'],
   ['/addons', 'Add-ons'],
   ['/announcements', 'Announcements'],
+  ['/privacy', 'Personal data'],
   ['/metrics', 'Metrics'],
   ['/settings', 'Settings'],
   ['/log', 'Admin log'],

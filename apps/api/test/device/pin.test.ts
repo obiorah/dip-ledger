@@ -1,6 +1,8 @@
 // PLT-05 PIN sign-in on a registered device, PLT-06 PIN reset, PLT-07 the device's idle timeout.
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import type { NotificationInbox } from '@dip-ledger/contracts';
+import { hashPin } from '@dip-ledger/db';
 import { withClient } from '@dip-ledger/db/testing';
 import {
   bootApp,
@@ -9,6 +11,7 @@ import {
   deviceClient,
   deviceSignIn,
   signIn,
+  type ApiClient,
   type World,
 } from '../support/world.js';
 
@@ -262,13 +265,13 @@ describe('PLT-06 PIN reset', () => {
     expect(await blocked.text()).toContain('PIN_CHANGE_REQUIRED');
 
     expect(
-      (await api.post('/device/change-pin', { currentPin: '0000', newPin: '5555' })).status,
+      (await api.post('/device/change-pin', { currentPin: '0000', newPin: '5298' })).status,
     ).toBe(401);
     expect(
-      (await api.post('/device/change-pin', { currentPin: '9182', newPin: '5555' })).status,
+      (await api.post('/device/change-pin', { currentPin: '9182', newPin: '5298' })).status,
     ).toBe(204);
     expect((await api.get('/settings')).status).toBe(200);
-    expect((await deviceSignIn(baseUrl, world, world.attendant, '5555')).status).toBe(200);
+    expect((await deviceSignIn(baseUrl, world, world.attendant, '5298')).status).toBe(200);
   });
 
   it('PLT-06 a manager cannot reset the PIN of someone outside their station', async () => {
@@ -278,6 +281,70 @@ describe('PLT-06 PIN reset', () => {
       temporaryPin: '9182',
     });
     expect(response.status).toBe(403);
+  });
+
+  it("PLT-06 only an owner resets a manager's PIN, and the person is told", async () => {
+    const world = await createWorld(adminUrl, { label: 'pin-reset-manager' });
+    const manager = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const owner = await signIn(baseUrl, world.owner.email, world.tenantId);
+    const reset = (who: ApiClient) =>
+      who.post(`/staff/${world.manager.membershipId}/pin/reset`, { temporaryPin: '9182' });
+    const refused = await reset(manager);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain('OWNER_ONLY');
+    expect((await reset(owner)).status).toBe(204);
+
+    const { items } = (await (await manager.get('/notifications')).json()) as NotificationInbox;
+    const told = items.filter((item) => item.type === 'security_notice');
+    expect(told).toHaveLength(1);
+    expect(told[0]!.title).toBe('Your PIN was reset');
+    expect(told[0]!.body).not.toContain(world.owner.name);
+    expect(told[0]!.detail).toContain(world.owner.name);
+    const audited = await withClient(adminUrl, (admin) =>
+      admin.query(`SELECT user_id FROM audit_log WHERE tenant_id = $1 AND action = 'pin.reset'`, [
+        world.tenantId,
+      ]),
+    );
+    expect(audited.rows).toEqual([{ user_id: world.owner.userId }]);
+
+    // Somebody who was a manager until today is still the owner's to reset.
+    await withClient(adminUrl, (admin) =>
+      admin.query('UPDATE role_assignments SET revoked_at = now() WHERE membership_id = $1', [
+        world.manager.membershipId,
+      ]),
+    );
+    expect((await reset(owner)).status).toBe(204);
+  });
+
+  it('PLT-05 a PIN that is easy to guess is refused when it is set, and one set before keeps working', async () => {
+    const world = await createWorld(adminUrl, { label: 'pin-simple' });
+    const manager = await signIn(baseUrl, world.manager.email, world.tenantId);
+    const path = `/staff/${world.attendant.membershipId}/pin/reset`;
+    for (const temporaryPin of ['1234', '7777', '1212', '1987']) {
+      const response = await manager.post(path, { temporaryPin });
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain('PIN_TOO_SIMPLE');
+    }
+    // A PIN from before the rule signs in and works; the phone is told to ask for another.
+    await withClient(adminUrl, async (admin) =>
+      admin.query('UPDATE staff_pins SET pin_hash = $1 WHERE membership_id = $2', [
+        await hashPin('1234'),
+        world.attendant.membershipId,
+      ]),
+    );
+    const response = await deviceSignIn(baseUrl, world, world.attendant, '1234');
+    expect(response.status).toBe(200);
+    const session = (await response.json()) as { token: string };
+    expect(session).toMatchObject({ mustChangePin: false, pinTooSimple: true });
+    const phone = client(baseUrl, { bearer: session.token });
+    expect((await phone.get('/settings')).status).toBe(200);
+    const change = (newPin: string) =>
+      phone.post('/device/change-pin', { currentPin: '1234', newPin });
+    expect((await change('4321')).status).toBe(400);
+    expect((await change('4826')).status).toBe(204);
+    expect(
+      await (await deviceSignIn(baseUrl, world, world.attendant, '4826')).json(),
+    ).toMatchObject({ pinTooSimple: false });
   });
 });
 

@@ -108,12 +108,25 @@ export const unlockPinInput = z.object({ deviceId: z.uuid() });
 export type UnlockPinInput = z.infer<typeof unlockPinInput>;
 
 /** ONB-01: what a new business tells us. The system never messages the numbers. */
+/** NFR-08: which version of each text somebody said yes to. */
+export const legalVersions = z.object(
+  {
+    privacy: z.string().min(1).max(40),
+    terms: z.string().min(1).max(40),
+    processing: z.string().min(1).max(40),
+  },
+  'Accept the terms to go on',
+);
+export type LegalVersions = z.infer<typeof legalVersions>;
+
 export const signUpInput = z.object({
   name: nameInEmails(120, 'Enter your name'),
   email: z.email('Enter a valid email address').trim().toLowerCase().max(254),
   phone: typedPhone,
   whatsapp: typedPhone.nullish(),
   marketing: marketingAnswerInput.optional(),
+  /** NFR-08: the versions of the texts that stood beside the box. */
+  accepted: legalVersions,
   password: z.string().min(8, 'Use at least 8 characters').max(128),
   businessName: nameInEmails(120, 'Enter the name of the business'),
   stationCount: z.number().int().min(1, 'Enter at least 1 station').max(1000),

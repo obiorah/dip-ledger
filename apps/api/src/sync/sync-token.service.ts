@@ -1,13 +1,24 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import {
+  and,
+  asc,
+  auditLog,
   desc,
   deviceEntitlementSyncs,
   devices,
   eq,
+  exists,
+  inArray,
+  isNull,
+  memberships,
+  roleAssignments,
+  staffPins,
+  users,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import type { SyncToken, SyncTokenInput } from '@dip-ledger/contracts';
+import type { RoleKey } from '@dip-ledger/domain';
+import type { DevicePerson, SyncToken, SyncTokenInput } from '@dip-ledger/contracts';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
@@ -15,7 +26,8 @@ import { EntitlementService } from '../auth/entitlement.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { drumsToOpen, tillDeviceInfo } from '../mart/till-device.js';
 import { terminalNotes } from '../forecourt/shifts/terminal-changes.js';
-import { minimumAppVersionNow } from './app-version.js';
+import { permissionsAt } from '../staff/staff-access.js';
+import { minimumAppVersionNow, updateRequired } from './app-version.js';
 import { SYNC_AUDIENCE, SYNC_TOKEN_SECONDS, signJwt, type SyncSettings } from './sync-keys.js';
 
 export const SYNC_SETTINGS = Symbol('SYNC_SETTINGS');
@@ -44,7 +56,8 @@ export class SyncTokenService {
    */
   async issue(
     auth: TenantAuth,
-    input: SyncTokenInput = { understands: [] },
+    input: SyncTokenInput,
+    appVersion: string | null,
     now = new Date(),
   ): Promise<SyncToken> {
     const deviceId = auth.deviceId;
@@ -62,17 +75,22 @@ export class SyncTokenService {
           .from(devices)
           .where(eq(devices.id, deviceId));
         if (!row || row.revokedAt) return null;
-        await tx
-          .update(devices)
-          .set({
-            lastSyncedAt: now,
-            ...(input.deviceTime
-              ? { clockOffsetMs: now.getTime() - Date.parse(input.deviceTime) }
-              : {}),
-            // DEV-10: pending uploads, app version and battery, as the device reports them.
-            ...input.status,
-          })
-          .where(eq(devices.id, deviceId));
+        const minimumAppVersion = await minimumAppVersionNow(tx, now);
+        const tooOld = updateRequired(appVersion, minimumAppVersion);
+        const peopleAt = input.stored?.peopleAt ? new Date(input.stored.peopleAt) : null;
+        const reported = {
+          // DEV-12: an app that gets no new data has not synced, and the Devices page says so.
+          ...(tooOld ? {} : { lastSyncedAt: now }),
+          ...(peopleAt && peopleAt <= now ? { peopleKnownAt: peopleAt } : {}),
+          ...(input.deviceTime
+            ? { clockOffsetMs: now.getTime() - Date.parse(input.deviceTime) }
+            : {}),
+          // DEV-10: pending uploads, app version and battery, as the device reports them.
+          ...input.status,
+        };
+        // An old app that reports nothing leaves nothing to write.
+        if (Object.keys(reported).length > 0)
+          await tx.update(devices).set(reported).where(eq(devices.id, deviceId));
         const current = await this.entitlements.load(tx);
         const features: Record<string, boolean> = { ...current.entitlements.features };
         // BR-SUB-03: a device counts as told only if its app says it can show it, and has kept it: this answer may
@@ -86,7 +104,9 @@ export class SyncTokenService {
           stationId: row.stationId,
           features,
           readOnly: current.readOnly,
-          minimumAppVersion: await minimumAppVersionNow(tx, now),
+          minimumAppVersion,
+          tooOld,
+          people: await peopleOf(tx, deviceId, row.stationId),
           mart: await tillDeviceInfo(tx, deviceId),
           drums: features['mart.pos'] ? await drumsToOpen(tx) : [],
           terminalNotes: await terminalNotes(tx, row.stationId),
@@ -100,16 +120,19 @@ export class SyncTokenService {
 
     const issuedAt = Math.floor(now.getTime() / 1000);
     const expiresAt = issuedAt + SYNC_TOKEN_SECONDS;
-    const token = signJwt(this.settings, {
-      sub: auth.userId,
-      aud: SYNC_AUDIENCE,
-      iat: issuedAt,
-      exp: expiresAt,
-      tenant_id: auth.tenantId,
-      station_ids: [device.stationId],
-      user_id: auth.userId,
-      device_id: deviceId,
-    });
+    // DEV-12: too old, it gets no token, so no new data; what it holds keeps working, and waits to upload.
+    const token = device.tooOld
+      ? ''
+      : signJwt(this.settings, {
+          sub: auth.userId,
+          aud: SYNC_AUDIENCE,
+          iat: issuedAt,
+          exp: expiresAt,
+          tenant_id: auth.tenantId,
+          station_ids: [device.stationId],
+          user_id: auth.userId,
+          device_id: deviceId,
+        });
     return {
       token,
       expiresAt: new Date(expiresAt * 1000).toISOString(),
@@ -118,6 +141,8 @@ export class SyncTokenService {
       readOnly: device.readOnly,
       serverTime: now.toISOString(),
       minimumAppVersion: device.minimumAppVersion,
+      ...(device.tooOld ? { updateRequired: device.tooOld } : {}),
+      people: device.people,
       ...(device.mart ? { mart: device.mart } : {}),
       drums: device.drums,
       terminalNotes: device.terminalNotes,
@@ -152,6 +177,77 @@ export class SyncTokenService {
     if (last && sameFeatures(last.features, features)) return;
     await tx.insert(deviceEntitlementSyncs).values({ tenantId, deviceId, features });
   }
+}
+
+/** ROLE-05: everybody who has signed in on this device, and what they may do at its station now. */
+async function peopleOf(
+  tx: TenantTx,
+  deviceId: string,
+  stationId: string,
+): Promise<DevicePerson[]> {
+  const people = await tx
+    .select({
+      membershipId: memberships.id,
+      userId: memberships.userId,
+      staffNumber: memberships.staffNumber,
+      name: users.name,
+      deactivatedAt: memberships.deactivatedAt,
+      mustChange: staffPins.mustChange,
+      setAt: staffPins.setAt,
+    })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .leftJoin(staffPins, eq(staffPins.membershipId, memberships.id))
+    .where(
+      exists(
+        tx
+          .select({ seq: auditLog.seq })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.tenantId, memberships.tenantId),
+              eq(auditLog.deviceId, deviceId),
+              eq(auditLog.userId, memberships.userId),
+            ),
+          ),
+      ),
+    )
+    .orderBy(asc(memberships.staffNumber), asc(memberships.id));
+  if (people.length === 0) return [];
+  const roles = await tx
+    .select({
+      membershipId: roleAssignments.membershipId,
+      role: roleAssignments.role,
+      stationId: roleAssignments.stationId,
+    })
+    .from(roleAssignments)
+    .where(
+      and(
+        inArray(
+          roleAssignments.membershipId,
+          people.map((person) => person.membershipId),
+        ),
+        isNull(roleAssignments.revokedAt),
+      ),
+    );
+  return people.map((person) => {
+    const own = person.deactivatedAt
+      ? []
+      : roles
+          .filter((each) => each.membershipId === person.membershipId)
+          .map((each) => ({ role: each.role as RoleKey, stationId: each.stationId }));
+    // PLT-05: a role at this station or a company-wide one, as at POST /device/sign-in.
+    const maySignIn = own.some((each) => each.stationId === null || each.stationId === stationId);
+    return {
+      userId: person.userId,
+      staffNumber: person.staffNumber,
+      name: person.name,
+      maySignIn,
+      permissions: maySignIn ? permissionsAt(own, stationId) : [],
+      mustChangePin: person.mustChange ?? false,
+      pinSetAt: person.setAt?.toISOString() ?? null,
+    };
+  });
 }
 
 function sameFeatures(a: Record<string, boolean>, b: Record<string, boolean>): boolean {

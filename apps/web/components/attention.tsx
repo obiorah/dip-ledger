@@ -16,6 +16,13 @@ export function attentionStatus(item: AttentionItem): string {
   // POS-12 (TODO(PRD-GAP) in the API's till-records): applied, its till's count left as it was.
   if (item.status === 'applied' && item.code === 'MADE_BEFORE_COUNT')
     return 'Made before the count, arrived after it';
+  // DEV-04 (CTO, 2 Jan 2027): one line for a shift and phone; its records count as they are.
+  if (item.status === 'applied' && item.code === 'RECORD_TIME') return 'Check the time';
+  // SHF-06, POS-09 (CTO, 2 Jan 2027): an approval with a manager's PIN.
+  if (item.status === 'applied' && item.code === 'APPROVER_TO_CHECK')
+    return 'Check who approved it';
+  if (item.status === 'applied' && item.code === 'APPROVAL_DENIED')
+    return 'The manager says it was not them';
   // SHF-13 (ADR 0038): counted, and the report shows the total before it.
   if (item.status === 'applied' && item.code === 'TERMINAL_TOTAL_CHANGED')
     return 'Terminal total changed';

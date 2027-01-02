@@ -23,6 +23,7 @@ const PUBLIC = [
   'ALL /auth/*path',
   'ALL /platform/auth/*path',
   'GET /',
+  'GET /legal/:document',
   'GET /platform/me',
   'GET /sign-up',
   'GET /sync/jwks',

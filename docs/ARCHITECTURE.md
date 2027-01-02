@@ -223,8 +223,9 @@ gauge_readings.
    `min_app_versions` is platform data with effective dates, append-only; a null version ends the minimum. Until
    the admin console has the setting, `pnpm db:min-app-version` adds the row. `POST /sync/upload` from an older
    build, or one that sends no version, gets 426 `APP_UPDATE_REQUIRED` before anything is journaled, so the queue
-   stays on the device. `POST /sync/token` still works and returns `minimumAppVersion`, so the app can say why its
-   work waits. A removed device's last upload is exempt: it is only held, and the device wipes itself after it.
+   stays on the device. `POST /sync/token` answers it with everything but the PowerSync token (`token` is empty) and
+   says why in `updateRequired`, so it gets no new data either and goes on working offline; that is not a sync, so
+   `last_synced_at` stays. A removed device's last upload is exempt: it is only held, and the device wipes itself after it.
 9. Implementation (DEV-02, ADR 0003):
    - PowerSync replicates the tables in the `powersync` publication as the `powersync_replicator` role
      (REPLICATION, BYPASSRLS, SELECT on published tables only). `infra/powersync/sync-config.yaml` uses Sync
@@ -246,7 +247,10 @@ gauge_readings.
     device. The upload checks the **creator's** permissions, and only accepts a creator who has signed in on that
     device before. The permissions are the roles the creator held at `createdAt` (CTO decision, 18 Dec 2026):
     not allowed then, the record is rejected; allowed then but deactivated or without the role now, it is
-    held (`CREATOR_CHANGED`) for a manager to approve. A refused record goes to the device's local-only `needs_attention` table before its batch is
+    held (`CREATOR_CHANGED`) for a manager to approve. ROLE-05: a right taken away before the record was made, while
+    the device did not know yet, is held the same way. The device knows from the person's last sign-in on it, or from
+    the last `people` of `POST /sync/token` that it says it has kept (`stored.peopleAt`, `devices.people_known_at`).
+    `people` is everybody who has signed in on the device, with what they may do at its station now. A refused record goes to the device's local-only `needs_attention` table before its batch is
     marked done.
 11. Station app (`apps/station/src/sync`): `LocalSync` is the screens' view of the local database. `save()`
     resolves only after the SQLite commit. The app syncs while someone is signed in (locking keeps syncing) and

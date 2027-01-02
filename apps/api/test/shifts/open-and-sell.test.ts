@@ -563,10 +563,6 @@ describe('voids', () => {
       code: 'MANAGER_PIN_REQUIRED',
     });
     const approvedBy = (person: Person) => voiding(sale.id, { approved_by: person.userId });
-    const refused = { status: 'rejected', code: 'NOT_A_MANAGER' };
-    expect(await put('fuel_sale_voids', 4, approvedBy(world.attendant))).toMatchObject(refused);
-    // The manager has not used this device yet.
-    expect(await put('fuel_sale_voids', 4, approvedBy(world.manager))).toMatchObject(refused);
     await deviceClient(baseUrl, world, world.manager);
     expect(await put('fuel_sale_voids', 4, approvedBy(world.manager))).toMatchObject({
       status: 'applied',

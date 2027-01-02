@@ -42,6 +42,7 @@ import {
   tillOpening,
 } from '@dip-ledger/contracts';
 import { AuditService } from '../audit/audit.service.js';
+import { bothFlags, keepPinApproval } from '../sync/pin-approvals.js';
 import { newRecord, namesOf, tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import { rolesAt } from '../staff/staff-access.js';
 import {
@@ -241,7 +242,7 @@ export class TillSalesService implements OnModuleInit {
     // POS-06: above the cashier's limit a manager allows it, with their PIN on the device. The limit is
     // the one in force when the sale was made.
     const { discountLimitBp } = await cashierLimitsAt(tx, context.deviceAt);
-    const approvedBy = await approverOf(
+    const { approvedBy, pin } = await approverOf(
       tx,
       'mart.discount.override',
       input.approved_by,
@@ -365,7 +366,7 @@ export class TillSalesService implements OnModuleInit {
         deviceAt: context.deviceAt,
       });
     const corrected = priceCorrected(lineRows, items);
-    const flag: SyncFlag | undefined =
+    const noted: SyncFlag | undefined =
       freeNotes.length === 0
         ? corrected
         : {
@@ -377,6 +378,16 @@ export class TillSalesService implements OnModuleInit {
               .filter(Boolean)
               .join(' '),
           };
+    const flag = bothFlags(
+      await keepPinApproval(tx, pin, context, {
+        kind: 'shop_discount',
+        table: 'mart_sales',
+        recordId: id,
+        amountKobo: totals.discountKobo,
+        about: `Receipt ${input.receipt_no}`,
+      }),
+      noted,
+    );
     if (!till.late) return flag;
     const paid = input.payments.map((each) => ({
       method: each.method,

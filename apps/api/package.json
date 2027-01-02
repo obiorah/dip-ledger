@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1190.0",
+    "@aws-sdk/lib-storage": "^3.1190.0",
     "@aws-sdk/s3-request-presigner": "^3.1190.0",
     "@dip-ledger/contracts": "workspace:^",
     "@dip-ledger/db": "workspace:*",
@@ -48,7 +49,8 @@
     "sharp": "^0.35.6",
     "web-push": "^4.0.0",
     "write-excel-file": "4.1.24",
-    "ws": "^8.23.4"
+    "ws": "^8.23.4",
+    "yazl": "3.3.1"
   },
   "devDependencies": {
     "@dip-ledger/config": "workspace:*",
@@ -60,6 +62,7 @@
     "@types/pdfkit": "^0.17.7",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.1",
+    "@types/yazl": "^3.3.1",
     "eslint": "catalog:",
     "typescript": "catalog:",
     "unplugin-swc": "^2.0.0",

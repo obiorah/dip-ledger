@@ -69,7 +69,8 @@ export class ShiftReadingsService implements OnModuleInit {
       productId,
       context.stationId,
       shift.openedAt,
-      context.deviceAt,
+      // DEV-04: a time before the shift opened says nothing of when the price changed.
+      context.deviceAt < shift.openedAt ? new Date() : context.deviceAt,
     );
     const changed = segments
       ?.slice(1)
@@ -222,8 +223,6 @@ export class ShiftReadingsService implements OnModuleInit {
       .where(and(eq(shiftNozzles.shiftId, shift.id), eq(shiftNozzles.nozzleId, nozzleId)));
     if (!held) throw new SyncRejection('NOT_FOUND', 'The shift does not have this nozzle.');
     if (shift.status !== 'open') throw new SyncRejection('SHIFT_CLOSED', 'The shift is closed.');
-    if (context.deviceAt < shift.openedAt)
-      throw new SyncRejection('INVALID_RECORD', 'This was made before the shift opened.');
     return { shift, productId: held.productId, label: `${held.pump} ${held.name}` };
   }
 }
