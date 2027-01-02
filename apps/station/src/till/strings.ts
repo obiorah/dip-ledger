@@ -206,6 +206,8 @@ export const tillEn = {
   'till.print.saved': 'Receipts print on {name}.',
   'till.print.noLogo':
     'The logo could not be fetched; receipts print without it. Choose the printer again when online.',
+  'till.print.testItem': 'Test item',
+  'till.print.testUnit': 'piece',
   'till.print.test': 'Print a test receipt',
   'till.print.testSent': 'Test receipt sent to the printer.',
   'till.print.forget': 'Stop printing',

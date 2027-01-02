@@ -664,9 +664,9 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       return { endpoint: token.endpoint, token: token.token };
     },
     async uploadData() {
-      if (!session) throw new Error('No one is signed in; uploads wait');
+      if (!session) throw new Error('no session');
       // DEV-12: a too old build keeps its queue; the server would refuse the upload as a whole.
-      if (updateRequired) throw new Error('Update the app to upload');
+      if (updateRequired) throw new Error('update required');
       try {
         // After any signed-out upload under way: one uploader at a time.
         await uploads.signedIn(session.token, session.userId);
