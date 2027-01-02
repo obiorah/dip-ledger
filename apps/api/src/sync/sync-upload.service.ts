@@ -37,11 +37,13 @@ import { namesOf } from '../forecourt/shifts/shift-records.js';
 import { hasUsedDevice, rolesAt } from '../staff/staff-access.js';
 import { READ_ONLY_SYNC_TABLES } from '../billing/read-only-access.js';
 import { READ_ONLY_KEY } from './sync-token.service.js';
+import { recordTimeFlag } from './record-time.js';
 import { appUpdateRequired, minimumAppVersionNow } from './app-version.js';
 import {
   SyncHandlerRegistry,
   SyncRejection,
   type SyncContext,
+  type SyncFlag,
   type SyncHandler,
 } from './sync-handlers.js';
 
@@ -241,11 +243,16 @@ export class SyncUploadService {
    * upload gets except that the creator may have left or changed role since. A refusal means nothing
    * was written.
    */
-  async applyApproved(tx: TenantTx, origin: Origin, entry: SyncUploadEntry): Promise<Outcome> {
+  async applyApproved(
+    tx: TenantTx,
+    origin: Origin,
+    entry: SyncUploadEntry,
+    receivedAt: Date,
+  ): Promise<Outcome> {
     const checked = await this.check(tx, origin, entry, null);
     if ('refusal' in checked) return checked.refusal;
     const { entitlements } = await this.entitlements.load(tx);
-    return this.run(tx, origin, entry, entitlements.features, checked);
+    return this.run(tx, origin, entry, entitlements.features, checked, receivedAt);
   }
 
   private async apply(
@@ -265,7 +272,7 @@ export class SyncUploadService {
           'The person who made this has since been deactivated or lost the role. Kept for a manager to approve.',
       };
     }
-    return this.run(tx, uploader, entry, features, checked);
+    return this.run(tx, uploader, entry, features, checked, new Date());
   }
 
   /** DEV-03 / DEV-05: whether the creator was allowed to make this change when they made it. */
@@ -319,8 +326,9 @@ export class SyncUploadService {
     entry: SyncUploadEntry,
     features: Record<string, boolean>,
     { handler, creator }: { handler: SyncHandler; creator: Creator },
+    receivedAt: Date,
   ): Promise<Outcome> {
-    let flag: Outcome | null = null;
+    let flag: SyncFlag | null = null;
     const needed: readonly FeatureKey[] =
       handler.entitlement === undefined
         ? []
@@ -346,7 +354,6 @@ export class SyncUploadService {
         };
       }
       flag = {
-        status: 'applied',
         code: FEATURE_NOT_IN_PLAN,
         reason: `Your plan no longer includes ${named}; made before this device knew`,
       };
@@ -364,7 +371,6 @@ export class SyncUploadService {
         };
       }
       flag ??= {
-        status: 'applied',
         code: SUBSCRIPTION_READ_ONLY,
         reason: 'The subscription had ended; started before this device knew',
       };
@@ -380,8 +386,13 @@ export class SyncUploadService {
     };
     try {
       // A savepoint: a refused change leaves nothing behind but its journal row.
-      const noted = await tx.transaction((savepoint) => handler.apply(savepoint, entry, context));
-      return flag ?? (noted ? { status: 'applied', ...noted } : { status: 'applied' });
+      const noted = await tx.transaction(async (savepoint) => {
+        const own = await handler.apply(savepoint, entry, context);
+        return recordTimeFlag(savepoint, entry, context, receivedAt, flag ?? (own || undefined));
+      });
+      return noted
+        ? { status: 'applied', code: noted.code, reason: noted.reason }
+        : { status: 'applied' };
     } catch (error) {
       if (error instanceof SyncRejection) {
         return { status: 'rejected', code: error.code, reason: error.reason };

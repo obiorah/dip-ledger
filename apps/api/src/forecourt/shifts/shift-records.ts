@@ -80,7 +80,9 @@ export function pricesAt(tx: TenantTx, productIds: string[], stationId: string) 
 /** BR-NUM-04: the trading day a moment belongs to, by the tenant's day start. */
 export async function tradingDayAt(tx: TenantTx, at: Date): Promise<string> {
   const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
-  return tradingDayOf(at, tenant!.dayStart);
+  // DEV-04 (CTO, 2 Jan 2027): never later than today's by the server, whatever the phone's clock said.
+  const now = new Date();
+  return tradingDayOf(at < now ? at : now, tenant!.dayStart);
 }
 
 /** The names of people in this business, also deactivated ones. */

@@ -168,6 +168,12 @@ export const syncUploadResponse = z.object({
 });
 export type SyncUploadResponse = z.infer<typeof syncUploadResponse>;
 
+/**
+ * DEV-04, DEV-09 (CTO, 2 Jan 2027): the code of an applied record whose time is more than five minutes after the
+ * server's, or before its shift or till opened. One open line for each shift and phone.
+ */
+export const RECORD_TIME = 'RECORD_TIME';
+
 /** SHF-03 (ADR 0007 item 4): the code of a sale applied at the price in force, not the device's. */
 export const PRICE_CORRECTED = 'PRICE_CORRECTED';
 

@@ -103,24 +103,25 @@ export class ShiftClosingService implements OnModuleInit {
       throw new SyncRejection('PERMISSION_DENIED', 'This is another attendant’s shift.');
     if (shift.status !== 'open')
       throw new SyncRejection('SHIFT_CLOSED', 'The shift is already closed.');
-    if (context.deviceAt < shift.openedAt)
-      throw new SyncRejection('INVALID_RECORD', 'The shift closes before it opened.');
+    // DEV-04 (CTO, 2 Jan 2027): a phone whose clock was put right during the shift may close it "before" it opened.
+    // It closes as it opened then, and recordTimeFlag tells a manager.
+    const closedAt = context.deviceAt < shift.openedAt ? shift.openedAt : context.deviceAt;
     const closing = new Map(input.nozzles.map((item) => [item.nozzle_id, item.closing_meter]));
     const after = await this.closeVersion(tx, context, {
       id,
       shift,
       version: 1,
-      closedAt: context.deviceAt,
+      closedAt,
       closing,
       nonCash: await this.nonCash(tx, shift, input),
       cash: input,
     });
-    await this.setMeters(tx, closing, context.deviceAt);
-    await this.alerts.openTooLong(tx, shift, context.deviceAt);
+    await this.setMeters(tx, closing, closedAt);
+    await this.alerts.openTooLong(tx, shift, closedAt);
     // SHF-11: the nozzles are free for the next shift even while the variance waits.
     await tx
       .update(shiftNozzles)
-      .set({ releasedAt: context.deviceAt })
+      .set({ releasedAt: closedAt })
       .where(eq(shiftNozzles.shiftId, shift.id));
     await this.audit.record(tx, auditActorFor(context), {
       action: 'shift.close',

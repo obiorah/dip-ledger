@@ -30,6 +30,7 @@ import {
   ATTENTION_LIMIT,
   FREE_ITEM_TO_CHECK,
   PRICE_CORRECTED,
+  RECORD_TIME,
   REFUSED_BY_MANAGER,
   type SyncAttentionItem,
   type SyncAttentionSummary,
@@ -47,9 +48,9 @@ import { SyncUploadService } from './sync-upload.service.js';
 
 /**
  * Applied, but with a note managers should see: SHF-03 price corrected (ADR 0007 item 4), a free item,
- * and POS-12 a till record made before the count and uploaded after it.
+ * POS-12 a till record made before the count and uploaded after it, and DEV-04 a time to check.
  */
-const FLAGGED: string[] = [PRICE_CORRECTED, FREE_ITEM_TO_CHECK, MADE_BEFORE_COUNT];
+const FLAGGED: string[] = [PRICE_CORRECTED, FREE_ITEM_TO_CHECK, MADE_BEFORE_COUNT, RECORD_TIME];
 
 /** What "Needs attention" lists: held and refused uploads, and applied ones that were flagged. */
 const listed = () =>
@@ -265,6 +266,7 @@ export class SyncAttentionService {
           createdAt: row.clientCreatedAt.toISOString(),
           createdBy: row.createdBy,
         },
+        row.receivedAt,
       );
       if (outcome.status !== 'applied') throw cannotApply(outcome.reason ?? 'it was refused');
       await this.decide(tx, auth, row, stationId, {
