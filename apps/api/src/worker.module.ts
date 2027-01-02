@@ -16,6 +16,8 @@ import { AfterRestore } from './billing/after-restore.js';
 import { Paystack } from './billing/paystack.js';
 import { AddonsService } from './billing/addons.service.js';
 import { PlanChangesService } from './billing/plan-changes.service.js';
+import { BusinessExportQueue } from './business-export/business-export-queue.js';
+import { BusinessExporter, BusinessExportRunner } from './business-export/business-exporter.js';
 import { DatabaseModule } from './database/database.module.js';
 import { MailService } from './mail/mail.service.js';
 import { CONSOLE_DATABASE, consoleDatabaseFromEnv } from './platform/console-database.js';
@@ -98,6 +100,9 @@ export class JobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     ReportExportQueue,
     ReportExporter,
     ReportExportRunner,
+    BusinessExportQueue,
+    BusinessExporter,
+    BusinessExportRunner,
   ],
   exports: [DeliveryService, BillingWorker],
 })

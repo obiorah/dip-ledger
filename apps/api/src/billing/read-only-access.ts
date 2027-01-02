@@ -174,6 +174,8 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /bank/matches/:id/undo': 'allowed',
   'PUT /stock-record-layout': 'allowed',
   'POST /reports/:key/exports': 'allowed', // RPT-12: a business can always take its figures out
+  'POST /business-exports': 'allowed', // NFR-08: its records stay its own
+  'POST /business-exports/:id/file': 'allowed',
   'POST /expenses/categories': 'blocked',
   'PATCH /expenses/categories/:categoryId': 'blocked',
   'PUT /expenses/settings/:stationId': 'blocked',

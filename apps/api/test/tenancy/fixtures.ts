@@ -565,6 +565,16 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
     }),
   },
   ...MART_FIXTURES,
+  business_exports: {
+    column: 'tenant_id',
+    appendOnly: true,
+    // Not pending, of which there is one at a time.
+    values: (tenantId) => ({
+      tenant_id: tenantId,
+      requested_by: randomUUID(),
+      status: 'failed',
+    }),
+  },
   report_exports: {
     column: 'tenant_id',
     appendOnly: true,

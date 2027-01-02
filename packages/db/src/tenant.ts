@@ -21,7 +21,12 @@ export interface TenantDatabase {
    * and `app.user_id` set for that transaction only, so row-level security limits every statement
    * to the tenant. The settings end with the transaction and never leak to the next pooled use.
    */
-  withTenant<T>(context: TenantContext, fn: (tx: TenantTx) => Promise<T>): Promise<T>;
+  withTenant<T>(
+    context: TenantContext,
+    fn: (tx: TenantTx) => Promise<T>,
+    /** `snapshot`: read only, and every statement sees the same moment, for a long export. */
+    options?: { snapshot?: boolean },
+  ): Promise<T>;
   /**
    * For work before a tenant is chosen (PLT-08): signing in, listing the user's tenants, switching.
    * Runs `fn` in one transaction with `app.user_id` set (or empty for no user) and no tenant, so
@@ -59,14 +64,22 @@ export function createTenantDatabase(url: string, options: { max?: number } = {}
   const db = drizzle(pool, { schema });
   const current = new AsyncLocalStorage<TenantTx>();
 
-  const run = <T>(tenantId: string, userId: string, fn: (tx: TenantTx) => Promise<T>) =>
-    db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT set_config('app.tenant_id', ${tenantId}, true),
+  const run = <T>(
+    tenantId: string,
+    userId: string,
+    fn: (tx: TenantTx) => Promise<T>,
+    snapshot = false,
+  ) =>
+    db.transaction(
+      async (tx) => {
+        await tx.execute(
+          sql`SELECT set_config('app.tenant_id', ${tenantId}, true),
                    set_config('app.user_id', ${userId}, true)`,
-      );
-      return current.run(tx, () => fn(tx));
-    });
+        );
+        return current.run(tx, () => fn(tx));
+      },
+      snapshot ? { isolationLevel: 'repeatable read', accessMode: 'read only' } : undefined,
+    );
 
   const contextDb = new Proxy(db, {
     get(target, property) {
@@ -86,12 +99,12 @@ export function createTenantDatabase(url: string, options: { max?: number } = {}
   });
 
   return {
-    async withTenant(context, fn) {
+    async withTenant(context, fn, options) {
       if (!UUID.test(context.tenantId)) throw new Error('withTenant needs a tenant id (uuid).');
       if (context.userId !== null && !UUID.test(context.userId)) {
         throw new Error('withTenant needs a user id (uuid) or null.');
       }
-      return run(context.tenantId, context.userId ?? '', fn);
+      return run(context.tenantId, context.userId ?? '', fn, options?.snapshot);
     },
 
     async withUser(userId, fn) {

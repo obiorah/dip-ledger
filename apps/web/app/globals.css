@@ -2159,6 +2159,18 @@ main.auth {
   }
 }
 
+/* NFR-08: the files with all records of the business, under Settings. */
+#all-records ul {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+
+#all-records li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
 /* NFR-08: the privacy notice and the terms, open to everybody, and the links to them. */
 main.legal {
   max-width: 720px;
