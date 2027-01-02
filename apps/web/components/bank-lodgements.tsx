@@ -20,6 +20,7 @@ import { api } from './api-client';
 import { PhotoGallery } from './shift-photos';
 import { errorText } from './useData';
 import { Card, Chip, DataTable, Difference, ErrorNote, Loading, type Column } from './ui';
+import { useReadColumns, Writes } from './plan-access';
 
 export const accountName = (account: BankAccount) =>
   `${account.bankName}, ${account.name}${account.lastDigits ? ` (${account.lastDigits})` : ''}`;
@@ -516,52 +517,54 @@ export function BankAccountsCard({
       title="Bank accounts"
       sub="Where the cash is lodged. Only the last four digits of the number are kept. An archived account keeps its lodgements."
     >
-      <form
-        className="limits"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void onAdd(form).then((done) => {
-            if (done) setForm(blank);
-          });
-        }}
-      >
-        <label>
-          Bank
-          <input
-            className="field"
-            required
-            maxLength={60}
-            value={form.bankName}
-            onChange={(event) => set({ bankName: event.target.value })}
-          />
-        </label>
-        <label>
-          What you call the account
-          <input
-            className="field"
-            required
-            maxLength={60}
-            value={form.name}
-            onChange={(event) => set({ name: event.target.value })}
-          />
-        </label>
-        <label>
-          Last four digits (optional)
-          <input
-            className="field num"
-            inputMode="numeric"
-            pattern="[0-9]{4}"
-            title="The last four digits of the account number"
-            value={form.lastDigits}
-            onChange={(event) => set({ lastDigits: event.target.value })}
-          />
-        </label>
-        <button type="submit" className="btn">
-          Add account
-        </button>
-      </form>
+      <Writes>
+        <form
+          className="limits"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onAdd(form).then((done) => {
+              if (done) setForm(blank);
+            });
+          }}
+        >
+          <label>
+            Bank
+            <input
+              className="field"
+              required
+              maxLength={60}
+              value={form.bankName}
+              onChange={(event) => set({ bankName: event.target.value })}
+            />
+          </label>
+          <label>
+            What you call the account
+            <input
+              className="field"
+              required
+              maxLength={60}
+              value={form.name}
+              onChange={(event) => set({ name: event.target.value })}
+            />
+          </label>
+          <label>
+            Last four digits (optional)
+            <input
+              className="field num"
+              inputMode="numeric"
+              pattern="[0-9]{4}"
+              title="The last four digits of the account number"
+              value={form.lastDigits}
+              onChange={(event) => set({ lastDigits: event.target.value })}
+            />
+          </label>
+          <button type="submit" className="btn">
+            Add account
+          </button>
+        </form>
+      </Writes>
       <DataTable
-        columns={[
+        columns={useReadColumns<Column<BankAccount>>([
           {
             label: 'Account',
             title: true,
@@ -575,16 +578,18 @@ export function BankAccountsCard({
             label: 'Actions',
             action: true,
             cell: (row) => (
-              <button
-                type="button"
-                className="btn alt"
-                onClick={() => onArchive(row, !row.archived)}
-              >
-                {row.archived ? 'Use again' : 'Archive'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn alt"
+                  onClick={() => onArchive(row, !row.archived)}
+                >
+                  {row.archived ? 'Use again' : 'Archive'}
+                </button>
+              </>
             ),
           },
-        ]}
+        ])}
         rows={accounts}
         rowKey={(row) => row.id}
         empty="The accounts you add appear here."

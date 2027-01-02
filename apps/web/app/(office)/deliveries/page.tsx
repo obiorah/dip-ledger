@@ -12,6 +12,7 @@ import { Outcome, useData, useRefresh } from '../../../components/useData';
 import { COST_MISSING, CostFilter } from '../../../components/CostFilter';
 import { DeliveryCard, DeliveryTable } from '../../../components/wet-stock';
 import { can } from '../../../lib/session';
+import { useViewOnly } from '../../../components/plan-access';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** The days the list opens with. */
@@ -141,6 +142,7 @@ function List({
   costMissing: boolean;
   mayManage: boolean;
 }) {
+  const viewOnly = useViewOnly();
   const load = useCallback(
     () => api.wetStock.deliveries(stationId, from, to),
     [stationId, from, to],
@@ -186,7 +188,7 @@ function List({
           key={open.id}
           delivery={open}
           seesCosts={data.seesCosts}
-          mayManage={mayManage}
+          mayManage={mayManage && !viewOnly}
           onClose={() => setOpenId(null)}
           onCost={(input) => act(() => api.wetStock.enterCost(open.id, input), 'Cost saved.')}
           onClaim={(claimId, input) =>

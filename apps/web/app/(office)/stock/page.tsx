@@ -52,6 +52,7 @@ import { Card, Loading, LoadError, Switch } from '../../../components/ui';
 import { Outcome, saveFile, useData } from '../../../components/useData';
 import { useTabParam } from '../../../components/useTabParam';
 import { can } from '../../../lib/session';
+import { Writes, useViewOnly } from '../../../components/plan-access';
 
 type Tab =
   'orders' | 'receipts' | 'stock' | 'reorder' | 'counts' | 'write-offs' | 'transfers' | 'suppliers';
@@ -265,17 +266,19 @@ function Orders({ stationId }: { stationId: string }) {
         )}
       </Card>
       {data ? (
-        <OrderSetup
-          stationId={stationId}
-          suppliers={data.suppliers}
-          items={data.items}
-          onCreate={(input) =>
-            act(async () => {
-              const made = await api.stock.createOrder(input);
-              setOpenId(made.id);
-            }, 'Order made. It is a draft until you send it.')
-          }
-        />
+        <Writes>
+          <OrderSetup
+            stationId={stationId}
+            suppliers={data.suppliers}
+            items={data.items}
+            onCreate={(input) =>
+              act(async () => {
+                const made = await api.stock.createOrder(input);
+                setOpenId(made.id);
+              }, 'Order made. It is a draft until you send it.')
+            }
+          />
+        </Writes>
       ) : null}
       <OrderPanel
         key={openId ?? 'none'}
@@ -435,18 +438,20 @@ function Receipts({
         )}
       </Card>
       {data ? (
-        <ReceiptSetup
-          stationId={stationId}
-          orders={data.open}
-          suppliers={data.suppliers}
-          items={data.items}
-          onCreate={(input) =>
-            act(async () => {
-              const made = await api.stock.createReceipt(input);
-              setOpenId(made.id);
-            }, 'Goods received saved.')
-          }
-        />
+        <Writes>
+          <ReceiptSetup
+            stationId={stationId}
+            orders={data.open}
+            suppliers={data.suppliers}
+            items={data.items}
+            onCreate={(input) =>
+              act(async () => {
+                const made = await api.stock.createReceipt(input);
+                setOpenId(made.id);
+              }, 'Goods received saved.')
+            }
+          />
+        </Writes>
       ) : null}
       <ReceiptPanel
         key={openId ?? 'none'}
@@ -482,6 +487,8 @@ function Counts({
   mayApprove: boolean;
   mayTransfer: boolean;
 }) {
+  const viewOnly = useViewOnly();
+
   const params = useSearchParams();
   const load = useCallback(async () => {
     const [counts, waiting, categories, items, limit, onTheWay] = await Promise.all([
@@ -557,22 +564,24 @@ function Counts({
         </Card>
       ) : null}
       {mayCount && data ? (
-        <CountSetup
-          stationId={stationId}
-          categories={data.categories}
-          items={data.items}
-          onStart={(input) =>
-            act(async () => {
-              const made = await api.stock.startCount(input);
-              setOpenId(made.id);
-            }, 'Count started. Type or scan what is on the shelves.')
-          }
-        />
+        <Writes>
+          <CountSetup
+            stationId={stationId}
+            categories={data.categories}
+            items={data.items}
+            onStart={(input) =>
+              act(async () => {
+                const made = await api.stock.startCount(input);
+                setOpenId(made.id);
+              }, 'Count started. Type or scan what is on the shelves.')
+            }
+          />
+        </Writes>
       ) : null}
       <CountPanel
         key={openId ?? 'none'}
         count={open}
-        mayCount={mayCount}
+        mayCount={mayCount && !viewOnly}
         onClose={() => setOpenId(null)}
         onEnter={(entries) =>
           change(async () => api.stock.enterCount(openId!, entries), 'Figures saved.')
@@ -597,6 +606,8 @@ function Counts({
 /** INV-06, INV-07: the station's write-offs, those waiting for this person's decision, the form and the limit. */
 /** INV-08: what to reorder; INV-09: batches near expiry and the tenant's window. */
 function Reorder({ stationId, maySetWindow }: { stationId: string; maySetWindow: boolean }) {
+  const viewOnly = useViewOnly();
+
   const load = useCallback(async () => {
     const [reorder, nearExpiry] = await Promise.all([
       api.stock.reorder(stationId),
@@ -632,7 +643,7 @@ function Reorder({ stationId, maySetWindow }: { stationId: string; maySetWindow:
       </Card>
       <NearExpiryWindow
         days={data.nearExpiry.days}
-        mayChange={maySetWindow}
+        mayChange={maySetWindow && !viewOnly}
         onChange={(days) =>
           act(
             async () => api.stock.setAlertSettings(days),
@@ -655,6 +666,8 @@ function WriteOffs({
   mayApprove: boolean;
   maySetLimit: boolean;
 }) {
+  const viewOnly = useViewOnly();
+
   const params = useSearchParams();
   const load = useCallback(async () => {
     const [writeOffs, waiting, items, limit] = await Promise.all([
@@ -712,22 +725,24 @@ function WriteOffs({
         </Card>
       ) : null}
       {mayRequest && data ? (
-        <WriteOffSetup
-          stationId={stationId}
-          items={data.items}
-          limit={data.limit}
-          onRequest={(input) =>
-            act(async () => {
-              const made = await api.stock.requestWriteOff(input);
-              setOpenId(made.id);
-            }, 'Write-off saved.')
-          }
-        />
+        <Writes>
+          <WriteOffSetup
+            stationId={stationId}
+            items={data.items}
+            limit={data.limit}
+            onRequest={(input) =>
+              act(async () => {
+                const made = await api.stock.requestWriteOff(input);
+                setOpenId(made.id);
+              }, 'Write-off saved.')
+            }
+          />
+        </Writes>
       ) : null}
       {data?.limit ? (
         <AdjustmentLimitCard
           limit={data.limit}
-          mayChange={maySetLimit}
+          mayChange={maySetLimit && !viewOnly}
           onChange={(limitKobo) =>
             act(
               async () => api.stock.setAdjustmentLimit(stationId, limitKobo),
@@ -805,16 +820,18 @@ function Transfers({ stationId }: { stationId: string }) {
         </Card>
       ) : null}
       {data ? (
-        <TransferSetup
-          stationId={stationId}
-          destinations={data.destinations}
-          items={data.items}
-          onSend={(input) =>
-            act(async () => {
-              await api.stock.sendTransfer(input);
-            }, 'Stock sent. It has left this station.')
-          }
-        />
+        <Writes>
+          <TransferSetup
+            stationId={stationId}
+            destinations={data.destinations}
+            items={data.items}
+            onSend={(input) =>
+              act(async () => {
+                await api.stock.sendTransfer(input);
+              }, 'Stock sent. It has left this station.')
+            }
+          />
+        </Writes>
       ) : null}
       <TransferPanel
         key={open ? `${open.id}:${open.status}` : 'none'}
@@ -882,16 +899,18 @@ function Suppliers({ mayManage }: { mayManage: boolean }) {
         ) : null}
       </Card>
       {mayManage ? (
-        <SupplierSetup
-          key={editing?.id ?? 'new'}
-          row={editing}
-          onDone={() => setEditing(null)}
-          onSave={(input) =>
-            editing
-              ? act(async () => api.stock.updateSupplier(editing.id, input), 'Supplier saved.')
-              : act(async () => api.stock.createSupplier(input), 'Supplier added.')
-          }
-        />
+        <Writes>
+          <SupplierSetup
+            key={editing?.id ?? 'new'}
+            row={editing}
+            onDone={() => setEditing(null)}
+            onSave={(input) =>
+              editing
+                ? act(async () => api.stock.updateSupplier(editing.id, input), 'Supplier saved.')
+                : act(async () => api.stock.createSupplier(input), 'Supplier added.')
+            }
+          />
+        </Writes>
       ) : null}
       {mayManage && data ? (
         <SupplierPrices suppliers={data} load={(id) => api.stock.supplierPrices(id)} />

@@ -1,6 +1,6 @@
 {
-  "id": "9a5e2e54-697e-41b8-a87a-5e4653b98a21",
-  "prevId": "942d85f4-ac93-41f1-81a5-73554114429f",
+  "id": "453dedfb-ba2c-4a1d-8925-a3a588494294",
+  "prevId": "023e9a34-018d-4f26-9822-3eb8a0e51793",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -63,6 +63,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'06:00'"
+        },
+        "trading_day_starts": {
+          "name": "trading_day_starts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "currency_display": {
           "name": "currency_display",
@@ -1540,12 +1547,6 @@
         "clock_offset_ms": {
           "name": "clock_offset_ms",
           "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "people_known_at": {
-          "name": "people_known_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -6929,6 +6930,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "entered_at": {
           "name": "entered_at",
@@ -15173,6 +15180,93 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.supplier_invoice_charges": {
+      "name": "supplier_invoice_charges",
+      "schema": "",
+      "columns": {
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invoice_id": {
+          "name": "invoice_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line_no": {
+          "name": "line_no",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_kobo": {
+          "name": "amount_kobo",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "supplier_invoice_charges_tenant_id_tenants_id_fk": {
+          "name": "supplier_invoice_charges_tenant_id_tenants_id_fk",
+          "tableFrom": "supplier_invoice_charges",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "supplier_invoice_charges_invoice_fk": {
+          "name": "supplier_invoice_charges_invoice_fk",
+          "tableFrom": "supplier_invoice_charges",
+          "tableTo": "supplier_invoices",
+          "columnsFrom": [
+            "tenant_id",
+            "invoice_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "supplier_invoice_charges_pkey": {
+          "name": "supplier_invoice_charges_pkey",
+          "columns": [
+            "tenant_id",
+            "invoice_id",
+            "line_no"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.supplier_invoice_receipts": {
       "name": "supplier_invoice_receipts",
       "schema": "",
@@ -16980,12 +17074,6 @@
         "marketing_wording": {
           "name": "marketing_wording",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "accepted": {
-          "name": "accepted",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -21755,230 +21843,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.legal_acceptances": {
-      "name": "legal_acceptances",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "document": {
-          "name": "document",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "accepted_at": {
-          "name": "accepted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "legal_acceptances_tenant_idx": {
-          "name": "legal_acceptances_tenant_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "document",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "legal_acceptances_tenant_id_tenants_id_fk": {
-          "name": "legal_acceptances_tenant_id_tenants_id_fk",
-          "tableFrom": "legal_acceptances",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.business_exports": {
-      "name": "business_exports",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "filename": {
-          "name": "filename",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "requested_at": {
-          "name": "requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "ready_at": {
-          "name": "ready_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "business_exports_one_pending": {
-          "name": "business_exports_one_pending",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "status = 'pending'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "business_exports_tenant_idx": {
-          "name": "business_exports_tenant_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "business_exports_tenant_id_tenants_id_fk": {
-          "name": "business_exports_tenant_id_tenants_id_fk",
-          "tableFrom": "business_exports",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "business_exports_status": {
-          "name": "business_exports_status",
-          "value": "status IN ('pending', 'ready', 'failed', 'expired')"
-        },
-        "business_exports_ready": {
-          "name": "business_exports_ready",
-          "value": "status <> 'ready' OR (filename IS NOT NULL AND expires_at IS NOT NULL)"
-        }
-      },
       "isRLSEnabled": false
     }
   },

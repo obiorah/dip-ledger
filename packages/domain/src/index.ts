@@ -8,6 +8,7 @@ export * from './clock.js';
 export * from './offline-sign-in.js';
 export * from './ids.js';
 export * from './money.js';
+export * from './rc-number.js';
 export * from './trading-day.js';
 export * from './prices.js';
 export * from './csv.js';

@@ -781,7 +781,7 @@ export const stockTransferArrivalLines = pgTable(
 
 /**
  * INV-12: a supplier's invoice, recorded from posted receipts of that supplier (supplier_invoice_receipts);
- * its amount is their value as received. Due on its date plus the supplier's payment terms, as they were
+ * its amount is their value as received, with its charges and discounts (supplier_invoice_charges). Due on its date plus the supplier's payment terms, as they were
  * when it was recorded. Never changed: a wrong invoice is voided (supplier_invoice_voids) and recorded again.
  */
 export const supplierInvoices = pgTable(
@@ -836,6 +836,34 @@ export const supplierInvoiceReceipts = pgTable(
       foreignColumns: [goodsReceipts.tenantId, goodsReceipts.stationId, goodsReceipts.id],
     }),
     index('supplier_invoice_receipts_receipt_idx').on(table.tenantId, table.receiptId),
+  ],
+);
+
+/**
+ * INV-12 (ADR 0017): what an invoice has besides its receipts: a delivery charge, another charge or a discount, each
+ * with a note. The amount is above zero; the kind says which way it counts. Never changed.
+ */
+export const supplierInvoiceCharges = pgTable(
+  'supplier_invoice_charges',
+  {
+    tenantId: tenantId(),
+    invoiceId: uuid('invoice_id').notNull(),
+    /** From 1, in the order typed. */
+    lineNo: smallint('line_no').notNull(),
+    kind: text('kind').notNull(),
+    amountKobo: kobo('amount_kobo').notNull(),
+    note: text('note').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'supplier_invoice_charges_pkey',
+      columns: [table.tenantId, table.invoiceId, table.lineNo],
+    }),
+    foreignKey({
+      name: 'supplier_invoice_charges_invoice_fk',
+      columns: [table.tenantId, table.invoiceId],
+      foreignColumns: [supplierInvoices.tenantId, supplierInvoices.id],
+    }),
   ],
 );
 

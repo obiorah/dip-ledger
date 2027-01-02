@@ -72,6 +72,7 @@ export const EXPORTED_TABLES: Record<string, string> = {
   goods_receipt_lines: 'Items of the goods received',
   supplier_invoices: 'Invoices of suppliers',
   supplier_invoice_receipts: 'Goods each supplier invoice is for',
+  supplier_invoice_charges: 'Delivery charges and discounts on supplier invoices',
   supplier_invoice_voids: 'Supplier invoices that were voided',
   supplier_payments: 'Payments to suppliers',
   supplier_payment_allocations: 'Invoices each payment is for',

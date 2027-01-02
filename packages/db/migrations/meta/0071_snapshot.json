@@ -1,5 +1,5 @@
 {
-  "id": "0a995710-6c30-4062-b217-4f76eb280857",
+  "id": "e414e61e-f669-4845-82b6-2a493a1b439e",
   "prevId": "3afcc486-3b09-43f3-8e44-1c3f6b852e40",
   "version": "7",
   "dialect": "postgresql",
@@ -3220,12 +3220,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "about_id": {
-          "name": "about_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "from_revoked_device": {
           "name": "from_revoked_device",
           "type": "boolean",
@@ -3288,34 +3282,6 @@
           ],
           "isUnique": false,
           "where": "\"sync_uploads\".\"status\" IN ('held', 'rejected') OR \"sync_uploads\".\"code\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sync_uploads_about_idx": {
-          "name": "sync_uploads_about_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "device_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "about_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"sync_uploads\".\"about_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -6923,6 +6889,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "entered_at": {
           "name": "entered_at",

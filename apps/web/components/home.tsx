@@ -8,6 +8,7 @@ import { LastWeek, NotRecorded, shopNote } from './dashboard';
 import { Icon } from './Icon';
 import { NEEDS_ON_HOME, needText, NOTHING_NEEDS_YOU, type Need } from './needs';
 import { Card, differenceOf, Mark } from './ui';
+import { usePlanAccess } from './plan-access';
 
 /** "{station} today" for one station, "All stations today" for several. */
 export function homeTitle(stations: readonly { name: string }[]): string {
@@ -174,6 +175,8 @@ export function TodayFigures({
   const { figures, today } = overview;
   const totals = overview.totals;
   const notes = incompleteNotes(overview);
+  // BIL-08: without the mart in the plan there is no shop to sell.
+  const shop = usePlanAccess(['mart.pos']) !== 'none';
   const difference = differenceOf(figures.cashDifferenceKobo);
   return (
     <section className="kpis" aria-label={today ? 'Today' : 'The day'}>
@@ -186,7 +189,8 @@ export function TodayFigures({
         )}
         <LastWeek lastWeek={lastWeek} />
         <p className="sm muted">
-          {notes.length > 0 ? notes.join(' ') : 'Closed and open shifts.'} {shopNote(overview)}
+          {notes.length > 0 ? notes.join(' ') : 'Closed and open shifts.'}
+          {shop ? ` ${shopNote(overview)}` : null}
         </p>
       </div>
       <LitresCard totals={totals} notes={notes} today={today} recorded={figures.fuelRecorded} />

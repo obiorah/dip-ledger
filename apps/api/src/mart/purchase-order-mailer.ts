@@ -18,6 +18,7 @@ import {
   PURCHASE_ORDER_EMAILS_QUEUE,
   type PurchaseOrderEmailJob,
 } from './purchase-order-email-queue.js';
+import { ReportLogos, type ReportLogo } from '../reports/report-logo.js';
 import { purchaseOrderPdf } from './purchase-order-pdf.js';
 import { orderDocument } from './purchase-orders.service.js';
 
@@ -29,18 +30,20 @@ export class PurchaseOrderMailer {
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     private readonly mail: MailService,
+    private readonly logos: ReportLogos,
   ) {}
 
   /** Throws when it should be tried again: the row is not committed yet, or the mail server refused it. */
   async send({ tenantId, purchaseOrderEmailId }: PurchaseOrderEmailJob): Promise<void> {
+    const logo = await this.logos.read(tenantId);
     const outcome = await this.db.withTenant({ tenantId, userId: null }, (tx) =>
-      this.sendIn(tx, purchaseOrderEmailId),
+      this.sendIn(tx, purchaseOrderEmailId, logo),
     );
     if (outcome === 'missing') throw new Error('The purchase order email is not committed yet.');
     if (outcome === 'again') throw new Error('The purchase order email was not sent.');
   }
 
-  private async sendIn(tx: TenantTx, id: string): Promise<Outcome> {
+  private async sendIn(tx: TenantTx, id: string, logo: ReportLogo | null): Promise<Outcome> {
     // Two workers never send the same email.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase_order_email:${id}`}))`);
     const [row] = await tx.select().from(purchaseOrderEmails).where(eq(purchaseOrderEmails.id, id));
@@ -54,7 +57,7 @@ export class PurchaseOrderMailer {
       return 'done';
     }
     const order = await orderDocument(tx, row.orderId);
-    const bytes = await purchaseOrderPdf(order);
+    const bytes = await purchaseOrderPdf(order, logo);
     const sign = order.currency === 'code' ? 'NGN ' : '₦';
     const text = [
       `Hello ${order.supplier.contactName ?? order.supplier.name},`,

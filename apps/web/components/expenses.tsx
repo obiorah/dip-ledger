@@ -35,6 +35,7 @@ import { api } from './api-client';
 import { PhotoGallery } from './shift-photos';
 import { errorText } from './useData';
 import { Card, Chip, DataTable, ErrorNote, Loading, type Column } from './ui';
+import { useReadColumns } from './plan-access';
 
 /** EXP1-02: the expenses of the period, newest first, with what the person may do with each. */
 export function ExpenseTable({
@@ -101,7 +102,7 @@ export function ExpenseTable({
   ];
   return (
     <DataTable
-      columns={columns}
+      columns={useReadColumns(columns)}
       rows={expenses}
       rowKey={(row) => row.id}
       caption="Expenses"
@@ -237,7 +238,7 @@ export function CategoryTable({
   ];
   return (
     <DataTable
-      columns={columns}
+      columns={useReadColumns(columns)}
       rows={categories}
       rowKey={(row) => row.id}
       caption="Expense categories"

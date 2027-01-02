@@ -254,8 +254,11 @@ async function errorFrom(response: Response): Promise<ApiError> {
   const issues = Array.isArray(record.issues)
     ? [...new Set(record.issues.map((issue) => issue.message))].join('; ')
     : '';
+  // The name of a permission says nothing to the person who lacks it.
+  const technical = code === 'PERMISSION_DENIED' && String(raw).startsWith('Missing permission');
   const message =
-    issues || (typeof raw === 'string' && raw ? raw : defaultMessage(response.status));
+    issues ||
+    (typeof raw === 'string' && raw && !technical ? raw : defaultMessage(response.status));
   return new ApiError(
     response.status,
     message,
@@ -488,7 +491,8 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       json<
         Required<
           Pick<UpdateSettingsInput, 'varianceTier1Kobo' | 'varianceTier2Kobo' | 'tradingDayStart'>
-        >
+        > &
+          Pick<CompanyDetails, 'logoUrl' | 'tradingDays'>
       >('GET', '/settings'),
     setupProgress: () => json<SetupProgress>('GET', '/setup/progress'),
     dismissSetupStep: (step: SetupStepKey, dismissed: boolean) =>

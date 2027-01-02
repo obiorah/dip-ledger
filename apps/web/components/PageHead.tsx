@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { tradingDayOf } from '@dip-ledger/domain';
+import { tradingDayOf, type DayStart } from '@dip-ledger/domain';
 import { formatClock, formatDay } from '../lib/time';
 import { useOffice } from './BackOffice';
 import { NotificationsButton } from './NotificationsButton';
 
 /** BR-NUM-04: "Tuesday 22 December 2026, 4:40 pm": the business's trading day, then the time in Lagos. */
-export function nowText(at: Date, tradingDayStart: string | null): string {
+export function nowText(at: Date, tradingDayStart: DayStart | null): string {
   const time = formatClock(at);
   return tradingDayStart ? `${formatDay(tradingDayOf(at, tradingDayStart))}, ${time}` : time;
 }

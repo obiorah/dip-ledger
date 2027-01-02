@@ -17,6 +17,7 @@ import {
   stockTransferArrivalLines,
   suppliers,
   tenants,
+  tradingDays,
   type SQL,
   type TenantDatabase,
   type TenantTx,
@@ -35,6 +36,7 @@ import {
   tradingDayOf,
   type BatchEvent,
   type Permission,
+  type DayStart,
 } from '@dip-ledger/domain';
 import type {
   NearExpiryList,
@@ -212,13 +214,13 @@ async function assertStation(tx: TenantTx, stationId: string): Promise<void> {
 
 async function alertSettings(
   tx: TenantTx,
-): Promise<{ dayStart: string; days: number; found: boolean }> {
+): Promise<{ dayStart: DayStart; days: number; found: boolean }> {
   const [tenant] = await tx
-    .select({ dayStart: tenants.tradingDayStart, days: tenants.nearExpiryDays })
+    .select({ dayStart: tradingDays, days: tenants.nearExpiryDays })
     .from(tenants);
   if (!tenant)
     return { dayStart: DEFAULT_TRADING_DAY_START, days: DEFAULT_NEAR_EXPIRY_DAYS, found: false };
-  return { dayStart: tenant.dayStart.slice(0, 5), days: tenant.days, found: true };
+  return { dayStart: tenant.dayStart, days: tenant.days, found: true };
 }
 
 /** "3 pieces", "1 piece" (CTO, 1 Jan 2027): the one helper, in packages/domain. */

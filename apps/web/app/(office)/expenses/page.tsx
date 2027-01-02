@@ -32,6 +32,7 @@ import {
   type ExpenseStatus,
 } from '../../../lib/expenses';
 import { can } from '../../../lib/session';
+import { Writes } from '../../../components/plan-access';
 
 type Tab = 'expenses' | 'totals' | 'categories' | 'limits';
 const TABS: readonly Tab[] = ['expenses', 'totals', 'categories', 'limits'];
@@ -259,17 +260,19 @@ function Period({
       <Outcome message={message} />
       {dialog}
       {tab === 'expenses' && recordable.length > 0 ? (
-        <RecordExpenseForm
-          stations={recordable}
-          categories={data.categories}
-          today={tradingDayOf(new Date(), '00:00')}
-          onRecord={(input) =>
-            act(
-              () => api.expenses.record(input),
-              `${naira(input.amount_kobo)} to ${input.payee} recorded.`,
-            )
-          }
-        />
+        <Writes>
+          <RecordExpenseForm
+            stations={recordable}
+            categories={data.categories}
+            today={tradingDayOf(new Date(), '00:00')}
+            onRecord={(input) =>
+              act(
+                () => api.expenses.record(input),
+                `${naira(input.amount_kobo)} to ${input.payee} recorded.`,
+              )
+            }
+          />
+        </Writes>
       ) : null}
       {tab === 'expenses' ? (
         <Card
@@ -334,11 +337,13 @@ function Categories() {
         )}
       </Card>
       {data ? (
-        <CategoryForm
-          onAdd={(input) =>
-            act(() => api.expenses.addCategory(input), `${input.name.trim()} added.`)
-          }
-        />
+        <Writes>
+          <CategoryForm
+            onAdd={(input) =>
+              act(() => api.expenses.addCategory(input), `${input.name.trim()} added.`)
+            }
+          />
+        </Writes>
       ) : null}
     </>
   );
@@ -368,20 +373,21 @@ function Limits() {
           </Card>
         ) : (
           data.map(({ setting, approvers }) => (
-            <LimitForm
-              key={`${setting.stationId} ${saved}`}
-              setting={setting}
-              stationName={stationName(setting.stationId)}
-              approvers={approvers}
-              onSave={(input) =>
-                void act(
-                  () => api.expenses.setSetting(setting.stationId, input),
-                  `${stationName(setting.stationId)}: limit saved. Station apps use it after their next sync.`,
-                ).then((done) => {
-                  if (done) setSaved((n) => n + 1);
-                })
-              }
-            />
+            <Writes key={`${setting.stationId} ${saved}`}>
+              <LimitForm
+                setting={setting}
+                stationName={stationName(setting.stationId)}
+                approvers={approvers}
+                onSave={(input) =>
+                  void act(
+                    () => api.expenses.setSetting(setting.stationId, input),
+                    `${stationName(setting.stationId)}: limit saved. Station apps use it after their next sync.`,
+                  ).then((done) => {
+                    if (done) setSaved((n) => n + 1);
+                  })
+                }
+              />
+            </Writes>
           ))
         )
       ) : loadFailed ? (

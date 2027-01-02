@@ -17,7 +17,8 @@ Requirement IDs refer to `docs/PRD.md`. If this file and the PRD disagree, the P
   `packages/domain/src/money.ts`). Read typed amounts with `parseNaira`, `parseQuantity` and `meterReadingToMl`,
   which refuse extra decimal places; never use `Number()` or `parseFloat` on them.
 - Time: `timestamptz` in UTC, suffix `_at`. Display in Africa/Lagos. Every record has a `trading_day` (date)
-  computed from the tenant's day-start time (`tradingDayOf`, `trading-day.ts`).
+  computed from the tenant's day-start time (`tradingDayOf`, `trading-day.ts`). On the server read `tradingDays` of
+  `packages/db`, which holds every start the business has had, never `trading_day_start` (ADR 0015).
 - Price in force: `priceInForce` (`prices.ts`, BR-PRC-01, 02). On a device, pass the corrected time.
   Prices are append-only. Two prices for the same product, pack, scope and time are refused (a unique key, with
   a clear message). Only a station price can have an end. A price that has not started can be cancelled, by
