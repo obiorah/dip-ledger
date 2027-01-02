@@ -491,6 +491,9 @@ export const en = {
 
   'join.title': 'Join with an invite code',
   'join.code': 'Invite code',
+  'join.orType': 'Scan the QR code of your invitation, or type the code under it.',
+  'join.notAnInvite':
+    'This is not the code of an invitation. Ask a manager to show you the one made for you.',
   'join.wrongCode': 'This invite code is wrong, used or expired. Ask a manager for a new one.',
   'join.join': 'Join',
   'join.back': 'Back to sign in',

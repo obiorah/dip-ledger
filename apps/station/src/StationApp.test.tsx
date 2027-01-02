@@ -235,6 +235,36 @@ describe('PLT-04 joining with an invite code', () => {
     expect(screen.getByText('0007')).toBeTruthy();
   });
 
+  const scan = async (text: string, api = fakeApi()) => {
+    await render(
+      <StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading(text)} />,
+    );
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'New here? Use your invite code' }),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Scan QR code' }));
+    await fireEvent.press(screen.getByText('Fake camera'));
+    return api;
+  };
+
+  it('PLT-04 joins by scanning the QR code of the invitation', async () => {
+    const api = await scan('ABCD2345');
+    expect(screen.getByLabelText('Invite code').props.value).toBe('ABCD2345');
+    await enterPin('Choose a PIN (4 to 6 digits)', '2468');
+    await enterPin('PIN again', '2468');
+    await fireEvent.press(screen.getByRole('button', { name: 'Join' }));
+    expect(api.redeemInvite).toHaveBeenCalledTimes(1);
+    expect(api.redeemInvite).toHaveBeenCalledWith(DEVICE.credential, 'ABCD2345', '2468');
+    expect(screen.getByText('Hello, Chidi')).toBeTruthy();
+  });
+
+  it('PLT-04 another QR code is refused on the phone, and never sent', async () => {
+    const api = await scan('https://example.com/receipt/12');
+    expect(screen.getByText(/This is not the code of an invitation/)).toBeTruthy();
+    expect(screen.getByLabelText('Invite code').props.value).toBe('');
+    expect(api.redeemInvite).not.toHaveBeenCalled();
+  });
+
   it('PLT-04 will not join until both PINs match', async () => {
     const api = fakeApi();
     await render(
