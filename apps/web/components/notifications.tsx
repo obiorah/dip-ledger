@@ -46,6 +46,11 @@ export function pageFor(
       can(me, 'stock.adjustment.approve', stationId)
       ? `/stock?tab=write-offs${stationId ? `&station=${encodeURIComponent(stationId)}` : ''}${entityId ? `&writeOff=${encodeURIComponent(entityId)}` : ''}`
       : null;
+  // BR-MRT-03: a drum opened that the books did not have opens what is in stock there.
+  if (entityType === 'stock_drum_opening')
+    return can(me, 'stock.adjustment.approve', stationId)
+      ? `/stock${stationId ? `?station=${encodeURIComponent(stationId)}` : ''}`
+      : null;
   // INV-10: a transfer that arrived with differences opens Shop stock's transfers, at the station told.
   if (entityType === 'stock_transfer')
     return can(me, 'stock.transfer', stationId)

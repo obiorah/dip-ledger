@@ -17,6 +17,8 @@ const MILLIKOBO_PER_KOBO = 1000n;
  * INV-01: every kind of stock-ledger entry. Stock on hand is the sum of entries; none is ever changed.
  * `reversal` takes back one earlier entry whole and counts at that entry's time. `transfer_back` puts a
  * transfer taken back by its sender back at the sender, when it was taken back (INV-10, CTO 1 Jan 2027).
+ * `drum_out` and `drum_in` are the two halves of a drum opened (BR-MRT-03, ADR 0037): the drum item goes down and
+ * the item it is sold loose as goes up, at the same moment and worth the same.
  */
 export const STOCK_ENTRY_TYPES = [
   'sale',
@@ -30,6 +32,8 @@ export const STOCK_ENTRY_TYPES = [
   'transfer_out',
   'transfer_in',
   'transfer_back',
+  'drum_out',
+  'drum_in',
   'reversal',
 ] as const;
 export type StockEntryType = (typeof STOCK_ENTRY_TYPES)[number];
@@ -55,6 +59,8 @@ export function packUnitCostMillikobo(packCostKobo: bigint, factorMilli: bigint)
  *
  * - `costMillikobo`: only on an entry that brings stock in at a known price (a receipt, an opening count
  *   line). `null` means the price is missing; leave it out for a movement that has no price of its own.
+ * - `totalKobo`: only on a `drum_in`: what the drums it came from were worth when they were opened, all of it, in
+ *   place of a unit cost, so that no kobo is lost. `null` when their cost is missing.
  * - `transferId`: on `transfer_out`, `transfer_in` and `transfer_back`. The receiving station takes the
  *   sender's average at the moment of sending; so does the sender when it takes the goods back.
  * - `reversesId`: on a `reversal`, the entry it takes back.
@@ -66,6 +72,7 @@ export interface StockEvent {
   at: Date;
   quantityMilli: bigint;
   costMillikobo?: bigint | null;
+  totalKobo?: bigint | null;
   transferId?: string;
   reversesId?: string;
 }
@@ -231,21 +238,33 @@ export function stockSteps(
     const cost =
       (event.type === 'transfer_in' || event.type === 'transfer_back') && event.transferId
         ? (costs.get(event.transferId) ?? null)
-        : event.costMillikobo;
+        : event.totalKobo === undefined || event.quantityMilli <= 0n
+          ? event.costMillikobo
+          : event.totalKobo === null
+            ? null
+            : divideHalfUp(event.totalKobo * MILLIKOBO_PER_KOBO * THOUSANDTHS, event.quantityMilli);
     let averageMillikobo = before.averageMillikobo;
     if (cost !== undefined && cost !== null && event.quantityMilli > 0n)
       averageMillikobo =
         before.onHandMilli <= 0n || averageMillikobo === null
           ? cost
           : divideHalfUp(
-              before.onHandMilli * averageMillikobo + event.quantityMilli * cost,
+              before.onHandMilli * averageMillikobo +
+                // BR-MRT-03: the drums' whole value where it is given, not a unit cost rounded from it.
+                (event.totalKobo == null
+                  ? event.quantityMilli * cost
+                  : event.totalKobo * MILLIKOBO_PER_KOBO * THOUSANDTHS),
               before.onHandMilli + event.quantityMilli,
             );
     const after = { onHandMilli: before.onHandMilli + event.quantityMilli, averageMillikobo };
     stations.set(event.stationId, after);
     const unitCostMillikobo = cost === undefined ? before.averageMillikobo : cost;
     const valueKobo =
-      unitCostMillikobo === null ? null : stockValueKobo(event.quantityMilli, unitCostMillikobo);
+      event.totalKobo !== undefined
+        ? event.totalKobo
+        : unitCostMillikobo === null
+          ? null
+          : stockValueKobo(event.quantityMilli, unitCostMillikobo);
     return {
       event,
       countsAt,
@@ -355,6 +374,29 @@ export function stockMovements(events: readonly StockEvent[], stationId: string)
     movements.push({ event, countsAt: new Date(times.get(event.id)!), onHandAfterMilli: onHand });
   }
   return movements;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Opening a drum (BR-MRT-03, ADR 0037)
+
+const LITRE_UNITS: ReadonlySet<string> = new Set([
+  'litre',
+  'litres',
+  'liter',
+  'liters',
+  'l',
+  'ltr',
+]);
+
+/** BR-MRT-03: an item whose stock is kept in litres, so a drum may be opened into it. */
+export const isLitreUnit = (unit: string) => LITRE_UNITS.has(unit.trim().toLowerCase());
+
+/** BR-MRT-03: the litres (thousandths) that whole drums hold, at the item's fixed litres a drum (BR-MRT-02). */
+export function openedLitresMilli(drumsMilli: bigint, litresEachMilli: bigint): bigint {
+  if (drumsMilli <= 0n || drumsMilli % THOUSANDTHS !== 0n)
+    throw new RangeError('Only whole drums are opened');
+  if (litresEachMilli <= 0n) throw new RangeError('A drum holds more than zero litres');
+  return (drumsMilli / THOUSANDTHS) * litresEachMilli;
 }
 
 // ---------------------------------------------------------------------------------------------------
