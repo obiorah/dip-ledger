@@ -209,6 +209,12 @@ export const en = {
   'report.here': 'a manager',
   'report.automatic': 'Within the limit, no approval needed.',
   'report.undecided': 'Waiting for approval.',
+  'report.tradingDay': 'Trading day',
+  'report.print': 'Print',
+  'report.printed': 'Report sent to the printer.',
+  'report.notPrinted':
+    'The report did not print. Check that the printer is on, near and has paper.',
+  'report.tryAgain': 'Try again',
   'report.share': 'Share as PDF',
   'report.notShared': 'The PDF could not be made or shared. Try again.',
   'report.gone': 'This report is no longer on this device. It is in the back office.',
