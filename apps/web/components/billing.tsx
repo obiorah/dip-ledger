@@ -17,6 +17,7 @@ import {
   FEATURE_NAMES,
   LIMIT_KEYS,
   LIMIT_NAMES,
+  hasRoomFor,
   showPhone,
   whatsAppLink,
 } from '@dip-ledger/domain';
@@ -321,8 +322,16 @@ const MAKE_ROOM: Record<string, { href: string; what: string }> = {
 };
 
 /** BR-SUB-09: what is above the plan, and what was taken out of it. Empty when everything fits. */
-export function overPlan(view: Pick<BillingOverview, 'limits' | 'viewOnly'>) {
+export function overPlan(view: Pick<BillingOverview, 'limits' | 'viewOnly' | 'storageBytes'>) {
+  const storage = view.limits.find(({ key }) => key === 'storage_gb')?.allowed ?? null;
   return {
+    /** BIL-14: the gigabytes of the plan, when the photos fill them. */
+    storage:
+      storage !== null &&
+      view.storageBytes !== '0' &&
+      !hasRoomFor(BigInt(view.storageBytes), 1n, BigInt(storage))
+        ? storage
+        : null,
     limits: view.limits.filter(
       ({ allowed, used }) => allowed !== null && used !== null && BigInt(used) > BigInt(allowed),
     ),
@@ -332,7 +341,7 @@ export function overPlan(view: Pick<BillingOverview, 'limits' | 'viewOnly'>) {
 
 /** BR-SUB-09: nothing is deleted or switched off; the owner sees what is over and how to solve it. */
 export function OverPlan({ view }: { view: BillingOverview }) {
-  const { limits, features } = overPlan(view);
+  const { storage, limits, features } = overPlan(view);
   return (
     <ul className="over-plan">
       {limits.map(({ key, used, allowed }) => {
@@ -351,6 +360,17 @@ export function OverPlan({ view }: { view: BillingOverview }) {
           </li>
         );
       })}
+      {storage === null ? null : (
+        <li>
+          <strong>
+            Storage: {gigabytes(view.storageBytes)} now, {storage} GB in your plan
+          </strong>
+          <p>
+            Every photo is kept, but a new one is not. Choose a plan with more below. Records
+            themselves are always saved.
+          </p>
+        </li>
+      )}
       {features.map((key) => (
         <li key={key}>
           <strong>
@@ -380,7 +400,7 @@ export function Included({ view }: { view: BillingOverview }) {
       key,
       name: LIMIT_NAMES[key],
       allowed: limitText(key, limit?.allowed),
-      used: limit?.used ?? 'Not in use yet',
+      used: key === 'storage_gb' ? gigabytes(view.storageBytes) : (limit?.used ?? 'Not in use yet'),
     };
   });
   return (
@@ -396,6 +416,16 @@ export function Included({ view }: { view: BillingOverview }) {
       empty="Nothing is included yet."
     />
   );
+}
+
+const MEGABYTE = 1_000_000n;
+
+/** BIL-14: bytes as people read a plan's storage: "1.2 GB", "340 MB". Rounded up, so it never says too little. */
+export function gigabytes(bytes: string): string {
+  const mega = (BigInt(bytes) + MEGABYTE - 1n) / MEGABYTE;
+  if (mega < 1000n) return `${mega} MB`;
+  const tenths = (mega + 99n) / 100n;
+  return `${tenths / 10n}${tenths % 10n === 0n ? '' : `.${tenths % 10n}`} GB`;
 }
 
 export function limitText(key: string, value: string | null | undefined): string {
