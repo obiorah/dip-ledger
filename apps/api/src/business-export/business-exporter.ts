@@ -106,7 +106,7 @@ export class BusinessExporter {
         throw error;
       }
       await this.fail(tenantId, exportId, attempts, asError(error));
-      await this.storage.remove(tenantId, path);
+      await this.storage.remove(tenantId, businessExportPath(exportId));
       await this.mail.send({
         to: owner.email,
         subject: 'Your records could not be made into a file',
