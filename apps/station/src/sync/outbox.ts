@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import {
   CREATOR_CHANGED,
   FROM_REVOKED_DEVICE,
@@ -116,7 +117,7 @@ export function attentionFrom(
       code: result.code ?? 'REJECTED',
       reason:
         result.reason ??
-        (result.status === 'held' ? 'Kept for a manager to review' : 'Refused by the server'),
+        t(result.status === 'held' ? 'attention.held' : 'attention.refusedByServer'),
       createdAt: entry.createdAt,
       createdBy: entry.createdBy,
       data: JSON.stringify(entry.data),
@@ -165,7 +166,7 @@ export function settleHeld(decisions: SyncDecisions['decisions']): {
       .map((d) => ({
         opId: d.opId,
         code: d.code ?? 'REJECTED',
-        reason: d.reason ?? 'Refused by a manager',
+        reason: d.reason ?? t('attention.refusedByManager'),
       })),
   };
 }

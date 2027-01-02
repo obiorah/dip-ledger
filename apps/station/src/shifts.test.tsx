@@ -971,7 +971,7 @@ describe('SHF-09 closing a shift on the device', () => {
     });
     // PLT-07: closing their own shift ends the session.
     expect(await screen.findByText('Your shift is closed. Short by ₦500.00.')).toBeTruthy();
-    expect(screen.getByLabelText('Staff number')).toBeTruthy();
+    expect(screen.getByText('Who is signing in?')).toBeTruthy();
     expect(signOut).toHaveBeenCalledWith('token-0003');
   });
 

@@ -528,7 +528,7 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       json<{ id: string }>('POST', `/stations/${stationId}/pumps`, input),
     updatePump: (id: string, input: { name?: string; archived?: boolean }) =>
       json<void>('PATCH', `/pumps/${id}`, input),
-    setPumpService: (id: string, outOfService: boolean, reason: string | null) =>
+    setPumpService: (id: string, outOfService: boolean, reason: string) =>
       json<void>('POST', `/pumps/${id}/service`, { outOfService, reason }),
     addNozzle: (pumpId: string, input: NozzleInput) =>
       json<{ id: string }>('POST', `/pumps/${pumpId}/nozzles`, input),

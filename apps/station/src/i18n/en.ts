@@ -8,11 +8,39 @@ import { tourEn } from '../walkthrough/strings';
 import { expenseEn } from '../expenses/strings';
 
 export const en = {
+  'app.name': 'Dip Ledger',
+  'app.notConfigured': 'Dip Ledger is not configured',
+  'app.noApiUrl': "This build has no EXPO_PUBLIC_API_URL. Rebuild it with the API's address.",
+
+  'error.request': 'Request failed ({status})',
+  'error.noSecureIds':
+    'This phone’s app cannot create records safely, so nothing was saved. Update Dip Ledger.',
+  'readOnly.nothingNew': 'This business is read-only: no new shift or till',
+
+  'clock.behind':
+    "This device's clock is {minutes} minutes behind the server. Set the right time in Android settings. Prices and times use server time meanwhile.",
+  'clock.ahead':
+    "This device's clock is {minutes} minutes ahead of the server. Set the right time in Android settings. Prices and times use server time meanwhile.",
+
+  'offline.sessionOver': 'Your session has ended. Enter your PIN again.',
+  'offline.firstTime':
+    '{network} You can sign in here without a connection once you have signed in on this device with one.',
+  'offline.deactivated':
+    'Your account was deactivated. Ask a manager. What you recorded on this device is kept.',
+  'offline.clockSetBack':
+    "This device's clock was set back. Connect it to the network to sign in. What was recorded on it is kept.",
+  'offline.tooLong':
+    'This device has not reached the server for more than 72 hours. Connect it to the network to sign in. What was recorded on it is kept.',
+  'offline.locked':
+    'Too many wrong PINs on this device. Ask a manager to unlock you, then sign in with a connection.',
+  'offline.wrongPin': 'Wrong staff number or PIN',
+
   'common.back': 'Back',
   'common.cancel': 'Cancel',
   'common.step': 'Step {at} of {count}',
   'common.note': 'Note (optional)',
   'common.otherReason': 'Reason (needed for Other)',
+  'common.noDatabase': 'This device has no local database.',
   'common.notSaved': 'Nothing was saved on this device. Try again.',
 
   'unit.litres': 'litres',
@@ -424,11 +452,24 @@ export const en = {
   'error.unknown': 'Something went wrong. Try again.',
 
   'signIn.title': 'Sign in',
+  'signIn.who': 'Who is signing in?',
+  'signIn.number': 'Staff number {number}',
+  'signIn.someoneElse': 'Someone else',
+  'signIn.person': '{name} · staff number {number}',
+  'signIn.outOnReconnect': 'You were signed out when the connection came back. {why}',
+  'signIn.sessionEnded': 'Your session was ended. Sign in again.',
   'signIn.staffNumber': 'Staff number',
   'signIn.submit': 'Sign in',
   'signIn.join': 'New here? Use your invite code',
 
   'pin.pin': 'PIN',
+  'pin.entered': '{count} entered',
+  'pin.digitDeleted': 'Digit deleted',
+  'pin.digitEntered': 'Digit entered',
+  'pin.deleteDigit': 'Delete digit',
+  'pin.padHint': 'The pad below fills in this PIN',
+  'pin.sameAsTemporary': 'Choose a PIN different from the temporary one.',
+  'pin.temporaryWrong': 'The temporary PIN is wrong.',
   'pin.choose': 'Choose a PIN (4 to 6 digits)',
   'pin.again': 'PIN again',
   'pin.mismatch': "The PINs don't match.",
@@ -446,6 +487,7 @@ export const en = {
 
   'join.title': 'Join with an invite code',
   'join.code': 'Invite code',
+  'join.wrongCode': 'This invite code is wrong, used or expired. Ask a manager for a new one.',
   'join.join': 'Join',
   'join.back': 'Back to sign in',
 
@@ -453,6 +495,8 @@ export const en = {
   'register.how':
     'A manager opens Devices in the Dip Ledger back office and makes a code for this station.',
   'register.orType': 'Or type the 8-character code:',
+  'register.codeExample': 'ABCD2345',
+  'register.notOurs': 'That QR code is not a Dip Ledger device code.',
   'register.code': 'Device code',
   'register.register': 'Register',
 
@@ -480,6 +524,8 @@ export const en = {
   'pumps.backInService': 'Put {pump} back in service',
   'pumps.reason': 'Reason',
   'pumps.reasonExample': 'e.g. Leaking hose',
+  'pumps.backExample': 'e.g. Hose replaced',
+  'pumps.confirmBack': 'Put back in service',
   'pumps.confirmOut': 'Take out of service',
   'pumps.takeOut': 'Take {pump} out of service',
 
@@ -489,6 +535,9 @@ export const en = {
   'attention.countMany': '{count} changes not applied. Nothing is lost: a manager sees them too.',
   'attention.waiting': 'Waiting',
   'attention.waitingForManager': 'Waiting for a manager',
+  'attention.held': 'Kept for a manager to review',
+  'attention.refusedByServer': 'Refused by the server',
+  'attention.refusedByManager': 'Refused by a manager',
   'attention.refused': 'Refused',
   'attention.code': 'Code: {code}',
 
