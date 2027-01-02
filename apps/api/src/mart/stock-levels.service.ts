@@ -26,6 +26,7 @@ import {
   stockTransfers,
   suppliers,
   tenants,
+  tradingDays,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -126,8 +127,8 @@ export class StockLevelsService {
         .from(stations)
         .where(eq(stations.id, query.stationId));
       if (!station) throw new NotFoundException('No such station');
-      const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
-      const dayStart = tenant?.dayStart.slice(0, 5) ?? DEFAULT_TRADING_DAY_START;
+      const [tenant] = await tx.select({ dayStart: tradingDays }).from(tenants);
+      const dayStart = tenant?.dayStart ?? DEFAULT_TRADING_DAY_START;
       const today = tradingDayOf(now, dayStart);
       const day = query.day ?? today;
       if (day > today) refuse('VALUATION_DAY_AHEAD', 'The stock can be valued up to today only');

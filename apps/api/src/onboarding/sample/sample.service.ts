@@ -31,6 +31,7 @@ import {
   tankCalibrationRows,
   tanks,
   tenants,
+  tradingDays,
   users,
   type TenantDatabase,
   type TenantTx,
@@ -200,7 +201,7 @@ export class SampleService {
     const [tenant] = await tx
       .insert(tenants)
       .values({ id: tenantId, name: SAMPLE_NAME, plannedStations: 1 })
-      .returning({ dayStart: tenants.tradingDayStart });
+      .returning({ dayStart: tradingDays });
     await tx
       .insert(sampleTenants)
       .values({ tenantId, ownerUserId: auth.userId, realTenantId: auth.tenantId });

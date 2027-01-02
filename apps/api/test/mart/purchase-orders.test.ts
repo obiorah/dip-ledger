@@ -2,12 +2,14 @@
 import { readFileSync } from 'node:fs';
 import type { INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import sharp from 'sharp';
 import type { PurchaseOrderRow, SupplierRow } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { MailService } from '../../src/mail/mail.service.js';
 import { PurchaseOrderEmailQueue } from '../../src/mart/purchase-order-email-queue.js';
 import { PurchaseOrderMailer } from '../../src/mart/purchase-order-mailer.js';
+import { StorageService } from '../../src/storage/storage.service.js';
 import { JobsModule } from '../../src/worker.module.js';
 import { bootApp, createWorld, signIn, type ApiClient, type World } from '../support/world.js';
 
@@ -289,6 +291,36 @@ describe('purchase orders', () => {
     for (const file of ['plus-jakarta-sans-700', 'inter-400', 'inter-600', 'ibm-plex-mono-500']) {
       const ttf = readFileSync(new URL(`../../assets/fonts/${file}.ttf`, import.meta.url));
       expect(hasGlyph(ttf, 0x20a6), file).toBe(true);
+    }
+  });
+
+  it('NFR-25 INV-02 the order carries the business’s logo, and goes out without one that is broken', async () => {
+    const storage = app.get(StorageService);
+    const { id: supplierId } = await made<SupplierRow>(owner, '/mart/suppliers', supplier());
+    const draft = await made<PurchaseOrderRow>(manager, '/mart/purchase-orders', order(supplierId));
+    const images = async () => {
+      const response = await manager.get(`/mart/purchase-orders/${draft.id}/pdf`);
+      expect(response.status).toBe(200);
+      const text = Buffer.from(await response.arrayBuffer()).toString('latin1');
+      return text.match(/\/Subtype \/Image/g)?.length ?? 0;
+    };
+    const logo = (key: string | null) =>
+      withClient(adminUrl, (admin) =>
+        admin.query('UPDATE tenants SET logo = $1 WHERE id = $2', [key, world.tenantId]),
+      );
+    const png = await sharp({ create: { width: 300, height: 90, channels: 3, background: '#0a5' } })
+      .png()
+      .toBuffer();
+    const read = vi.spyOn(storage, 'getSmall').mockResolvedValue(png);
+    try {
+      expect(await images()).toBe(0);
+      await logo('branding/logo-test.png');
+      expect(await images()).toBe(1);
+      read.mockResolvedValue(Buffer.from('not a picture'));
+      expect(await images()).toBe(0);
+    } finally {
+      read.mockRestore();
+      await logo(null);
     }
   });
 

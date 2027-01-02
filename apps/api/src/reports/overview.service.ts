@@ -15,6 +15,7 @@ import {
   shifts,
   stations,
   tenants,
+  tradingDays,
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
@@ -192,7 +193,7 @@ export class OverviewService {
   private async scope(auth: TenantAuth, tradingDay: string | undefined, now: Date) {
     const where = stationsWithPermission(auth.assignments, 'reports.station.view');
     const found = await this.db.withTenant(tenantContext(auth), async (tx) => {
-      const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
+      const [tenant] = await tx.select({ dayStart: tradingDays }).from(tenants);
       const current = tradingDayOf(now, tenant!.dayStart);
       const day = tradingDay ?? current;
       const listed = await tx

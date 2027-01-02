@@ -24,6 +24,11 @@ Each is a test, so it is tried again on every pull request.
 | Guessing a PIN on several devices                                                                | Five on each device, then a manager must unlock it. A right PIN on one clears no other                | `security/attempts.test.ts`           |
 | Many wrong PINs at one moment                                                                    | Counted one by one                                                                                    | `device/pin.test.ts`                  |
 | Guessing passwords and codes                                                                     | Locked after five, and counted for each address                                                       | `auth/sign-in.test.ts`                |
+| A PIN that is easy to guess: 1111, 1234, 1212, 1984                                              | Refused when it is set, by the same rule on the server and the phone (`packages/domain`)              | `device/pin.test.ts`                  |
+| A station manager who resets the PIN of a manager or an owner                                    | 403: an owner does it. The person is told, and it is in the audit log                                 | `device/pin.test.ts`                  |
+| A void, return or discount with the PIN of a manager who could not have approved it              | Counts, and managers see it at once under "Needs attention"                                           | `sync/pin-approvals.test.ts`          |
+| An approval the named manager did not give                                                       | They see each one and say "This was not me": the owners are told, the record is marked                | `sync/pin-approvals.test.ts`          |
+| Records from a phone whose clock is wrong, or was changed                                        | Applied and flagged, one line for each shift and phone; no trading day after today                    | `sync/record-time.test.ts`            |
 | A file that is not what it says                                                                  | Refused, and never shown as a page                                                                    | `storage.test.ts`                     |
 | A link to a file after its time, or changed                                                      | Refused by the store                                                                                  | `storage.test.ts`                     |
 | A file made to be slow to read                                                                   | Read in one pass, with a limit                                                                        | `setup/spreadsheet.test.ts`           |
@@ -139,7 +144,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 
 <!-- prettier-ignore-start -->
 
-### Endpoints (292)
+### Endpoints (299)
 
 | Endpoint | Who may call it | Permission | Plan feature | Proof |
 | --- | --- | --- | --- | --- |
@@ -155,6 +160,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `GET /bank/statements` | Owner, Accountant | `reports.company.view` | `forecourt.shifts` or `mart.pos` | B, N, R, I, F |
 | `GET /billing` | Owner | `subscription.manage` | – | B, N, R, I |
 | `GET /billing/invoices/:id/pdf` | Owner | `subscription.manage` | – | B, N, R, I |
+| `GET /business-exports` | Owner | `company.settings.manage` | – | B, N, R, I |
 | `GET /catalogue` | Owner, Station manager, Accountant | `station.setup` | – | B, N, R, I |
 | `GET /catalogue/:id` | Owner, Station manager, Accountant | `station.setup` | – | B, N, R, I |
 | `GET /catalogue/import/template` | Owner, Accountant of the whole business | `product.catalogue.manage`, whole business | – | B, N, R, I |
@@ -167,6 +173,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `GET /expenses/categories` | Owner, Station manager, Pump attendant, Mart cashier, Storekeeper, Accountant | `expense.request` | `forecourt.shifts` or `mart.pos` | B, N, I, F |
 | `GET /expenses/settings` | Owner, Station manager, Pump attendant, Mart cashier, Storekeeper, Accountant | `expense.request` | `forecourt.shifts` or `mart.pos` | B, N, I, F |
 | `GET /expenses/settings/:stationId/approvers` | Owner | `company.settings.manage` | `forecourt.shifts` or `mart.pos` | B, N, R, I, F |
+| `GET /legal/:document` | Anybody: NFR-08: sends a phone to the privacy notice and the terms on the web; reads no data. | – | – | P |
 | `GET /mart/adjustment-limit` | Owner, Station manager, Accountant | `stock.adjustment.approve` | `mart.pos` | B, N, R, I, F |
 | `GET /mart/goods-receipts` | Owner, Station manager, Storekeeper | `goods.receive` | `mart.pos` | B, N, R, I, F |
 | `GET /mart/goods-receipts/:id` | Owner, Station manager, Storekeeper | `goods.receive` | `mart.pos` | B, N, R, I, F |
@@ -223,6 +230,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `GET /platform/me` | Anybody: Answers a platform admin about themself | – | – | P |
 | `GET /platform/metrics` | A platform admin with a second factor | – | – | C, N |
 | `GET /platform/plans` | A platform admin with a second factor | – | – | C, N |
+| `GET /platform/privacy-requests` | A platform admin with a second factor | – | – | C, N |
 | `GET /platform/settings` | A platform admin with a second factor | – | – | C, N |
 | `GET /platform/settings/providers` | A platform admin with a second factor | – | – | C, N |
 | `GET /platform/tenants` | A platform admin with a second factor | – | – | C, N |
@@ -292,6 +300,8 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `POST /billing/plan` | Owner | `subscription.manage` | – | B, N, R, I |
 | `POST /billing/quote` | Owner | `subscription.manage` | – | B, N, R, I |
 | `POST /billing/returned` | Owner | `subscription.manage` | – | B, N, R, I |
+| `POST /business-exports` | Owner | `company.settings.manage` | – | B, N, R, I |
+| `POST /business-exports/:id/file` | Owner | `company.settings.manage` | – | B, N, R, I |
 | `POST /catalogue` | Owner, Accountant of the whole business | `product.catalogue.manage`, whole business | `mart.pos` | B, N, R, I, F |
 | `POST /catalogue/categories` | Owner, Accountant of the whole business | `product.catalogue.manage`, whole business | `mart.pos` | B, N, R, I, F |
 | `POST /catalogue/categories/starter` | Owner, Accountant of the whole business | `product.catalogue.manage`, whole business | `mart.pos` | B, N, R, I, F |
@@ -360,6 +370,8 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `POST /platform/plans` | A platform admin with a second factor | – | – | C, N |
 | `POST /platform/plans/:id/versions` | A platform admin with a second factor | – | – | C, N |
 | `POST /platform/plans/:id/versions/preview` | A platform admin with a second factor | – | – | C, N |
+| `POST /platform/privacy-requests` | A platform admin with a second factor | – | – | C, N |
+| `POST /platform/privacy-requests/:id/answer` | A platform admin with a second factor | – | – | C, N |
 | `POST /platform/settings/min-app-versions` | A platform admin with a second factor | – | – | C, N |
 | `POST /platform/settings/providers/email/back` | A platform admin with a second factor | – | – | C, N |
 | `POST /platform/settings/providers/email/test` | A platform admin with a second factor | – | – | C, N |
@@ -474,7 +486,7 @@ Through `POST /sync/upload`. The permission is checked for the person who made t
 | `till_decisions` | Owner, Station manager | `shift.variance.approve.tier1` | `mart.pos` | I, R, F |
 | `till_sessions` | Any role at the station, about themself | –, or the one of its till | `mart.pos` | I, F |
 
-### Jobs (10)
+### Jobs (11)
 
 | Job | What it does | Who starts it, and what it sees | Proof |
 | --- | --- | --- | --- |
@@ -485,14 +497,16 @@ Through `POST /sync/upload`. The permission is checked for the person who made t
 | `ReceiptEmailRunner` | Emails a receipt to the address typed at the till | the API or the job before it, for one business; runs inside `withTenant` | `mart/till-receipts.test.ts` |
 | `PurchaseOrderEmailRunner` | Emails a purchase order to its supplier | the API or the job before it, for one business; runs inside `withTenant` | `mart/purchase-orders.test.ts` |
 | `ReportExportRunner` | Makes a large report’s file, and takes it away after its time | the API or the job before it, for one business; runs inside `withTenant`, as the person who asked | `reports/report-exports.test.ts` |
+| `BusinessExportRunner` | Makes the file with all records of a business, and takes it away after its time | the API or the job before it, for one business; runs inside `withTenant`, asked by somebody who must still be an owner | `business-export/business-export.test.ts` |
 | `BillingWorker` | Charges subscriptions that are due and sends their emails | the clock; takes its turn from a table of names and dates, then `withTenant` for each | `billing/billing.test.ts` |
 | `FirstStepsWorker` | Counts the first steps of new businesses, without names | the clock; takes its turn from a table of names and dates, then `withTenant` for each | `onboarding/first-steps.test.ts` |
 | `SampleEraserWorker` | Erases sample businesses whose owner asked for it, and nothing else | the clock; its own database role, which can touch samples alone | `onboarding/sample.test.ts` |
 
-### Messages over the WebSocket (1)
+### Messages over the WebSocket (2)
 
 | Message | What it says | Who hears it | Proof |
 | --- | --- | --- | --- |
+| `changed` | Says that something was recorded in the business, not what nor where; at most once in two seconds | every signed-in member, from our own page, in that active business; at most 30 minutes, then asked again | `notifications/notifications.test.ts` |
 | `inbox` | Says that the person’s inbox changed, and no more | a signed-in member, from our own page, in their active business; at most 30 minutes, then asked again | `notifications/notifications.test.ts` |
 
 <!-- prettier-ignore-end -->

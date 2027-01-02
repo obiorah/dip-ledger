@@ -1,5 +1,5 @@
 {
-  "id": "7c32b6bc-cc2e-41ac-9193-febb2f9e31b1",
+  "id": "40973dad-b590-4884-b0fa-7a1a31c028a8",
   "prevId": "e414e61e-f669-4845-82b6-2a493a1b439e",
   "version": "7",
   "dialect": "postgresql",
@@ -63,6 +63,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'06:00'"
+        },
+        "trading_day_starts": {
+          "name": "trading_day_starts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "currency_display": {
           "name": "currency_display",
@@ -3220,12 +3227,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "about_id": {
-          "name": "about_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "from_revoked_device": {
           "name": "from_revoked_device",
           "type": "boolean",
@@ -3288,34 +3289,6 @@
           ],
           "isUnique": false,
           "where": "\"sync_uploads\".\"status\" IN ('held', 'rejected') OR \"sync_uploads\".\"code\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sync_uploads_about_idx": {
-          "name": "sync_uploads_about_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "device_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "about_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"sync_uploads\".\"about_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

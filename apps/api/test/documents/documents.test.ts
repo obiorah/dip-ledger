@@ -369,6 +369,9 @@ describe('NFR-22 photos of shift records', () => {
       ].map(([call]) => `${file}: ${call}`),
     );
     expect(calls.sort()).toEqual([
+      // NFR-08 (ADR 0029): the file it made itself, after 7 days or when it broke half way.
+      'business-export/business-exporter.ts: storage.remove(tenantId, businessExportPath(exportId));',
+      'business-export/business-exporter.ts: storage.remove(tenantId, businessExportPath(id));',
       // ONB-05 (ADR 0034): a business made of sample data, once it is gone. Never a real one: sample.test.ts.
       'onboarding/sample/sample-eraser.worker.ts: storage.removeAll(sampleId);',
       'reports/report-exporter.ts: storage.remove(tenantId, exportPath(id, format));',
