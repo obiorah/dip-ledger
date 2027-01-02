@@ -1,7 +1,7 @@
 # Open questions of the PRD
 
 For the CTO and Obiorah, 1 January 2027. One row for each question, not for each mark: the 170 marks `TODO(PRD-GAP)` in the
-code and the gaps in the ADRs come down to **143 questions**. 91 have a **★**: a wrong answer there changes money, stock or who may
+code and the gaps in the ADRs come down to **145 questions**. 92 have a **★**: a wrong answer there changes money, stock or who may
 see or do something.
 
 Nothing here changes the PRD or the app. "What the app does today" is the safe default that is built; where the CTO or
@@ -9,7 +9,7 @@ Obiorah already agreed to it, the date is beside it. The last column can go into
 proposal differs from what is built, it says "This changes the app".
 
 **In the PRD since 2 January 2027:** the sentence of every row, at its requirement, but for No. 113 (the business's accountant
-answers it), No. 119 (waits for the form) and No. 126 (answered by ADR 0034). The wording of Nos. 42, 81, 112 and 120 in the PRD is
+answers it), No. 119 (waits for the form), No. 126 (answered by ADR 0034) and Nos. 144 and 145 (newer). The wording of Nos. 42, 81, 112 and 120 in the PRD is
 the later one. The marks in the code go in the next PR that touches each file.
 
 **To decide first:** the questions whose answer is not simply "keep it as it is".
