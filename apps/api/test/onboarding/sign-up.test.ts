@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { LEGAL_VERSIONS } from '@dip-ledger/domain';
 import { NON_TENANT_TABLES } from '@dip-ledger/db';
 import { withClient } from '@dip-ledger/db/testing';
 import type { MailMessage } from '../../src/mail/mail.service.js';
@@ -27,6 +28,7 @@ const form = (email: string) => ({
   password: 'a-long-password',
   businessName: 'Obi Fuels Ltd',
   stationCount: 2,
+  accepted: LEGAL_VERSIONS,
 });
 const codeFor = (email: string) => {
   const message = mail.filter((each) => each.to === email).at(-1);
@@ -301,6 +303,48 @@ describe('the new business', () => {
     expect(await query('SELECT action FROM audit_log WHERE tenant_id = $1', [tenantId])).toEqual([
       { action: 'tenant.sign_up' },
     ]);
+  });
+
+  it('NFR-08 records which version of each text was accepted, by whom and when', async () => {
+    const email = address();
+    const before = Date.now();
+    const signUpId = await start(email);
+    const done = await json<{ tenantId: string }>(
+      await web.post('/sign-up/verify', { signUpId, code: codeFor(email) }),
+    );
+    const kept = await query<{ document: string; version: string; email: string; at: Date }>(
+      `SELECT document, version, email, accepted_at AS at
+         FROM legal_acceptances a JOIN users u ON u.id = a.user_id
+        WHERE tenant_id = $1 ORDER BY document`,
+      [done.tenantId],
+    );
+    expect(kept.map(({ document, version, email: by }) => ({ document, version, by }))).toEqual(
+      (['privacy', 'processing', 'terms'] as const).map((document) => ({
+        document,
+        version: LEGAL_VERSIONS[document],
+        by: email,
+      })),
+    );
+    for (const { at } of kept) expect(at.getTime()).toBeGreaterThanOrEqual(before - 5_000);
+  });
+
+  it('NFR-08 takes no sign-up without the yes, nor for texts that have changed', async () => {
+    const without = { ...form(address()), accepted: undefined };
+    expect((await web.post('/sign-up', without)).status).toBe(400);
+    const old = { ...LEGAL_VERSIONS, terms: '2026-01-01' };
+    const refused = await web.post('/sign-up', { ...form(address()), accepted: old });
+    expect(refused.status).toBe(409);
+    expect(await json(refused)).toMatchObject({ code: 'TERMS_CHANGED' });
+  });
+
+  it('NFR-08 sends a phone to the texts on the web, and nowhere else', async () => {
+    const go = (path: string) => fetch(new URL(path, baseUrl), { redirect: 'manual' });
+    const sent = await go('/legal/privacy');
+    expect(sent.status).toBe(302);
+    expect(sent.headers.get('location')).toBe(
+      new URL('/legal/privacy', process.env.APP_URL).toString(),
+    );
+    expect((await go('/legal/other')).status).toBe(404);
   });
 
   it('ONB-01 refuses a form with something missing, and says what', async () => {

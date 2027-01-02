@@ -2,6 +2,7 @@ import type { RegisteredDevice } from '@dip-ledger/contracts';
 import type { StaffSession } from '../api';
 import { APP_VERSION } from '../app-version';
 import { t } from '../i18n';
+import { LegalLinks } from '../legal-links';
 import { Button, Card, FigureRow, Screen } from '../ui';
 
 /**
@@ -37,6 +38,7 @@ export function SettingsScreen({
         />
       </Card>
       <Button title={t('tour.again')} variant="secondary" onPress={onWalkthrough} />
+      <LegalLinks />
     </Screen>
   );
 }

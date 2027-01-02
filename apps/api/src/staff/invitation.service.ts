@@ -52,6 +52,7 @@ import {
   activeAssignments,
   actorOf,
   assertMayGrant,
+  assertNotSimplePin,
   assertStationExists,
   nextStaffNumber,
   tenantContext,
@@ -252,6 +253,7 @@ export class InvitationService {
     userAgent?: string,
   ): Promise<DeviceSession> {
     if (!isInviteCode(input.code)) throw new NotFoundException('No such invitation');
+    assertNotSimplePin(input.pin);
     return this.db.withTenant({ tenantId: credential.tenantId, userId: null }, async (tx) => {
       const device = await this.devices.assertDevice(tx, credential);
       const invitation = await this.pending(
@@ -283,6 +285,7 @@ export class InvitationService {
         staffNumber: joined.staffNumber,
         name,
         mustChangePin: false,
+        pinTooSimple: false,
         idleMinutes: tenant?.idle ?? 5,
         permissions: permissionsAt(
           await activeAssignments(tx, joined.membershipId),

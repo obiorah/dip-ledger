@@ -1,6 +1,7 @@
 'use client';
 
 import { api } from '../../../components/api-client';
+import { AllRecordsCard } from '../../../components/all-records';
 import { useOffice } from '../../../components/BackOffice';
 import { BusinessDetails } from '../../../components/BusinessForm';
 import { DaySettings } from '../../../components/DaySettings';
@@ -83,6 +84,7 @@ export default function SettingsPage() {
       {can(me, 'company.settings.manage') && !me.support && !activeSample(me) ? (
         <SupportAccessCard />
       ) : null}
+      {can(me, 'company.settings.manage') && !me.support ? <AllRecordsCard /> : null}
       <SampleCard />
     </>
   );

@@ -20,6 +20,7 @@ import {
 } from '@dip-ledger/domain';
 import { martReturnUpload, martSaleVoidUpload } from '@dip-ledger/contracts';
 import { AuditService } from '../audit/audit.service.js';
+import { bothFlags, keepPinApproval } from '../sync/pin-approvals.js';
 import { newRecord, tradingDayAt } from '../forecourt/shifts/shift-records.js';
 import {
   auditActorFor,
@@ -105,7 +106,7 @@ export class TillReturnsService implements OnModuleInit {
         'ALREADY_RETURNED',
         'Some of this sale came back already. Take the rest back as a return.',
       );
-    const approvedBy = await approverOf(tx, 'mart.void', input.approved_by, true, context);
+    const { approvedBy, pin } = await approverOf(tx, 'mart.void', input.approved_by, true, context);
     await tx.insert(martSaleVoids).values({
       id,
       tenantId: context.tenantId,
@@ -152,13 +153,24 @@ export class TillReturnsService implements OnModuleInit {
       after: { voidId: id, approvedBy },
       deviceAt: context.deviceAt,
     });
+    const flag = await keepPinApproval(tx, pin, context, {
+      kind: 'shop_void',
+      table: 'mart_sale_voids',
+      recordId: id,
+      amountKobo: sale.totalKobo,
+      about: `Receipt ${sale.receiptNo}`,
+    });
     if (till.late) {
       const paid = await tx
         .select({ method: martSalePayments.method, amountKobo: martSalePayments.amountKobo })
         .from(martSalePayments)
         .where(eq(martSalePayments.saleId, sale.id));
-      return madeBeforeCount(`void of receipt ${sale.receiptNo}, ${paidText(paid)}`);
+      return bothFlags(
+        flag,
+        madeBeforeCount(`void of receipt ${sale.receiptNo}, ${paidText(paid)}`),
+      );
     }
+    return flag;
   }
 
   /**
@@ -243,7 +255,7 @@ export class TillReturnsService implements OnModuleInit {
     }
     // POS-09: the limit in force when the goods came back.
     const { returnLimitKobo } = await cashierLimitsAt(tx, context.deviceAt);
-    const approvedBy = await approverOf(
+    const { approvedBy, pin } = await approverOf(
       tx,
       'mart.return',
       input.approved_by,
@@ -337,11 +349,22 @@ export class TillReturnsService implements OnModuleInit {
       },
       deviceAt: context.deviceAt,
     });
+    const flag = await keepPinApproval(tx, pin, context, {
+      kind: 'shop_return',
+      table: 'mart_returns',
+      recordId: id,
+      amountKobo: refundKobo,
+      about: `Receipt ${sale.receiptNo}`,
+    });
     if (till.late)
-      return madeBeforeCount(
-        `return on receipt ${sale.receiptNo}, ${paidText([
-          { method: input.refund_method, amountKobo: refundKobo },
-        ])} refunded`,
+      return bothFlags(
+        flag,
+        madeBeforeCount(
+          `return on receipt ${sale.receiptNo}, ${paidText([
+            { method: input.refund_method, amountKobo: refundKobo },
+          ])} refunded`,
+        ),
       );
+    return flag;
   }
 }

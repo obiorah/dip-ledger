@@ -27,9 +27,12 @@ import {
 } from '@dip-ledger/db';
 import { effectiveGrant, stationsWithPermission } from '@dip-ledger/domain';
 import {
+  APPROVAL_DENIED,
+  APPROVER_TO_CHECK,
   ATTENTION_LIMIT,
   FREE_ITEM_TO_CHECK,
   PRICE_CORRECTED,
+  RECORD_TIME,
   REFUSED_BY_MANAGER,
   type SyncAttentionItem,
   type SyncAttentionSummary,
@@ -48,12 +51,16 @@ import { SyncUploadService } from './sync-upload.service.js';
 
 /**
  * Applied, but with a note managers should see: SHF-03 price corrected (ADR 0007 item 4), a free item,
- * and POS-12 a till record made before the count and uploaded after it.
+ * POS-12 a till record made before the count and uploaded after it, and DEV-04 a time to check.
+ * SHF-06, POS-09: an approver who does not fit, or who says it was not them.
  */
 const FLAGGED: string[] = [
+  APPROVER_TO_CHECK,
+  APPROVAL_DENIED,
   PRICE_CORRECTED,
   FREE_ITEM_TO_CHECK,
   MADE_BEFORE_COUNT,
+  RECORD_TIME,
   TERMINAL_TOTAL_CHANGED,
 ];
 
@@ -271,6 +278,7 @@ export class SyncAttentionService {
           createdAt: row.clientCreatedAt.toISOString(),
           createdBy: row.createdBy,
         },
+        row.receivedAt,
       );
       if (outcome.status !== 'applied') throw cannotApply(outcome.reason ?? 'it was refused');
       await this.decide(tx, auth, row, stationId, {

@@ -47,6 +47,8 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /platform/ai-cap': 'allowed',
   'POST /platform/announcements': 'allowed',
   'POST /platform/announcements/:id/stop': 'allowed',
+  'POST /platform/privacy-requests': 'allowed',
+  'POST /platform/privacy-requests/:id/answer': 'allowed',
   'POST /platform/coupons': 'allowed',
   'POST /platform/coupons/:id/end': 'allowed',
   'PUT /platform/settings/trial': 'allowed',
@@ -93,6 +95,8 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /staff/:membershipId/roles/:assignmentId/revoke': 'allowed',
   'POST /staff/:membershipId/pin/reset': 'allowed',
   'POST /staff/:membershipId/pin/unlock': 'allowed',
+  // A manager's own word on what was approved in their name.
+  'POST /sync/pin-approvals/:id/not-me': 'allowed',
   // Nobody is signed in there, so the guard has no business to look at. It needs a code, and none is given out.
   'POST /device/register': 'allowed',
   'POST /devices/registration-codes': 'blocked',
@@ -172,6 +176,8 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /bank/matches/:id/undo': 'allowed',
   'PUT /stock-record-layout': 'allowed',
   'POST /reports/:key/exports': 'allowed', // RPT-12: a business can always take its figures out
+  'POST /business-exports': 'allowed', // NFR-08: its records stay its own
+  'POST /business-exports/:id/file': 'allowed',
   'POST /expenses/categories': 'blocked',
   'PATCH /expenses/categories/:categoryId': 'blocked',
   'PUT /expenses/settings/:stationId': 'blocked',

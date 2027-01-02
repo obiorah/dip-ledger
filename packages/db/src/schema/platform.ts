@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -231,5 +232,39 @@ export const supportGrants = pgTable(
     check('support_grants_access', sql`access IN ('read', 'write')`),
     // ADM-06: 24 hours at most, whatever the code above it says.
     check('support_grants_hours', sql`expires_at <= granted_at + interval '24 hours'`),
+  ],
+);
+
+/**
+ * NFR-08: what a person asked Dip Ledger about their personal data, and the day by which it must be answered. Only the
+ * console reads it. What was asked never changes; the answer is written once.
+ */
+export const privacyRequests = pgTable(
+  'privacy_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind')
+      .$type<'copy' | 'correct' | 'erase' | 'stop' | 'complaint' | 'other'>()
+      .notNull(),
+    personName: text('person_name').notNull(),
+    contact: text('contact').notNull(),
+    /** As they wrote it: whoever asks may belong to no business here. */
+    business: text('business'),
+    details: text('details'),
+    receivedOn: date('received_on').notNull(),
+    dueOn: date('due_on').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    createdByEmail: text('created_by_email').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+    answeredAt: at('answered_at'),
+    answeredBy: uuid('answered_by'),
+    answeredByEmail: text('answered_by_email'),
+    answer: text('answer'),
+  },
+  () => [
+    check(
+      'privacy_requests_answer',
+      sql`(answered_at IS NULL) = (answer IS NULL) AND (answered_at IS NULL) = (answered_by IS NULL)`,
+    ),
   ],
 );
