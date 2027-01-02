@@ -99,6 +99,7 @@ import { recordArrival, sendTransfer } from './wet-stock/transfer-saves';
 import { ReceiveScreen } from './stock/ReceiveScreen';
 import { receiptWaits, saveReceipt } from './stock/receive-saves';
 import { CountScreen } from './stock/CountScreen';
+import { drumOpeningRow, OpenDrumScreen } from './stock/OpenDrumScreen';
 import { WriteOffScreen, writeOffRow } from './stock/WriteOffScreen';
 import {
   StockTransferScreen,
@@ -212,6 +213,7 @@ type Phase =
   | { kind: 'count'; device: RegisteredDevice; session: StaffSession }
   /** INV-07: writing off shop stock, with a reason and an optional photo. */
   | { kind: 'write-off'; device: RegisteredDevice; session: StaffSession }
+  | { kind: 'open-drum'; device: RegisteredDevice; session: StaffSession }
   /** INV-10: shop stock sent to another station, or arrived from one. */
   | { kind: 'shop-transfer'; device: RegisteredDevice; session: StaffSession }
   /** EXP1-01 to EXP1-06: the station's expenses. */
@@ -292,6 +294,7 @@ const OPEN_KINDS = [
   'receive',
   'count',
   'write-off',
+  'open-drum',
   'shop-transfer',
   'expenses',
 ] as const;
@@ -310,6 +313,7 @@ const FORMS: readonly string[] = [
   'receive',
   'count',
   'write-off',
+  'open-drum',
   'shop-transfer',
   'expenses',
 ];
@@ -1124,6 +1128,11 @@ export function StationApp({
                 : undefined
             }
             countsOpen={stock.counts.length}
+            onOpenDrum={
+              local?.stock && stock.drums.length > 0 && may(phase.session, 'stock.count')
+                ? () => setPhase({ ...phase, kind: 'open-drum' })
+                : undefined
+            }
             onWriteOff={
               local?.stock && may(phase.session, 'stock.writeoff.request')
                 ? () => setPhase({ ...phase, kind: 'write-off' })
@@ -1756,6 +1765,17 @@ export function StationApp({
                   taken: writeOff.photo,
                   createdBy: phase.session.userId,
                 });
+            }}
+            onBack={() => setPhase({ ...phase, kind: 'home' })}
+          />
+        );
+      case 'open-drum':
+        return (
+          <OpenDrumScreen
+            snapshot={stock}
+            onSave={async (opening) => {
+              if (!local?.stock) throw new Error(t('stock.noLocal'));
+              await save('stock_drum_openings', drumOpeningRow(opening), phase.session);
             }}
             onBack={() => setPhase({ ...phase, kind: 'home' })}
           />

@@ -78,6 +78,7 @@ export const tillEn = {
   'till.soldNoChange': 'Sale {receipt} saved.',
   'till.camera.newApp':
     'This needs the new app. Type the item’s name instead, or use a hand scanner.',
+  'till.camera.receipt': 'Point the camera at the square code at the foot of the receipt.',
   'till.camera.point': 'Point the camera at the barcode.',
 
   'till.manager.why': 'A manager must approve this. They type their staff number and PIN here.',
@@ -124,6 +125,8 @@ export const tillEn = {
   'till.return.button': 'Take a return',
   'till.return.title': 'Return',
   'till.return.receipt': 'Receipt number',
+  'till.return.scan': 'Scan the receipt',
+  'till.return.notReceipt': 'That code is not from a receipt. Scan again, or type the number.',
   'till.return.find': 'Find receipt',
   'till.return.notFound': 'There is no receipt {receipt} at this station.',
   'till.return.needsConnection':

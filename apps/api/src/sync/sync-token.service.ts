@@ -13,7 +13,7 @@ import { TENANT_DATABASE } from '../database/database.module.js';
 import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { tillDeviceInfo } from '../mart/till-device.js';
+import { drumsToOpen, tillDeviceInfo } from '../mart/till-device.js';
 import { minimumAppVersionNow } from './app-version.js';
 import { SYNC_AUDIENCE, SYNC_TOKEN_SECONDS, signJwt, type SyncSettings } from './sync-keys.js';
 
@@ -87,6 +87,7 @@ export class SyncTokenService {
           readOnly: current.readOnly,
           minimumAppVersion: await minimumAppVersionNow(tx, now),
           mart: await tillDeviceInfo(tx, deviceId),
+          drums: features['mart.pos'] ? await drumsToOpen(tx) : [],
         };
       },
     );
@@ -116,6 +117,7 @@ export class SyncTokenService {
       serverTime: now.toISOString(),
       minimumAppVersion: device.minimumAppVersion,
       ...(device.mart ? { mart: device.mart } : {}),
+      drums: device.drums,
     };
   }
 

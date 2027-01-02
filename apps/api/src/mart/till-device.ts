@@ -1,5 +1,16 @@
-import { devices, eq, martSales, sql, vatRates, type TenantTx } from '@dip-ledger/db';
-import type { TillDeviceInfo } from '@dip-ledger/contracts';
+import {
+  alias,
+  and,
+  devices,
+  eq,
+  isNull,
+  martSales,
+  products,
+  sql,
+  vatRates,
+  type TenantTx,
+} from '@dip-ledger/db';
+import type { SyncToken, TillDeviceInfo } from '@dip-ledger/contracts';
 
 /**
  * POS-08, BR-MRT-06: what the sync token tells a device about its till. Undefined while the device has
@@ -29,4 +40,22 @@ export async function tillDeviceInfo(
       effectiveAt: rate.effectiveAt.toISOString(),
     })),
   };
+}
+
+/**
+ * BR-MRT-03: the drum items and what each turns into when it is opened, for the phone to keep. In the token, as the
+ * sync rules send a fixed list of an item's columns.
+ */
+export async function drumsToOpen(tx: TenantTx): Promise<NonNullable<SyncToken['drums']>> {
+  const into = alias(products, 'into_item');
+  const rows = await tx
+    .select({
+      productId: products.id,
+      intoProductId: into.id,
+      litresMilli: products.opensIntoMilli,
+    })
+    .from(products)
+    .innerJoin(into, and(eq(into.tenantId, products.tenantId), eq(into.id, products.opensIntoId)))
+    .where(and(isNull(products.archivedAt), isNull(into.archivedAt)));
+  return rows.map((row) => ({ ...row, litresMilli: String(row.litresMilli) }));
 }

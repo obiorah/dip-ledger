@@ -47,6 +47,8 @@ export function ItemForm({
   const [vatStatus, setVatStatus] = useState<VatStatus>(item?.vatStatus ?? 'standard');
   const [trackExpiry, setTrackExpiry] = useState(item?.trackExpiry ?? false);
   const [forecourt, setForecourt] = useState(item?.forecourt ?? false);
+  const [opensIntoId, setOpensIntoId] = useState(item?.opensInto?.productId ?? '');
+  const [litres, setLitres] = useState(item?.opensInto ? quantity(item.opensInto.litresMilli) : '');
   const [levels, setLevels] = useState<Record<string, string>>(
     Object.fromEntries(
       (item?.reorderLevels ?? []).map((level) => [level.stationId, quantity(level.levelMilli)]),
@@ -58,6 +60,7 @@ export function ItemForm({
   const categories = options.categories.filter(
     (category) => !category.archived || category.id === item?.categoryId,
   );
+  const litreItems = options.litreItems.filter((one) => one.id !== item?.id);
   const fields = options.customFields.filter((field) => !field.archived);
   // SET-09: a starter category suggests its usual grades and sizes; others can be typed.
   const starterKey = options.categories.find((one) => one.id === categoryId)?.starterKey;
@@ -84,6 +87,9 @@ export function ItemForm({
         vatStatus,
         trackExpiry,
         forecourt,
+        opensInto: opensIntoId
+          ? { productId: opensIntoId, litresMilli: toMilli(litres, `Litres in one ${unit}`) }
+          : null,
         reorderLevels: Object.entries(levels)
           .filter(([, level]) => level.trim())
           .map(([stationId, level]) => ({
@@ -233,6 +239,40 @@ export function ItemForm({
             onClick={() => setPacks([...packs, { name: '', factor: '' }])}
           />
         )}
+
+        {/* BR-MRT-03: only where there is something in litres to open it into. */}
+        {litreItems.length > 0 ? (
+          <>
+            <h3>Opening a drum</h3>
+            <label className="form-field">
+              When opened, it is sold in litres as
+              <select
+                className="field"
+                value={opensIntoId}
+                onChange={(e) => setOpensIntoId(e.target.value)}
+              >
+                <option value="">It is not opened</option>
+                {litreItems.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {opensIntoId ? (
+              <label className="form-field">
+                Litres in one {unit}
+                <input
+                  className="field"
+                  required
+                  inputMode="decimal"
+                  value={litres}
+                  onChange={(e) => setLitres(e.target.value)}
+                />
+              </label>
+            ) : null}
+          </>
+        ) : null}
 
         <h3>Variants</h3>
         {variants.map((variant, i) => {
