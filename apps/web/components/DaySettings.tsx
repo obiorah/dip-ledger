@@ -49,10 +49,13 @@ export function DaySettingsForm({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     onSubmit({
+      // Only what was changed, so that the audit log names nothing else.
       ...(start === saved ? {} : { tradingDayStart: start }),
-      currencyDisplay: currency,
-      receiptFooter: footer.trim() || null,
-      deviceIdleMinutes: Number(idle),
+      ...(currency === details.currencyDisplay ? {} : { currencyDisplay: currency }),
+      ...((footer.trim() || null) === details.receiptFooter
+        ? {}
+        : { receiptFooter: footer.trim() || null }),
+      ...(Number(idle) === details.deviceIdleMinutes ? {} : { deviceIdleMinutes: Number(idle) }),
     });
   };
   return (

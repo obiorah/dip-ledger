@@ -2,7 +2,7 @@
 import type { AuditEntry, AuditFilters, AuditPage, AuditPageAt } from '../lib/api';
 import { formatQuantity, formatNaira } from '@dip-ledger/domain';
 import { naira } from '../lib/setup';
-import { formatLagos, lagosDayEnd, lagosDayStart } from '../lib/time';
+import { formatDay, formatLagos, lagosDayEnd, lagosDayStart } from '../lib/time';
 import { DataTable, type Column } from './ui';
 
 /** What the filter form holds: calendar days in Lagos time rather than instants. */
@@ -63,6 +63,8 @@ const UNITS = new Set(['kobo', 'milli', 'ml', 'bp', 'at']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const WORDS = /^[a-z]+(_[a-z]+)+$/;
 const WHOLE = /^-?\d+$/;
 
 /** One value of an entry in words: money in naira, quantities as decimals, and "Not set" for nothing. */
@@ -75,6 +77,9 @@ function fieldValue(key: string, value: unknown): string {
   if (WHOLE.test(text) && /(_bp|Bp)$/.test(key)) return `${formatNaira(BigInt(text))}%`;
   if (UUID.test(text)) return text.slice(0, 8);
   if (INSTANT.test(text)) return formatLagos(text);
+  if (DATE.test(text)) return formatDay(text);
+  // "pending_approval", "per_transaction": the code's own words, without its underscores.
+  if (WORDS.test(text)) return text.replaceAll('_', ' ');
   return text.length > 160 ? `${text.slice(0, 157)}…` : text;
 }
 
@@ -128,8 +133,9 @@ export function ActionName({ action }: { action: string }) {
 const LINES = 8;
 
 /** Before and After: empty when there is nothing, so a phone row says None. They give up the width. */
-function told(value: unknown) {
-  const lines = auditLines(value);
+function told(value: unknown, other: unknown) {
+  // What a new record leaves empty is no news; what a change empties is.
+  const lines = auditLines(value).filter((line) => other || !line.endsWith(': Not set'));
   if (lines.length === 0) return '';
   const more = lines.length - LINES;
   return (
@@ -164,8 +170,8 @@ export function AuditTable({
         `${entry.entityType}${entry.entityId ? ` ${entry.entityId.slice(0, 8)}` : ''}`,
     },
     // README section 8: before and after wrap rather than widen the page.
-    { label: 'Before', cell: (entry) => told(entry.before) },
-    { label: 'After', cell: (entry) => told(entry.after) },
+    { label: 'Before', cell: (entry) => told(entry.before, entry.after) },
+    { label: 'After', cell: (entry) => told(entry.after, entry.before) },
     { label: 'Reason', cell: (entry) => entry.reason ?? '' },
   ];
   return (

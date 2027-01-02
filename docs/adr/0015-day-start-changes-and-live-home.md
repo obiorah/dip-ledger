@@ -51,4 +51,16 @@ people who open Home in the same two seconds wait longer than they should.
 
 ### Measured
 
-RESULT
+`node apps/api/test-speed/year/load.mjs open 75`, on the year and the kind of machine of ADR 0028: the same 20 people at
+work, and beside them 20 open dashboards while something is recorded every two seconds.
+
+| 95th percentile                  | 20 people | with 20 open dashboards | Limit    |
+| -------------------------------- | --------- | ----------------------- | -------- |
+| Home                             | 661 ms    | 516 ms                  | 3,000 ms |
+| Bank                             | 456 ms    | 490 ms                  | 500 ms   |
+| Bank: transfers                  | 396 ms    | 376 ms                  | 500 ms   |
+| Every other page                 | 297 ms    | 260 ms                  | 500 ms   |
+| An open dashboard, loaded again  |           | 310 ms                  | 3,000 ms |
+| The oldest record waited to show |           | 39 s                    | 60 s     |
+
+The two runs differ by chance as much as by the dashboards. Bank is near its limit in both.
