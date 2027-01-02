@@ -6,7 +6,8 @@ import { ApiError, type Me } from '../lib/api';
 import { can } from '../lib/session';
 import { api } from './api-client';
 import type { NeedsData } from './needs';
-import { useData, useRefresh } from './useData';
+import { useData } from './useData';
+import { useLiveRefresh } from './useLiveRefresh';
 
 export interface TodayData extends NeedsData {
   /** BR-SHF-08: the owner's limit, for the shift panel; null when it could not be read. */
@@ -15,7 +16,8 @@ export interface TodayData extends NeedsData {
 
 /**
  * RPT-01, NOT-01: what Home and the notifications panel show. Each part is loaded only with the permission
- * it needs; the server checks it again. It loads again whenever a notification arrives.
+ * it needs; the server checks it again. With an inbox it loads again whenever a notification arrives; Home follows the
+ * records themselves (useLiveRefresh), so it gives none.
  */
 export function useToday(me: Me, inbox: NotificationInbox | null) {
   // A new notification (a count to decide, a mismatch, a decision made elsewhere) changes what needs the person.
@@ -64,6 +66,6 @@ export function useTrend(day: string | null, station: string | null, wanted: boo
     [day, station, wanted],
   );
   const loaded = useData(fetcher);
-  useRefresh(loaded.refresh);
+  useLiveRefresh(loaded.refresh);
   return loaded;
 }

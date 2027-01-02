@@ -687,7 +687,8 @@ describe('costs and claims in the back office (WET-04, WET-06, WET-11, BR-WET-06
     });
   });
 
-  it('BR-WET-06 the average cost is per station: another station’s delivery does not move it', async () => {
+  /** The manager signed in on a device of the other station, and its tank. */
+  async function otherStation() {
     const deviceId = randomUUID();
     const secret = randomBytes(32).toString('base64url');
     await rows(
@@ -700,8 +701,14 @@ describe('costs and claims in the back office (WET-04, WET-06, WET-11, BR-WET-06
       [world.tenantId, world.manager.membershipId, world.otherStationId],
     );
     const device = { id: deviceId, secret, credential: `${world.tenantId}.${deviceId}.${secret}` };
-    const far = await deviceClient(baseUrl, { ...world, device }, world.manager);
-    const farTank = await newTank('Far tank', pms, '33000000', world.otherStationId);
+    return {
+      far: await deviceClient(baseUrl, { ...world, device }, world.manager),
+      farTank: await newTank('Far tank', pms, '33000000', world.otherStationId),
+    };
+  }
+
+  it('BR-WET-06 the average cost is per station: another station’s delivery does not move it', async () => {
+    const { far, farTank } = await otherStation();
     // First 20,000 L at ₦900.00 there, then 20,000 L at ₦800.00 here.
     const there = await deliver(
       { tank: farTank, extra: { product_cost_per_unit_kobo: '90000' } },
@@ -714,5 +721,86 @@ describe('costs and claims in the back office (WET-04, WET-06, WET-11, BR-WET-06
       (await list(owner, stationId)).deliveries.map(({ cost }) => cost!.averageAfterMillikobo);
     expect(await averages(world.stationId)).toEqual(['80000000']);
     expect(await averages(world.otherStationId)).toEqual(['90000000']);
+  });
+
+  it('WET-13 BR-WET-06 fuel sent to another station brings its cost along: uploaded late, and typed later still', async () => {
+    const { far, farTank } = await otherStation();
+    const average = async () =>
+      (await list(owner, world.otherStationId)).deliveries[0]!.cost!.averageAfterMillikobo;
+    // 20,000 L here with no cost yet; 10,000 L of them go to the other station.
+    const here = await deliver({ minute: 0 });
+    const before = await dip(tankId, 'transfer_before', 3000, 42);
+    const after = await dip(tankId, 'transfer_after', 2000, 44);
+    const sent = await upload(
+      'tank_transfers',
+      {
+        from_tank_id: tankId,
+        to_station_id: world.otherStationId,
+        to_tank_id: farTank,
+        before_dip_id: before,
+        after_dip_id: after,
+        truck_no: 'LAG-777-KJ',
+        driver_name: 'Musa',
+        sent_at: at(45).toISOString(),
+      },
+      45,
+    );
+    expect(sent).toMatchObject({ status: 'applied' });
+    // The other station's own 10,000 L at ₦900.00 come after the arrival, but are uploaded before it.
+    const there = await deliver(
+      {
+        tank: farTank,
+        beforeMm: 1000,
+        afterMm: 2000,
+        waybillMilli: '10000000',
+        minute: 55,
+        extra: { product_cost_per_unit_kobo: '90000' },
+      },
+      far,
+    );
+    expect(there).toMatchObject({ status: 'applied' });
+    expect(await average()).toBe('90000000');
+    const arrived = await upload(
+      'tank_transfer_arrivals',
+      {
+        transfer_id: sent.id,
+        before_dip_id: await dip(farTank, 'transfer_before', 0, 46, far),
+        after_dip_id: await dip(farTank, 'transfer_after', 1000, 48, far),
+        arrived_at: at(49).toISOString(),
+      },
+      49,
+      far,
+    );
+    expect(arrived).toMatchObject({ status: 'applied' });
+    // WET-11: no cost where it came from is none here either, and the margin page says so. It is not ₦0.
+    expect(await average()).toBe('90000000');
+    const [{ day }] = (await rows<{ day: string }>(
+      'SELECT trading_day::text AS day FROM tank_transfer_arrivals WHERE id = $1',
+      [arrived.id],
+    )) as [{ day: string }];
+    const notes = async () => {
+      const response = await owner.get(
+        `/reports/station-profit?stationId=${world.otherStationId}&from=${day}&to=${day}`,
+      );
+      return (await read<{ notes: string[] }>(response)).notes.join('\n');
+    };
+    expect(await notes()).toMatch(
+      /Cost missing on 1 transfer of .* as the sending station had no cost for it/,
+    );
+
+    const ledger = () =>
+      rows('SELECT * FROM tank_ledger WHERE tenant_id = $1 ORDER BY id', [world.tenantId]);
+    const posted = await ledger();
+    const typed = await owner.post(`/deliveries/${here.id}/costs`, {
+      productCostPerUnitKobo: '80000',
+      freightKobo: '0',
+      otherCostsKobo: '0',
+      note: 'Invoice 78',
+    });
+    expect(typed.status).toBe(204);
+    // (10,000 × 800 + 10,000 × 900) ÷ 20,000 = ₦850.00, and no posted entry was touched.
+    expect(await average()).toBe('85000000');
+    expect(await notes()).not.toContain('sending station had no cost');
+    expect(await ledger()).toEqual(posted);
   });
 });

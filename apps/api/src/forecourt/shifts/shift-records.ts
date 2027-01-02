@@ -8,6 +8,7 @@ import {
   prices,
   shifts,
   tenants,
+  tradingDays,
   users,
   type shiftDecisions,
   type shiftDeclarations,
@@ -79,7 +80,7 @@ export function pricesAt(tx: TenantTx, productIds: string[], stationId: string) 
 
 /** BR-NUM-04: the trading day a moment belongs to, by the tenant's day start. */
 export async function tradingDayAt(tx: TenantTx, at: Date): Promise<string> {
-  const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
+  const [tenant] = await tx.select({ dayStart: tradingDays }).from(tenants);
   // DEV-04 (CTO, 2 Jan 2027): never later than today's by the server, whatever the phone's clock said.
   const now = new Date();
   return tradingDayOf(at < now ? at : now, tenant!.dayStart);

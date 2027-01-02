@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Inject, Put } from '@nestjs/common';
 import { summaryTimeInput, type SummaryTime } from '@dip-ledger/contracts';
-import { eq, tenants, type TenantDatabase, type TenantTx } from '@dip-ledger/db';
-import { nextSummaryRun } from '@dip-ledger/domain';
+import { eq, tenants, tradingDays, type TenantDatabase, type TenantTx } from '@dip-ledger/db';
+import { dayStartOn, nextSummaryRun } from '@dip-ledger/domain';
 import { AuditService } from '../audit/audit.service.js';
 import { RequirePermission, TenantCaller } from '../auth/decorators.js';
 import { parse, type TenantAuth } from '../common/http.js';
@@ -54,7 +54,7 @@ export class DailySummaryController {
 
 async function read(tx: TenantTx, now: Date): Promise<SummaryTime> {
   const [tenant] = await tx
-    .select({ time: tenants.summaryTime, dayStart: tenants.tradingDayStart })
+    .select({ time: tenants.summaryTime, dayStart: tradingDays })
     .from(tenants);
   if (!tenant) throw new Error('The active tenant is not visible');
   let next = nextSummaryRun(now, tenant.time, tenant.dayStart);
@@ -63,7 +63,7 @@ async function read(tx: TenantTx, now: Date): Promise<SummaryTime> {
     next = nextSummaryRun(next.at, tenant.time, tenant.dayStart);
   return {
     time: tenant.time.slice(0, 5),
-    tradingDayStart: tenant.dayStart.slice(0, 5),
+    tradingDayStart: dayStartOn(next.tradingDay, tenant.dayStart),
     next: { at: next.at.toISOString(), tradingDay: next.tradingDay, whole: next.whole },
   };
 }

@@ -1,4 +1,4 @@
-import { tradingDayBounds, tradingDayOf } from './trading-day.js';
+import { tradingDayBounds, tradingDayOf, type DayStart } from './trading-day.js';
 import { dipThatCounts, openingDipOf, type DipTaken } from './wet-stock.js';
 
 // NOT-03, WET-02, WET-10, BR-WET-07 (P1.4): when a tank or a device is worth telling someone about.
@@ -73,7 +73,7 @@ export type DipReminder = 'opening' | 'closing';
  */
 export function dipReminderTimes(
   tradingDay: string,
-  dayStart: string,
+  dayStart: DayStart,
 ): Record<DipReminder, Date> & { end: Date } {
   const { from, to } = tradingDayBounds(tradingDay, dayStart);
   return {
@@ -86,7 +86,7 @@ export function dipReminderTimes(
 /** WET-02: the reminders of the day `now` is in that are due by now, in the order they fire. */
 export function dueDipReminders(
   now: Date,
-  dayStart: string,
+  dayStart: DayStart,
 ): { tradingDay: string; dip: DipReminder }[] {
   const tradingDay = tradingDayOf(now, dayStart);
   const times = dipReminderTimes(tradingDay, dayStart);
@@ -96,7 +96,7 @@ export function dueDipReminders(
 }
 
 /** WET-02: the first reminder after `now`, today's or the next day's opening one. */
-export function nextDipReminder(now: Date, dayStart: string): Date {
+export function nextDipReminder(now: Date, dayStart: DayStart): Date {
   const times = dipReminderTimes(tradingDayOf(now, dayStart), dayStart);
   if (times.opening.getTime() > now.getTime()) return times.opening;
   if (times.closing.getTime() > now.getTime()) return times.closing;

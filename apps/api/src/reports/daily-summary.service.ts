@@ -10,6 +10,7 @@ import {
   shifts,
   stations,
   tenants,
+  tradingDays,
   tillSessions,
   type TenantDatabase,
   type TenantTx,
@@ -21,6 +22,7 @@ import {
   summaryKey,
   tradingDayBounds,
   type SummaryRun,
+  type DayStart,
 } from '@dip-ledger/domain';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -75,7 +77,7 @@ export class DailySummaryService {
           name: tenants.name,
           time: tenants.summaryTime,
           setAt: tenants.summaryTimeSetAt,
-          dayStart: tenants.tradingDayStart,
+          dayStart: tradingDays,
         })
         .from(tenants);
       if (!tenant) return null;
@@ -88,7 +90,7 @@ export class DailySummaryService {
 
   private async raise(
     tx: TenantTx,
-    tenant: { tenantId: string; name: string; dayStart: string },
+    tenant: { tenantId: string; name: string; dayStart: DayStart },
     { tradingDay }: SummaryRun,
     now: Date,
   ): Promise<void> {

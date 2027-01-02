@@ -10,6 +10,7 @@ import { uuidv7 } from '@dip-ledger/domain';
 import { MailService } from '../../src/mail/mail.service.js';
 import { DeliveryService } from '../../src/notifications/delivery.service.js';
 import { JobQueue } from '../../src/notifications/job-queue.js';
+import { TOLD_AFTER_MS } from '../../src/notifications/record-changes.interceptor.js';
 import { PushService } from '../../src/notifications/push.service.js';
 import { JobsModule } from '../../src/worker.module.js';
 import {
@@ -491,14 +492,16 @@ describe('NOT-01 live messages', () => {
   it('NOT-01 tells an open page its inbox changed, and no one else’s page', async () => {
     const heard = { owner: 0, attendant: 0 };
     const messages: string[] = [];
+    // PERF-5: 'changed' goes to every page of the business, and is not about an inbox.
+    const inboxOnly = (data: Buffer) => data.toString() === 'inbox';
     const page = connect({ origin: origin(), cookie: cookies(owner) });
     page.on('message', (data: Buffer) => {
-      heard.owner++;
       messages.push(data.toString());
+      if (inboxOnly(data)) heard.owner++;
     });
     const attendantWeb = await signIn(baseUrl, world.attendant.email, world.tenantId);
     const other = connect({ origin: origin(), cookie: cookies(attendantWeb) });
-    other.on('message', () => heard.attendant++);
+    other.on('message', (data: Buffer) => inboxOnly(data) && heard.attendant++);
     try {
       // One on connecting, for what happened before.
       await expect.poll(() => heard, { timeout: 10_000 }).toEqual({ owner: 1, attendant: 1 });
@@ -509,10 +512,51 @@ describe('NOT-01 live messages', () => {
       await expect.poll(() => heard.owner, { timeout: 10_000 }).toBe(3);
       expect(heard.attendant).toBe(1);
       // The message itself says nothing about what happened.
-      expect(new Set(messages)).toEqual(new Set(['inbox']));
+      expect(messages.filter((each) => !['inbox', 'changed'].includes(each))).toEqual([]);
     } finally {
       page.terminate();
       other.terminate();
+    }
+  });
+
+  it('PERF-5 a record tells every open page of the business once, and no page of another', async () => {
+    const elsewhere = await createWorld(adminUrl);
+    const stranger = await signIn(baseUrl, elsewhere.owner.email, elsewhere.tenantId);
+    const heard: Record<'owner' | 'manager' | 'stranger', string[]> = {
+      owner: [],
+      manager: [],
+      stranger: [],
+    };
+    const pages = (
+      [
+        ['owner', owner],
+        ['manager', managerWeb],
+        ['stranger', stranger],
+      ] as const
+    ).map(([name, who]) => {
+      const page = connect({ origin: origin(), cookie: cookies(who) });
+      page.on('message', (data: Buffer) => heard[name].push(data.toString()));
+      return page;
+    });
+    const told = (name: keyof typeof heard) => heard[name].filter((each) => each === 'changed');
+    try {
+      await expect
+        .poll(() => Object.values(heard).every((each) => each.length > 0), { timeout: 10_000 })
+        .toBe(true);
+      // Let what the tests before this one recorded be told first.
+      await new Promise((resolve) => setTimeout(resolve, TOLD_AFTER_MS + 300));
+      for (const each of Object.values(heard)) each.length = 0;
+      // Three uploads of a phone at one moment are told once.
+      await open();
+      await owner.get('/notifications');
+      await expect.poll(() => told('owner'), { timeout: 10_000 }).toEqual(['changed']);
+      expect(told('manager')).toEqual(['changed']);
+      // Reading is no record, and the other business heard nothing.
+      await new Promise((resolve) => setTimeout(resolve, TOLD_AFTER_MS + 300));
+      expect(told('owner')).toHaveLength(1);
+      expect(told('stranger')).toEqual([]);
+    } finally {
+      for (const page of pages) page.terminate();
     }
   });
 

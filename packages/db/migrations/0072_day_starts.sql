@@ -1,0 +1,1 @@
+ALTER TABLE "tenants" ADD COLUMN "trading_day_starts" jsonb DEFAULT '[]'::jsonb NOT NULL;

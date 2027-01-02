@@ -16,7 +16,6 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const NO_TEST = {
   'NFR-07':
     'A review by a person (docs/SECURITY-REVIEW.md) and a step of CI: the known faults of packages, `pnpm audit:production`.',
-  'NFR-12': 'Needs Backblaze B2: the copy of the files is made by infra/dokploy/files-backup.sh.',
   'NFR-19': 'It is this check; its own tests are in scripts/check-criteria.test.mjs.',
   'NFR-20': 'It is CI itself: .github/workflows/ci.yml.',
   'NFR-21': 'Needs the server with Dokploy: docs/STAGING.md.',

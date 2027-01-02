@@ -1,6 +1,11 @@
 // INV-12: the forms for supplier invoices and payments, turned into what the API takes. No maths of its own
 // beyond adding typed amounts: the API decides what is owed.
-import { formatNaira, parseNaira } from '@dip-ledger/domain';
+import {
+  formatNaira,
+  parseNaira,
+  supplierInvoiceKobo,
+  type SupplierChargeKind,
+} from '@dip-ledger/domain';
 import {
   supplierInvoiceInput,
   supplierPaymentInput,
@@ -16,16 +21,53 @@ export interface InvoiceForm {
   invoiceDate: string;
   receiptIds: string[];
   note: string;
+  charges: ChargeForm[];
+}
+
+/** INV-12: a line of an invoice that is no goods, as typed. */
+export interface ChargeForm {
+  kind: SupplierChargeKind;
+  amount: string;
+  note: string;
+}
+
+export const CHARGE_LABEL: Record<SupplierChargeKind, string> = {
+  delivery: 'Delivery charge',
+  other: 'Other charge',
+  discount: 'Discount',
+};
+
+/** What the invoice comes to as typed so far; a line not yet readable counts as nothing. Null: below zero. */
+export function invoiceTotalKobo(
+  receiptsKobo: readonly bigint[],
+  charges: readonly ChargeForm[],
+): bigint | null {
+  return supplierInvoiceKobo(
+    receiptsKobo,
+    charges.map(({ kind, amount }) => {
+      const kobo = parseNaira(amount.trim());
+      return { kind, amountKobo: kobo !== null && kobo > 0n ? kobo : 0n };
+    }),
+  );
 }
 
 export function invoiceInputOf(form: InvoiceForm, id: string): SupplierInvoiceInput {
   if (!form.invoiceNo.trim()) throw new Error('Give the invoice number.');
   if (form.receiptIds.length === 0) throw new Error('Tick the goods received this invoice is for.');
+  const charges = form.charges.map(({ kind, amount, note }) => {
+    const name = CHARGE_LABEL[kind].toLowerCase();
+    const kobo = parseNaira(amount.trim());
+    if (kobo === null || kobo <= 0n)
+      throw new Error(`Type the ${name} as an amount of naira above zero.`);
+    if (!note.trim()) throw new Error(`Say what the ${name} is for.`);
+    return { kind, amountKobo: kobo.toString(), note: note.trim() };
+  });
   return supplierInvoiceInput.parse({
     id,
     invoiceNo: form.invoiceNo.trim(),
     invoiceDate: form.invoiceDate,
     receiptIds: form.receiptIds,
+    charges,
     note: form.note.trim() || null,
   });
 }
@@ -113,7 +155,8 @@ export function formatShortDay(day: string): string {
 /** How late an invoice is, in words. */
 export function overdueText(invoice: SupplierInvoiceRow): string {
   if (invoice.voidedAt) return 'Voided';
-  if (BigInt(invoice.outstandingKobo) === 0n) return 'Paid';
+  if (BigInt(invoice.outstandingKobo) === 0n)
+    return invoice.amountKobo === '0' ? 'Nothing to pay' : 'Paid';
   if (invoice.daysOverdue <= 0)
     return invoice.daysOverdue === 0 ? 'Due today' : `Due in ${-invoice.daysOverdue} days`;
   return invoice.daysOverdue === 1 ? '1 day overdue' : `${invoice.daysOverdue} days overdue`;

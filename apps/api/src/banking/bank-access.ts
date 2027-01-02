@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { asc, isNull, sql, stations, tenants, type TenantTx } from '@dip-ledger/db';
+import { asc, isNull, sql, stations, tenants, tradingDays, type TenantTx } from '@dip-ledger/db';
 import {
   DEFAULT_TRADING_DAY_START,
   effectiveGrant,
@@ -75,8 +75,8 @@ export function assertSeesCash(auth: TenantAuth): void {
 }
 
 export async function todayOf(tx: TenantTx, now: Date): Promise<string> {
-  const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
-  return tradingDayOf(now, tenant?.dayStart.slice(0, 5) ?? DEFAULT_TRADING_DAY_START);
+  const [tenant] = await tx.select({ dayStart: tradingDays }).from(tenants);
+  return tradingDayOf(now, tenant?.dayStart ?? DEFAULT_TRADING_DAY_START);
 }
 
 export const accountText = (account: {

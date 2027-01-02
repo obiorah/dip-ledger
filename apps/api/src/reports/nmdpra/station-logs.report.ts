@@ -16,6 +16,7 @@ import {
   shifts,
   tanks,
   tenants,
+  tradingDays,
   type TenantDatabase,
 } from '@dip-ledger/db';
 import { chargedChanges, tradingDayBounds } from '@dip-ledger/domain';
@@ -145,7 +146,7 @@ export class StationLogReports implements OnModuleInit {
     const { rows, dayStart, nameOf } = await this.db.withTenant(
       tenantContext(context.auth),
       async (tx) => {
-        const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
+        const [tenant] = await tx.select({ dayStart: tradingDays }).from(tenants);
         const rows = await tx
           .select({ price: prices, product: products.name, pack: productUnits.name })
           .from(prices)

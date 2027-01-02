@@ -196,6 +196,7 @@ export const PAGES: readonly Page[] = [
     permission: 'reports.station.view',
     group: 'operations',
     icon: 'basket',
+    cash: true,
   },
   // INV-02, INV-11: purchase orders and suppliers; later receipts, counts and valuation (P1.6).
   {
