@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
-import { SETUP_STEPS, type SetupStepKey } from '@dip-ledger/domain';
+import type { SetupStepKey } from '@dip-ledger/domain';
 import { api } from '../../../components/api-client';
 import { useOffice } from '../../../components/BackOffice';
 import { PageHead } from '../../../components/PageHead';
@@ -57,8 +57,8 @@ function Wizard() {
     data.steps.find((one) => !one.done && !one.dismissed) ??
     data.steps[0]!;
   if (!asked && !began) setBegan(step.key);
-  const at = SETUP_STEPS.indexOf(step.key);
-  const next = SETUP_STEPS[at + 1];
+  const at = data.steps.indexOf(step);
+  const next = data.steps[at + 1]?.key;
   const { title, guide } = SETUP_GUIDE[step.key];
   return (
     <>

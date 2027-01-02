@@ -28,6 +28,7 @@ import {
 } from '../lib/stock-counts';
 import { formatLagos } from '../lib/time';
 import { OverlapWarning } from './stock-overlaps';
+import { useViewOnly } from './plan-access';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
 const quantity = (milli: string, unit: string) => quantityWithUnit(BigInt(milli), unit);
@@ -309,6 +310,8 @@ export function CountPanel({
   onCancel: (reason: string) => Promise<boolean>;
   makeId?: () => string;
 }) {
+  const viewOnly = useViewOnly();
+
   const [typed, setTyped] = useState<Record<string, Typed>>({});
   const [find, setFind] = useState('');
   const [scan, setScan] = useState('');
@@ -679,7 +682,7 @@ export function CountPanel({
               </div>
             )
           ) : null}
-          {count.status === 'pending_approval' && count.mayDecide ? (
+          {count.status === 'pending_approval' && count.mayDecide && !viewOnly ? (
             <form
               className="limits"
               onSubmit={(event) => {

@@ -15,6 +15,7 @@ import { naira } from '../lib/setup';
 import { formatClock, formatDay, formatShortDay } from '../lib/time';
 import { quantityText } from '../lib/wet-stock';
 import { Card, Difference, Mark, Switch } from './ui';
+import { usePlanAccess } from './plan-access';
 
 /** RPT-13: what nobody recorded, in words; never ₦0.00. */
 export const NotRecorded = () => <span className="muted">Not recorded</span>;
@@ -75,15 +76,19 @@ export function ExpensesDay({ expenses }: { expenses: OverviewFigures['expenses'
 
 /** RPT-01: one station's figures that the four cards above do not show. Several stations have them in Stations today. */
 export function RestOfDay({ figures }: { figures: OverviewFigures }) {
+  // BIL-08: without the mart in the plan there is no shop to sell.
+  const shop = usePlanAccess(['mart.pos']) !== 'none';
   return (
     <Card title="The rest of the day">
       <dl className="facts">
-        <div>
-          <dt className="muted">Shop sales</dt>
-          <dd className="num">
-            <Amount kobo={figures.shopKobo} />
-          </dd>
-        </div>
+        {shop ? (
+          <div>
+            <dt className="muted">Shop sales</dt>
+            <dd className="num">
+              <Amount kobo={figures.shopKobo} />
+            </dd>
+          </div>
+        ) : null}
         <div>
           <dt className="muted">Card difference</dt>
           <dd>

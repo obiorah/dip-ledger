@@ -6,6 +6,7 @@ import {
   count,
   inArray,
   deliveries,
+  documents,
   or,
   purchaseOrders,
   shifts,
@@ -26,11 +27,13 @@ import {
   subscriptions,
   tenantOverrides,
   gt,
+  sql,
   type TenantTx,
 } from '@dip-ledger/db';
 import {
   effectiveEntitlements,
   FEATURE_KEYS,
+  FEATURE_NAMES,
   overLimits,
   isFeatureKey,
   isLimitKey,
@@ -55,6 +58,13 @@ const RECORDS_OF = {
   'forecourt.shifts': [shifts, deliveries],
   'mart.pos': [tillSessions, stockLedger, purchaseOrders],
 } as const satisfies Record<FeatureKey, readonly object[]>;
+
+/** BIL-08: what every refusal for a missing feature says, in the names people read. */
+export const notInPlan = (features: readonly FeatureKey[]) =>
+  new ForbiddenException({
+    code: 'FEATURE_NOT_IN_PLAN',
+    message: `Your plan does not include ${features.map((key) => FEATURE_NAMES[key]).join(' or ')}.`,
+  });
 
 /** ADM-11: not ended and not expired. */
 export const overrideInForce = (now: Date) =>
@@ -304,6 +314,25 @@ export class EntitlementService {
       if (row) return true;
     }
     return false;
+  }
+
+  /** BR-SUB-09: whether any of these features is in the plan, or was and left a history to see and export. */
+  async readable(
+    tx: TenantTx,
+    { features }: EffectiveEntitlements,
+    needs: readonly FeatureKey[],
+  ): Promise<boolean> {
+    if (needs.some((key) => features[key])) return true;
+    for (const key of needs) if (await this.hasRecords(tx, key)) return true;
+    return false;
+  }
+
+  /** BIL-14, BR-SUB-04: the bytes of every photo kept: what counts against the plan's storage. */
+  async storageBytes(tx: TenantTx): Promise<bigint> {
+    const [used] = await tx
+      .select({ bytes: sql<string>`coalesce(sum(${documents.sizeBytes}), 0)` })
+      .from(documents);
+    return BigInt(used?.bytes ?? '0');
   }
 
   /** BR-SUB-09: what came down below what the business has: limits it is over, and features it can only look back at. */
