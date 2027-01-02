@@ -44,6 +44,7 @@ import { ShiftReportsScreen } from './screens/ShiftReportsScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
 import { ShiftScreen, shiftChip } from './screens/ShiftScreen';
 import { NotificationsScreen, targetOf, type InboxTarget } from './screens/NotificationsScreen';
+import { reportsOf } from './error-reports';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
 import { visibleAttention } from './sync/attention-filter';
@@ -604,6 +605,10 @@ export function StationApp({
 
   useEffect(() => (local ? local.watch(setSync) : undefined), [local]);
 
+  // NFR-13: an error report names the business by its random id, and nobody.
+  const tenantId = 'device' in phase ? phase.device.tenantId : null;
+  useEffect(() => reportsOf(tenantId), [tenantId]);
+
   const ready = phase.kind !== 'loading';
   useEffect(() => {
     if (ready) onReady?.();
@@ -1032,6 +1037,8 @@ export function StationApp({
             ? { kind: 'report', device, session, day: tradingToday(), shiftId: item.shiftId }
             : { kind: 'reports', device, session, from: 'home' },
         );
+      case 'tillCard':
+        return setPhase({ kind: 'reports', device, session, from: 'home' });
     }
   };
 
@@ -1077,6 +1084,7 @@ export function StationApp({
         return (
           <JoinScreen
             api={api}
+            Scanner={Scanner}
             device={phase.device}
             onJoined={(session) => signedIn(phase.device, session)}
             onCancel={() => setPhase({ kind: 'sign-in', device: phase.device })}
@@ -1187,6 +1195,7 @@ export function StationApp({
                     inbox: inboxOf(phase.session),
                     reports: data.reports,
                     terminals: data.terminals,
+                    shopTills: data.shopTills,
                     today: tradingToday(),
                   })
                 : []
@@ -1493,7 +1502,7 @@ export function StationApp({
         const report = wholeStation
           ? data.reports.find((each) => each.shiftId === shiftId)
           : undefined;
-        const card = report && shiftCard(report, data.terminals);
+        const card = report && shiftCard(report, data.terminals, data.shopTills);
         const here = { device, session, shiftId, from: 'shift' as const };
         const via = phase.from ? { shiftFrom: phase.from } : {};
         return (
@@ -1865,6 +1874,7 @@ export function StationApp({
             onDay={(next) => setPhase({ ...phase, day: next })}
             reports={data.reports}
             terminals={data.terminals}
+            shopTills={data.shopTills}
             openShifts={
               data.shifts.filter(
                 (shift) => shift.status === 'open' && dayOf(shift.openedAt.getTime()) === day,
@@ -1933,7 +1943,9 @@ export function StationApp({
                 },
           );
         if (!report) return shiftGone(t('report.title'), back, 'report.gone');
-        const card = past ? past.cards[report.shiftId]! : shiftCard(report, data.terminals);
+        const card = past
+          ? past.cards[report.shiftId]!
+          : shiftCard(report, data.terminals, data.shopTills);
         return (
           <ShiftReportScreen
             report={report}

@@ -72,8 +72,11 @@ export function CardTerminals({
   onEnter,
   mayReplace = true,
   note,
+  tillOf,
 }: {
   card: CardReport;
+  /** PRD-GAPS No. 112: on a shop till's card, its cashier. */
+  tillOf?: string;
   onEnter?: EnterTerminal;
   /** ADR 0038: false once the trading day has ended, except for an owner. */
   mayReplace?: boolean;
@@ -94,6 +97,15 @@ export function CardTerminals({
   const replaces = right && standing !== null && standing.totalKobo !== kobo;
   const ready = right && label.trim() !== '' && (!replaces || (mayReplace && reason.trim() !== ''));
 
+  const tillInDay = tillOf !== undefined && card.basis === 'day';
+  const basis = tillOf
+    ? tillInDay
+      ? t('card.tillInDay')
+      : null
+    : card.inShifts
+      ? null
+      : basisText(card);
+
   const save = async () => {
     if (!onEnter || !ready) return;
     setBusy(true);
@@ -112,7 +124,9 @@ export function CardTerminals({
 
   return (
     <Card style={{ gap: 4 }}>
-      <SectionHeading>{t('card.title')}</SectionHeading>
+      <SectionHeading>
+        {tillOf ? t('card.tillTitle', { name: tillOf }) : t('card.title')}
+      </SectionHeading>
       {card.inShifts ? (
         <Text style={styles.note}>{t('card.inShifts')}</Text>
       ) : (
@@ -131,7 +145,7 @@ export function CardTerminals({
           ))}
         </View>
       ))}
-      {card.inShifts ? null : card.differenceKobo === null ? (
+      {card.inShifts || tillInDay ? null : card.differenceKobo === null ? (
         <Text style={[styles.note, { marginTop: 8 }]}>{cardText(card)}</Text>
       ) : (
         <FigureLine
@@ -141,9 +155,8 @@ export function CardTerminals({
           value={<Difference varianceKobo={card.differenceKobo} />}
         />
       )}
-      {!card.inShifts && basisText(card) ? (
-        <Text style={styles.note}>{basisText(card)}</Text>
-      ) : null}
+      {basis ? <Text style={styles.note}>{basis}</Text> : null}
+      {card.withShop ? <Text style={styles.note}>{t('card.withShop')}</Text> : null}
       {card.alert ? (
         <Text style={[styles.note, { color: colors.over }]}>{t('card.alert')}</Text>
       ) : null}

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { cashToLodge } from './cash-to-lodge.js';
+import { dayCards } from './shifts.js';
 import {
   addDayFigures,
-  dayCardFigures,
   dayPaid,
   hasFigures,
   noExpenses,
@@ -58,6 +58,7 @@ const till = (more: Partial<DayTill> = {}): DayTill => ({
   ],
   count: { declaredCashKobo: naira(14_000), openingFloatKobo: naira(5_000), varianceKobo: 0n },
   cashExpensesKobo: 0n,
+  terminals: [],
   ...more,
 });
 const day = (more: Partial<StationDay> = {}) =>
@@ -198,7 +199,8 @@ describe('RPT-13 a station’s day', () => {
     expect(both.card).toEqual({
       differenceKobo: -naira(500),
       checkedKobo: naira(28_500),
-      uncheckedKobo: naira(28_500),
+      // The unchecked day's shift, and the shop's ₦2,000 of both days, whose terminal totals were not entered.
+      uncheckedKobo: naira(32_500),
     });
     expect(both.fuel.salesKobo).toBe(naira(190_000));
     expect(both.fuel.cashDifferenceKobo).toBe(-naira(3_000));
@@ -238,14 +240,14 @@ describe('BR-SHF-09 RPT-01 the day’s card difference', () => {
   });
 
   it('BR-SHF-09 is null until a terminal total is entered', () => {
-    expect(dayCardFigures([], [sold(naira(1_000))])).toMatchObject({
+    expect(dayCards([], [sold(naira(1_000))], [])).toMatchObject({
       differenceKobo: null,
       uncheckedKobo: naira(1_000),
     });
   });
 
   it('BR-SHF-09 the day’s terminals check the shifts on them; a shift on its own terminal is checked by it, once', () => {
-    const figures = dayCardFigures(
+    const figures = dayCards(
       [terminal('POS 1', naira(900))],
       [
         sold(naira(1_000)),
@@ -253,12 +255,106 @@ describe('BR-SHF-09 RPT-01 the day’s card difference', () => {
         // Its own total of a terminal the day also has: inside the day's check.
         sold(naira(100), [terminal('pos 1', naira(100))]),
       ],
+      [],
     );
     expect(figures).toMatchObject({
       differenceKobo: naira(900) - naira(1_100) + naira(20),
       checkedKobo: naira(1_600),
       uncheckedKobo: 0n,
     });
+  });
+
+  it('RPT-09 BR-SHF-09 a shop till is checked by its own terminals; not entered is not 0.00 (PRD-GAPS 112)', () => {
+    const figures = dayCards(
+      [terminal('POS 1', naira(1_000))],
+      [sold(naira(1_000))],
+      [sold(naira(300), [terminal('POS 3', naira(310))]), sold(naira(200))],
+    );
+    expect(figures.tills).toEqual([
+      { cardSalesKobo: naira(300), differenceKobo: naira(10), alert: false, basis: 'shift' },
+      { cardSalesKobo: naira(200), differenceKobo: null, alert: false, basis: null },
+    ]);
+    // The till without a total is not in the day's check: its sales are not checked, and make no difference.
+    expect(figures).toMatchObject({
+      day: { cardSalesKobo: naira(1_000), differenceKobo: 0n },
+      differenceKobo: naira(10),
+      checkedKobo: naira(1_300),
+      uncheckedKobo: naira(200),
+    });
+    expect(dayCards([], [], [sold(naira(200))]).differenceKobo).toBeNull();
+  });
+
+  it('RPT-09 BR-SHF-09 a terminal shared by pumps and shop is checked once, for the day across both (PRD-GAPS 112)', () => {
+    const later = { ...terminal('pos 1', naira(1_290)), enteredAt: new Date(at.getTime() + 1) };
+    const shifts = [
+      sold(naira(1_000), [terminal('POS 1', naira(1_000))]),
+      // On a terminal of its own: no part of it.
+      sold(naira(400), [terminal('POS 2', naira(390))]),
+    ];
+    const tills = [sold(naira(300), [later, terminal('POS 3', naira(60))]), sold(naira(50))];
+    const figures = dayCards([], shifts, tills);
+    // The last total of POS 1 covers the shift's ₦1,000 and the till's; the till's POS 3 comes along.
+    expect(figures.day).toEqual({
+      terminals: [later, terminal('POS 3', naira(60))],
+      cardSalesKobo: naira(1_300),
+      differenceKobo: naira(50),
+      alert: false,
+      basis: 'day',
+    });
+    // Neither shows a difference of its own.
+    expect(figures.shifts.map(({ basis, differenceKobo }) => [basis, differenceKobo])).toEqual([
+      ['day', null],
+      ['shift', -naira(10)],
+    ]);
+    expect(figures.tills.map(({ basis, differenceKobo }) => [basis, differenceKobo])).toEqual([
+      ['day', null],
+      [null, null],
+    ]);
+    expect(figures).toMatchObject({
+      differenceKobo: naira(40),
+      checkedKobo: naira(1_700),
+      uncheckedKobo: naira(50),
+    });
+    // The day's own total, when a manager enters one, is the one that counts.
+    expect(dayCards([terminal('POS 1', naira(1_240))], shifts, tills)).toMatchObject({
+      day: { differenceKobo: 0n, cardSalesKobo: naira(1_300) },
+      differenceKobo: -naira(10),
+    });
+  });
+
+  it('RPT-09 no kobo of card sales is counted twice or lost, whoever used which terminal', () => {
+    let seed = 7;
+    const pick = (below: number) =>
+      (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) % below;
+    for (let round = 0; round < 300; round++) {
+      const units = () =>
+        Array.from({ length: pick(4) }, () =>
+          sold(
+            BigInt(pick(90_000)),
+            Array.from({ length: pick(3) }, (_, n) =>
+              terminal(`POS ${n * 2 + pick(2)}`, BigInt(pick(90_000))),
+            ),
+          ),
+        );
+      const [shifts, tills] = [units(), units()];
+      const cards = dayCards(pick(3) === 0 ? [terminal('POS 1', 5_000n)] : [], shifts, tills);
+      const all = [...shifts, ...tills].reduce((total, unit) => total + unit.cardKobo, 0n);
+      expect(cards.checkedKobo + cards.uncheckedKobo).toBe(all);
+      const parts = [cards.day, ...cards.shifts, ...cards.tills].filter(
+        ({ differenceKobo }) => differenceKobo !== null,
+      );
+      const total = parts.reduce((sum, { differenceKobo }) => sum + differenceKobo!, 0n);
+      const ownOfDay = cards.shifts.some(
+        ({ basis }, n) =>
+          basis === 'shift' &&
+          cards.day.differenceKobo !== null &&
+          shifts[n]!.terminals.some(({ label }) =>
+            cards.day.terminals.some((each) => each.label === label),
+          ),
+      );
+      // ADR 0007 item 9: only a shift whose terminal also has a day total shows its own beside the day's.
+      if (!ownOfDay) expect(total).toBe(cards.differenceKobo ?? 0n);
+    }
   });
 });
 

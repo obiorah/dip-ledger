@@ -100,6 +100,14 @@ describe('PLT-04 invitations', () => {
       { 'x-device-credential': world.device.credential },
     );
     expect(redeemed.status).toBe(201);
+    // It works once: scanned or typed again, by anybody, it is over.
+    const again = await client(baseUrl).request(
+      'POST',
+      '/invitations/redeem-code',
+      { code, pin: '4826' },
+      { 'x-device-credential': world.device.credential },
+    );
+    expect(again.status).toBe(404);
     const session = await redeemed.json();
     expect(session.staffNumber).toMatch(/^\d{4}$/);
     const api = client(baseUrl, { bearer: session.token });

@@ -13,6 +13,11 @@ const SECRETS: [what: string, message: string, mustGo: string[]][] = [
     'Request with Authorization: Bearer abcdefghij.klmnop failed',
     ['abcdefghij', 'klmnop'],
   ],
+  [
+    'one after the other',
+    'Refused password: hunter, secret: bola pin: two Bearer abc.def',
+    ['hunter', 'bola', 'two', 'abc', 'def'],
+  ],
   ['a Paystack key', 'Paystack refused sk_live_9f8a7b6c5d', ['sk_live', '9f8a']],
   ['a long token', 'No row for abcdefghijklmnopqrstuvwxyzabcdefgh', ['abcdefghij']],
   ['a card', 'Charge failed for 4084 0840 8408 4081 408', ['4084', '0840', '408']],

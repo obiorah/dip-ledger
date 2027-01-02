@@ -318,6 +318,7 @@ export const APPEND_ONLY_TABLES = [
   'mart_returns',
   'mart_return_lines',
   'till_closings',
+  'till_terminal_totals',
   'till_decisions',
   'stock_ledger',
   'goods_receipt_lines',

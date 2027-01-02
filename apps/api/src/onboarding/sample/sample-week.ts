@@ -283,6 +283,7 @@ export function sampleWeek(world: SampleWorld): SampleWeek {
   function shop(index: number, at: (minutes: number) => Date): bigint {
     const float = naira(5_000);
     let cash = 0n;
+    let card = 0n;
     const tillId = add('till_sessions', 'cashier', at(60), {
       cashier_id: world.people.cashier,
       opening_float_kobo: float.toString(),
@@ -298,6 +299,7 @@ export function sampleWeek(world: SampleWorld): SampleWeek {
       const total = naira(lines.reduce((sum, line) => sum + line.price * line.quantity, 0));
       const method = (['cash', 'card', 'cash', 'transfer', 'cash'] as const)[n % 5]!;
       if (method === 'cash') cash += total;
+      if (method === 'card') card += total;
       receiptSeq += 1;
       add('mart_sales', 'cashier', at(95 + n * 80), {
         till_session_id: tillId,
@@ -335,6 +337,9 @@ export function sampleWeek(world: SampleWorld): SampleWeek {
       till_session_id: tillId,
       attempt: '1',
       declared_cash_kobo: (float + cash).toString(),
+      // PRD-GAPS No. 112: the shop's own card terminal.
+      terminals:
+        card > 0n ? JSON.stringify([{ label: 'POS 2', total_kobo: card.toString() }]) : null,
     });
     return cash;
   }

@@ -11,7 +11,7 @@ import {
   type RungUp,
   type ShiftFigures,
 } from './overview.js';
-import { dayCardCheck, onDayTerminals, type CardCheck, type TerminalTotal } from './shifts.js';
+import { dayCards, type DayCards, type TerminalTotal } from './shifts.js';
 
 /** BR-SHF-06, POS-05: how a sale was paid. TODO(PRD-GAP): account sales join with customer accounts (P2.6). */
 export const DAY_METHODS = ['cash', 'card', 'transfer'] as const;
@@ -73,6 +73,8 @@ export interface DayTill {
   count: (DayCount & { openingFloatKobo: bigint }) | null;
   /** EXP1-03: approved expenses paid from its cash; a forecourt till's are its shift's. */
   cashExpensesKobo: bigint;
+  /** PRD-GAPS No. 112: the standing totals of its card terminals; none on a forecourt till, or when not entered. */
+  terminals: readonly TerminalTotal[];
 }
 
 export interface StatusAmount {
@@ -276,29 +278,31 @@ const addMethods = (a: ByMethod, b: ByMethod): ByMethod => ({
   transfer: a.transfer + b.transfer,
 });
 
-/**
- * BR-SHF-09 (ADR 0007 item 9): the day's card difference. The day's terminal totals check the card sales of the
- * shifts on those terminals; a shift with terminals all of its own is checked by its own totals. No card sale
- * and no terminal is counted twice. TODO(PRD-GAP): a mart till's card sales are checked against no terminal,
- * as on Shift reports; they are in no figure here.
- */
-export function dayCardFigures(
-  dayTerminals: readonly TerminalTotal[],
-  shifts: readonly { cardKobo: bigint; terminals: readonly TerminalTotal[] }[],
-): CardFigures & { day: CardCheck } {
-  const day = dayCardCheck(dayTerminals, shifts);
-  let differenceKobo = day.differenceKobo;
-  let checkedKobo = day.differenceKobo === null ? 0n : day.cardSalesKobo;
-  for (const shift of shifts) {
-    if (shift.terminals.length === 0) continue;
-    if (dayTerminals.length > 0 && onDayTerminals(dayTerminals, shift.terminals)) continue;
-    const own = sum(shift.terminals.map(({ totalKobo }) => totalKobo)) - shift.cardKobo;
-    differenceKobo = (differenceKobo ?? 0n) + own;
-    checkedKobo += shift.cardKobo;
-  }
-  const all = sum(shifts.map(({ cardKobo }) => cardKobo));
-  return { differenceKobo, checkedKobo, uncheckedKobo: all - checkedKobo, day };
+/** BR-SHF-09 (ADR 0007 item 9, ADR 0038): the day's cards, of the shifts that closed and the shop tills counted. */
+export function stationDayCards<S extends DayShift, T extends DayTill>(day: {
+  dayTerminals: readonly TerminalTotal[];
+  shifts: readonly S[];
+  tills: readonly T[];
+}): DayCards & { closedShifts: S[]; countedTills: T[] } {
+  const closedShifts = day.shifts.filter((shift) => shift.status !== 'open');
+  const countedTills = day.tills.filter((till) => !till.insideShift && till.status !== 'open');
+  return {
+    ...dayCards(
+      day.dayTerminals,
+      closedShifts.map((shift) => ({
+        cardKobo: shiftCardKobo(shift),
+        terminals: shift.terminals,
+      })),
+      countedTills.map((till) => ({ cardKobo: tillCardKobo(till), terminals: till.terminals })),
+    ),
+    closedShifts,
+    countedTills,
+  };
 }
+
+/** What a shop till put through the card terminals, refunds to a card taken off as the terminal shows them. */
+export const tillCardKobo = (till: Pick<DayTill, 'paid' | 'refunded'>): bigint =>
+  till.paid.card - till.refunded.card;
 
 /** What a closed shift put through the card terminals: its fuel and its forecourt tills' sales. */
 export const shiftCardKobo = (shift: Pick<DayShift, 'count' | 'shopCardKobo'>): bigint =>
@@ -313,12 +317,7 @@ export function stationDayFigures(day: StationDay): DayFigures {
       ...nozzleSales(shift, nozzle),
     })),
   );
-  const { differenceKobo, checkedKobo, uncheckedKobo } = dayCardFigures(
-    day.dayTerminals,
-    day.shifts
-      .filter((shift) => shift.status !== 'open')
-      .map((shift) => ({ cardKobo: shiftCardKobo(shift), terminals: shift.terminals })),
-  );
+  const { differenceKobo, checkedKobo, uncheckedKobo } = stationDayCards(day);
   const marts = day.tills.filter((till) => !till.insideShift);
   return {
     shifts: day.shifts.length,

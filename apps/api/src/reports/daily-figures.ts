@@ -55,6 +55,7 @@ import {
   type ReconciledTank,
 } from '../forecourt/wet-stock/reconciliation.service.js';
 import { forecourtTakings, NO_SHOP_TAKINGS } from '../mart/forecourt-till.js';
+import { tillTerminalEntries } from '../mart/till-terminals.js';
 
 // RPT-13 (P1.7): the one place a trading day's figures are read. Home, the dashboard, the daily sales report, the
 // payment mix, their exports and the daily summary call dailyFigures(); the sums are the domain's
@@ -388,7 +389,7 @@ export async function readShifts(tx: TenantTx, where: SQL): Promise<ReadShift[]>
 }
 
 /** The day's tills by the count that stands, oldest first: mart tills, and the forecourt tills of its shifts. */
-async function readTills(
+export async function readTills(
   tx: TenantTx,
   stationIds: string[],
   of: Period,
@@ -489,6 +490,7 @@ async function readTills(
     tillClosingIds: [...counts.values()].map(({ id }) => id),
   });
   const spent = await cashExpensesOf(tx, { tillIds: martIds });
+  const terminals = await tillTerminalEntries(tx, martIds);
 
   const methods = (rows: { tillId: string; method: string; kobo: string }[]) => {
     const by = new Map<string, ByMethod>();
@@ -537,6 +539,7 @@ async function readTills(
           }
         : null,
       cashExpensesKobo: spent.get(till.id)?.approvedKobo ?? 0n,
+      terminals: standingTerminalTotals(terminals.get(till.id) ?? []),
     };
   });
 }

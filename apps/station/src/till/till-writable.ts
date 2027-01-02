@@ -63,6 +63,7 @@ export const TILL_WRITABLE: Readonly<Record<string, readonly string[]>> = {
     'attempt',
     'declared_cash_kobo',
     'cash_count',
+    'terminals',
     'station_id',
     'expected_cash_kobo',
     'variance_kobo',

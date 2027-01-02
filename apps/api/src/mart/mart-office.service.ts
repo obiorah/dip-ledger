@@ -30,7 +30,12 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { effectiveGrant } from '@dip-ledger/domain';
+import {
+  effectiveGrant,
+  standingTerminalTotals,
+  stationDayCards,
+  terminalTotalsSettled,
+} from '@dip-ledger/domain';
 import type {
   QuickKeySet,
   QuickKeysInput,
@@ -45,6 +50,9 @@ import { TENANT_DATABASE } from '../database/database.module.js';
 import type { TenantAuth } from '../common/http.js';
 import { AuditService } from '../audit/audit.service.js';
 import { namesOf } from '../forecourt/shifts/shift-records.js';
+import { cardCheckOf } from '../forecourt/shifts/shift-reports.service.js';
+import { changeItems, dayStartOf, isOwner } from '../forecourt/shifts/terminal-changes.js';
+import { dailyFigures } from '../reports/daily-figures.js';
 import { actorOf, tenantContext } from '../staff/staff-access.js';
 import {
   assertActiveStation,
@@ -54,6 +62,8 @@ import {
 } from '../setup/setup-access.js';
 import { SyncRejection } from '../sync/sync-handlers.js';
 import { TillCloseService } from './till-close.service.js';
+import { managesHere } from './till-records.js';
+import { tillTerminalEntries } from './till-terminals.js';
 
 type Count = typeof tillClosings.$inferSelect;
 type Decision = typeof tillDecisions.$inferSelect;
@@ -223,6 +233,7 @@ export class MartOfficeService {
           voided,
         })),
         returnsKobo: refunds?.kobo ?? '0',
+        card: await tillCard(tx, auth, row.till),
       };
     });
   }
@@ -255,6 +266,42 @@ export class MartOfficeService {
       throw new ForbiddenException(body);
     }
   }
+}
+
+/**
+ * PRD-GAPS No. 112 (ADR 0038): a shop till's card sales against its terminals. Worked out from the whole day, as a
+ * terminal it shared with the forecourt is checked there.
+ */
+async function tillCard(tx: TenantTx, auth: TenantAuth, till: Till): Promise<TillDetail['card']> {
+  if (till.shiftId || till.status === 'open') return null;
+  const { stationId, tradingDay } = till;
+  const [day] = await dailyFigures(tx, {
+    stationIds: [stationId],
+    from: tradingDay,
+    to: tradingDay,
+  });
+  const cards = stationDayCards(day!);
+  const check = cards.tills[cards.countedTills.findIndex((each) => each.tillId === till.id)]!;
+  const entries = (await tillTerminalEntries(tx, [till.id])).get(till.id) ?? [];
+  const name = await namesOf(
+    tx,
+    entries.map(({ createdBy }) => createdBy),
+  );
+  const dayStart = await dayStartOf(tx);
+  const mayEnter = managesHere(auth.assignments, 'till.close', stationId);
+  return {
+    ...cardCheckOf(
+      standingTerminalTotals(entries).map((total) => ({
+        ...total,
+        changes: changeItems(entries, total.label, { tradingDay, dayStart, name }),
+      })),
+      check,
+    ),
+    mayEnter,
+    mayReplace:
+      mayEnter &&
+      (!terminalTotalsSettled(tradingDay, dayStart, new Date()) || isOwner(auth.assignments)),
+  };
 }
 
 /** A storekeeper's station reports are stock only (as SHF-13): a till's cash is not for them. */

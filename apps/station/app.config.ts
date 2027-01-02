@@ -5,6 +5,11 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { existsSync } = require('node:fs') as { existsSync: (path: string) => boolean };
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { execFileSync } = require('node:child_process') as {
+  execFileSync: (file: string, args: string[], options: object) => string;
+};
+
 const LOCAL_FILE = './google-services.json';
 
 type Plugins = NonNullable<ExpoConfig['plugins']>;
@@ -25,6 +30,20 @@ function withColours(plugins: Plugins = []): Plugins {
   });
 }
 
+/** NFR-13: the commit this build is made from, for the release of its error reports. */
+function commitOf(projectRoot: string): string | undefined {
+  // In Expo's cloud there is no git folder, but the build knows its commit.
+  const given = process.env.EAS_BUILD_GIT_COMMIT_HASH?.slice(0, 12);
+  if (given) return given;
+  try {
+    const script = `${projectRoot}/../../scripts/release.mjs`;
+    const commit = execFileSync('node', [script], { encoding: 'utf8', stdio: 'pipe' }).trim();
+    return commit === 'unknown' ? undefined : commit;
+  } catch {
+    return undefined;
+  }
+}
+
 // Adds Firebase's Android config, which push messages need (NOT-01) and which is never in the repo. EAS cloud
 // builds get it from the secret file GOOGLE_SERVICES_JSON; builds on this machine use the gitignored copy next
 // to this file (docs/station-device.md). Without either the app builds without push.
@@ -34,6 +53,7 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     (existsSync(`${projectRoot}/${LOCAL_FILE}`) ? LOCAL_FILE : undefined);
   return {
     ...(config as ExpoConfig),
+    extra: { ...config.extra, commit: commitOf(projectRoot) },
     plugins: withColours(config.plugins),
     android: {
       ...config.android,

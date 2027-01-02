@@ -24,6 +24,7 @@ import {
   Line,
   Notice,
   Screen,
+  SectionHeading,
   showMessage,
   styles as ui,
   Switch,
@@ -88,9 +89,12 @@ export function CloseTill({
   session,
   onBack,
   pettyCashKobo = 0n,
+  terminalNames = [],
 }: {
   till: TillState;
   session: StaffSession;
+  /** PRD-GAPS No. 112: the card terminals named here before. */
+  terminalNames?: readonly string[];
   limits: VarianceThresholds;
   /** TODO(PRD-GAP): parked sales block the close; the PRD does not say what becomes of them. */
   parkedCount: number;
@@ -109,6 +113,16 @@ export function CloseTill({
   const [error, setError] = useState<string | null>(null);
   const last = lastCountOf(till);
   const recount = last?.decision === 'recount';
+  const [cards, setCards] = useState<TerminalRow[]>(() =>
+    till.terminals?.length
+      ? till.terminals.map(({ label, totalKobo }) => ({ label, total: formatNaira(totalKobo) }))
+      : [NO_TERMINAL],
+  );
+  // Without card sales nothing is asked; a terminal that took money all the same can still be entered.
+  const [haveSlips, setHaveSlips] = useState(
+    till.takings.cardKobo !== 0n || Boolean(till.terminals?.length),
+  );
+  const terminals = haveSlips ? readTerminals(cards) : { totals: null };
 
   // As the shift close (CloseShiftScreen): an empty note box is none; a total must be typed.
   const coinsKobo = coins.trim() ? parseNaira(coins) : 0n;
@@ -132,7 +146,7 @@ export function CloseTill({
   const result = declared === null ? null : expectedOf(till, declared, limits, pettyCashKobo);
 
   const close = async () => {
-    if (declared === null || !result) return;
+    if (declared === null || !result || 'problem' in terminals) return;
     setBusy(true);
     setError(null);
     try {
@@ -148,6 +162,8 @@ export function CloseTill({
               coins_kobo: (coinsKobo ?? 0n).toString(),
             })
           : null,
+        // Null: not entered, which the report says; never 0.
+        terminals: terminals.totals && JSON.stringify(terminals.totals),
         // Shown until the server's copy comes; it works these out itself.
         station_id: device.stationId,
         expected_cash_kobo: result.expectedKobo.toString(),
@@ -175,7 +191,14 @@ export function CloseTill({
         title={t('till.close.title')}
         onBack={() => setChecked(false)}
         backDisabled={busy}
-        footer={<Button title={t('till.close.confirm')} busy={busy} onPress={() => void close()} />}
+        footer={
+          <Button
+            title={t('till.close.confirm')}
+            busy={busy}
+            disabled={'problem' in terminals}
+            onPress={() => void close()}
+          />
+        }
       >
         <Card>
           <Line label={t('till.close.float')} value={`₦${naira(till.openingFloatKobo)}`} />
@@ -195,6 +218,14 @@ export function CloseTill({
           <Line label={t('cash.card')} value={`₦${naira(till.takings.cardKobo)}`} />
           <Line label={t('cash.transfer')} value={`₦${naira(till.takings.transferKobo)}`} />
         </Card>
+        <TillTerminals
+          rows={cards}
+          onRows={setCards}
+          have={haveSlips}
+          onHave={setHaveSlips}
+          names={terminalNames}
+          problem={'problem' in terminals ? terminals.problem : null}
+        />
         <Notice tone={result.band === 'automatic' ? 'ok' : 'warn'}>
           <Text style={ui.body}>{t(BAND_TEXT[result.band])}</Text>
         </Notice>
@@ -298,6 +329,117 @@ export function CloseTill({
       ) : null}
       <ErrorText>{error}</ErrorText>
     </Screen>
+  );
+}
+
+interface TerminalRow {
+  label: string;
+  total: string;
+}
+const NO_TERMINAL: TerminalRow = { label: '', total: '' };
+
+/** The rows as the upload takes them, or what is still missing. */
+function readTerminals(
+  rows: readonly TerminalRow[],
+): { totals: { label: string; total_kobo: string }[] } | { problem: string } {
+  const totals: { label: string; total_kobo: string }[] = [];
+  for (const row of rows) {
+    const label = row.label.trim();
+    const kobo = parseNaira(row.total);
+    if (!label || kobo === null || kobo < 0n) return { problem: t('till.card.needed') };
+    if (totals.some((each) => each.label.toLowerCase() === label.toLowerCase()))
+      return { problem: t('till.card.twice', { label }) };
+    totals.push({ label, total_kobo: kobo.toString() });
+  }
+  return { totals };
+}
+
+/**
+ * PRD-GAPS No. 112 (ADR 0038): the end-of-day total of each card terminal the till used. A cashier without a slip says
+ * so, and the till still closes: the report then reads "not entered".
+ */
+function TillTerminals({
+  rows,
+  onRows,
+  have,
+  onHave,
+  names,
+  problem,
+}: {
+  rows: readonly TerminalRow[];
+  onRows: (rows: TerminalRow[]) => void;
+  have: boolean;
+  onHave: (have: boolean) => void;
+  names: readonly string[];
+  problem: string | null;
+}) {
+  const change = (index: number, next: Partial<TerminalRow>) =>
+    onRows(rows.map((row, i) => (i === index ? { ...row, ...next } : row)));
+  const given = new Set(rows.map(({ label }) => label.trim().toLowerCase()));
+  const free = names.filter((name) => !given.has(name.toLowerCase()));
+  return (
+    <Card style={{ gap: 8 }}>
+      <SectionHeading>{t('till.card.title')}</SectionHeading>
+      <Text style={ui.note}>{t('till.card.how')}</Text>
+      <Switch
+        label={t('till.card.choice')}
+        options={[
+          { value: 'have', title: t('till.card.have') },
+          { value: 'none', title: t('till.card.none') },
+        ]}
+        value={have ? 'have' : 'none'}
+        onChange={(value) => onHave(value === 'have')}
+      />
+      {have ? (
+        <>
+          {rows.map((row, index) => {
+            const n = index + 1;
+            return (
+              <View key={index} style={{ gap: 8 }}>
+                <Field
+                  label={t('till.card.terminal', { n })}
+                  maxLength={40}
+                  value={row.label}
+                  onChangeText={(label) => change(index, { label })}
+                />
+                {row.label.trim() === ''
+                  ? free
+                      .slice(0, 4)
+                      .map((name) => (
+                        <Button
+                          key={name}
+                          title={name}
+                          variant="text"
+                          onPress={() => change(index, { label: name })}
+                        />
+                      ))
+                  : null}
+                <AmountField
+                  label={t('till.card.total', { n })}
+                  value={row.total}
+                  onChangeText={(total) => change(index, { total })}
+                />
+                {rows.length > 1 ? (
+                  <Button
+                    title={t('till.card.remove', { n })}
+                    variant="text"
+                    onPress={() => onRows(rows.filter((_, i) => i !== index))}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
+          <Button
+            title={t('till.card.add')}
+            variant="secondary"
+            onPress={() => onRows([...rows, NO_TERMINAL])}
+          />
+          {problem ? <Text style={ui.note}>{problem}</Text> : null}
+        </>
+      ) : (
+        <Text style={ui.note}>{t('till.card.noneHow')}</Text>
+      )}
+    </Card>
   );
 }
 

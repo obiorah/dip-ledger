@@ -144,7 +144,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 
 <!-- prettier-ignore-start -->
 
-### Endpoints (298)
+### Endpoints (299)
 
 | Endpoint | Who may call it | Permission | Plan feature | Proof |
 | --- | --- | --- | --- | --- |
@@ -342,6 +342,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `POST /mart/suppliers/:id/invoices` | Owner, Accountant of the whole business | `supplier.manage`, whole business | `mart.pos` | B, N, R, I, F |
 | `POST /mart/suppliers/:id/payments` | Owner, Accountant of the whole business | `supplier.manage`, whole business | `mart.pos` | B, N, R, I, F |
 | `POST /mart/tills/:tillId/decision` | Owner, Station manager | `shift.variance.approve.tier1` | `mart.pos` | B, N, R, I, F |
+| `POST /mart/tills/:tillId/terminals` | Owner, Station manager, Mart cashier | `till.close` | `mart.pos` | B, N, R, I, F |
 | `POST /mart/transfers` | Owner, Station manager, Storekeeper | `stock.transfer` | `mart.pos` | B, N, R, I, F |
 | `POST /mart/transfers/:id/arrival` | Owner, Station manager, Storekeeper | `stock.transfer` | `mart.pos` | B, N, R, I, F |
 | `POST /mart/transfers/:id/take-back` | Owner, Station manager, Storekeeper | `stock.transfer` | `mart.pos` | B, N, R, I, F |

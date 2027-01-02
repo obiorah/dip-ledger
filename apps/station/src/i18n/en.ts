@@ -10,6 +10,10 @@ import { expenseEn } from '../expenses/strings';
 export const en = {
   'app.name': 'Dip Ledger',
   'app.notConfigured': 'Dip Ledger is not configured',
+  'app.failed': 'Something went wrong',
+  'app.failedHow':
+    'This screen could not be shown. Every record that was saved is still on this phone. Open the app again to go on.',
+  'app.openAgain': 'Open again',
   'app.noApiUrl': "This build has no EXPO_PUBLIC_API_URL. Rebuild it with the API's address.",
 
   'error.request': 'Request failed ({status})',
@@ -89,6 +93,7 @@ export const en = {
   'home.meterAlert': 'Opening meter does not match',
   'home.cardDay': 'Card terminals for the whole day',
   'home.cardShift': 'Card terminals of {name}’s shift',
+  'home.cardTill': 'Card terminals of {name}’s shop till',
   'home.yourShift': 'Your shift',
   'home.noShift': 'You have no open shift',
   'home.noShiftNote': 'Open a shift to start selling.',
@@ -263,6 +268,12 @@ export const en = {
   'card.fromShift': 'From this shift’s own terminal totals.',
   'card.fromDay': 'From the day’s terminal totals.',
   'card.inDay': 'Checked in the day’s terminal totals, with the other shifts.',
+  'card.withShop': 'The shop used one of these terminals too, so its card sales are in this check.',
+  'card.tillTitle': 'Card terminals, shop till of {name}',
+  'card.tillInDay':
+    'The forecourt used one of these terminals too, so it is checked for the whole day.',
+  'card.tillLater':
+    'A total that is missing or wrong is entered in the back office, on the till’s page.',
   'card.correct': 'To correct a total, enter the same terminal again and say why.',
   'card.reason': 'Why the total changes',
   'card.ownerOnly':
@@ -496,6 +507,9 @@ export const en = {
 
   'join.title': 'Join with an invite code',
   'join.code': 'Invite code',
+  'join.orType': 'Scan the QR code of your invitation, or type the code under it.',
+  'join.notAnInvite':
+    'This is not the code of an invitation. Ask a manager to show you the one made for you.',
   'join.wrongCode': 'This invite code is wrong, used or expired. Ask a manager for a new one.',
   'join.join': 'Join',
   'join.back': 'Back to sign in',

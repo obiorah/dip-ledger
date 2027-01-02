@@ -90,6 +90,22 @@ export const syncToken = z.object({
       }),
     )
     .optional(),
+  /**
+   * PRD-GAPS No. 112 (ADR 0038): the closed shop tills still on the phones, with their card sales and terminal totals, for
+   * the day's card check. Missing from older servers.
+   */
+  shopTills: z
+    .array(
+      z.object({
+        tillId: z.uuid(),
+        tradingDay: z.string(),
+        cardKobo: z.string(),
+        terminals: z.array(
+          z.object({ label: z.string(), totalKobo: z.string(), enteredAt: z.string() }),
+        ),
+      }),
+    )
+    .optional(),
 });
 export type SyncToken = z.infer<typeof syncToken>;
 

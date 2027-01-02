@@ -22,6 +22,7 @@ const shift = (varianceKobo: bigint, status: DayShift['status'] = 'closed'): Day
 });
 const till = (varianceKobo: bigint): DayTill => ({
   status: 'closed',
+  terminals: [],
   insideShift: false,
   paid: { cash: 0n, card: 0n, transfer: 0n },
   refunded: { cash: 0n, card: 0n, transfer: 0n },

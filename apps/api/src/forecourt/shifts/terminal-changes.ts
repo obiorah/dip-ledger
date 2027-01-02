@@ -1,5 +1,6 @@
 // PRD-GAPS No. 10 (ADR 0038): the rules for a card terminal's total that replaces an earlier one, and how a report
 // shows it. One place for the totals of a shift, a day and a till.
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, isNull, sql, tenants, terminalTotals, type TenantTx } from '@dip-ledger/db';
 import {
   formatNaira,
@@ -81,6 +82,16 @@ export async function replacing(
       ? { code: TERMINAL_TOTAL_CHANGED, reason: `${was}. ${notes.join(' ')}` }
       : undefined,
   };
+}
+
+/** A refused total, as the back office answers it. */
+export function terminalRefusal(error: unknown): unknown {
+  if (!(error instanceof SyncRejection)) return error;
+  const body = { code: error.code, message: error.reason };
+  if (error.code === 'NOT_FOUND') return new NotFoundException(body);
+  if (error.code === 'PERMISSION_DENIED' || error.code === 'OWNER_REQUIRED')
+    return new ForbiddenException(body);
+  return new BadRequestException(body);
 }
 
 /** SHF-13: the changes of a terminal's total, as its report shows them. */

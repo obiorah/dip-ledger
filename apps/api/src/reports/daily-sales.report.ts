@@ -402,8 +402,8 @@ function tillsOf({ tills, figures: { shop } }: StationDayRead): ReportSection {
   };
 }
 
-function cardTerminals({ shifts, figures: { card } }: StationDayRead): ReportSection {
-  const closed = shifts.some((shift) => shift.status !== 'open');
+function cardTerminals({ shifts, tills, figures: { card } }: StationDayRead): ReportSection {
+  const closed = [...shifts, ...tills].some(({ status }) => status !== 'open');
   return {
     title: 'Card terminals',
     columns: [column('line', 'Card sales'), naira('amount', 'Amount')],
@@ -417,7 +417,7 @@ function cardTerminals({ shifts, figures: { card } }: StationDayRead): ReportSec
     ],
     totals: null,
     empty: '',
-    notes: ['Card sales of the shifts that closed, with what attendants sold for the shop.'],
+    notes: ['Card sales of the shifts that closed and the shop tills that were counted.'],
   };
 }
 

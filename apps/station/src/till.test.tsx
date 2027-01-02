@@ -999,6 +999,7 @@ describe('closing the till', () => {
     expect(screen.getByText('₦8,350.00')).toBeTruthy();
     expect(screen.getByText('Over by ₦0.50.')).toBeTruthy();
     expect(screen.getByText('Within the till’s limit. The till closes now.')).toBeTruthy();
+    await noSlip();
     await press('Close the till');
     expect(props.saved).toEqual([
       {
@@ -1021,6 +1022,93 @@ describe('closing the till', () => {
     expect(screen.getByText('Till closed. Hand over ₦8,350.50.')).toBeTruthy();
   });
 
+  const noSlip = () =>
+    act(() => fireEvent.press(screen.getByRole('radio', { name: 'No slip to enter' })));
+  const cardTill = (more: object = {}) => ({
+    ...soldTill,
+    takings: { ...soldTill.takings, cardKobo: 240_000n },
+    ...more,
+  });
+  const sent = (values: Record<string, unknown>) =>
+    values.terminals === null
+      ? null
+      : (JSON.parse(String(values.terminals)) as { label: string; total_kobo: string }[]);
+
+  it('RPT-09 a cashier with card sales enters each terminal’s total, or says there is no slip (PRD-GAPS 112)', async () => {
+    const props = setUp({
+      till: snapshot({ tills: [cardTill()], terminalNames: ['POS 1', 'POS 3'] }),
+    });
+    await show(props);
+    await press('Close the till');
+    await act(() => fireEvent.changeText(screen.getByLabelText('Cash in the drawer (₦)'), '8350'));
+    await press('Check the count');
+    expect(screen.getByRole('button', { name: 'Close the till' })).toBeDisabled();
+    // A name used before is one tap, so that it stays one name.
+    await press('POS 3');
+    await act(() => fireEvent.changeText(screen.getByLabelText('Total of terminal 1 (₦)'), '2400'));
+    await press('Add a terminal');
+    await act(() =>
+      fireEvent.changeText(screen.getByLabelText('Terminal 2, such as POS 1'), 'pos 3'),
+    );
+    await act(() => fireEvent.changeText(screen.getByLabelText('Total of terminal 2 (₦)'), '0'));
+    expect(screen.getByText('Each terminal once: pos 3 is there twice.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close the till' })).toBeDisabled();
+    await act(() =>
+      fireEvent.changeText(screen.getByLabelText('Terminal 2, such as POS 1'), 'POS 4'),
+    );
+    await press('Close the till');
+    expect(sent(props.saved[0]!.values)).toEqual([
+      { label: 'POS 3', total_kobo: '240000' },
+      { label: 'POS 4', total_kobo: '0' },
+    ]);
+  });
+
+  it('RPT-09 without a slip the till closes all the same and sends "not entered", never 0 (PRD-GAPS 112)', async () => {
+    const props = setUp({ till: snapshot({ tills: [cardTill()] }) });
+    await show(props);
+    await press('Close the till');
+    await act(() => fireEvent.changeText(screen.getByLabelText('Cash in the drawer (₦)'), '8350'));
+    await press('Check the count');
+    await act(() => fireEvent.press(screen.getByRole('radio', { name: 'No slip to enter' })));
+    expect(
+      screen.getByText('The report will say “not entered”. A manager can enter the total later.'),
+    ).toBeTruthy();
+    await press('Close the till');
+    expect(sent(props.saved[0]!.values)).toBeNull();
+  });
+
+  it('RPT-09 a recount starts from the totals entered before; a till without card sales is not asked (PRD-GAPS 112)', async () => {
+    const before = [{ label: 'POS 3', totalKobo: 240_000n, enteredAt: new Date(0) }];
+    const props = setUp({
+      till: snapshot({
+        tills: [
+          cardTill({
+            terminals: before,
+            counts: [
+              {
+                id: 'c1',
+                attempt: 1,
+                band: 'manager',
+                expectedKobo: 835_000n,
+                declaredKobo: 0n,
+                varianceKobo: -835_000n,
+                createdBy: CASHIER,
+                decision: 'recount',
+                comment: 'Again',
+                decidedByName: 'Ngozi',
+              },
+            ],
+          }),
+        ],
+      }),
+    });
+    await show(props);
+    await act(() => fireEvent.changeText(screen.getByLabelText('Cash in the drawer (₦)'), '8350'));
+    await press('Check the count');
+    await press('Close the till');
+    expect(sent(props.saved[0]!.values)).toEqual([{ label: 'POS 3', total_kobo: '240000' }]);
+  });
+
   it('POS-11 NFR-16 the count by notes scrolls on a small phone, and its main button stays in view', async () => {
     await show(setUp({ till: snapshot({ tills: [soldTill] }) }));
     await press('Close the till');
@@ -1036,6 +1124,7 @@ describe('closing the till', () => {
     await act(() => fireEvent.changeText(screen.getByLabelText('Cash in the drawer (₦)'), '6350'));
     await press('Check the count');
     expect(screen.getByText('Short by ₦2,000.00.')).toBeTruthy();
+    await noSlip();
     await press('Close the till');
     expect(props.saved[0]!.values).toEqual(
       expect.objectContaining({ band: 'manager', variance_kobo: '-200000', cash_count: null }),
@@ -1099,6 +1188,7 @@ describe('closing the till', () => {
     ).toBeTruthy();
     await act(() => fireEvent.changeText(screen.getByLabelText('Cash in the drawer (₦)'), '8350'));
     await press('Check the count');
+    await noSlip();
     await press('Close the till');
     expect(props.saved[0]!.values).toEqual(
       expect.objectContaining({ attempt: 2, band: 'automatic', variance_kobo: '0' }),
@@ -1116,6 +1206,7 @@ describe('closing the till', () => {
     await act(() => fireEvent.changeText(screen.getByLabelText('Cash in the drawer (₦)'), '9350'));
     await press('Check the count');
     expect(screen.getByText('No difference.')).toBeTruthy();
+    await noSlip();
     await press('Close the till');
     expect(props.saved[0]!.values).toEqual(
       expect.objectContaining({ attempt: 2, expected_cash_kobo: '935000', variance_kobo: '0' }),

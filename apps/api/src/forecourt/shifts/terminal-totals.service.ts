@@ -1,12 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  BadRequestException,
-  ForbiddenException,
-  Inject,
-  Injectable,
-  NotFoundException,
-  type OnModuleInit,
-} from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   and,
   asc,
@@ -30,7 +23,7 @@ import {
   type SyncFlag,
 } from '../../sync/sync-handlers.js';
 import { closesForOthers, newRecord, tradingDayAt } from './shift-records.js';
-import { holdTerminal, replacing } from './terminal-changes.js';
+import { holdTerminal, replacing, terminalRefusal } from './terminal-changes.js';
 
 type Entry = (typeof terminalTotalUpload)['_output'];
 type Input = (typeof terminalTotalInput)['_output'];
@@ -82,12 +75,7 @@ export class TerminalTotalsService implements OnModuleInit {
         }),
       );
     } catch (error) {
-      if (!(error instanceof SyncRejection)) throw error;
-      const body = { code: error.code, message: error.reason };
-      if (error.code === 'NOT_FOUND') throw new NotFoundException(body);
-      if (error.code === 'PERMISSION_DENIED' || error.code === 'OWNER_REQUIRED')
-        throw new ForbiddenException(body);
-      throw new BadRequestException(body);
+      throw terminalRefusal(error);
     }
     return { id };
   }

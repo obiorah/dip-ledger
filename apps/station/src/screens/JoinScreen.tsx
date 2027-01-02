@@ -7,22 +7,29 @@ import { isInviteCode, isValidPin } from '@dip-ledger/domain';
 import { PinEntry } from '../pin-pad';
 import { ApiError, messageFor, type StaffSession, type StationApi } from '../api';
 import { Button, ErrorText, Field, Screen, styles } from '../ui';
+import type { QrScanner } from './RegisterScreen';
 
-/** PLT-04: someone invited without email types their invite code here and chooses a PIN. */
+/**
+ * PLT-04: someone invited without email scans the QR code of their invitation, or types its code, and chooses a PIN.
+ * The code works once: the server ends the invitation when it is used.
+ */
 export function JoinScreen({
   api,
   device,
+  Scanner,
   onJoined,
   onCancel,
 }: {
   api: StationApi;
   device: RegisteredDevice;
+  Scanner: QrScanner;
   onJoined: (session: StaffSession) => void;
   onCancel: () => void;
 }) {
   const [code, setCode] = useState('');
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,6 +52,20 @@ export function JoinScreen({
     }
   };
 
+  if (scanning)
+    return (
+      <Scanner
+        onScanned={(text) => {
+          setScanning(false);
+          // A device's registration, a receipt or a stranger's code: nothing of it goes to the server.
+          if (!isInviteCode(text)) return setError(t('join.notAnInvite'));
+          setError(null);
+          setCode(text.trim());
+        }}
+        onCancel={() => setScanning(false)}
+      />
+    );
+
   return (
     <Screen
       scroll
@@ -59,6 +80,13 @@ export function JoinScreen({
         />
       }
     >
+      <Button
+        title={t('scan.title')}
+        variant="secondary"
+        onPress={() => setScanning(true)}
+        disabled={busy}
+      />
+      <Text style={styles.note}>{t('join.orType')}</Text>
       <Field
         label={t('join.code')}
         value={code}

@@ -56,6 +56,7 @@ export const EXPORTED_TABLES: Record<string, string> = {
   // Shop
   till_sessions: 'Till sessions of the shop',
   till_closings: 'Closings of tills',
+  till_terminal_totals: 'Totals of the card terminals of each till',
   till_decisions: 'Decisions on tills',
   mart_sales: 'Shop sales',
   mart_sale_lines: 'Items of each shop sale',
