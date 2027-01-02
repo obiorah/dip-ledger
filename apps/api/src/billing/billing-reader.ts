@@ -151,6 +151,7 @@ export class BillingReader {
       features: entitlements.features,
       viewOnly: (await this.entitlements.reduced(tx, entitlements)).viewOnly,
       limits,
+      storageBytes: String(await this.entitlements.storageBytes(tx)),
       ...(await this.addons.view(tx, subscription, planId, now)),
       plans: await this.offers(
         tx,

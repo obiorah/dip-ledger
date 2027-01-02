@@ -133,6 +133,8 @@ export interface BillingOverview {
   features: Record<string, boolean>;
   /** BR-SUB-09: features the plan no longer has, whose records can still be seen. */
   viewOnly: string[];
+  /** BIL-14: the bytes of every photo kept, for the plan's storage_gb, which is counted in GB. */
+  storageBytes: string;
   limits: { key: string; allowed: string | null; used: string | null }[];
   /** ADM-11: what Dip Ledger gave on top of the plan. */
   overrides: { text: string; reason: string; expiresAt: string | null }[];

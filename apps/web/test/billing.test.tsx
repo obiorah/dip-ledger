@@ -11,6 +11,7 @@ import {
   methodsFor,
   OpenBill,
   OverPlan,
+  gigabytes,
   overPlan,
   PlanNow,
   Support,
@@ -60,6 +61,7 @@ const view = (over: Partial<BillingOverview> = {}): BillingOverview => ({
   },
   features: { 'forecourt.shifts': true, 'mart.pos': false },
   viewOnly: [],
+  storageBytes: '1234567890',
   limits: [
     { key: 'stations', allowed: null, used: '2' },
     { key: 'users', allowed: '30', used: '7' },
@@ -272,6 +274,22 @@ describe('the plan outside the billing page', () => {
     const text = html(<PlanNow view={view({ overrides })} />);
     expect(text).toContain('Users: 60 a station, until 31 Mar 2027 (Agreed)');
     expect(text).toContain('Mart till (Pilot)');
+  });
+
+  it('BIL-14 the storage used is beside the limit, and a full one is told', () => {
+    expect(['0', '1', '340000000', '999000001', '1234567890'].map(gigabytes)).toEqual([
+      '0 MB',
+      '1 MB',
+      '340 MB',
+      '1 GB',
+      '1.3 GB',
+    ]);
+    const limits = [{ key: 'storage_gb', allowed: '5', used: null }];
+    expect(overPlan(view({ limits, storageBytes: '4999999999' })).storage).toBeNull();
+    const full = view({ limits, storageBytes: '5000000000' });
+    const text = html(<OverPlan view={full} />);
+    expect(text).toContain('Storage: 5 GB now, 5 GB in your plan');
+    expect(text).toContain('Every photo is kept, but a new one is not');
   });
 
   it('BR-SUB-09 the owner sees what is over the plan and how to solve it, and what can only be looked at', () => {

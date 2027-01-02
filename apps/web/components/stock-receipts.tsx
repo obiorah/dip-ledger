@@ -36,6 +36,7 @@ import {
 } from '../lib/stock';
 import { formatDay, formatLagos } from '../lib/time';
 import { OverlapWarning } from './stock-overlaps';
+import { useViewOnly } from './plan-access';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
 const quantity = (milli: string | bigint, unit: string) =>
@@ -157,6 +158,7 @@ export function ReceiptPanel({
         ),
     },
   ];
+  const viewOnly = useViewOnly();
   const own = receipt !== null && receipt.receivedBy === myUserId;
   return (
     <Panel
@@ -218,7 +220,7 @@ export function ReceiptPanel({
             </p>
           ) : null}
           <Problem text={problem} />
-          {receipt.status === 'pending_approval' && mayApprove ? (
+          {receipt.status === 'pending_approval' && mayApprove && !viewOnly ? (
             own ? (
               <p className="sm muted">You received these goods, so someone else approves them.</p>
             ) : (
@@ -259,7 +261,7 @@ export function ReceiptPanel({
               </form>
             )
           ) : null}
-          {receipt.status === 'posted' && mayApprove ? (
+          {receipt.status === 'posted' && mayApprove && !viewOnly ? (
             reversing ? (
               <form
                 className="limits"

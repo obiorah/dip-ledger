@@ -6,6 +6,7 @@ import { alertsText, formatQuantity, formatVolume, litresSplit } from '@dip-ledg
 import { whenText } from './needs';
 import { Amount, CardDay, ExpensesDay, NotRecorded, WetStockDay } from './dashboard';
 import { Card, Chip, DataTable, Difference, differenceOf, Mark, type Column } from './ui';
+import { usePlanAccess } from './plan-access';
 
 /**
  * RPT-14: Home for one station. The figures, How customers paid and Today's shifts are that station's; a station
@@ -115,6 +116,8 @@ export function StationsToday({
   now: Date;
 }) {
   const fuels = fuelColumns(overview);
+  // BIL-08: without the mart in the plan there is no shop to sell.
+  const shop = usePlanAccess(['mart.pos']) !== 'none';
   const columns: Column<OverviewStation>[] = [
     {
       label: 'Station',
@@ -131,7 +134,15 @@ export function StationsToday({
       figure: true,
       cell: (row) => <Amount kobo={row.figures.fuelRecorded ? row.totals.salesKobo : null} />,
     },
-    { label: 'Shop sales', figure: true, cell: (row) => <Amount kobo={row.figures.shopKobo} /> },
+    ...(shop
+      ? [
+          {
+            label: 'Shop sales',
+            figure: true,
+            cell: (row: OverviewStation) => <Amount kobo={row.figures.shopKobo} />,
+          },
+        ]
+      : []),
     {
       label: 'Cash difference',
       cell: (row) => <Difference varianceKobo={row.figures.cashDifferenceKobo} />,
@@ -188,9 +199,13 @@ export function StationsToday({
     <strong key="sales">
       <Amount kobo={recorded ? overview.totals.salesKobo : null} />
     </strong>,
-    <strong key="shop">
-      <Amount kobo={overview.figures.shopKobo} />
-    </strong>,
+    ...(shop
+      ? [
+          <strong key="shop">
+            <Amount kobo={overview.figures.shopKobo} />
+          </strong>,
+        ]
+      : []),
     <span key="cash" className={`diff ${cash.tone}`}>
       {cash.mark ? <Mark>{cash.mark}</Mark> : null}
       <strong>{cash.words}</strong>

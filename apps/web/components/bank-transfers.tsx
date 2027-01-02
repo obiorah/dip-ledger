@@ -15,6 +15,7 @@ import { api } from './api-client';
 import { useConfirm } from './Confirm';
 import { Outcome, useData } from './useData';
 import { Card, Chip, DataTable, Loading, LoadError, type Column } from './ui';
+import { Writes, useViewOnly } from './plan-access';
 
 export interface Pair {
   line: BankLine;
@@ -108,6 +109,7 @@ export function TransferLists({
   onMatch: (pairs: readonly Pair[]) => void;
   onUndo: (match: TransferMatching['matched'][number]) => void;
 }) {
+  const viewOnly = useViewOnly();
   const [everyRecord, setEveryRecord] = useState(false);
   const records = new Map(data.choices.map((each) => [recordKey(each), each]));
   const suggestedColumns: Column<Pair>[] = [
@@ -122,9 +124,11 @@ export function TransferLists({
       label: 'Actions',
       action: true,
       cell: (pair) => (
-        <button type="button" className="btn alt" onClick={() => onMatch([pair])}>
-          Confirm
-        </button>
+        <Writes>
+          <button type="button" className="btn alt" onClick={() => onMatch([pair])}>
+            Confirm
+          </button>
+        </Writes>
       ),
     },
   ];
@@ -144,7 +148,7 @@ export function TransferLists({
         title="Suggested matches"
         sub="The same amount within one day, with no other that fits. A match changes no shift’s or till’s difference."
         actions={
-          data.suggested.length > 1 ? (
+          data.suggested.length > 1 && !viewOnly ? (
             <button
               type="button"
               className="btn"
@@ -255,9 +259,11 @@ export function TransferLists({
               label: 'Actions',
               action: true,
               cell: (row) => (
-                <button type="button" className="btn alt" onClick={() => onUndo(row)}>
-                  Undo
-                </button>
+                <Writes>
+                  <button type="button" className="btn alt" onClick={() => onUndo(row)}>
+                    Undo
+                  </button>
+                </Writes>
               ),
             },
           ]}
