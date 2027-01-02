@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type {
   CardCheckItem,
+  TerminalChangeItem,
   ShiftReportNozzle,
   PriceCorrectedSale,
   ShiftCorrectionInput,
@@ -64,6 +65,8 @@ type OnEnter = (
   label: string,
   total: string,
   photo?: File | null,
+  /** ADR 0038: needed when it replaces an earlier total. */
+  reason?: string,
 ) => Promise<boolean>;
 /** SHF-17: what an owner may do with a closed shift, or with one they have reopened. */
 export interface Corrections {
@@ -183,7 +186,9 @@ export function DayReport({
         {day.mayEnter ? (
           <TerminalForm
             name="the whole station"
-            onEnter={(label, total, photo) => onEnter(null, label, total, photo)}
+            card={day.card}
+            mayReplace={day.mayReplace}
+            onEnter={(...typed) => onEnter(null, ...typed)}
           />
         ) : null}
         {day.card.terminals.some((terminal) => terminal.id) ? (
@@ -197,11 +202,8 @@ export function DayReport({
         <Report
           key={shift.shiftId}
           shift={shift}
-          onEnter={
-            day.mayEnter
-              ? (label, total, photo) => onEnter(shift.shiftId, label, total, photo)
-              : undefined
-          }
+          onEnter={day.mayEnter ? (...typed) => onEnter(shift.shiftId, ...typed) : undefined}
+          mayReplace={day.mayReplace}
           corrections={day.mayReopen || day.mayCorrect ? corrections : undefined}
           mayReopen={day.mayReopen}
           printHeader={printHeader}
@@ -225,11 +227,13 @@ const STATUS_CHIP: Record<keyof typeof STATUS_TEXT, [ChipTone, string]> = {
 function Report({
   shift,
   onEnter,
+  mayReplace,
   corrections,
   mayReopen,
   printHeader,
 }: {
   shift: ShiftReport;
+  mayReplace?: boolean;
   printHeader?: ReactNode;
   onEnter?: TerminalEnter;
   corrections?: Corrections;
@@ -270,7 +274,9 @@ function Report({
         />
         <h3>Card terminals</h3>
         <CardCheck card={shift.card} salesLabel="Card sales of this shift" />
-        {onEnter ? <TerminalForm name={name} onEnter={onEnter} /> : null}
+        {onEnter ? (
+          <TerminalForm name={name} card={shift.card} mayReplace={mayReplace} onEnter={onEnter} />
+        ) : null}
         <h3>Counts and approvals</h3>
         <Counts version={shift} waiting={shift.status === 'pending_approval'} />
         {corrections && mayReopen && shift.status === 'closed' ? (
@@ -621,6 +627,11 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
       {card.terminals.map((terminal) => (
         <Line key={terminal.label} label={terminal.label} className="num">
           {naira(terminal.totalKobo)}
+          {(terminal.changes ?? []).map((change) => (
+            <span key={change.at} className="muted sm block">
+              {changeText(change)}
+            </span>
+          ))}
         </Line>
       ))}
       <Line label={salesLabel} className="num">
@@ -639,10 +650,44 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
   );
 }
 
-type TerminalEnter = (label: string, total: string, photo: File | null) => Promise<boolean>;
+/** ADR 0038: a total that replaced another, with the one before, who, when and why. */
+export function changeText(change: TerminalChangeItem): string {
+  return [
+    `Corrected on ${formatLagos(change.at)}${change.byName ? ` by ${change.byName}` : ''}:`,
+    `${naira(change.beforeKobo)} before, ${naira(change.totalKobo)} after.`,
+    change.reason ? `Reason: ${change.reason}` : 'No reason was given.',
+    ...(change.late ? ['It arrived after the trading day ended.'] : []),
+  ].join(' ');
+}
+
+type TerminalEnter = (
+  label: string,
+  total: string,
+  photo: File | null,
+  reason?: string,
+) => Promise<boolean>;
+
+/** ADR 0038: whether what is typed replaces this card's total of that terminal. */
+export function replacesTotal(card: CardCheckItem, label: string, total: string): boolean {
+  const key = label.trim().toLowerCase();
+  const standing = card.terminals.find((terminal) => terminal.label.trim().toLowerCase() === key);
+  return standing !== undefined && parseNaira(total)?.toString() !== standing.totalKobo;
+}
 
 /** SHF-13: entering a terminal again replaces its total. A photo of its slip may go with it (NFR-22). */
-function TerminalForm({ name, onEnter }: { name: string; onEnter: TerminalEnter }) {
+function TerminalForm({
+  name,
+  card,
+  mayReplace = true,
+  onEnter,
+}: {
+  name: string;
+  card: CardCheckItem;
+  /** False once the trading day has ended, except for an owner. */
+  mayReplace?: boolean;
+  onEnter: TerminalEnter;
+}) {
+  const [reason, setReason] = useState('');
   const [label, setLabel] = useState('');
   const [total, setTotal] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
@@ -650,12 +695,14 @@ function TerminalForm({ name, onEnter }: { name: string; onEnter: TerminalEnter 
   const [photoKey, setPhotoKey] = useState(0);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!(await onEnter(label.trim(), total, photo))) return;
+    if (!(await onEnter(label.trim(), total, photo, reason.trim() || undefined))) return;
     setLabel('');
+    setReason('');
     setTotal('');
     setPhoto(null);
     setPhotoKey((key) => key + 1);
   };
+  const replaces = replacesTotal(card, label, total);
   return (
     <form onSubmit={(event) => void submit(event)} className="report-form">
       <div className="form-row">
@@ -677,7 +724,18 @@ function TerminalForm({ name, onEnter }: { name: string; onEnter: TerminalEnter 
           value={total}
           onChange={(event) => setTotal(event.target.value)}
         />
-        <button type="submit" className="btn alt">
+        {replaces && mayReplace ? (
+          <input
+            className="field"
+            aria-label={`Why the total changes for ${name}`}
+            placeholder="Why the total changes"
+            required
+            maxLength={300}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        ) : null}
+        <button type="submit" className="btn alt" disabled={replaces && !mayReplace}>
           Save total
         </button>
       </div>
@@ -691,7 +749,11 @@ function TerminalForm({ name, onEnter }: { name: string; onEnter: TerminalEnter 
           onChange={(event) => setPhoto(event.target.files?.[0] ?? null)}
         />
       </label>
-      <p className="muted sm">To correct a total, enter the same terminal again.</p>
+      <p className="muted sm">
+        {mayReplace
+          ? 'To correct a total, enter the same terminal again and say why.'
+          : 'The trading day has ended, so only an owner can correct a total that was entered.'}
+      </p>
     </form>
   );
 }

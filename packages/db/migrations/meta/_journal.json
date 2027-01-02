@@ -498,6 +498,13 @@
       "when": 1798877372452,
       "tag": "0070_stock_drum_openings",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798878129304,
+      "tag": "0071_terminal_total_reason",
+      "breakpoints": true
     }
   ]
 }
