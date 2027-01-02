@@ -53,6 +53,9 @@ export function pageFor(
       : null;
   if (entityType === 'till_session')
     return tillPage(can(me, 'reports.station.view', stationId), stationId, entityId);
+  // SHF-06, POS-09: a manager says an approval was not theirs; its record is marked there.
+  if (entityType === 'pin_approval')
+    return can(me, 'sync.attention.view', stationId) ? '/attention' : null;
   const toDecide = type === 'approval_requested' || type === 'variance_above_tier2';
   const reports = can(me, 'reports.station.view', stationId);
   if (

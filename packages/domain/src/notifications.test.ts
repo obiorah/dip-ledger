@@ -20,7 +20,7 @@ describe('notifications', () => {
     ).toEqual(['in_app', 'email']);
   });
 
-  it('NOT-02 email can not be turned off for an approval to give; everything else but the inbox can', () => {
+  it('NOT-02 email can not be turned off for an approval to give or a security notice; everything else but the inbox can', () => {
     const off = (type: string) => [
       { type, channel: 'email', enabled: false },
       { type, channel: 'in_app', enabled: false },
@@ -31,7 +31,7 @@ describe('notifications', () => {
         // NOT-04: an owner who turns the daily summary off gets none at all.
         type === 'daily_summary'
           ? []
-          : type === 'approval_requested'
+          : type === 'approval_requested' || type === 'security_notice'
             ? ['in_app', 'email']
             : ['in_app'],
       );
@@ -51,6 +51,7 @@ describe('notifications', () => {
       // ADM-11
       'plan_extra_ending',
       'daily_summary',
+      'security_notice',
     ]);
   });
 

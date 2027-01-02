@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import {
   APP_VERSION_HEADER,
+  notMeInput,
   syncApproveInput,
   syncAttentionQuery,
   syncDealtInput,
@@ -30,6 +31,7 @@ import { parse, type ApiRequest, type TenantAuth } from '../common/http.js';
 import type { SyncSettings } from './sync-keys.js';
 import { SYNC_SETTINGS, SyncTokenService } from './sync-token.service.js';
 import { SyncUploadService } from './sync-upload.service.js';
+import { PinApprovalsService } from './pin-approvals.service.js';
 import { SyncAttentionService } from './sync-attention.service.js';
 
 /** DEV-02: the station app's sync calls, and the key PowerSync checks its tokens with. */
@@ -39,6 +41,7 @@ export class SyncController {
     private readonly tokens: SyncTokenService,
     private readonly uploads: SyncUploadService,
     private readonly attention: SyncAttentionService,
+    private readonly approvals: PinApprovalsService,
     @Inject(SYNC_SETTINGS) private readonly settings: SyncSettings,
   ) {}
 
@@ -105,6 +108,23 @@ export class SyncController {
     @Body() body: unknown,
   ): Promise<void> {
     await this.attention.refuse(auth, id, parse(syncRefuseInput, body).reason);
+  }
+
+  /** SHF-06, POS-09: what the caller approved with their PIN on a phone. */
+  @Get('pin-approvals')
+  pinApprovals(@TenantCaller() auth: TenantAuth) {
+    return this.approvals.mine(auth);
+  }
+
+  /** SHF-06, POS-09: "This was not me", about one of the caller's own. */
+  @Post('pin-approvals/:id/not-me')
+  @HttpCode(204)
+  async notMe(
+    @TenantCaller() auth: TenantAuth,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    await this.approvals.notMe(auth, id, parse(notMeInput, body ?? {}));
   }
 
   /** DEV-09: a device asks what managers decided about the changes it was told are held. */

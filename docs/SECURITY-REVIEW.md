@@ -139,7 +139,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 
 <!-- prettier-ignore-start -->
 
-### Endpoints (289)
+### Endpoints (291)
 
 | Endpoint | Who may call it | Permission | Plan feature | Proof |
 | --- | --- | --- | --- | --- |
@@ -254,6 +254,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `GET /sync/attention` | Owner, Station manager | `sync.attention.view` | – | B, N, R, I |
 | `GET /sync/attention/summary` | Owner, Station manager | `sync.attention.view` | – | B, N, R, I |
 | `GET /sync/jwks` | Anybody: The public half of the sync signing key, for the PowerSync service (DEV-02). | – | – | P |
+| `GET /sync/pin-approvals` | Every member: the caller’s own approvals (SHF-06, POS-09) | – | – | B, N, I |
 | `GET /transfers/targets` | Owner, Station manager, Storekeeper | `delivery.receive` | `forecourt.shifts` | B, N, R, I, F |
 | `GET /wet-stock/reconciliation` | Owner, Station manager, Storekeeper, Accountant | `reports.station.view` | `forecourt.shifts` | B, N, R, I, F |
 | `GET /wet-stock/today` | Owner, Station manager, Storekeeper, Accountant | `reports.station.view` | `forecourt.shifts` | B, N, R, I, F |
@@ -411,6 +412,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `POST /sync/attention/:id/refuse` | Owner, Station manager | `sync.attention.decide` | – | B, N, R, I |
 | `POST /sync/attention/dealt` | Owner, Station manager | `sync.attention.decide` | – | B, N, R, I |
 | `POST /sync/decisions` | Every member: what managers decided about this device’s own changes (DEV-09) | – | – | B, N, I |
+| `POST /sync/pin-approvals/:id/not-me` | Every member: the caller’s own approvals (SHF-06, POS-09) | – | – | B, N, I |
 | `POST /sync/token` | Every member: any device session; the token holds its own station alone (DEV-08) | – | – | B, N, I |
 | `POST /sync/upload` | Every member: each record’s handler names the permission, checked per record (DEV-03) | – | – | B, N, I |
 | `POST /wet-stock/tolerances` | Owner | `company.settings.manage` | `forecourt.shifts` | B, N, R, I, F |

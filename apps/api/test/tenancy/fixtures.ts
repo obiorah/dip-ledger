@@ -48,6 +48,8 @@ export interface TenantRefs {
   notificationId: string;
   /** A refused upload from `deviceId`, for the sync_attention_dealt fixture row (DEV-09). */
   uploadId: string;
+  /** A void that `userId` approved with their PIN, for the pin_approval_denials fixture row. */
+  pinApprovalId: string;
   /** The mart till's rows (mart-fixtures.ts). */
   mart?: MartRefs;
   /** Wet stock and deliveries (wet-stock-fixtures.ts). */
@@ -203,6 +205,22 @@ export const TABLE_FIXTURES: Record<string, TableFixture> = {
       tenant_id: tenantId,
       upload_id: need(refs).uploadId,
       dealt_by: need(refs).userId,
+      note: 'Battery',
+    }),
+  },
+  // SHF-06, POS-09 (CTO, 2 Jan 2027): what a manager approved with their PIN, and "This was not me".
+  pin_approvals: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => pinApprovalRow(tenantId, need(refs), randomUUID()),
+  },
+  pin_approval_denials: {
+    column: 'tenant_id',
+    appendOnly: true,
+    values: (tenantId, refs) => ({
+      tenant_id: tenantId,
+      approval_id: need(refs).pinApprovalId,
+      denied_by: need(refs).userId,
       note: 'Battery',
     }),
   },
@@ -657,6 +675,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
     closingId: randomUUID(),
     notificationId: randomUUID(),
     uploadId: randomUUID(),
+    pinApprovalId: randomUUID(),
     ...(await createForecourt(admin, tenantId, stationId)),
   };
   for (const userId of [refs.userId, refs.spareUserId, refs.attendantId]) {
@@ -691,6 +710,7 @@ export async function createRefs(admin: AdminClient, tenantId: string): Promise<
        VALUES (${Object.keys(row).map((_, i) => `$${i + 1}`)})`,
       Object.values(row),
     );
+  await insert('pin_approvals', pinApprovalRow(tenantId, refs, refs.pinApprovalId));
   await insert('shifts', shiftRow(tenantId, refs, refs.shiftId));
   await insert('shifts', shiftRow(tenantId, refs, refs.emptyShiftId));
   await insert('shift_nozzles', {
@@ -773,4 +793,21 @@ export async function createForecourt(admin: AdminClient, tenantId: string, stat
     [ids.nozzleId, tenantId, stationId, ids.pumpId, ids.tankId, `Ref nozzle ${ids.nozzleId}`],
   );
   return { fuelProductId, ...ids };
+}
+
+function pinApprovalRow(tenantId: string, refs: TenantRefs, id: string) {
+  return {
+    id,
+    tenant_id: tenantId,
+    station_id: refs.stationId,
+    device_id: refs.deviceId,
+    kind: 'fuel_void',
+    table_name: 'fuel_sale_voids',
+    record_id: randomUUID(),
+    amount_kobo: '100',
+    about: 'Battery',
+    approver_id: refs.userId,
+    asked_by: refs.attendantId,
+    approved_at: '2026-12-19T12:00:00Z',
+  };
 }

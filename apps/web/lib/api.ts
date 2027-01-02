@@ -36,6 +36,7 @@ import type {
   VarianceDecisionInput,
   OpenSample,
   SampleState,
+  PinApprovalItem,
 } from '@dip-ledger/contracts';
 import type {
   Permission,
@@ -395,6 +396,11 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
       json<void>('POST', `/sync/attention/${id}/approve`, reason ? { reason } : {}),
     refuseHeld: (id: string, reason: string) =>
       json<void>('POST', `/sync/attention/${id}/refuse`, { reason }),
+
+    // SHF-06, POS-09: what the caller approved with their PIN on a phone.
+    pinApprovals: () => json<PinApprovalItem[]>('GET', '/sync/pin-approvals'),
+    notMyApproval: (id: string, note: string) =>
+      json<void>('POST', `/sync/pin-approvals/${id}/not-me`, note ? { note } : {}),
 
     // SHF-11, SHF-12, BR-SHF-08.
     shiftApprovals: () => json<ShiftApproval[]>('GET', '/shifts/approvals'),

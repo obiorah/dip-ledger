@@ -498,6 +498,13 @@
       "when": 1798876157546,
       "tag": "0070_record_time_lines",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798876551129,
+      "tag": "0071_pin_approvals",
+      "breakpoints": true
     }
   ]
 }

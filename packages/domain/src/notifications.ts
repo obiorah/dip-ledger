@@ -34,6 +34,7 @@ export const NOTIFICATION_TYPES = [
   'plan_extra_ending',
   'plan_changed',
   'daily_summary',
+  'security_notice',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -208,6 +209,13 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
     canTurnOff: true,
     needs: 'company.settings.manage',
   },
+  // NOT-02: security notices cannot be turned off for email.
+  security_notice: {
+    name: 'Security: PINs and approvals',
+    defaults: ['in_app', 'push', 'email'],
+    emailLocked: true,
+    forApprovers: false,
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -232,7 +240,7 @@ export function channelsFor(
   });
 }
 
-/** NOT-02: the inbox is always on (but for the daily summary), and so is the email about an approval to give. */
+/** NOT-02: the inbox is always on (but for the daily summary), and so is the email of an approval or a security notice. */
 export function channelLocked(type: NotificationType, channel: NotificationChannel): boolean {
   const rule = NOTIFICATION_RULES[type];
   return channel === 'in_app' ? !rule.canTurnOff : channel === 'email' && rule.emailLocked;
@@ -261,7 +269,14 @@ export interface NotificationParams {
   meter?: string;
   previousMeter?: string;
   /** DEV-09: the approval is for a record a device sent, which the server holds. `person` made it. */
-  record?: 'held' | 'till' | 'goods_receipt' | 'stock_count' | 'stock_write_off' | 'expense';
+  record?:
+    | 'pin_denied'
+    | 'held'
+    | 'till'
+    | 'goods_receipt'
+    | 'stock_count'
+    | 'stock_write_off'
+    | 'expense';
   /** P1.4: the tank, its product and the trading day an alert is about. */
   tank?: string;
   product?: string;
@@ -529,6 +544,19 @@ export function notificationText(
           ? 'The figures of the whole day at your stations are ready.'
           : 'The figures of your stations so far today are ready.',
         detail: params.figures ?? '',
+      };
+    case 'security_notice':
+      return {
+        title: 'A manager did not approve this',
+        body: `A manager says that an approval with their PIN${at} was not theirs.`,
+        detail: [
+          params.person ? `It is ${params.person}.` : '',
+          params.items && params.amountKobo
+            ? `${params.items}, ₦${formatNaira(BigInt(params.amountKobo))}.`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
       };
   }
 }

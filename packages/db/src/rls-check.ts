@@ -321,6 +321,8 @@ export const APPEND_ONLY_TABLES = [
   'stock_count_lines',
   'stock_adjustment_settings',
   'sync_attention_dealt',
+  'pin_approvals',
+  'pin_approval_denials',
   'expense_settings',
   'expense_decisions',
   'expense_cash_changes',

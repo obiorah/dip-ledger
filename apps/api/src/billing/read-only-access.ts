@@ -93,6 +93,8 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /staff/:membershipId/roles/:assignmentId/revoke': 'allowed',
   'POST /staff/:membershipId/pin/reset': 'allowed',
   'POST /staff/:membershipId/pin/unlock': 'allowed',
+  // A manager's own word on what was approved in their name.
+  'POST /sync/pin-approvals/:id/not-me': 'allowed',
   // Nobody is signed in there, so the guard has no business to look at. It needs a code, and none is given out.
   'POST /device/register': 'allowed',
   'POST /devices/registration-codes': 'blocked',
