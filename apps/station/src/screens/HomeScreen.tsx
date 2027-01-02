@@ -77,6 +77,7 @@ export function HomeScreen({
   manages = false,
   today = null,
   announcement,
+  planNotice,
   onOpenShift: openShift,
   onSell,
   onSales,
@@ -90,10 +91,10 @@ export function HomeScreen({
   onSwitchUser: () => void;
   onNeedsAttention: () => void;
   onSyncNow: () => Promise<SyncResult>;
-  onPumps: () => void;
+  onPumps?: () => void;
   /** A card under Open shifts opens that shift. */
   onShift: (shift: ShiftState) => void;
-  onPumpTests: () => void;
+  onPumpTests?: () => void;
   onSettings?: () => void;
   /** WET-01, WET-02: the tanks and their dips, for whoever may dip; missing otherwise. */
   onDips?: () => void;
@@ -143,6 +144,8 @@ export function HomeScreen({
   today?: TodaySoFar | null;
   /** ADM-08: one line from Dip Ledger, while no shift of this person is in progress. */
   announcement?: ReactNode;
+  /** BIL-08: why no shift can be opened, where there were shifts before. */
+  planNotice?: ReactNode;
   onOpenShift?: () => void;
   onSell?: () => void;
   onSales?: (shift: ShiftState) => void;
@@ -158,9 +161,9 @@ export function HomeScreen({
   const mainFree = !notice;
 
   const more: { key: string; title: string; icon: Icon; onPress: () => void }[] = [];
-  if (allowed('pump.service.set'))
+  if (onPumps && allowed('pump.service.set'))
     more.push({ key: 'pumps', title: t('home.pumps'), icon: 'fuel', onPress: onPumps });
-  if (sync && allowed('pump.test.record'))
+  if (onPumpTests && sync && allowed('pump.test.record'))
     more.push({
       key: 'tests',
       title: t('home.pumpTests'),
@@ -292,7 +295,7 @@ export function HomeScreen({
           <SyncIndicator sync={sync} onSyncNow={onSyncNow} photosWaiting={photosWaiting} />
         ) : null}
         {photos}
-        {sync?.readOnly ? <ReadOnlyNotice owner={allowed('subscription.manage')} /> : null}
+        {sync?.readOnly ? <ReadOnlyNotice owner={allowed('subscription.manage')} /> : planNotice}
         {ownOpen.length === 0 ? announcement : null}
 
         {count > 0 ? (

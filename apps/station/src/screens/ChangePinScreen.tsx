@@ -29,7 +29,7 @@ export function ChangePinScreen({
 
   const mismatch = confirm !== '' && confirm !== newPin;
   const simple = isSimplePin(newPin);
-  const reset = session.mustChangePin;
+  const reset = session.mustChangePin || !session.pinTooSimple;
   const ready = !simple && isValidPin(currentPin) && isValidPin(newPin) && confirm === newPin;
 
   const submit = async () => {

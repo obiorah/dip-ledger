@@ -138,6 +138,9 @@ describe('ONB-07 what each role is shown', () => {
       }
     expect(tillEn['till.charge'].startsWith('Charge ₦')).toBe(true);
     expect(walkthroughCards(rolePermissions('mart_cashier'), null)[1]!.text).toContain('“Charge”');
+    // BIL-08: nothing of what the plan lacks.
+    const noShop = walkthroughCards(rolePermissions('mart_cashier'), null, { 'mart.pos': false });
+    expect(noShop.map(({ key }) => key)).not.toContain('charge');
   });
 });
 

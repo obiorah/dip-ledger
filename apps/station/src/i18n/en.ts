@@ -64,6 +64,13 @@ export const en = {
   'voidReason.not_dispensed': 'Fuel was not dispensed',
   'voidReason.other': 'Other',
 
+  'plan.title': 'Not in your plan',
+  'plan.why':
+    'The plan of this business does not have "{feature}" now. What is open can still be finished, and what was recorded can still be read.',
+  'plan.owner':
+    'You can change the plan on the web, under Plan and billing. Then tap Sync now on Home.',
+  'plan.ask': 'Ask the owner if you need it.',
+  'plan.nothingNew': 'The plan of this business does not have "{feature}" now',
   'readOnly.title': 'No new shift or till',
   'readOnly.why':
     'The subscription of this business is not active. What is open goes on to its close, and dips, deliveries, counts and expenses are recorded and uploaded as before.',

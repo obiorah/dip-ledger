@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { appVersionSupported } from '@dip-ledger/domain';
+import { appVersionSupported, FEATURE_NAMES, type FeatureKey } from '@dip-ledger/domain';
 import type { Announcement, StoredAnswer, SyncToken } from '@dip-ledger/contracts';
 import { APP_VERSION } from '../app-version';
 import type { TillDb, TillTx } from '../till/till-store';
@@ -18,6 +18,39 @@ export class ReadOnlyError extends Error {
     super(t('readOnly.nothingNew'));
     this.name = 'ReadOnlyError';
   }
+}
+
+/** BIL-08: the plan has this no more; the screens say so before anybody gets this far. */
+export class NotInPlanError extends Error {
+  constructor(feature: FeatureKey) {
+    super(t('plan.nothingNew', { feature: FEATURE_NAMES[feature] }));
+    this.name = 'NotInPlanError';
+  }
+}
+
+/** Whether the plan has any one of these. Only what the server says is off is hidden: a phone that never synced hides nothing. */
+export function inPlan(
+  features: Readonly<Record<string, boolean>>,
+  ...needs: readonly FeatureKey[]
+): boolean {
+  return needs.some((key) => features[key] !== false);
+}
+
+/** BIL-08: what each of those needs in the plan. */
+const STARTS_NEED: Readonly<Record<string, FeatureKey>> = {
+  shifts: 'forecourt.shifts',
+  till_sessions: 'mart.pos',
+};
+
+/** BR-SUB-03, BIL-08: throws when nothing like this may be started, by the last the server said. */
+export function assertMayStart(
+  table: string,
+  { readOnly, features }: Pick<StoredAnswer, 'readOnly' | 'features'>,
+) {
+  if (!STARTS_SOMETHING.includes(table)) return;
+  if (readOnly) throw new ReadOnlyError();
+  const feature = STARTS_NEED[table];
+  if (feature && !inPlan(features, feature)) throw new NotInPlanError(feature);
 }
 
 /** With every sync token. An older server says nothing, which is not read-only. */
@@ -60,7 +93,10 @@ export async function rememberPeopleKept(db: TillDb, serverTime: string) {
   });
 }
 
-/** BR-SUB-09: what is kept here, for the server to know that its last answer arrived. */
+/**
+ * BR-SUB-09: what is kept here, for the server to know that its last answer arrived. A device that never synced
+ * knows nothing and is not stopped.
+ */
 export async function storedAnswer(db: Pick<TillDb, 'getAll'>): Promise<StoredAnswer> {
   const [row] = await db.getAll<{ read_only: number; features: string | null }>(
     'SELECT read_only, features FROM subscription_state WHERE id = ?',
@@ -75,11 +111,6 @@ export async function storedAnswer(db: Pick<TillDb, 'getAll'>): Promise<StoredAn
     readOnly: row?.read_only === 1,
     features: JSON.parse(row?.features ?? '{}') as Record<string, boolean>,
   };
-}
-
-/** The last the server said; a device that never synced knows nothing and is not stopped. */
-export async function isReadOnly(db: Pick<TillDb, 'getAll'>): Promise<boolean> {
-  return (await storedAnswer(db)).readOnly;
 }
 
 /** ADM-08: an announcement on this device, and who has put it away here (the phone is shared). */

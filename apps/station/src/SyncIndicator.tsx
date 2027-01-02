@@ -117,6 +117,8 @@ export function SyncIndicator({
 }
 
 /** DEV-12: this build is too old to sync: what to do, what still works, and that nothing is lost. */
+// TODO(PRD-GAP): DEV-12: may an app that is too old still open new shifts and tills? Meanwhile it may, so that a
+// station never stops selling for an update; all of it uploads after the update.
 function UpdateNotice({ needed }: { needed: string }) {
   return (
     <Card tone="needs">

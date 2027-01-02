@@ -80,7 +80,8 @@ import {
 } from './ui';
 import { barItems, type BarKey } from './bar';
 import { AnnouncementLine, ReadOnlyNotice, ReadOnlyScreen } from './FromDipLedger';
-import { announcementFor } from './sync/from-dip-ledger';
+import { NotInPlanNotice, NotInPlanScreen } from './plan';
+import { announcementFor, inPlan } from './sync/from-dip-ledger';
 import { needsYou, type NeedItem } from './sync/needs-you';
 import { todaySoFar } from './sync/today';
 import { fetchLogo } from './till/logo';
@@ -693,6 +694,19 @@ export function StationApp({
     return local.save(table, values, session.userId);
   };
   const data = sync ?? EMPTY_SNAPSHOT;
+  // BIL-08: what the plan lacks is not offered. What is open can be finished, and what was recorded read.
+  const plan = {
+    fuel: inPlan(data.features, 'forecourt.shifts'),
+    shop: inPlan(data.features, 'mart.pos'),
+    /** The plan has no shifts any more, but there are some on this phone. */
+    hadFuel:
+      !inPlan(data.features, 'forecourt.shifts') && data.shifts.length + data.reports.length > 0,
+  };
+  const ownShifts = (session: StaffSession) =>
+    data.shifts.filter((shift) => shift.status === 'open' && shift.attendantId === session.userId);
+  const fuelNotice = (session: StaffSession) => (
+    <NotInPlanNotice feature="forecourt.shifts" owner={pays(session)} />
+  );
 
   // ONB-07: a person's first time on this phone. Only on Home, and never over an open shift or till of
   // theirs: one that comes down while it shows puts it away, and it comes back another time.
@@ -1119,7 +1133,11 @@ export function StationApp({
         if (showWalkthrough)
           return (
             <WalkthroughScreen
-              cards={walkthroughCards(phase.session.permissions ?? [], data.recordingMode)}
+              cards={walkthroughCards(
+                phase.session.permissions ?? [],
+                data.recordingMode,
+                data.features,
+              )}
               onDone={() => walkthroughDone(phase.session.userId)}
             />
           );
@@ -1132,62 +1150,73 @@ export function StationApp({
             onSwitchUser={() => signOut(phase.device, phase.session)}
             onSyncNow={syncNow}
             onNeedsAttention={() => setPhase({ ...phase, kind: 'attention' })}
-            onPumps={() => setPhase({ ...phase, kind: 'pumps' })}
+            onPumps={plan.fuel ? () => setPhase({ ...phase, kind: 'pumps' }) : undefined}
             onShift={(shift) =>
               setPhase({ ...phase, kind: 'shift', shiftId: shift.id, from: 'home' })
             }
-            onSell={() => setPhase({ ...phase, kind: 'sell' })}
-            onPumpTests={() => setPhase({ ...phase, kind: 'pump-tests' })}
+            onSell={
+              may(phase.session, 'fuel.sale.record')
+                ? () => setPhase({ ...phase, kind: 'sell' })
+                : undefined
+            }
+            onPumpTests={
+              plan.fuel || data.shifts.some((shift) => shift.status === 'open')
+                ? () => setPhase({ ...phase, kind: 'pump-tests' })
+                : undefined
+            }
             onSettings={() => setPhase({ ...phase, kind: 'settings' })}
             onDips={
-              local?.wetStock && may(phase.session, 'tank.dip.record')
+              plan.fuel && local?.wetStock && may(phase.session, 'tank.dip.record')
                 ? () => setPhase({ ...phase, kind: 'dips' })
                 : undefined
             }
             dipsDue={openingDipsDue(wetStock, tradingToday())}
             onDeliveries={
-              local?.wetStock && may(phase.session, 'delivery.receive')
+              plan.fuel && local?.wetStock && may(phase.session, 'delivery.receive')
                 ? () => setPhase({ ...phase, kind: 'deliveries' })
                 : undefined
             }
             deliveryBusy={wetStock.draft !== null}
             onTransfers={
-              local?.wetStock && may(phase.session, 'delivery.receive')
+              plan.fuel && local?.wetStock && may(phase.session, 'delivery.receive')
                 ? () => setPhase({ ...phase, kind: 'transfers' })
                 : undefined
             }
             transfersWaiting={transfersToReceive(wetStock).length}
             onReceive={
-              local?.stock && may(phase.session, 'goods.receive')
+              plan.shop && local?.stock && may(phase.session, 'goods.receive')
                 ? () => setPhase({ ...phase, kind: 'receive' })
                 : undefined
             }
             ordersToReceive={stock.orders.length}
             onCount={
-              local?.stock && may(phase.session, 'stock.count')
+              plan.shop && local?.stock && may(phase.session, 'stock.count')
                 ? () => setPhase({ ...phase, kind: 'count' })
                 : undefined
             }
             countsOpen={stock.counts.length}
             onOpenDrum={
-              local?.stock && stock.drums.length > 0 && may(phase.session, 'stock.count')
+              plan.shop &&
+              local?.stock &&
+              stock.drums.length > 0 &&
+              may(phase.session, 'stock.count')
                 ? () => setPhase({ ...phase, kind: 'open-drum' })
                 : undefined
             }
             onWriteOff={
-              local?.stock && may(phase.session, 'stock.writeoff.request')
+              plan.shop && local?.stock && may(phase.session, 'stock.writeoff.request')
                 ? () => setPhase({ ...phase, kind: 'write-off' })
                 : undefined
             }
             writeOffsWaiting={stock.writeOffs.length}
             onShopTransfer={
-              local?.stock && may(phase.session, 'stock.transfer')
+              plan.shop && local?.stock && may(phase.session, 'stock.transfer')
                 ? () => setPhase({ ...phase, kind: 'shop-transfer' })
                 : undefined
             }
             shopTransfersArriving={transfersArriving(stock).length}
             onExpenses={
-              local?.expenses && may(phase.session, 'expense.request')
+              (plan.fuel || plan.shop) && local?.expenses && may(phase.session, 'expense.request')
                 ? () => setPhase({ ...phase, kind: 'expenses' })
                 : undefined
             }
@@ -1228,7 +1257,10 @@ export function StationApp({
                   })
                 : null
             }
-            onOpenShift={() => setPhase({ ...phase, kind: 'open-shift' })}
+            planNotice={
+              plan.hadFuel && may(phase.session, 'shift.open') ? fuelNotice(phase.session) : null
+            }
+            onOpenShift={plan.fuel ? () => setPhase({ ...phase, kind: 'open-shift' }) : undefined}
             announcement={announcementLine(phase.session)}
             onSales={(shift) =>
               setPhase({ ...phase, kind: 'sales', shiftId: shift.id, from: 'home' })
@@ -1250,7 +1282,11 @@ export function StationApp({
       case 'walkthrough':
         return (
           <WalkthroughScreen
-            cards={walkthroughCards(phase.session.permissions ?? [], data.recordingMode)}
+            cards={walkthroughCards(
+              phase.session.permissions ?? [],
+              data.recordingMode,
+              data.features,
+            )}
             onDone={() => {
               walkthroughDone(phase.session.userId);
               setPhase({ ...phase, kind: 'home' });
@@ -1321,8 +1357,14 @@ export function StationApp({
                 may(phase.session, 'shift.variance.approve.tier2'),
               )
             }
-            mayOpen={may(phase.session, 'shift.open') && !data.readOnly}
-            notice={data.readOnly ? <ReadOnlyNotice owner={pays(phase.session)} /> : undefined}
+            mayOpen={may(phase.session, 'shift.open') && !data.readOnly && plan.fuel}
+            notice={
+              data.readOnly ? (
+                <ReadOnlyNotice owner={pays(phase.session)} />
+              ) : plan.fuel ? undefined : (
+                fuelNotice(phase.session)
+              )
+            }
             onOpen={() => setPhase({ ...phase, kind: 'open-shift' })}
             onShift={(shift) => setPhase({ ...phase, kind: 'shift', shiftId: shift.id })}
             onReport={(report) =>
@@ -1344,6 +1386,15 @@ export function StationApp({
           return (
             <ReadOnlyScreen
               title={t('shifts.open')}
+              owner={pays(phase.session)}
+              onBack={() => setPhase({ ...phase, kind: 'shifts' })}
+            />
+          );
+        if (!plan.fuel)
+          return (
+            <NotInPlanScreen
+              title={t('shifts.open')}
+              feature="forecourt.shifts"
               owner={pays(phase.session)}
               onBack={() => setPhase({ ...phase, kind: 'shifts' })}
             />
@@ -1388,6 +1439,7 @@ export function StationApp({
           <TillApp
             store={local?.till}
             readOnly={data.readOnly}
+            notInPlan={!plan.shop}
             tillCashOutOf={(tillId) => tillCashOut(expenses.expenses, tillId).approvedKobo}
             save={(table, values) => save(table, values, phase.session)}
             device={phase.device}
@@ -1458,7 +1510,7 @@ export function StationApp({
         }
         return (
           <SalesScreen
-            readOnly={reading}
+            readOnly={reading || !may(phase.session, 'fuel.sale.record')}
             shift={shift}
             nozzles={data.nozzles}
             isManager={may(phase.session, MANAGES_SHIFTS)}
@@ -1559,7 +1611,8 @@ export function StationApp({
             onShop={
               shift.status === 'open' &&
               shift.attendantId === session.userId &&
-              may(session, 'fuel.sale.record')
+              may(session, 'fuel.sale.record') &&
+              (plan.shop || data.openTills.some((till) => till.shiftId === shiftId))
                 ? () => setPhase({ device, session, shiftId, kind: 'till' })
                 : undefined
             }
@@ -2076,10 +2129,18 @@ export function StationApp({
     const manages = may(session, MANAGES_SHIFTS);
     const items = barItems({
       synced: Boolean(local),
-      sells: sellingShifts(data.shifts, session.userId).length > 0,
-      tills: may(session, 'mart.sale.record'),
+      sells:
+        may(session, 'fuel.sale.record') && sellingShifts(data.shifts, session.userId).length > 0,
+      // BIL-08, ROLE-05: a till that is open can always be finished, and decided on.
+      tills:
+        (plan.shop && may(session, 'mart.sale.record')) ||
+        data.openTills.some(
+          (till) => !till.shiftId && (manages || till.cashierId === session.userId),
+        ),
       onTill: () => setPhase({ kind: 'till', device, session }),
-      mayShifts: may(session, 'shift.open'),
+      mayShifts:
+        ownShifts(session).length > 0 ||
+        (may(session, 'shift.open') && (plan.fuel || plan.hadFuel)),
       mayReports: manages,
       deciding: manages
         ? data.shifts.filter(

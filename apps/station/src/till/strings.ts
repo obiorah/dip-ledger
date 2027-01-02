@@ -1,6 +1,8 @@
 // L10N-01: the till's English strings, spread into i18n/en.ts. Keys start with `till.`.
 
 export const tillEn = {
+  'till.noRight': 'You may not sell at the till. Ask a manager.',
+  'till.noTill': 'You have no till of your own.',
   'till.title': 'Till',
   'till.bar': 'Till',
   'till.noLocal': 'This device has no local database yet. Sign out and in again.',

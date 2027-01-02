@@ -23,7 +23,13 @@ const DEVICE: RegisteredDevice = {
   stationName: 'Ikeja',
   credential: 'tenant.device.secret',
 };
-const ATTENDANT = ['shift.open', 'shift.close', 'mart.sale.record', 'till.open'];
+const ATTENDANT = [
+  'shift.open',
+  'shift.close',
+  'fuel.sale.record',
+  'mart.sale.record',
+  'till.open',
+];
 const MANAGER = [...ATTENDANT, 'shift.variance.approve.tier1'];
 const TITLE = 'No new shift or till';
 const SHIFT: ShiftState = {
@@ -207,5 +213,84 @@ describe('ADM-08 announcements on the station app', () => {
     await press('Till');
     await screen.findByText('Open the till');
     expect(screen.queryByText('Offices closed')).toBeNull();
+  });
+});
+
+describe('BIL-08 what the plan does not have', () => {
+  const NONE = 'Not in your plan';
+  const noFuel = { features: { 'forecourt.shifts': false, 'mart.pos': true } };
+  const noShop = { features: { 'forecourt.shifts': true, 'mart.pos': false } };
+
+  it('BIL-08 a shop without pumps sees nothing of fuel, and no word about it', async () => {
+    await app(noFuel, { permissions: [...MANAGER, 'pump.service.set', 'pump.test.record'] });
+    for (const name of ['Open a shift', 'Shifts', 'Pumps', 'Pump tests'])
+      expect(screen.queryByText(name)).toBeNull();
+    expect(screen.queryByText(NONE)).toBeNull();
+    await press('Till');
+    expect(await screen.findByRole('button', { name: 'Open till' })).toBeTruthy();
+  });
+
+  it('BIL-08 BR-SUB-09 fuel taken out of the plan: an open shift sells on and closes, and no new one opens', async () => {
+    await app({ ...noFuel, shifts: [SHIFT] });
+    expect(screen.getByText(NONE)).toBeTruthy();
+    expect(screen.queryByText('Open a shift')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Record a sale' })).toBeTruthy();
+    await press('Close shift');
+    expect(await screen.findByLabelText('Closing meter of Pump 1 A')).toBeTruthy();
+  });
+
+  it('BIL-08 a shift form that was open when the phone was told saves nothing', async () => {
+    const { local } = await app({});
+    await press('Open a shift');
+    await screen.findByText('Pump 1 A', { exact: false });
+    await act(async () => local.set(noFuel));
+    expect(screen.getByText(NONE)).toBeTruthy();
+    await expect(local.save('shifts', {}, USER)).rejects.toThrow(/does not have "Fuel shifts"/);
+    expect(local.saved).toEqual([]);
+  });
+
+  it('BIL-08 without the shop there is no Till and nothing of its stock', async () => {
+    await app(noShop, { permissions: [...MANAGER, 'goods.receive', 'stock.count'] });
+    expect(screen.queryByRole('button', { name: 'Till' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open a shift' })).toBeTruthy();
+    expect(screen.queryByText('Receive goods')).toBeNull();
+  });
+
+  it('BIL-08 the shop taken out of the plan: an open till goes on, and then no other opens', async () => {
+    const openTills = [{ cashierId: USER, shiftId: null }];
+    await app({ ...noShop, openTills }, { tills: [TILL] });
+    await press('Till');
+    expect(await screen.findByLabelText(/Search/)).toBeTruthy();
+  });
+
+  it('BIL-08 a till that just closed here does not open again', async () => {
+    await app({ ...noShop, openTills: [{ cashierId: USER, shiftId: null }] });
+    await press('Till');
+    expect(await screen.findByText(NONE)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open till' })).toBeNull();
+  });
+});
+
+describe('ROLE-05 a right that is gone', () => {
+  it('ROLE-05 their open shift can still be closed, and sells no more', async () => {
+    await app({ shifts: [SHIFT] }, { permissions: [] });
+    expect(screen.queryByRole('button', { name: 'Record a sale' })).toBeNull();
+    expect(screen.queryByText('Open a shift')).toBeNull();
+    await press('Close shift');
+    expect(await screen.findByLabelText('Closing meter of Pump 1 A')).toBeTruthy();
+  });
+
+  it('ROLE-05 their open till goes straight to its count', async () => {
+    const openTills = [{ cashierId: USER, shiftId: null }];
+    await app({ openTills }, { permissions: [], tills: [TILL] });
+    await press('Till');
+    expect(await screen.findByLabelText('Cash in the drawer (₦)')).toBeTruthy();
+    expect(screen.queryByLabelText(/Search/)).toBeNull();
+  });
+
+  it('ROLE-05 without a till of their own they open none', async () => {
+    await app({ openTills: [{ cashierId: USER, shiftId: null }] }, { permissions: ['shift.open'] });
+    await press('Till');
+    expect(await screen.findByText('You may not sell at the till. Ask a manager.')).toBeTruthy();
   });
 });

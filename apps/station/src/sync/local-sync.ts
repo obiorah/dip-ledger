@@ -15,7 +15,7 @@ import type { ReportState, TerminalState } from './reports';
 import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './shifts';
 import type { SyncResult } from './sync-now';
 import { checkWritable } from './writable';
-import { ReadOnlyError, STARTS_SOMETHING, type AnnouncementState } from './from-dip-ledger';
+import { assertMayStart, type AnnouncementState } from './from-dip-ledger';
 import type { TillStore } from '../till/till-store';
 import type { PhotoStore } from '../photos/photo-store';
 import type { ExpenseStore } from '../expenses/expense-store';
@@ -68,6 +68,10 @@ export interface SyncSnapshot {
   updateRequired: string | null;
   /** BR-SUB-03: the business is read-only, by the last sync token: no new shift or till. */
   readOnly: boolean;
+  /** BIL-08: what the plan has and has not, by the last sync token; empty before the first. */
+  features: Readonly<Record<string, boolean>>;
+  /** POS-01, POS-12: the station's tills that are not closed on the server yet. */
+  openTills: { cashierId: string; shiftId: string | null }[];
   /** ADM-08: what Dip Ledger announces, newest first, by the last sync. */
   announcements: AnnouncementState[];
   fuel: FuelPrices[];
@@ -100,6 +104,8 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   clockOffsetMs: null,
   updateRequired: null,
   readOnly: false,
+  features: {},
+  openTills: [],
   announcements: [],
   fuel: [],
   pumps: [],
@@ -136,6 +142,7 @@ export interface LocalSync {
    * restarting, and uploads when there is a connection.
    * DEV-05: the record gets a new UUIDv7 id made on the device, which is returned.
    * BR-SUB-03: a new shift or till is refused with ReadOnlyError while the business is read-only.
+   * BIL-08: and with NotInPlanError when the plan does not have it.
    */
   save(table: string, values: SaveValues, createdBy: string): Promise<string>;
   /**
@@ -240,7 +247,7 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
       const at = new Date(correctedTime(Date.now(), snapshot.clockOffsetMs));
       const values = typeof given === 'function' ? given(at) : given;
       checkWritable(table, values);
-      if (snapshot.readOnly && STARTS_SOMETHING.includes(table)) throw new ReadOnlyError();
+      assertMayStart(table, snapshot);
       fake.saved.push({ table, id, values, createdBy });
       fake.set({ pending: snapshot.pending + 1 });
       return id;

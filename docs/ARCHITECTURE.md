@@ -249,7 +249,9 @@ gauge_readings.
     held (`CREATOR_CHANGED`) for a manager to approve. ROLE-05: a right taken away before the record was made, while
     the device did not know yet, is held the same way. The device knows from the person's last sign-in on it, or from
     the last `people` of `POST /sync/token` that it says it has kept (`stored.peopleAt`, `devices.people_known_at`).
-    `people` is everybody who has signed in on the device, with what they may do at its station now. A refused record goes to the device's local-only `needs_attention` table before its batch is
+    `people` is everybody who has signed in on the device, with what they may do at its station now: the app writes it over its offline copies and the open session, without
+    signing out. A person's own shift or till can still be closed after that (`open-work.ts`): that record is held for a
+    manager too. A refused record goes to the device's local-only `needs_attention` table before its batch is
     marked done.
 11. Station app (`apps/station/src/sync`): `LocalSync` is the screens' view of the local database. `save()`
     resolves only after the SQLite commit. The app syncs while someone is signed in (locking keeps syncing) and
@@ -301,6 +303,8 @@ Expo organization before the first store release (CTO decision, 19 Dec 2026).
   writes a row to append-only `device_entitlement_syncs` whenever they differ from that device's last row. A
   record for a feature the plan no longer includes is **applied and flagged `FEATURE_NOT_IN_PLAN`** if it was made
   before the first hand-over that showed the removal, and **rejected** with that code if it was made after.
+  A shift or till opened before that hand-over runs on and closes: its records are applied and flagged (`open-work.ts`).
+  The station app hides what the plan lacks (`inPlan` in `sync/from-dip-ledger.ts`) and refuses a new shift or till itself.
 
 ## AI rules (PRD BR-AI, AI2, AI3, NFR-22 to 24)
 

@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { Permission } from '@dip-ledger/domain';
 import { t, type StringKey } from '../i18n';
+import { inPlan } from '../sync/from-dip-ledger';
 import type { RecordingMode } from '../sync/shifts';
 
 // ONB-07: what a first-time person is shown: three of their main tasks, then how their work is kept.
@@ -34,8 +35,12 @@ const word = (key: StringKey) => t(key).split(' ₦')[0]!;
 export function walkthroughCards(
   permissions: readonly string[],
   recordingMode: RecordingMode | null,
+  /** BIL-08: what the plan lacks is not explained either. */
+  features: Readonly<Record<string, boolean>> = {},
 ): WalkthroughCard[] {
   const may = (...needed: Permission[]) => needed.every((each) => permissions.includes(each));
+  const fuel = inPlan(features, 'forecourt.shifts');
+  const shop = inPlan(features, 'mart.pos');
   const when = (allowed: boolean, ...cards: WalkthroughCard[]) => (allowed ? cards : []);
 
   const manages = [
@@ -46,7 +51,7 @@ export function walkthroughCards(
     card('decide', 'cash-check', { needs: t('home.needsYou'), review: t('home.review') }),
   ];
   const tanks = when(
-    may('tank.dip.record', 'delivery.receive'),
+    fuel && may('tank.dip.record', 'delivery.receive'),
     card('tanks', 'tanker-truck', {
       more: t('home.more'),
       dips: t('wet.home'),
@@ -55,51 +60,54 @@ export function walkthroughCards(
   );
   const pumps = [
     ...when(
-      may('shift.open'),
+      fuel && may('shift.open'),
       card('openShift', 'play-circle-outline', { open: t('shifts.open') }),
     ),
     // SHF-02: a station that records only totals has no Sell.
     ...when(
-      may('fuel.sale.record'),
+      fuel && may('fuel.sale.record'),
       recordingMode === 'totals'
         ? card('readings', 'gauge')
         : card('sell', 'gas-station-outline', { sell: t('home.sell') }),
     ),
     ...when(
-      may('shift.close'),
+      fuel && may('shift.close'),
       card('closeShift', 'cash-multiple', { close: t('home.closeShift') }),
     ),
   ];
   const till = [
     ...when(
-      may('till.open'),
+      shop && may('till.open'),
       card('openTill', 'cash-register', { till: t('till.bar'), open: t('till.open.button') }),
     ),
     ...when(
-      may('mart.sale.record'),
+      shop && may('mart.sale.record'),
       card('charge', 'barcode-scan', {
         charge: word('till.charge'),
         finish: t('till.pay.finish'),
       }),
     ),
     ...when(
-      may('till.close'),
+      shop && may('till.close'),
       card('closeTill', 'cash-multiple', { close: t('till.close.button') }),
     ),
   ];
   const store = [
     ...tanks,
     ...when(
-      may('goods.receive'),
+      shop && may('goods.receive'),
       card('goods', 'package-variant-closed', { receive: t('stock.receive.home') }),
     ),
     ...when(
-      may('stock.count'),
+      shop && may('stock.count'),
       card('count', 'clipboard-list-outline', { count: t('stock.count.home') }),
     ),
   ];
   const everyone = [
-    ...when(may('expense.request'), card('expenses', 'receipt', { expenses: t('expense.home') })),
+    ...when(
+      (fuel || shop) && may('expense.request'),
+      card('expenses', 'receipt', { expenses: t('expense.home') }),
+    ),
     card('alerts', 'bell-outline', { alerts: t('home.alerts') }),
     card('home', 'home-outline'),
   ];
