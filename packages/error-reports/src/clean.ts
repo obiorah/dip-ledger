@@ -40,6 +40,14 @@ const KNOWN_WORDS = new Set(
 const CODE_NAME =
   /\b(reading|setting|property|relation|column|constraint|table|index|function|type|role) ["'`]([a-z_$][\w$.]{0,80})["'`]/g;
 
+const SECRET_WORD =
+  '(pass\\w*|pin|code|otp|token|secret|key|authorization|bearer|cookie|cvv|card|name|phone|email|address|payee|user|customer)';
+/** What follows such a word, two words at most, but never the next such word: what follows that one must go too. */
+const AFTER_SECRET_WORD = new RegExp(
+  `\\b${SECRET_WORD}(\\s*[:=]\\s*|\\s+is\\s+)\\S+(\\s+(?!${SECRET_WORD.replace('(', '(?:')}\\b)\\S+)?`,
+  'gi',
+);
+
 /**
  * An error's own words, without what they may quote: everything in quotes or brackets, addresses, every word with
  * a digit in it, long codes, what follows a word like "password", and capitalised words that are not known.
@@ -59,10 +67,8 @@ export function cleanText(text: string): string {
     .replace(/[{[](?!…\])[^\n]*$/gm, MASK)
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, MASK)
     .replace(/\S+@\S+/g, MASK)
-    .replace(
-      /\b(pass\w*|pin|code|otp|token|secret|key|authorization|bearer|cookie|cvv|card|name|phone|email|address|payee|user|customer)(\s*[:=]\s*|\s+is\s+)\S+(\s+\S+)?/gi,
-      `$1$2${MASK}`,
-    )
+    .replace(/\bbearer\s+\S+/gi, MASK)
+    .replace(AFTER_SECRET_WORD, `$1$2${MASK}`)
     // A word with a digit: amounts, phone numbers, ids, times, codes. The marks above hold digits too.
     .replace(/[^\s\uE000]*\d[^\s\uE000]*(?=\s|$)/g, MASK)
     .replace(/[^\s\uE000]{32,}/g, MASK)
@@ -86,6 +92,8 @@ const isKnown = (word: string) =>
 function cleanFile(filename: string | undefined): string {
   const path = (filename ?? '').replace(/[?#].*$/, '');
   if (/^node:[\w/]+$/.test(path)) return path;
+  // The station app's code is one file.
+  if (/(?:^|\/)index\.android\.bundle$/.test(path)) return 'index.android.bundle';
   const at = path.search(/\/(?:_next|apps|packages|node_modules|dist|src)\//);
   return at < 0 ? '[page]' : path.slice(at + 1, at + 301);
 }

@@ -10,6 +10,10 @@ import { expenseEn } from '../expenses/strings';
 export const en = {
   'app.name': 'Dip Ledger',
   'app.notConfigured': 'Dip Ledger is not configured',
+  'app.failed': 'Something went wrong',
+  'app.failedHow':
+    'This screen could not be shown. Every record that was saved is still on this phone. Open the app again to go on.',
+  'app.openAgain': 'Open again',
   'app.noApiUrl': "This build has no EXPO_PUBLIC_API_URL. Rebuild it with the API's address.",
 
   'error.request': 'Request failed ({status})',

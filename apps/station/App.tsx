@@ -17,6 +17,8 @@ import {
   watchSyncRefusals,
 } from './src/api';
 import { secureDeviceStore } from './src/device-store';
+import { sendErrorReports, startErrorReports } from './src/error-reports';
+import { ErrorScreen } from './src/ErrorScreen';
 import { recordContact } from './src/offline-sign-in';
 import { CameraScanner } from './src/screens/CameraScanner';
 import { PhotoCamera, PhotoCameraContext } from './src/photos/PhotoCamera';
@@ -44,6 +46,9 @@ const FONTS = {
   IBMPlexMono_600SemiBold,
 };
 
+// NFR-13: before anything is drawn, so that a fault of the first screen is seen too.
+startErrorReports();
+
 // NFR-16: the splash (ink, with the reversed lockup; app.json) stays up until the faces are loaded and
 // the app has read this device's record, so the first screen appears whole.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -52,10 +57,16 @@ const hideSplash = () => void SplashScreen.hideAsync().catch(() => undefined);
 export default function App() {
   const [fontsLoaded, fontError] = useFonts(FONTS);
   const apiUrl = process.env.EXPO_PUBLIC_API_URL;
+  const contact = useMemo(() => recordContact(secureStaffVault), []);
   const api = useMemo(
     () =>
-      apiUrl ? watchServerContact(createStationApi(apiUrl), recordContact(secureStaffVault)) : null,
-    [apiUrl],
+      apiUrl
+        ? watchServerContact(createStationApi(apiUrl), () => {
+            sendErrorReports();
+            return contact();
+          })
+        : null,
+    [apiUrl, contact],
   );
   const refusals = useMemo(() => createSyncRefusals(), []);
   const local = useMemo(
@@ -75,20 +86,22 @@ export default function App() {
     );
   }
   return (
-    <PhotoCameraContext.Provider value={PhotoCamera}>
-      <StationApp
-        api={api}
-        store={secureDeviceStore}
-        vault={secureStaffVault}
-        Scanner={CameraScanner}
-        local={local}
-        syncRefusals={refusals}
-        sharePdf={sharePdf}
-        push={phonePush}
-        walkthrough={secureWalkthroughSeen}
-        onReady={hideSplash}
-      />
-      <StatusBar style="dark" />
-    </PhotoCameraContext.Provider>
+    <ErrorScreen onShown={hideSplash}>
+      <PhotoCameraContext.Provider value={PhotoCamera}>
+        <StationApp
+          api={api}
+          store={secureDeviceStore}
+          vault={secureStaffVault}
+          Scanner={CameraScanner}
+          local={local}
+          syncRefusals={refusals}
+          sharePdf={sharePdf}
+          push={phonePush}
+          walkthrough={secureWalkthroughSeen}
+          onReady={hideSplash}
+        />
+        <StatusBar style="dark" />
+      </PhotoCameraContext.Provider>
+    </ErrorScreen>
   );
 }

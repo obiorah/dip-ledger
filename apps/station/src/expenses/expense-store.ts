@@ -9,6 +9,7 @@ import {
 import { inOrder } from '../sync/in-order';
 import { syncedTime } from '../sync/station-setup';
 import type { WetStockDb } from '../wet-stock/wet-stock-store';
+import { reportError } from '../error-reports';
 
 // EXP1-01 to EXP1-06: the expense screen's view of the device's database. What it writes goes through the
 // device outbox like every other record (StationApp's save); the receipt photo through the photo queue.
@@ -210,7 +211,11 @@ export function sqliteExpenseStore(db: WetStockDb): ExpenseStore {
     watch(onChange) {
       let live = true;
       const emit = inOrder(
-        () => readExpenses(db).catch(() => EMPTY_EXPENSES),
+        () =>
+          readExpenses(db).catch((error: unknown) => {
+            reportError(error, 'expenses.read');
+            return EMPTY_EXPENSES;
+          }),
         (snapshot) => {
           if (live) onChange(snapshot);
         },

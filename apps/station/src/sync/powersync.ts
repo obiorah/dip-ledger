@@ -86,6 +86,7 @@ import { PHOTO_TABLES } from '../photos/photo-tables';
 import { EXPENSE_TABLES } from '../expenses/expense-tables';
 import { sqliteExpenseStore } from '../expenses/expense-store';
 import { sqlitePhotoStore } from '../photos/photo-store';
+import { reportError } from '../error-reports';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
 // mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is
@@ -974,6 +975,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         mayUpload: () => !session && !updateRequired,
         onError(error) {
           updateRequired = updateRequiredBy(error) ?? updateRequired;
+          reportError(error, 'sync.signed-out-upload');
           if (!(error instanceof NetworkError)) console.warn('Signed-out upload failed', error);
         },
       });
@@ -992,6 +994,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
           await uploads.signedOut(device.credential);
         } catch (error) {
           // Offline or refused: the records cannot reach the server; they are cleared with the rest.
+          reportError(error, 'sync.last-upload');
           if (!(error instanceof NetworkError)) console.warn('Last upload failed', error);
         }
       }
@@ -1002,7 +1005,11 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     watch(onChange) {
       let live = true;
       const emit = inOrder(
-        () => read().catch(() => EMPTY_SNAPSHOT),
+        () =>
+          read().catch((error: unknown) => {
+            reportError(error, 'sync.read');
+            return EMPTY_SNAPSHOT;
+          }),
         (snapshot) => {
           if (live) onChange(snapshot);
         },

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { baseQuantityMilli, purchaseOrderNumber } from '@dip-ledger/domain';
 import { inOrder } from '../sync/in-order';
 import type { WetStockDb } from '../wet-stock/wet-stock-store';
+import { reportError } from '../error-reports';
 
 // INV-02 to INV-07, INV-10: the shop stock screens' view of the device's database. It reads the synced tables itself;
 // what it writes goes through the device outbox like every other record (StationApp's save).
@@ -789,7 +790,11 @@ export function sqliteStockStore(db: StockDb): StockStore {
     watch(onChange) {
       let live = true;
       const emit = inOrder(
-        () => readStock(db).catch(() => EMPTY_STOCK),
+        () =>
+          readStock(db).catch((error: unknown) => {
+            reportError(error, 'stock.read');
+            return EMPTY_STOCK;
+          }),
         (snapshot) => {
           if (live) onChange(snapshot);
         },
