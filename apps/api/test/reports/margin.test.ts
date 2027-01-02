@@ -180,6 +180,30 @@ describe('RPT-05 the margin against the stock valuation', () => {
               note: null,
               approved_by: t.world.manager.userId,
             });
+          } else if (kind === 8) {
+            // BR-MRT-03: water as the drum and bread as what comes out of it: only the sums matter here.
+            const [id, drums] = [randomUUID(), BigInt(1 + pick(4)) * 1000n];
+            await rows(
+              `INSERT INTO stock_drum_openings (id, tenant_id, station_id, product_id, drums_milli, into_product_id,
+                   litres_milli, opened_at, opened_by, trading_day)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $8::timestamptz::date)`,
+              [
+                id,
+                t.world.tenantId,
+                stationId,
+                t.water,
+                drums,
+                t.bread,
+                drums * 7n,
+                at(when),
+                t.world.owner.userId,
+              ],
+            );
+            const both = { stationId, sourceId: id, occurredAt: at(when) };
+            await post([
+              { ...both, productId: t.water, quantityMilli: -drums, entryType: 'drum_out' },
+              { ...both, productId: t.bread, quantityMilli: drums * 7n, entryType: 'drum_in' },
+            ]);
           } else
             await post([
               {
@@ -232,6 +256,10 @@ describe('RPT-05 the margin against the stock valuation', () => {
           returned += stock.writeOffsKobo;
         }
         expect(returned).toBeGreaterThan(0n);
+        // BR-MRT-03: what drums took from one item they gave to the other, to the kobo: no profit and no loss.
+        const of = (productId: string) => figures.stock.find((one) => one.productId === productId)!;
+        expect(of(t.water).transferredOutKobo).toBeGreaterThan(0n);
+        expect(of(t.bread).transferredInKobo).toBe(of(t.water).transferredOutKobo);
       });
       // The page is the same figures, and its parts of the month add up to the whole.
       const whole = await margin(period.from, period.to);

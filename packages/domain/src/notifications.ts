@@ -25,6 +25,7 @@ export const NOTIFICATION_TYPES = [
   'dip_missing',
   'device_not_synced',
   'stock_transfer_difference',
+  'drum_not_in_stock',
   'stock_low',
   'stock_near_expiry',
   'expense_after_count',
@@ -139,6 +140,13 @@ export const NOTIFICATION_RULES: Readonly<Record<NotificationType, TypeRule>> = 
   },
   stock_transfer_difference: {
     name: 'Shop stock sent between stations arrived short or over',
+    defaults: ['in_app', 'push'],
+    emailLocked: false,
+    forApprovers: true,
+  },
+  // BR-MRT-03. TODO(PRD-GAP): NOT-02 names no channels for it. Default: the inbox and push.
+  drum_not_in_stock: {
+    name: 'A drum was opened that the books did not have',
     defaults: ['in_app', 'push'],
     emailLocked: false,
     forApprovers: true,
@@ -515,6 +523,15 @@ export function notificationText(
         title: 'Transfer arrived with differences',
         body: `Shop stock sent${at} did not arrive as it was sent.`,
         detail: params.items ? `Different: ${params.items}.` : '',
+      };
+    // BR-MRT-03: stock below zero is never silent when a drum is opened.
+    case 'drum_not_in_stock':
+      return {
+        title: 'Drum opened that was not in stock',
+        body: `A drum was opened${at} and its stock is now below zero.`,
+        detail: params.items
+          ? `${params.items}. Record the goods received, or count the item.`
+          : 'Record the goods received, or count the item.',
       };
     case 'stock_low':
       return {

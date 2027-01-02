@@ -80,7 +80,7 @@ import { TILL_LOCAL_TABLES } from '../till/till-tables';
 import { WET_STOCK_TABLES } from '../wet-stock/wet-stock-tables';
 import { sqliteWetStockStore } from '../wet-stock/wet-stock-store';
 import { STOCK_TABLES } from '../stock/stock-tables';
-import { sqliteStockStore } from '../stock/stock-store';
+import { rememberDrums, sqliteStockStore } from '../stock/stock-store';
 import { PHOTO_TABLES } from '../photos/photo-tables';
 import { EXPENSE_TABLES } from '../expenses/expense-tables';
 import { sqliteExpenseStore } from '../expenses/expense-store';
@@ -652,6 +652,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
           token.serverTime,
         ]);
         await rememberEntitlements(tx, token);
+        await rememberDrums(tx, token.drums);
       });
       // POS-08: the device's receipt numbering and the VAT rates.
       await rememberTillDevice(db, token.mart);

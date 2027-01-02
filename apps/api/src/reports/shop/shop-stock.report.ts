@@ -226,7 +226,7 @@ async function lastMoves(tx: TenantTx, stationId: string, until: Date) {
            max(g.occurred_at) FILTER (WHERE g.entry_type <> 'sale')::text AS received
       FROM stock_ledger g
      WHERE g.tenant_id = ${TENANT} AND g.station_id = ${stationId}
-       AND g.entry_type IN ('sale', 'receipt', 'opening', 'transfer_in')
+       AND g.entry_type IN ('sale', 'receipt', 'opening', 'transfer_in', 'drum_in')
        AND g.occurred_at <= ${until.toISOString()}::timestamptz
        AND NOT EXISTS (SELECT 1 FROM stock_ledger v WHERE v.tenant_id = g.tenant_id
                           AND v.entry_type = 'sale_void' AND v.source_id = g.source_id)

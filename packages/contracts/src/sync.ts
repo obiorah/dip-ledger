@@ -72,6 +72,10 @@ export const syncToken = z.object({
   people: z.array(devicePerson).optional(),
   /** POS-08: the device's till numbering; missing from older servers and before a code is set. */
   mart: tillDeviceInfo.optional(),
+  /** BR-MRT-03: the drum items that can be opened, and what each turns into. Missing from older servers. */
+  drums: z
+    .array(z.object({ productId: z.uuid(), intoProductId: z.uuid(), litresMilli: z.string() }))
+    .optional(),
 });
 export type SyncToken = z.infer<typeof syncToken>;
 
