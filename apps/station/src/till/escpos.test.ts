@@ -2,6 +2,7 @@ import { receiptLayout, type ReceiptData } from '@dip-ledger/domain';
 import { ESCPOS, printableText, receiptBytes } from './escpos';
 import { base64ToBytes, bytesToBase64, printableReceipt } from './printer';
 import { receiptEmail } from './receipt-data';
+import { receiptQrBytes } from './receipt-qr';
 
 const text = (bytes: Uint8Array | readonly number[]) => String.fromCharCode(...bytes);
 const ascii = (words: string) => [...words].map((char) => char.charCodeAt(0));
@@ -83,9 +84,11 @@ describe('ESC/POS receipt bytes', () => {
       logo: bytesToBase64(logo),
     });
     const wide = printableReceipt(sale, { address: 'AA', name: 'XP-80', paper: 80, logo: null });
+    // The words: the QR code after them is a picture (POS-09).
+    const words = (bytes: Uint8Array) => text(bytes).split('\x1dv0')[0]!;
     const longest = (bytes: Uint8Array) =>
       Math.max(
-        ...text(bytes)
+        ...words(bytes)
           .split('\n')
           .map((line: string) => printed(line).length),
       );
@@ -96,6 +99,11 @@ describe('ESC/POS receipt bytes', () => {
     expect(text(narrow)).not.toContain('₦');
     expect(text(narrow)).toContain('Adaeze Cashier');
     expect(has(narrow, [...ESCPOS.alignCentre, 1, 2, 3])).toBe(true);
+    for (const [bytes, paper] of [
+      [narrow, 58],
+      [wide, 80],
+    ] as const)
+      expect(has(bytes, [...receiptQrBytes(sale.receiptNo, paper)])).toBe(true);
     // The printout says what the layout says, line for line.
     for (const line of receiptLayout(sale, { columns: 48, currency: 'code' }))
       expect(text(wide)).toContain(printableText(line.text));

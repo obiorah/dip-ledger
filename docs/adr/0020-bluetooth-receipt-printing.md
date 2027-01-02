@@ -53,6 +53,10 @@ Libraries looked at on 26 December 2026, for Expo SDK 58 (`expo ~58.1.3`) and Re
    screen and the PDF in the printer's columns. It uses the printer chosen for receipts, or lets the person choose
    one. A failed print leaves the report on the screen with "Try again". The logo of the shift PDF is kept on the
    phone (`business_logo`, local only), fetched once while online and again when it changes.
+8. **A receipt ends with a QR code of its number (POS-09), and nothing else is in the code.** `receipt-qr.ts` draws it
+   as raster (`GS v 0`, like the logo), because few cheap printers have a QR command. `qrcode` (MIT, plain JavaScript,
+   already used on the web) works it out on the phone, so there is no native change. The emailed receipt is plain
+   text and has the number only.
 
 ## Consequences
 
