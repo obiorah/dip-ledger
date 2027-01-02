@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import { isHeld, type AttentionItem } from '../sync/outbox';
 import { inOrder } from '../sync/in-order';
 import { newId } from '../sync/ids';
+import { reportError } from '../error-reports';
 
 // NFR-22, SHF-01, SHF-13: the device's photos of its records. A photo is queued here at once, beside the
 // record's own save and never in its way, and goes to the server only once the record has.
@@ -127,6 +128,7 @@ export function sqlitePhotoStore(db: PhotoDb): PhotoStore {
         );
       } catch (error) {
         console.warn('A photo was not queued', error);
+        reportError(error, 'photos.queue');
       }
     },
     all,
@@ -139,7 +141,11 @@ export function sqlitePhotoStore(db: PhotoDb): PhotoStore {
     watch(onChange) {
       let live = true;
       const emit = inOrder(
-        () => all().catch(() => []),
+        () =>
+          all().catch((error: unknown) => {
+            reportError(error, 'photos.read');
+            return [];
+          }),
         (photos) => {
           if (live) onChange(photos);
         },
@@ -347,6 +353,7 @@ export function usePhotos(
         await sendPhotos(store, api, token);
       } catch (error) {
         console.warn('Photos were not sent', error);
+        reportError(error, 'photos.send');
       } finally {
         sending.current = false;
       }
