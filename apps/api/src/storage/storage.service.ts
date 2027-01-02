@@ -262,7 +262,10 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
       // Another process starting at the same time (a second API, or a parallel test file) may
       // have created it between our check and our create: that's the state we wanted.
       if (error instanceof S3ServiceException && error.name === 'BucketAlreadyOwnedByYou') return;
-      throw error;
+      // SeaweedFS now and then says "no such bucket" instead to the one that comes second. So look once more.
+      if (!(error instanceof S3ServiceException && error.name === 'NoSuchBucket')) throw error;
+      await this.client.send(new HeadBucketCommand({ Bucket: this.config.bucket }));
+      return;
     }
     this.logger.log(`Created bucket ${this.config.bucket}`);
   }

@@ -1,6 +1,6 @@
 {
-  "id": "f2c10bc6-8134-43a3-9a83-11f62b74c78c",
-  "prevId": "1ede2548-0914-4917-84ea-59576efaf630",
+  "id": "40973dad-b590-4884-b0fa-7a1a31c028a8",
+  "prevId": "e414e61e-f669-4845-82b6-2a493a1b439e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6896,6 +6896,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "entered_at": {
           "name": "entered_at",
@@ -15136,93 +15142,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.supplier_invoice_charges": {
-      "name": "supplier_invoice_charges",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invoice_id": {
-          "name": "invoice_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line_no": {
-          "name": "line_no",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_kobo": {
-          "name": "amount_kobo",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "supplier_invoice_charges_tenant_id_tenants_id_fk": {
-          "name": "supplier_invoice_charges_tenant_id_tenants_id_fk",
-          "tableFrom": "supplier_invoice_charges",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "supplier_invoice_charges_invoice_fk": {
-          "name": "supplier_invoice_charges_invoice_fk",
-          "tableFrom": "supplier_invoice_charges",
-          "tableTo": "supplier_invoices",
-          "columnsFrom": [
-            "tenant_id",
-            "invoice_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "supplier_invoice_charges_pkey": {
-          "name": "supplier_invoice_charges_pkey",
-          "columns": [
-            "tenant_id",
-            "invoice_id",
-            "line_no"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

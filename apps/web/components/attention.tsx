@@ -16,6 +16,9 @@ export function attentionStatus(item: AttentionItem): string {
   // POS-12 (TODO(PRD-GAP) in the API's till-records): applied, its till's count left as it was.
   if (item.status === 'applied' && item.code === 'MADE_BEFORE_COUNT')
     return 'Made before the count, arrived after it';
+  // SHF-13 (ADR 0038): counted, and the report shows the total before it.
+  if (item.status === 'applied' && item.code === 'TERMINAL_TOTAL_CHANGED')
+    return 'Terminal total changed';
   if (item.status === 'applied')
     return item.code === 'PRICE_CORRECTED' ? 'Price corrected' : 'Applied';
   return item.fromRevokedDevice ? 'Held: from a removed device' : 'Held for approval';
