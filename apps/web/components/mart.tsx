@@ -311,7 +311,7 @@ export function TillPanel({
             <>
               <h3>Card terminals</h3>
               <TillCard card={till.card} />
-              {till.card.mayEnter ? (
+              {till.card.mayEnter && !viewOnly ? (
                 <TerminalForm
                   name="this till"
                   card={till.card}

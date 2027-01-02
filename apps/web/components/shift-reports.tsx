@@ -12,6 +12,7 @@ import type {
   ShiftReport,
   ShiftVersion,
 } from '@dip-ledger/contracts';
+import { Writes } from './plan-access';
 import { formatMeter, formatNaira, formatVolume, parseNaira } from '@dip-ledger/domain';
 import { naira, unitLabel } from '../lib/setup';
 import { formatLagos } from '../lib/time';
@@ -191,12 +192,14 @@ export function DayReport({
           </p>
         ) : null}
         {day.mayEnter ? (
-          <TerminalForm
-            name="the whole station"
-            card={day.card}
-            mayReplace={day.mayReplace}
-            onEnter={(...typed) => onEnter(null, ...typed)}
-          />
+          <Writes>
+            <TerminalForm
+              name="the whole station"
+              card={day.card}
+              mayReplace={day.mayReplace}
+              onEnter={(...typed) => onEnter(null, ...typed)}
+            />
+          </Writes>
         ) : null}
         {day.card.terminals.some((terminal) => terminal.id) ? (
           <SeePhotos shiftId={null} names={{ nozzles: [], terminals: day.card.terminals }} />
@@ -282,7 +285,9 @@ function Report({
         <h3>Card terminals</h3>
         <CardCheck card={shift.card} salesLabel="Card sales of this shift" />
         {onEnter ? (
-          <TerminalForm name={name} card={shift.card} mayReplace={mayReplace} onEnter={onEnter} />
+          <Writes>
+            <TerminalForm name={name} card={shift.card} mayReplace={mayReplace} onEnter={onEnter} />
+          </Writes>
         ) : null}
         <h3>Counts and approvals</h3>
         <Counts version={shift} waiting={shift.status === 'pending_approval'} />
