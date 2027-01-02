@@ -71,7 +71,9 @@ describe('PLT-05 no autofill or password saving on a shared device', () => {
     );
     expect(textInputs()).toEqual([]);
 
-    await render(<JoinScreen api={api} device={DEVICE} onJoined={noop} onCancel={noop} />);
+    await render(
+      <JoinScreen Scanner={() => null} api={api} device={DEVICE} onJoined={noop} onCancel={noop} />,
+    );
     expect(textInputs()).toEqual(['Invite code']);
 
     await render(<ChangePinScreen api={api} session={SESSION} onChanged={noop} onCancel={noop} />);
@@ -129,7 +131,9 @@ describe('PLT-05 no autofill or password saving on a shared device', () => {
   });
 
   it('PLT-05 the pad fills in the PIN that was tapped, on a screen with several', async () => {
-    await render(<JoinScreen api={api} device={DEVICE} onJoined={noop} onCancel={noop} />);
+    await render(
+      <JoinScreen Scanner={() => null} api={api} device={DEVICE} onJoined={noop} onCancel={noop} />,
+    );
     await enterPin('Choose a PIN (4 to 6 digits)', '2468');
     await enterPin('PIN again', '24');
 
