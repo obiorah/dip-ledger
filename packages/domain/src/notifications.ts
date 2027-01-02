@@ -271,6 +271,7 @@ export interface NotificationParams {
   /** DEV-09: the approval is for a record a device sent, which the server holds. `person` made it. */
   record?:
     | 'pin_denied'
+    | 'pin_reset'
     | 'held'
     | 'till'
     | 'goods_receipt'
@@ -546,6 +547,12 @@ export function notificationText(
         detail: params.figures ?? '',
       };
     case 'security_notice':
+      if (params.record === 'pin_reset')
+        return {
+          title: 'Your PIN was reset',
+          body: 'Somebody set a temporary PIN for you. You choose your own at the next sign-in. If you did not ask for it, tell the owner.',
+          detail: params.person ? `It was ${params.person}.` : '',
+        };
       return {
         title: 'A manager did not approve this',
         body: `A manager says that an approval with their PIN${at} was not theirs.`,

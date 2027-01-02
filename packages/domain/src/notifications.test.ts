@@ -130,6 +130,13 @@ describe('notifications', () => {
     });
   });
 
+  it('NOT-02 PLT-06 a person whose PIN was reset is told, and who did it only in the detail', () => {
+    const text = notificationText('security_notice', { record: 'pin_reset', person: 'Ada Obi' });
+    expect(text.title).toBe('Your PIN was reset');
+    expect(text.body).not.toContain('Ada');
+    expect(text.detail).toBe('It was Ada Obi.');
+  });
+
   it('NOT-02 DEV-09 a held record says it is one', () => {
     const text = notificationText('approval_requested', {
       station: 'Ikeja',

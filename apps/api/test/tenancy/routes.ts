@@ -620,7 +620,7 @@ export const ROUTES: Record<string, RouteEntry> = {
       unchanged(env, membershipState, [env.b.attendant.membershipId], async () =>
         refused(
           await env.ownerA.post(`/staff/${env.b.attendant.membershipId}/pin/reset`, {
-            temporaryPin: '9999',
+            temporaryPin: '9182',
           }),
           env.b,
           "reset B's attendant's PIN",

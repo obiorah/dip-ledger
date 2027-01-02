@@ -1,8 +1,9 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
   and,
   auditLog,
   eq,
+  inArray,
   isNull,
   memberships,
   roleAssignments,
@@ -11,10 +12,12 @@ import {
 } from '@dip-ledger/db';
 import {
   effectiveGrant,
+  isSimplePin,
   PERMISSIONS,
   ROLE_KEYS,
   ROLE_NAMES,
   rolePermissions,
+  SIMPLE_PIN_TEXT,
   stationsWithPermission,
   type Permission,
   type RoleAssignment,
@@ -168,6 +171,36 @@ export async function assertMayManage(
     });
   }
   return { ...target, assignments };
+}
+
+/** PLT-05 (CTO, 2 Jan 2027): a PIN somebody sets is not one that is easy to guess. */
+export function assertNotSimplePin(pin: string) {
+  if (isSimplePin(pin))
+    throw new BadRequestException({ code: 'PIN_TOO_SIMPLE', message: SIMPLE_PIN_TEXT });
+}
+
+/**
+ * PLT-06 (CTO, 2 Jan 2027): a manager's PIN approves what others do, so only an owner resets it, or an owner's. So is
+ * it with somebody who was a manager here before, whose PIN would count again with the role.
+ */
+export async function assertMayResetPin(tx: TenantTx, auth: TenantAuth, membershipId: string) {
+  if (auth.assignments.some(({ role, stationId }) => role === 'owner' && stationId === null))
+    return;
+  const [manager] = await tx
+    .select({ id: roleAssignments.id })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.membershipId, membershipId),
+        inArray(roleAssignments.role, ['owner', 'station_manager']),
+      ),
+    )
+    .limit(1);
+  if (manager)
+    throw new ForbiddenException({
+      code: 'OWNER_ONLY',
+      message: 'Only an owner can reset the PIN of a manager',
+    });
 }
 
 export async function assertStationExists(tx: TenantTx, stationId: string | null) {
