@@ -20,6 +20,7 @@ import { useTabParam } from '../../../components/useTabParam';
 import { tillLimitsText } from '../../../lib/mart';
 import { can } from '../../../lib/session';
 import { formatDay } from '../../../lib/time';
+import { useViewOnly } from '../../../components/plan-access';
 
 type Tab = 'tills' | 'keys' | 'promotions' | 'limits';
 const TABS: readonly Tab[] = ['tills', 'keys', 'promotions', 'limits'];
@@ -52,6 +53,7 @@ export default function MartPage() {
 
 function Mart() {
   const { me, stations, tradingDayStart } = useOffice();
+  const viewOnly = useViewOnly();
   const params = useSearchParams();
   const router = useRouter();
   const path = usePathname();
@@ -133,10 +135,10 @@ function Mart() {
         <Promotions
           key={stationId}
           stationId={stationId}
-          mayChange={can(me, 'price.set', stationId)}
+          mayChange={can(me, 'price.set', stationId) && !viewOnly}
         />
       ) : (
-        <Limits mayChange={can(me, 'company.settings.manage')} />
+        <Limits mayChange={can(me, 'company.settings.manage') && !viewOnly} />
       )}
     </>
   );
@@ -197,6 +199,7 @@ function Tills({
 }
 
 function QuickKeys({ stationId }: { stationId: string }) {
+  const viewOnly = useViewOnly();
   const load = useCallback(() => api.mart.quickKeys(stationId), [stationId]);
   const { data, act, message, loadFailed, reload } = useData(load);
   const [saved, setSaved] = useState(0);
@@ -206,7 +209,7 @@ function QuickKeys({ stationId }: { stationId: string }) {
       {data ? (
         <QuickKeysEditor
           key={saved}
-          set={data}
+          set={viewOnly ? { ...data, mayEdit: false } : data}
           onSave={(keys) =>
             void act(
               async () => api.mart.setQuickKeys({ stationId, keys }),
@@ -230,6 +233,7 @@ function QuickKeys({ stationId }: { stationId: string }) {
 }
 
 function Promotions({ stationId, mayChange }: { stationId: string; mayChange: boolean }) {
+  const viewOnly = useViewOnly();
   const load = useCallback(async () => {
     const [rows, keys] = await Promise.all([
       api.mart.promotions(stationId),
@@ -258,7 +262,7 @@ function Promotions({ stationId, mayChange }: { stationId: string; mayChange: bo
         ) : (
           <Loading lines={4} label="Loading the promotions" />
         )}
-        {!mayChange ? (
+        {!mayChange && !viewOnly ? (
           <p className="muted sm">Only someone who sets prices sets promotions up.</p>
         ) : null}
       </Card>

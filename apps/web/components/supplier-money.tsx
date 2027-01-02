@@ -34,6 +34,7 @@ import {
   type PaymentForm,
 } from '../lib/supplier-money';
 import { formatLagos } from '../lib/time';
+import { Writes } from './plan-access';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
 const BUCKETS = Object.keys(AGEING_BUCKET_LABEL) as AgeingBucketKey[];
@@ -643,34 +644,38 @@ export function SupplierMoney({
               )
             }
           />
-          <RecordInvoiceCard
-            key={`invoice-${statement.supplierId}`}
-            supplierName={statement.supplierName}
-            today={statement.today}
-            receipts={data.receipts}
-            newId={newId}
-            onSave={(input) =>
-              act(
-                async () => api.stock.recordSupplierInvoice(statement.supplierId, input),
-                'Invoice recorded.',
-              )
-            }
-          />
-          <RecordPaymentCard
-            key={`payment-${statement.supplierId}`}
-            supplierName={statement.supplierName}
-            today={statement.today}
-            open={statement.invoices.filter(
-              (invoice) => !invoice.voidedAt && BigInt(invoice.outstandingKobo) > 0n,
-            )}
-            newId={newId}
-            onSave={(input) =>
-              act(
-                async () => api.stock.recordSupplierPayment(statement.supplierId, input),
-                'Payment recorded.',
-              )
-            }
-          />
+          <Writes>
+            <RecordInvoiceCard
+              key={`invoice-${statement.supplierId}`}
+              supplierName={statement.supplierName}
+              today={statement.today}
+              receipts={data.receipts}
+              newId={newId}
+              onSave={(input) =>
+                act(
+                  async () => api.stock.recordSupplierInvoice(statement.supplierId, input),
+                  'Invoice recorded.',
+                )
+              }
+            />
+          </Writes>
+          <Writes>
+            <RecordPaymentCard
+              key={`payment-${statement.supplierId}`}
+              supplierName={statement.supplierName}
+              today={statement.today}
+              open={statement.invoices.filter(
+                (invoice) => !invoice.voidedAt && BigInt(invoice.outstandingKobo) > 0n,
+              )}
+              newId={newId}
+              onSave={(input) =>
+                act(
+                  async () => api.stock.recordSupplierPayment(statement.supplierId, input),
+                  'Payment recorded.',
+                )
+              }
+            />
+          </Writes>
         </>
       ) : openId && !loadFailed ? (
         <Loading lines={6} label="Loading the statement" />

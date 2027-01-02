@@ -32,6 +32,7 @@ import {
   type SupplierForm,
 } from '../lib/stock';
 import { formatDay, formatLagos } from '../lib/time';
+import { Writes, useViewOnly } from './plan-access';
 
 const naira = (kobo: string) => `₦${formatNaira(BigInt(kobo))}`;
 
@@ -111,6 +112,7 @@ export function OrderPanel({
   const [reason, setReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const viewOnly = useViewOnly();
   const shownEmail = email ?? supplierEmail ?? '';
   const columns: Column<PurchaseOrderRow['lines'][number]>[] = [
     { label: 'Item', title: true, cell: (line) => line.productName },
@@ -171,32 +173,34 @@ export function OrderPanel({
             </button>
           </div>
           {order.status === 'draft' ? (
-            <form
-              className="limits"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void onSend(shownEmail.trim() || null);
-              }}
-            >
-              <label>
-                Supplier&apos;s email
-                <input
-                  className="field"
-                  type="email"
-                  value={shownEmail}
-                  onChange={(event) => setEmail(event.target.value)}
-                />
-              </label>
-              <p className="sm muted">
-                With an email address, the supplier gets the order as a PDF. Without one, the order
-                is only marked sent.
-              </p>
-              <button type="submit" className="btn">
-                {shownEmail.trim() ? 'Email the order' : 'Mark as sent'}
-              </button>
-            </form>
+            <Writes>
+              <form
+                className="limits"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void onSend(shownEmail.trim() || null);
+                }}
+              >
+                <label>
+                  Supplier&apos;s email
+                  <input
+                    className="field"
+                    type="email"
+                    value={shownEmail}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </label>
+                <p className="sm muted">
+                  With an email address, the supplier gets the order as a PDF. Without one, the
+                  order is only marked sent.
+                </p>
+                <button type="submit" className="btn">
+                  {shownEmail.trim() ? 'Email the order' : 'Mark as sent'}
+                </button>
+              </form>
+            </Writes>
           ) : null}
-          {order.status === 'draft' || order.status === 'sent' ? (
+          {!viewOnly && (order.status === 'draft' || order.status === 'sent') ? (
             cancelling ? (
               <form
                 className="limits"

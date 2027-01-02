@@ -517,7 +517,12 @@ it('ADM-05 each change of plans, coupons and the trial is in the admin log, with
         entity_id: coupon,
         after: { code: coupon, percentBp: 2500, months: 3 },
       },
-      { action: 'coupon.ended', entity_id: coupon },
+      {
+        action: 'coupon.ended',
+        entity_id: coupon,
+        before: { active: true },
+        after: { active: false },
+      },
     ].map((entry) => ({ ...entry, by: admin.email })),
   );
 });

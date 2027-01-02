@@ -162,7 +162,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `GET /catalogue/options` | Owner, Station manager, Accountant | `station.setup` | – | B, N, R, I |
 | `GET /deliveries` | Owner, Station manager, Storekeeper, Accountant | `reports.station.view` | `forecourt.shifts` | B, N, R, I, F |
 | `GET /devices` | Owner, Station manager | `device.register` | – | B, N, R, I |
-| `GET /documents` | Owner, Station manager, Storekeeper, Accountant | `reports.station.view` | `forecourt.shifts` | B, N, R, I, F |
+| `GET /documents` | Owner, Station manager, Storekeeper, Accountant | `reports.station.view` | `forecourt.shifts` or `mart.pos` | B, N, R, I, F |
 | `GET /entitlements` | Every member: the app shows what the plan has (BIL-08) | – | – | B, N, I |
 | `GET /expenses` | Owner, Station manager, Pump attendant, Mart cashier, Storekeeper, Accountant | `expense.request` | `forecourt.shifts` or `mart.pos` | B, N, I, F |
 | `GET /expenses/categories` | Owner, Station manager, Pump attendant, Mart cashier, Storekeeper, Accountant | `expense.request` | `forecourt.shifts` or `mart.pos` | B, N, I, F |
@@ -310,8 +310,8 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `POST /device/sign-in` | Anybody: the device credential and the PIN are the proof (PLT-05) | – | – | B |
 | `POST /devices/:id/revoke` | Owner, Station manager | `device.revoke` | – | B, N, R, I |
 | `POST /devices/registration-codes` | Owner, Station manager | `device.register` | – | B, N, R, I |
-| `POST /documents/stored` | Owner, Station manager, Pump attendant | `shift.open` | `forecourt.shifts` | B, N, R, I, F |
-| `POST /documents/uploads` | Owner, Station manager, Pump attendant | `shift.open` | `forecourt.shifts` | B, N, R, I, F |
+| `POST /documents/stored` | Owner, Station manager, Pump attendant | `shift.open` | `forecourt.shifts` or `mart.pos` | B, N, R, I, F |
+| `POST /documents/uploads` | Owner, Station manager, Pump attendant | `shift.open` | `forecourt.shifts` or `mart.pos` | B, N, R, I, F |
 | `POST /expenses` | Owner, Station manager, Pump attendant, Mart cashier, Storekeeper, Accountant | `expense.request` | `forecourt.shifts` or `mart.pos` | B, N, I, F |
 | `POST /expenses/:expenseId/decision` | Owner, Station manager, Pump attendant, Mart cashier, Storekeeper, Accountant | `expense.request` | `forecourt.shifts` or `mart.pos` | B, N, I, F |
 | `POST /expenses/categories` | Owner | `company.settings.manage` | `forecourt.shifts` or `mart.pos` | B, N, R, I, F |

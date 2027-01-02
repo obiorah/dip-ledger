@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'v
 import type { DocumentUpload } from '@dip-ledger/contracts';
 import { withClient } from '@dip-ledger/db/testing';
 import { RECEIPT_MAX_BYTES, uuidv7 } from '@dip-ledger/domain';
+import { planWith } from '../support/billing.js';
 import {
   bootApp,
   createWorld,
@@ -549,23 +550,4 @@ describe('receipt photos (EXP1-06)', () => {
  * Moves the tenant to a new Starter version with these features.
  * Numbered below the real ones: the highest number is the version on sale, for every test on this database.
  */
-async function plan(features: Record<string, boolean>) {
-  await withClient(adminUrl, async (admin) => {
-    const version = randomUUID();
-    await admin.query(
-      `INSERT INTO plan_versions (id, plan_id, version, price_per_station_kobo)
-       VALUES ($1, '00000000-0000-4000-8000-000000000001',
-               (SELECT min(version) - 1 FROM plan_versions WHERE plan_id = '00000000-0000-4000-8000-000000000001'), 0)`,
-      [version],
-    );
-    for (const [key, enabled] of Object.entries(features))
-      await admin.query(
-        `INSERT INTO plan_version_features (plan_version_id, feature_key, enabled) VALUES ($1, $2, $3)`,
-        [version, key, enabled],
-      );
-    await admin.query('UPDATE subscriptions SET plan_version_id = $1 WHERE tenant_id = $2', [
-      version,
-      world.tenantId,
-    ]);
-  });
-}
+const plan = (features: Record<string, boolean>) => planWith(adminUrl, world.tenantId, features);

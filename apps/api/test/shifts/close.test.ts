@@ -1193,6 +1193,7 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
         tradingDay,
         label: 'pos 1',
         totalKobo,
+        reason: 'Read from the slip again',
       });
     expect((await enter('890000', null)).status).toBe(200);
     expect(await read<ShiftDay>(await report(owner, shiftId))).toMatchObject({
@@ -1213,6 +1214,147 @@ describe('SHF-13 SHF-15 card terminals and shift reports', () => {
          WHERE tenant_id = $1 AND action = 'shift.terminal_total'`,
       ),
     ).toHaveLength(3);
+  });
+
+  it('SHF-13 BR-SHF-09 a total that replaces another needs a reason and shows as corrected (PRD-GAPS 10)', async () => {
+    const shiftId = await open();
+    const tradingDay = await dayOf(shiftId);
+    await put('fuel_sales', 1, sale(shiftId, 'card'));
+    await put('shift_closings', 50, closing(shiftId, '10497500'));
+    const enter = (totalKobo: string, reason?: string, client = managerWeb) =>
+      client.post('/shifts/terminal-totals', {
+        stationId: world.stationId,
+        shiftId: null,
+        tradingDay,
+        label: 'POS 1',
+        totalKobo,
+        ...(reason === undefined ? {} : { reason }),
+      });
+    const day = async () => (await read<ShiftDay>(await report(owner, shiftId))).card;
+    expect((await enter('900000')).status).toBe(200);
+    const refused = await enter('950000', '  ');
+    expect(refused.status).toBe(400);
+    expect(await read(refused)).toMatchObject({
+      code: 'REASON_REQUIRED',
+      message: expect.stringContaining('₦9,500.00 in place of ₦9,000.00') as string,
+    });
+    // The same total again changes nothing, so it needs no reason and shows nothing.
+    expect((await enter('900000')).status).toBe(200);
+    expect((await day()).terminals).toMatchObject([{ totalKobo: '900000', changes: [] }]);
+    expect((await enter('950000', 'One slip was missed')).status).toBe(200);
+    expect(await day()).toMatchObject({
+      differenceKobo: '0',
+      terminals: [
+        {
+          totalKobo: '950000',
+          changes: [
+            {
+              beforeKobo: '900000',
+              totalKobo: '950000',
+              byName: world.manager.name,
+              reason: 'One slip was missed',
+              late: false,
+            },
+          ],
+        },
+      ],
+    });
+    const audits = await rows<{ before: object | null; reason: string | null }>(
+      `SELECT before, reason FROM audit_log WHERE tenant_id = $1 AND action = 'shift.terminal_total' ORDER BY seq`,
+    );
+    expect(audits.at(-1)).toMatchObject({
+      before: { totalKobo: '900000' },
+      reason: 'One slip was missed',
+    });
+  });
+
+  it('SHF-13 after the trading day only an owner replaces a total; one made before and sent later is flagged (PRD-GAPS 10)', async () => {
+    const shiftId = await open();
+    const today = await dayOf(shiftId);
+    await put('shift_closings', 50, closing(shiftId, '11447500'));
+    await byManager('terminal_totals', 51, terminal(null, today, '900000'));
+    // As if it was all entered yesterday.
+    await rows(
+      `WITH t AS (UPDATE terminal_totals SET trading_day = trading_day - 1, entered_at = entered_at - interval '1 day'
+                   WHERE tenant_id = $1)
+       UPDATE shifts SET trading_day = trading_day - 1 WHERE tenant_id = $1`,
+    );
+    const tradingDay = await dayOf(shiftId);
+    const enter = (client: ApiClient, totalKobo: string, label = 'POS 1') =>
+      client.post('/shifts/terminal-totals', {
+        stationId: world.stationId,
+        shiftId: null,
+        tradingDay,
+        label,
+        totalKobo,
+        reason: 'Misread',
+      });
+    const day = async (client: ApiClient) => read<ShiftDay>(await report(client, shiftId));
+    expect(await day(managerWeb)).toMatchObject({ mayEnter: true, mayReplace: false });
+    expect(await day(owner)).toMatchObject({ mayReplace: true });
+    expect((await enter(managerWeb, '910000')).status).toBe(403);
+    expect(
+      await byManager('terminal_totals', 52, {
+        ...terminal(null, tradingDay, '910000'),
+        reason: 'x',
+      }),
+    ).toMatchObject({ status: 'rejected', code: 'OWNER_REQUIRED' });
+    // A first total of another terminal replaces nothing.
+    expect((await enter(managerWeb, '100', 'POS 2')).status).toBe(200);
+    // Made on the phone an hour after the first, yesterday, and sent now.
+    const late = await byManager('terminal_totals', 53 - 24 * 60, {
+      ...terminal(null, tradingDay, '920000'),
+      reason: 'Read again',
+    });
+    expect(late).toMatchObject({ status: 'applied', code: 'TERMINAL_TOTAL_CHANGED' });
+    expect(late).toMatchObject({
+      reason: expect.stringContaining('arrived after') as string,
+    });
+    expect((await enter(owner, '930000')).status).toBe(200);
+    expect((await day(owner)).card.terminals.find(({ label }) => label === 'POS 1')).toMatchObject({
+      totalKobo: '930000',
+      changes: [
+        { beforeKobo: '900000', totalKobo: '920000', late: true },
+        { beforeKobo: '920000', totalKobo: '930000', late: false, byName: world.owner.name },
+      ],
+    });
+    const listed = await read<{ items: { code: string }[] } | { code: string }[]>(
+      await managerWeb.get(`/sync/attention?stationId=${world.stationId}`),
+    );
+    expect(JSON.stringify(listed)).toContain('TERMINAL_TOTAL_CHANGED');
+  });
+
+  it('SHF-13 a phone that did not know of the total before is not refused, and is flagged (PRD-GAPS 10)', async () => {
+    const shiftId = await open();
+    const tradingDay = await dayOf(shiftId);
+    await put('shift_closings', 50, closing(shiftId, '11447500'));
+    await byManager('terminal_totals', 51, terminal(shiftId, tradingDay, '900000'));
+    expect(
+      await byManager('terminal_totals', 52, terminal(shiftId, tradingDay, '910000')),
+    ).toMatchObject({
+      status: 'applied',
+      code: 'TERMINAL_TOTAL_CHANGED',
+      reason: expect.stringContaining('No reason was given') as string,
+    });
+    // Made before the one that counts: it is only what was before it.
+    expect(
+      await byManager('terminal_totals', 51.5, terminal(shiftId, tradingDay, '905000')),
+    ).toEqual({
+      id: expect.any(String) as string,
+      opId: expect.any(String) as string,
+      status: 'applied',
+    });
+    expect(
+      (await read<ShiftDay>(await report(owner, shiftId))).shifts[0]!.card.terminals,
+    ).toMatchObject([
+      {
+        totalKobo: '910000',
+        changes: [
+          { beforeKobo: '900000', totalKobo: '905000', reason: null },
+          { beforeKobo: '905000', totalKobo: '910000', reason: null },
+        ],
+      },
+    ]);
   });
 
   it('SHF-13 ROLE-02 only a manager enters totals, for a day that has started and a shift of the station', async () => {

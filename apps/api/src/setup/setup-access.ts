@@ -7,7 +7,7 @@ import {
   type Permission,
 } from '@dip-ledger/domain';
 import type { TenantAuth } from '../common/http.js';
-import type { EntitlementService } from '../auth/entitlement.service.js';
+import { notInPlan, type EntitlementService } from '../auth/entitlement.service.js';
 
 // Shared checks for station setup, the catalogue and prices (SET-01 to SET-14).
 
@@ -62,10 +62,7 @@ export async function assertFeature(
 ): Promise<void> {
   const { entitlements: current } = await entitlements.load(tx);
   if (current.features[feature]) return;
-  throw new ForbiddenException({
-    code: 'FEATURE_NOT_IN_PLAN',
-    message: `Your plan does not include ${feature}`,
-  });
+  throw notInPlan([feature]);
 }
 
 /** Runs a transaction; a broken unique constraint becomes a 409 with its message. */

@@ -2582,6 +2582,16 @@ main.legal {
   line-height: 18px;
 }
 
+.nav .plan-tag {
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+.nav .grow:has(+ .plan-tag) {
+  margin-right: -6px;
+  white-space: nowrap;
+}
+
 .news-list {
   display: grid;
   gap: 10px;

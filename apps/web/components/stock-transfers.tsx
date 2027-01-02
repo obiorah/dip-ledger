@@ -25,6 +25,7 @@ import {
   type TransferForm,
 } from '../lib/stock-transfers';
 import { formatLagos } from '../lib/time';
+import { useViewOnly } from './plan-access';
 
 const quantity = (milli: string, unit: string) => quantityWithUnit(BigInt(milli), unit);
 
@@ -61,6 +62,8 @@ export function TransferTable({
   openId: string | null;
   empty?: string;
 }) {
+  const viewOnly = useViewOnly();
+
   const columns: Column<StockTransferRow>[] = [
     {
       label: 'Between',
@@ -81,7 +84,7 @@ export function TransferTable({
       action: true,
       cell: (row) => (
         <button type="button" className="btn alt" onClick={() => onOpen(row)}>
-          {row.mayReceive ? 'Record arrival' : 'Open'}
+          {row.mayReceive && !viewOnly ? 'Record arrival' : 'Open'}
         </button>
       ),
     },
@@ -284,6 +287,7 @@ export function TransferPanel({
   makeId?: () => string;
 }) {
   const row = transfer;
+  const viewOnly = useViewOnly();
   const [typed, setTyped] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       (row?.lines ?? []).map((line) => [line.id, formatQuantity(BigInt(line.quantityMilli))]),
@@ -324,7 +328,7 @@ export function TransferPanel({
             <Chip tone={STATUS_TONE[row.status]}>{TRANSFER_STATUS_LABEL[row.status]}</Chip>
           </p>
           {row.note ? <p>{row.note}</p> : null}
-          {row.mayReceive ? (
+          {row.mayReceive && !viewOnly ? (
             <form className="limits" onSubmit={(event) => void submit(event)}>
               {row.lines.map((line) => (
                 <label key={line.id}>
@@ -404,7 +408,7 @@ export function TransferPanel({
               )}
             </>
           )}
-          {row.mayTakeBack && onTakeBack ? <TakeBack onTakeBack={onTakeBack} /> : null}
+          {row.mayTakeBack && onTakeBack && !viewOnly ? <TakeBack onTakeBack={onTakeBack} /> : null}
         </>
       ) : null}
     </Panel>
