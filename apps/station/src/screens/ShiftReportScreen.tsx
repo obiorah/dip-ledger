@@ -20,6 +20,7 @@ export function ShiftReportScreen({
   report,
   card,
   onEnter,
+  mayReplace,
   onShare,
   onPrint,
   onSales,
@@ -29,6 +30,8 @@ export function ShiftReportScreen({
   card: CardReport;
   /** Missing for an older day read from the server (ADR 0011): it is for reading. */
   onEnter?: EnterTerminal;
+  /** ADR 0038: whether a total that was entered may still be replaced. */
+  mayReplace?: boolean;
   /** Makes a PDF and opens Android's share sheet. */
   onShare?: () => Promise<void>;
   /** SHF-15: prints on the phone's Bluetooth printer; rejects when it did not print. */
@@ -48,6 +51,7 @@ export function ShiftReportScreen({
         report={report}
         card={card}
         onEnter={onEnter}
+        mayReplace={mayReplace}
         onShare={onShare}
         onPrint={onPrint}
         onSales={onSales}
@@ -66,6 +70,7 @@ export function ReportBody({
   report,
   card,
   onEnter,
+  mayReplace,
   onShare,
   onPrint,
   onSales,
@@ -75,6 +80,8 @@ export function ReportBody({
   report: ReportState;
   card?: CardReport;
   onEnter?: EnterTerminal;
+  /** ADR 0038: whether a total that was entered may still be replaced. */
+  mayReplace?: boolean;
   onShare?: () => Promise<void>;
   onPrint?: () => Promise<void>;
   /** SHF-15: the shift's sales, for reading; beside the value by the meters, for information only. */
@@ -151,7 +158,7 @@ export function ReportBody({
           </View>
         ))}
       </View>
-      {card ? <CardTerminals card={card} onEnter={onEnter} /> : null}
+      {card ? <CardTerminals card={card} onEnter={onEnter} mayReplace={mayReplace} /> : null}
       {onSales ? (
         <Button title={t('shiftSales.see')} variant="secondary" onPress={onSales} />
       ) : null}

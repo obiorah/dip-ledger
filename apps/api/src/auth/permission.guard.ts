@@ -16,7 +16,7 @@ import {
 import type { ApiRequest } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { COMPANY_WIDE, REQUIRED_ENTITLEMENT, REQUIRED_PERMISSION } from './decorators.js';
-import { EntitlementService } from './entitlement.service.js';
+import { EntitlementService, notInPlan } from './entitlement.service.js';
 
 /**
  * ROLE-02: refuses a route marked @RequirePermission unless the caller holds the permission at some
@@ -75,17 +75,15 @@ export class EntitlementGuard implements CanActivate {
     if (!auth?.tenantId) throw new ForbiddenException({ code: 'NO_ACTIVE_TENANT' });
     const caller = { tenantId: auth.tenantId, userId: auth.userId };
     const current = await this.db.withTenant(caller, (tx) => this.entitlements.load(tx));
-    const recorded = (keys: readonly FeatureKey[]) =>
-      this.db.withTenant(caller, async (tx) => {
-        for (const key of keys) if (await this.entitlements.hasRecords(tx, key)) return true;
-        return false;
-      });
     if (features.some((each) => current.entitlements.features[each])) return true;
     // BR-SUB-09: a feature the business had and lost is read-only: what it recorded can be seen and exported.
-    if (READS.has(request.method ?? '') && (await recorded(features))) return true;
-    throw new ForbiddenException({
-      code: 'FEATURE_NOT_IN_PLAN',
-      message: `Your plan does not include ${features.join(' or ')}`,
-    });
+    if (
+      READS.has(request.method ?? '') &&
+      (await this.db.withTenant(caller, (tx) =>
+        this.entitlements.readable(tx, current.entitlements, features),
+      ))
+    )
+      return true;
+    throw notInPlan(features);
   }
 }

@@ -23,7 +23,13 @@ export function useToday(me: Me, inbox: NotificationInbox | null) {
   const fetcher = useCallback(async (): Promise<TodayData> => {
     void latest;
     const [approvals, overview, devices, settings] = await Promise.all([
-      can(me, 'shift.variance.approve.tier1') ? api.shiftApprovals() : [],
+      can(me, 'shift.variance.approve.tier1')
+        ? api.shiftApprovals().catch((error: unknown) => {
+            // BIL-08: a business without fuel shifts in its plan has none to approve.
+            if (error instanceof ApiError && error.code === 'FEATURE_NOT_IN_PLAN') return [];
+            throw error;
+          })
+        : [],
       can(me, 'reports.station.view')
         ? api.overview().catch((error: unknown) => {
             // RPT-01: a grant to stock reports only reads no cash figures (CTO answer of 25 Dec 2026).

@@ -24,6 +24,7 @@ import { useTabParam } from '../../../components/useTabParam';
 import { dayPlus, naira } from '../../../lib/expenses';
 import { storeLodgementSlip } from '../../../lib/photo';
 import { can } from '../../../lib/session';
+import { Writes, useViewOnly } from '../../../components/plan-access';
 
 type Tab = 'lodgements' | 'transfers' | 'statements' | 'accounts';
 const TABS: readonly Tab[] = ['lodgements', 'transfers', 'statements', 'accounts'];
@@ -135,6 +136,7 @@ function Lodgements({
   records: boolean;
 }) {
   const { me, stations } = useOffice();
+  const viewOnly = useViewOnly();
   const load = useCallback(async () => {
     const [page, accounts] = await Promise.all([
       api.bank.lodgements({ from, to, stationId: stationId || undefined }),
@@ -161,27 +163,29 @@ function Lodgements({
       <Outcome message={message} />
       {dialog}
       {records ? (
-        <RecordLodgementForm
-          stations={stationId ? stations.filter((each) => each.id === stationId) : stations}
-          accounts={data.accounts}
-          days={data.page.days}
-          today={tradingDayOf(new Date(), '00:00')}
-          onRecord={(input, slip) =>
-            act(
-              async () => {
-                await api.bank.lodge(input);
-                if (!slip) return;
-                await storeLodgementSlip(api, input.id, slip).catch((error: unknown) => {
-                  // NFR-22: the lodgement stands; sent again with the same id, only the photo is new.
-                  throw new Error(
-                    `The lodgement is recorded, but not its photo: ${errorText(error)} Press Record lodgement again, or add the photo in the list later.`,
-                  );
-                });
-              },
-              `${naira(input.amountKobo)} lodged.`,
-            )
-          }
-        />
+        <Writes>
+          <RecordLodgementForm
+            stations={stationId ? stations.filter((each) => each.id === stationId) : stations}
+            accounts={data.accounts}
+            days={data.page.days}
+            today={tradingDayOf(new Date(), '00:00')}
+            onRecord={(input, slip) =>
+              act(
+                async () => {
+                  await api.bank.lodge(input);
+                  if (!slip) return;
+                  await storeLodgementSlip(api, input.id, slip).catch((error: unknown) => {
+                    // NFR-22: the lodgement stands; sent again with the same id, only the photo is new.
+                    throw new Error(
+                      `The lodgement is recorded, but not its photo: ${errorText(error)} Press Record lodgement again, or add the photo in the list later.`,
+                    );
+                  });
+                },
+                `${naira(input.amountKobo)} lodged.`,
+              )
+            }
+          />
+        </Writes>
       ) : null}
       <Card
         title="Cash to lodge"
@@ -203,7 +207,7 @@ function Lodgements({
           stations={names}
           today={to}
           onSet={
-            can(me, 'company.settings.manage')
+            can(me, 'company.settings.manage') && !viewOnly
               ? (station, startDay) =>
                   void act(
                     () => api.bank.setLodgementStart({ stationId: station, startDay }),
@@ -217,7 +221,7 @@ function Lodgements({
         <LodgementTable
           lodgements={data.page.lodgements}
           onReverse={
-            records
+            records && !viewOnly
               ? async (lodgement) => {
                   const reason = await askText({
                     text: `Reverse ${naira(lodgement.amountKobo)}, ${lodgement.reference}?`,
@@ -235,7 +239,7 @@ function Lodgements({
               : undefined
           }
           onSlip={
-            records
+            records && !viewOnly
               ? (lodgement, file) =>
                   void act(() => storeLodgementSlip(api, lodgement.id, file), 'Photo kept.')
               : undefined

@@ -4,11 +4,13 @@
 // while something is wrong, and what the plan includes when it stops them.
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { FEATURE_KEYS, FEATURE_NAMES, type FeatureKey } from '@dip-ledger/domain';
 import type { Me } from '../lib/api';
 import type { Entitlements } from '../lib/billing-api';
 import { can } from '../lib/session';
 import { formatLagosDay } from '../lib/time';
 import { api } from './api-client';
+import { Card } from './ui';
 
 /** The API's reasons that a plan, and not the person, is what stands in the way. */
 const PLAN_CODES = new Set(['PLAN_LIMIT_REACHED', 'FEATURE_NOT_IN_PLAN', 'SUBSCRIPTION_READ_ONLY']);
@@ -59,21 +61,19 @@ export function bannerFor(
   return null;
 }
 
-/** Reads the plan again on every page change, so the line goes as soon as it is paid. */
-export function PlanBanner({ me, pathname }: { me: Me; pathname: string }) {
-  const [plan, setPlan] = useState<Entitlements | null>(null);
-  useEffect(() => {
-    let live = true;
-    api.billing.entitlements().then(
-      (next) => live && setPlan(next),
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [me.activeTenantId, pathname]);
+export function PlanBanner({
+  me,
+  pathname,
+  plan,
+}: {
+  me: Me;
+  pathname: string;
+  plan: Entitlements | null;
+}) {
   const owner = can(me, 'subscription.manage');
-  const banner = plan && bannerFor(plan, owner, new Date());
+  // BR-SUB-09: Products and Prices say it themselves, above the part that the plan has no more.
+  const said = pathname === '/products' || pathname === '/prices';
+  const banner = plan && bannerFor(said ? { ...plan, viewOnly: [] } : plan, owner, new Date());
   if (!banner) return null;
   return (
     <div className={`plan-banner no-print ${banner.tone}`} role="status">
@@ -87,14 +87,22 @@ export function PlanBanner({ me, pathname }: { me: Me; pathname: string }) {
   );
 }
 
-/** "Growth includes 3 stations, 80 users and 24 devices." */
-export function planText({ plan, limits, status }: Entitlements): string {
+/** "Your Starter plan includes Fuel shifts, 3 stations, 80 users and 24 devices." */
+export function planText({ plan, features, limits, status }: Entitlements): string {
   const part = (key: string, one: string, many: string) => {
     const limit = limits[key];
     if (limit === null) return `unlimited ${many}`;
     return `${limit ?? '0'} ${limit === '1' ? one : many}`;
   };
-  return `Your ${status === 'trialing' ? 'trial' : `${plan?.name ?? ''} plan`} includes ${part('stations', 'station', 'stations')}, ${part('users', 'user', 'users')} and ${part('devices', 'device', 'devices')}.`;
+  const named = FEATURE_KEYS.filter((key) => features?.[key]).map(
+    (key) => `${FEATURE_NAMES[key]}, `,
+  );
+  return `Your ${status === 'trialing' ? 'trial' : `${plan?.name ?? ''} plan`} includes ${named.join('')}${part('stations', 'station', 'stations')}, ${part('users', 'user', 'users')} and ${part('devices', 'device', 'devices')}.`;
+}
+
+/** BIL-08: the plans, for whoever may change the plan; everyone else asks the owner. */
+function Upgrade({ owner }: { owner: boolean }) {
+  return owner ? <Link href="/billing">See the plans</Link> : 'Ask the owner to change the plan.';
 }
 
 /** BIL-08: at a limit or a missing feature, what the plan includes and where to change it. */
@@ -116,11 +124,49 @@ export function PlanHint({ code }: { code?: string | undefined }) {
   return (
     <p className="plan-hint">
       {code === 'SUBSCRIPTION_READ_ONLY' ? null : `${planText(seen.plan)} `}
-      {seen.owner ? (
-        <Link href="/billing">See the plans</Link>
-      ) : (
-        'The owner can change the plan under Plan and billing.'
-      )}
+      <Upgrade owner={seen.owner} />
     </p>
+  );
+}
+
+const namesOf = (needs: readonly FeatureKey[]) =>
+  needs.map((key) => FEATURE_NAMES[key]).join(' and ');
+/** "Mart till is", "Fuel shifts are". */
+const notIn = (needs: readonly FeatureKey[]) =>
+  `${namesOf(needs)} ${needs.length > 1 || needs[0] === 'forecourt.shifts' ? 'are' : 'is'} not in your plan`;
+
+/** BIL-08: a page opened by its address whose feature the plan does not have. */
+export function NotInPlan({
+  plan,
+  needs,
+  owner,
+}: {
+  plan: Entitlements;
+  needs: readonly FeatureKey[];
+  owner: boolean;
+}) {
+  return (
+    <Card title={notIn(needs)}>
+      <p className="plan-hint">
+        {planText(plan)} <Upgrade owner={owner} />
+      </p>
+    </Card>
+  );
+}
+
+/** BR-SUB-09: above a page, or a part of it, whose feature was taken out of the plan. */
+export function ViewOnlyNote({ needs, owner }: { needs: readonly FeatureKey[]; owner: boolean }) {
+  return (
+    <div className="plan-banner warn no-print" role="note">
+      <span>
+        {notIn(needs)} any more. You can look at everything you recorded and export it, but nothing
+        new can be recorded.{owner ? null : ' Ask the owner to change the plan.'}
+      </span>
+      {owner ? (
+        <Link className="btn alt" href="/billing">
+          See the plans
+        </Link>
+      ) : null}
+    </div>
   );
 }

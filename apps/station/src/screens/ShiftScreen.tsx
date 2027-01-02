@@ -86,6 +86,7 @@ export function ShiftScreen({
   report,
   card,
   onEnter,
+  mayReplace,
   onShare,
   onPrint,
   mayClose,
@@ -110,6 +111,8 @@ export function ShiftScreen({
   /** The shift's own card terminals, for who may enter one. */
   card?: CardReport;
   onEnter?: EnterTerminal;
+  /** ADR 0038: whether a total that was entered may still be replaced. */
+  mayReplace?: boolean;
   onShare?: () => Promise<void>;
   onPrint?: () => Promise<void>;
   /** `shift.close` */
@@ -238,6 +241,7 @@ export function ShiftScreen({
           report={report}
           card={card}
           onEnter={onEnter}
+          mayReplace={mayReplace}
           onShare={onShare}
           onPrint={onPrint}
           onSales={onSeeSales}

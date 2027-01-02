@@ -45,6 +45,7 @@ import { useRefresh } from '../../components/useData';
 import { usePastDay, useToday, useTrend } from '../../components/useToday';
 import { can, PAGES } from '../../lib/session';
 import { formatShortDay } from '../../lib/time';
+import { usePlanAccess } from '../../components/plan-access';
 
 /** RPT-01, RPT-14, NOT-01 (web redesign parts A and B, README section 7): what needs the person, and the day. */
 export default function HomePage() {
@@ -135,6 +136,8 @@ function Today({ title }: { title: string }) {
   const rows = homeRows(overview ? all : [], owner);
   // An accountant's rows and See all go to Shift reports (README section 7).
   const open = decides ? (row: ShiftRow) => openShift(row.shiftId) : null;
+  // BIL-08: the tanks belong to the fuel shifts.
+  const fuel = usePlanAccess(['forecourt.shifts']) !== 'none';
   const tankStations = stations.filter(
     (each) => (!station || each.id === station) && can(me, 'reports.station.view', each.id),
   );
@@ -258,7 +261,7 @@ function Today({ title }: { title: string }) {
         </>
       ) : null}
       {/* WET-07, WET-08: litres only, so a stock-only grant sees it too. */}
-      {tankStations.length > 0 && today && !day ? (
+      {fuel && tankStations.length > 0 && today && !day ? (
         <TanksCard stations={tankStations} today={today} />
       ) : null}
       {decides ? (

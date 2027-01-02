@@ -116,6 +116,7 @@ export default function BillingPage() {
         </Card>
       </>
     );
+  const over = overPlan(data);
   return (
     <>
       <PageHead title="Plan and billing" />
@@ -153,7 +154,7 @@ export default function BillingPage() {
         >
           <PlanNow view={data} />
         </Card>
-        {[overPlan(data).limits, overPlan(data).features].some((list) => list.length > 0) ? (
+        {[over.storage ?? [], over.limits, over.features].some((list) => list.length > 0) ? (
           <Card title="More than your plan includes">
             <OverPlan view={data} />
           </Card>

@@ -12,6 +12,7 @@ import { Outcome, useData, useRefresh } from '../../../components/useData';
 import { ReconciliationTable, TolerancesCard, TrendChart } from '../../../components/wet-stock';
 import { can } from '../../../lib/session';
 import { formatDay } from '../../../lib/time';
+import { useViewOnly } from '../../../components/plan-access';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -113,6 +114,7 @@ function Day({
   day: string;
   setsTolerances: boolean;
 }) {
+  const viewOnly = useViewOnly();
   const load = useCallback(async () => {
     const [reconciliation, trend, tolerances] = await Promise.all([
       api.wetStock.reconciliation(stationId, day),
@@ -153,7 +155,7 @@ function Day({
           <Loading lines={4} label="Loading the trend" />
         )}
       </Card>
-      {data?.tolerances ? (
+      {data?.tolerances && !viewOnly ? (
         <TolerancesCard
           list={data.tolerances}
           tanks={data.reconciliation.tanks}

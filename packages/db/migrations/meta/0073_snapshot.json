@@ -1,6 +1,6 @@
 {
-  "id": "cfddaf22-c091-4672-bf38-66771cb489a4",
-  "prevId": "e65bf1b3-7fa8-455e-8bb8-8bf68222d168",
+  "id": "712a56a3-4dda-4c91-860c-09f779a98574",
+  "prevId": "7c32b6bc-cc2e-41ac-9193-febb2f9e31b1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1540,12 +1540,6 @@
         "clock_offset_ms": {
           "name": "clock_offset_ms",
           "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "people_known_at": {
-          "name": "people_known_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -6929,6 +6923,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "entered_at": {
           "name": "entered_at",
