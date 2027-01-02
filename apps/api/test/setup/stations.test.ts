@@ -334,7 +334,9 @@ it('SET-06 SET-S4 a manager takes a pump out of service with a reason, and puts 
   expect(await audit('pump.out_of_service')).toMatchObject([
     { reason: 'Leaking hose', user_id: world.manager.userId },
   ]);
-  expect((await manager.post(service, { outOfService: false })).status).toBe(204);
+  expect((await manager.post(service, { outOfService: false })).status).toBe(400);
+  expect((await manager.post(service, { outOfService: false, reason: 'Fixed' })).status).toBe(204);
+  expect(await audit('pump.in_service')).toMatchObject([{ reason: 'Fixed' }]);
   expect((await setup()).pumps[0]).toMatchObject({ outOfServiceAt: null });
 });
 
@@ -383,7 +385,7 @@ it('SET-S4 DEV-05 a change made offline on the device is applied, and an older o
     reason: 'Broken nozzle',
   });
   expect((await upload(newer)).results).toMatchObject([{ status: 'applied' }]);
-  // An hour older, from a device that was offline.
+  // An hour older, from a device that was offline, and an app that did not ask why it is back (SET-06).
   const older = eventAt(pump.id, new Date(now - 3_600_000), by, { out_of_service: 0 });
   expect((await upload(older)).results).toMatchObject([{ status: 'applied' }]);
   expect((await setup()).pumps[0]).toMatchObject({

@@ -29,7 +29,7 @@ export function ChangePinScreen({
 
   const submit = async () => {
     if (newPin === currentPin) {
-      setError('Choose a PIN different from the temporary one.');
+      setError(t('pin.sameAsTemporary'));
       return;
     }
     setBusy(true);
@@ -40,7 +40,7 @@ export function ChangePinScreen({
     } catch (failure) {
       setError(
         failure instanceof ApiError && failure.code === 'WRONG_PIN'
-          ? 'The temporary PIN is wrong.'
+          ? t('pin.temporaryWrong')
           : messageFor(failure),
       );
     } finally {

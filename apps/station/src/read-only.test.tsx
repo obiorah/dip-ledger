@@ -176,7 +176,8 @@ describe('BR-SUB-03 a read-only business on the station app', () => {
     const { local } = await app({ readOnly: true, pending: 3 });
     expect(screen.getByText('3 changes waiting to upload.')).toBeTruthy();
     await press('Switch user');
-    await screen.findByLabelText('Staff number');
+    await screen.findByText('Who is signing in?');
+    await press('Someone else');
     await signIn();
     expect(await screen.findByText('3 changes waiting to upload.')).toBeTruthy();
     expect(screen.getByText(TITLE)).toBeTruthy();

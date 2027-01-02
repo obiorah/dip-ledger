@@ -45,6 +45,10 @@ PLT-10 that deactivation takes effect "on devices at next sync". None says how a
    by anyone on it**, as well as keeping the 72-hour limit. The list is the whole business's and holds ids only
    (`deactivated_staff` in `sync-config.yaml`). The server still decides when it can be reached, so a reactivated
    person signs in with a connection.
+9. **Switching user is two taps and the PIN (PLT-07, 2 Jan 2027).** The sign-in screen lists by name whoever has a
+   kept record here and is not deactivated. Tapping a name asks only for the PIN. The record also holds how many digits the
+   PIN has, so the last digit signs in without a button; after one wrong PIN the button is needed. The five tries and the
+   lock are as before. Whoever holds the phone sees the names of the people who use it, and no more.
 
 ## Consequences
 
