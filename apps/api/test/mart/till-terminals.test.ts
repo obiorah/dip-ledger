@@ -254,6 +254,8 @@ describe('the card terminals of a shop till', () => {
       },
       shifts: [{ card: { differenceKobo: null, basis: 'day' } }],
     });
+    // NFR-22: a shop till's total has no slip photo, so the report names none to look up.
+    expect((await report()).card.terminals[0]).not.toHaveProperty('id');
     expect(await cardReport(day)).toContainEqual(
       expect.objectContaining({ sales: '1070000', checked: '1070000', difference: '0' }),
     );

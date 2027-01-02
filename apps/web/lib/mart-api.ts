@@ -8,6 +8,7 @@ import type {
   TillDetail,
   TillSettings,
   TillSummary,
+  TillTerminalBody,
 } from '@dip-ledger/contracts';
 
 type Json = <T>(method: string, path: string, body?: unknown) => Promise<T>;
@@ -25,6 +26,9 @@ export function martApi(json: Json) {
         `/mart/tills?${new URLSearchParams({ stationId, tradingDay }).toString()}`,
       ),
     till: (tillId: string) => json<TillDetail>('GET', `/mart/tills/${tillId}`),
+    /** PRD-GAPS No. 112: the end-of-day total of a card terminal the till used. */
+    tillTerminal: (tillId: string, input: TillTerminalBody) =>
+      json<void>('POST', `/mart/tills/${tillId}/terminals`, input),
     decideTill: (tillId: string, input: TillDecisionInput) =>
       json<void>('POST', `/mart/tills/${tillId}/decision`, input),
     promotions: (stationId: string) =>

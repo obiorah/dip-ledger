@@ -6,6 +6,7 @@ import {
   PromotionTable,
   QuickKeysEditor,
   TillLimitsForm,
+  TillCard,
   TillTable,
 } from '../components/mart';
 import {
@@ -235,6 +236,35 @@ describe('POS-11 the day’s tills', () => {
     );
     expect(html).toContain('Forecourt, counted with the shift');
     expect(html).toContain('href="/shifts?shift=sh1"');
+  });
+});
+
+describe('RPT-09 a shop till’s card terminals (PRD-GAPS 112)', () => {
+  const card = (more: object = {}) => ({
+    terminals: [{ label: 'POS 3', totalKobo: '250000', changes: [] }],
+    cardSalesKobo: '240000',
+    differenceKobo: '10000',
+    alert: false,
+    basis: 'shift' as const,
+    mayEnter: true,
+    mayReplace: true,
+    ...more,
+  });
+  const html = (more: object = {}) => renderToStaticMarkup(<TillCard card={card(more)} />);
+
+  it('RPT-09 shows the totals, the card sales and the difference of the till', () => {
+    expect(html()).toContain('POS 3');
+    expect(html()).toContain('Terminals ₦100.00 above the card sales');
+    expect(html()).not.toContain('this shift');
+  });
+
+  it('RPT-09 a till without totals reads "No terminal total entered", and a shared terminal points to the day', () => {
+    const none = html({ terminals: [], differenceKobo: null, basis: null });
+    expect(none).toContain('No terminal total entered');
+    expect(none).not.toContain('0.00 ');
+    const shared = html({ differenceKobo: null, basis: 'day' });
+    expect(shared).toContain('Checked in the day’s terminal totals');
+    expect(shared).toContain('The forecourt used one of these terminals too');
   });
 });
 

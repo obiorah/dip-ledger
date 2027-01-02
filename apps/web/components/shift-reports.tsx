@@ -177,7 +177,14 @@ export function DayReport({
             and not in these figures.
           </p>
         ) : null}
-        <CardCheck card={day.card} salesLabel="Card sales of the closed shifts" />
+        <CardCheck
+          card={day.card}
+          salesLabel={
+            day.withShop
+              ? 'Card sales of the closed shifts and shop tills on these terminals'
+              : 'Card sales of the closed shifts'
+          }
+        />
         {day.shifts.some((shift) => shift.card.terminals.length > 0) ? (
           <p className="muted sm">
             Shifts with a terminal of their own are checked in their own report and left out here.
@@ -621,7 +628,16 @@ function CorrectionForm({
 }
 
 /** BR-SHF-09: shown apart from the cash difference. */
-function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: string }) {
+export function CardCheck({
+  card,
+  salesLabel,
+  differenceNote = basisText,
+}: {
+  card: CardCheckItem;
+  salesLabel: string;
+  /** Which totals the difference comes from; null for nothing. */
+  differenceNote?: (basis: NonNullable<CardCheckItem['basis']>) => string | null;
+}) {
   return (
     <div className="lines">
       {card.terminals.map((terminal) => (
@@ -642,7 +658,7 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
       <Line label="Card difference" sum>
         <strong className={card.alert ? 'error-text' : undefined}>{cardText(card)}</strong>
         {card.basis && card.differenceKobo !== null ? (
-          <span className="muted sm block">{basisText(card.basis)}</span>
+          <span className="muted sm block">{differenceNote(card.basis)}</span>
         ) : null}
         {card.alert ? (
           <span className="block error-text">Check the terminal’s slips against the sales.</span>
@@ -662,7 +678,7 @@ export function changeText(change: TerminalChangeItem): string {
   ].join(' ');
 }
 
-type TerminalEnter = (
+export type TerminalEnter = (
   label: string,
   total: string,
   photo: File | null,
@@ -677,13 +693,16 @@ export function replacesTotal(card: CardCheckItem, label: string, total: string)
 }
 
 /** SHF-13: entering a terminal again replaces its total. A photo of its slip may go with it (NFR-22). */
-function TerminalForm({
+export function TerminalForm({
   name,
   card,
   mayReplace = true,
+  photos = true,
   onEnter,
 }: {
   name: string;
+  /** Whether a photo of the slip may go with the total. */
+  photos?: boolean;
   card: CardCheckItem;
   /** False once the trading day has ended, except for an owner. */
   mayReplace?: boolean;
@@ -741,16 +760,18 @@ function TerminalForm({
           Save total
         </button>
       </div>
-      <label className="sm block">
-        Photo of the slip (optional){' '}
-        <input
-          key={photoKey}
-          type="file"
-          accept="image/*"
-          aria-label={`Photo of the terminal’s slip for ${name}`}
-          onChange={(event) => setPhoto(event.target.files?.[0] ?? null)}
-        />
-      </label>
+      {photos ? (
+        <label className="sm block">
+          Photo of the slip (optional){' '}
+          <input
+            key={photoKey}
+            type="file"
+            accept="image/*"
+            aria-label={`Photo of the terminal’s slip for ${name}`}
+            onChange={(event) => setPhoto(event.target.files?.[0] ?? null)}
+          />
+        </label>
+      ) : null}
       <p className="muted sm">
         {mayReplace
           ? 'To correct a total, enter the same terminal again and say why.'

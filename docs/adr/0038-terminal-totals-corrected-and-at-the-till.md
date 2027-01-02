@@ -19,3 +19,19 @@
    do not know of each other's totals, and an older app does not ask. A change made after the day ended by somebody who
    is not an owner is refused into "Needs attention".
 5. The rules files for sync stay as they are. The reason and the name come to the phone with the sync token.
+
+## The shop's tills (No. 112)
+
+6. **At the close of a shop till the cashier enters the end-of-day total of each card terminal the till used**, or says there
+   is no slip. The totals have a table of their own, `till_terminal_totals`, append-only as `terminal_totals` is. A forecourt
+   till has none: its sales are in its shift's check.
+7. **Not entered is not zero.** A till without totals has no difference and no alert, and the report says "not entered". An
+   app older than 0.3.0 sends none and still closes. A manager can enter them later on the till's page, by the
+   rules for corrections above. Nothing about a terminal ever keeps a till from closing.
+8. **A terminal is checked once.** One that only the till used is checked against that till's card sales. One that the
+   forecourt used too, known by its name, is checked for the whole day: the card sales of that till and of those shifts
+   together, against the last total entered of each terminal. Neither the till nor the shift then shows a difference of its
+   own. So on a shared terminal each person types what the slip says, and not a share of it.
+9. The phone gets the station's counted tills with the sync token (`shopTills`), and works out the same check offline with the
+   same function, `dayCards` in `packages/domain`.
+10. Open: two shop tills that share a terminal with each other. See PRD-GAPS No. 112.

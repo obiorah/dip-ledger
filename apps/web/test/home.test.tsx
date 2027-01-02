@@ -264,6 +264,31 @@ describe('RPT-01 NOT-01 Needs you', () => {
     ]);
   });
 
+  it('RPT-09 BR-SHF-09 a shop till’s card difference is Check, on the Mart page at that till (PRD-GAPS 112)', () => {
+    const view = overview({
+      tillAlerts: [
+        {
+          tillId: 't1',
+          stationId: 'ikeja',
+          stationName: 'Ikeja',
+          cashierName: 'Bola Ade',
+          tradingDay: '2026-12-24',
+          openedAt: '2026-12-24T06:00:00Z',
+          cardAlertKobo: '-100000',
+          cardAmounts: { terminalKobo: '140000', recordedKobo: '240000' },
+        },
+      ],
+    });
+    const needs = needsOf(owner, data({ overview: view }), [], NOW, false);
+    expect(needs.map(({ title, text, href }) => [title, text, href])).toEqual([
+      [
+        'Card terminal is ₦1,000 below recorded card sales',
+        'Terminal ₦1,400, recorded ₦2,400. Bola Ade’s shop till.',
+        '/mart?station=ikeja&day=2026-12-24&till=t1',
+      ],
+    ]);
+  });
+
   it('RPT-01 BR-SHF-09 a card difference above ₦500 is Check, on Shift reports at the station and day', () => {
     const view = overview({
       stations: [

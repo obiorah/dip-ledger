@@ -285,9 +285,17 @@ export class ShiftReportsService {
           expenses: spentItems.get(shift.id)!,
         };
       });
+      // NFR-22: only the forecourt's totals have a slip photo, so a shop till's total names none.
+      const photographed = new Set(entries.map(({ id }) => id));
+      const dayCard = cardCheckOf(cards.day.terminals, cards.day);
       return {
         openShifts: rows.length - closed.length,
-        card: cardCheckOf(cards.day.terminals, cards.day),
+        card: {
+          ...dayCard,
+          terminals: dayCard.terminals.map(({ id, ...terminal }) =>
+            id && photographed.has(id) ? { id, ...terminal } : terminal,
+          ),
+        },
         withShop: cards.tills.some(({ basis }) => basis === 'day'),
         mayEnter,
         mayReplace: mayEnter && (!settled || isOwner(auth.assignments)),
