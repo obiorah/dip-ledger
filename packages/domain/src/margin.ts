@@ -68,6 +68,8 @@ export function addMarginSales(all: readonly MarginSales[]): MarginSales {
 /** One change of a station's book stock of a fuel, from the tank ledger. */
 export interface FuelMove {
   id: string;
+  /** Left out when all moves are of one station. */
+  stationId?: string;
   type: 'delivery' | 'sale' | 'transfer_out' | 'transfer_in' | 'reversal';
   /** When it counts: a delivery when its discharge ended, a shift's sales when it closed. */
   at: Date;
@@ -75,6 +77,8 @@ export interface FuelMove {
   /** On a delivery: its landed cost as it stands now, or null while it is missing (WET-11). */
   landedKobo?: bigint | null;
   reversesId?: string;
+  /** On transfer_out and transfer_in: the transfer, so that the arrival takes the cost it left with. */
+  transferId?: string;
 }
 
 /**
@@ -82,20 +86,20 @@ export interface FuelMove {
  * moved at. The same replay as the shop's (stockSteps). A delivery without a cost keeps the last known average
  * (WET-11); with stock at zero or below, the average becomes the delivered unit cost (CTO, 26 Dec 2026).
  *
- * TODO(PRD-GAP): fuel moved in from another tank or station is not a delivery in BR-WET-06, so it changes no
- * average: it is worth the average of the station it arrives at. Should it bring the sender's cost along, as
- * shop goods do (ADR 0021)?
+ * WET-13 (CTO, 2 Jan 2027, ADR 0016): fuel that arrives by transfer brings the sending station's average of the
+ * moment it left, and the receiving station's average is worked out again, as for shop goods (ADR 0021). So the moves
+ * hold every station that sent to the one asked for. Without a cost at the sender the arrival has none either, and it
+ * counts as a delivery without one.
  */
-export function fuelSteps(moves: readonly FuelMove[], stationId = ''): StockStep[] {
-  // At the same moment the average takes what left first, then the delivery.
-  const idOf = new Map(
-    moves.map((move) => [move.id, `${move.type === 'delivery' ? 1 : 0}:${move.id}`]),
-  );
+export function fuelSteps(moves: readonly FuelMove[]): StockStep[] {
+  // At the same moment the average takes what left first, then what arrived.
+  const arrives = (move: FuelMove) => move.type === 'delivery' || move.type === 'transfer_in';
+  const idOf = new Map(moves.map((move) => [move.id, `${arrives(move) ? 1 : 0}:${move.id}`]));
   return stockSteps(
     moves.map((move): StockEvent => {
       const event = {
         id: idOf.get(move.id)!,
-        stationId,
+        stationId: move.stationId ?? '',
         at: move.at,
         quantityMilli: move.quantityMilli,
       };
@@ -110,7 +114,7 @@ export function fuelSteps(moves: readonly FuelMove[], stationId = ''): StockStep
         };
       if (move.type === 'reversal')
         return { ...event, type: 'reversal', reversesId: idOf.get(move.reversesId ?? '') };
-      return { ...event, type: move.type };
+      return { ...event, type: move.type, transferId: move.transferId };
     }),
   ).map((step) => ({ ...step, event: { ...step.event, id: step.event.id.slice(2) } }));
 }
