@@ -1828,7 +1828,71 @@ describe('SHF-13 card terminals on the device', () => {
       trading_day: '2026-12-19',
       label: 'POS 1',
       total_kobo: 2_000_050n,
+      reason: null,
     });
+  });
+
+  it('SHF-13 a total entered again needs a reason, and the report shows it as corrected (PRD-GAPS 10)', async () => {
+    const { local } = await signedIn(MANAGER, {
+      reports: [report()],
+      terminals: [
+        terminal('POS 1', 900_000n, { enteredAt: new Date(NOW - 120_000), byName: 'Tunde Ade' }),
+        terminal('pos 1', 950_000n, {
+          enteredAt: new Date(NOW - 60_000),
+          byName: 'Tunde Ade',
+          reason: 'Second slip',
+          late: true,
+        }),
+      ],
+    });
+    await press('Shift reports');
+    expect(
+      screen.getByText(
+        /^Corrected .*Tunde Ade: ₦9,000\.00 before, ₦9,500\.00 after\. Reason: Second slip It arrived after/,
+      ),
+    ).toBeTruthy();
+    await press('Enter a terminal total');
+    await type('Terminal, such as POS 1', 'Pos 1');
+    await type('End-of-day total (₦)', '9,500');
+    // The same total changes nothing, so it needs no reason.
+    expect(isDisabled('button', 'Save terminal total')).toBe(false);
+    expect(screen.queryByLabelText('Why the total changes')).toBeNull();
+    await type('End-of-day total (₦)', '9,600');
+    expect(isDisabled('button', 'Save terminal total')).toBe(true);
+    await type('Why the total changes', ' Counted again ');
+    await press('Save terminal total');
+    expect(terminalTotalUpload.parse(local.saved[0]!.values)).toMatchObject({
+      total_kobo: 960_000n,
+      reason: 'Counted again',
+    });
+  });
+
+  it('SHF-13 after the trading day a manager cannot replace a total on the phone, an owner can (PRD-GAPS 10)', async () => {
+    const yesterday = { tradingDay: '2026-12-18' };
+    const data = {
+      reports: [report(yesterday)],
+      terminals: [terminal('POS 1', 900_000n, yesterday)],
+    };
+    const tryIt = async () => {
+      await press('Shift reports');
+      await choose('Yesterday');
+      await press('Enter a terminal total');
+      await type('Terminal, such as POS 1', 'POS 1');
+      await type('End-of-day total (₦)', '9,600');
+    };
+    await signedIn(MANAGER, data);
+    await tryIt();
+    expect(screen.getByText(t('card.ownerOnly'))).toBeTruthy();
+    expect(screen.queryByLabelText('Why the total changes')).toBeNull();
+    expect(isDisabled('button', 'Save terminal total')).toBe(true);
+    // Another terminal's first total is still taken.
+    await type('Terminal, such as POS 1', 'POS 2');
+    expect(isDisabled('button', 'Save terminal total')).toBe(false);
+    await screen.unmount();
+    await signedIn(OWNER, data);
+    await tryIt();
+    await type('Why the total changes', 'Misread');
+    expect(isDisabled('button', 'Save terminal total')).toBe(false);
   });
 
   it('SHF-13 a terminal of one shift is entered in its report, on the trading day of that shift', async () => {
@@ -1848,6 +1912,7 @@ describe('SHF-13 card terminals on the device', () => {
       trading_day: '2026-12-18',
       label: 'POS 2',
       total_kobo: 0n,
+      reason: null,
     });
   });
 
@@ -2448,7 +2513,9 @@ describe('SHF-15 the shift report on the device', () => {
         entered_at: '2026-12-19T09:00:00.000Z',
       },
     ]);
-    expect(state).toEqual(terminal('POS 1', 2_000_000n));
+    expect(state).toEqual(
+      terminal('POS 1', 2_000_000n, { byName: null, reason: null, late: false }),
+    );
   });
 });
 

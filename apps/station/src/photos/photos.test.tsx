@@ -314,7 +314,10 @@ describe('taking photos', () => {
     await tap(screen.getByText('Snap'));
     await screen.findByText('Retake');
     await tap(screen.getByText('Save terminal total'));
-    await waitFor(() => expect(onEnter).toHaveBeenCalledWith('Moniepoint 1', 500_000n, TAKEN));
+    // A first total needs no reason.
+    await waitFor(() =>
+      expect(onEnter).toHaveBeenCalledWith('Moniepoint 1', 500_000n, TAKEN, null),
+    );
   });
 
   it('EXP1-06 a receipt photo that is too large is taken once more at half the quality, and the one that fits is kept', async () => {

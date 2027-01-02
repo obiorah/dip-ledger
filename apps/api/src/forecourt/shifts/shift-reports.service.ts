@@ -29,11 +29,13 @@ import {
   effectiveGrant,
   lineAmountKobo,
   standingTerminalTotals,
+  terminalTotalsSettled,
   type CardCheck,
   type TerminalTotal,
 } from '@dip-ledger/domain';
 import type {
   CardCheckItem,
+  TerminalChangeItem,
   PriceCorrectedSale,
   ShiftDay,
   ShiftReport,
@@ -48,6 +50,7 @@ import {
   cashExpensesOf,
   sessionExpensesItem,
 } from '../../expenses/expense-cash.js';
+import { changeItems, dayStartOf, isOwner, type KeptTotal } from './terminal-changes.js';
 import { closesForOthers, declarationItem, mayCorrect, namesOf } from './shift-records.js';
 
 /** SHF-13, SHF-15, SHF-17: the shifts of one trading day that closed, with their versions and card terminals. */
@@ -161,6 +164,7 @@ export class ShiftReportsService {
           }));
       const name = await namesOf(tx, [
         ...reopenings.map((reopening) => reopening.reopenedBy),
+        ...entries.map((entry) => entry.createdBy),
         ...closed.map((shift) => shift.attendantId),
         ...counts.flatMap(({ declaration, decision }) => [
           declaration.createdBy,
@@ -226,6 +230,21 @@ export class ShiftReportsService {
       // POS-12: shop card sales go through the same terminals as the fuel's.
       const shop = await forecourtTakings(tx, ids);
       const day = terminalsOf(null);
+      const dayStart = await dayStartOf(tx);
+      const settled = terminalTotalsSettled(tradingDay, dayStart, new Date());
+      const mayEnter = closesForOthers({ assignments: auth.assignments, stationId });
+      const cardItem = (
+        shiftId: string | null,
+        terminals: readonly KeptTotal[],
+        check: CardCheck,
+      ) =>
+        cardCheckOf(terminals, check, (label) =>
+          changeItems(
+            entries.filter((entry) => entry.shiftId === shiftId),
+            label,
+            { tradingDay, dayStart, name },
+          ),
+        );
       const cards: { cardKobo: bigint; terminals: TerminalTotal[] }[] = [];
       const reports = closed.map((shift): ShiftReport => {
         const versions = closings.filter((each) => each.shiftId === shift.id);
@@ -247,7 +266,11 @@ export class ShiftReportsService {
           closedAt: closing.closedAt.toISOString(),
           ...versionOf(closing),
           earlier: versions.slice(0, -1).map(versionOf),
-          card: cardItem(card.terminals, shiftCardCheck(card.terminals, day, card.cardKobo)),
+          card: cardItem(
+            shift.id,
+            card.terminals,
+            shiftCardCheck(card.terminals, day, card.cardKobo),
+          ),
           priceCorrected: correctedIn(shift.id),
           shop: {
             cashKobo: takings.cashKobo.toString(),
@@ -259,8 +282,9 @@ export class ShiftReportsService {
       });
       return {
         openShifts: rows.length - closed.length,
-        card: cardItem(day, dayCardCheck(day, cards)),
-        mayEnter: closesForOthers({ assignments: auth.assignments, stationId }),
+        card: cardItem(null, day, dayCardCheck(day, cards)),
+        mayEnter,
+        mayReplace: mayEnter && (!settled || isOwner(auth.assignments)),
         mayReopen: effectiveGrant(auth.assignments, 'shift.reopen', stationId) !== null,
         mayCorrect: mayCorrect(auth.assignments, stationId),
         shifts: reports,
@@ -269,15 +293,17 @@ export class ShiftReportsService {
   }
 }
 
-const cardItem = (
-  terminals: readonly (TerminalTotal & { id: string })[],
+const cardCheckOf = (
+  terminals: readonly KeptTotal[],
   check: CardCheck,
+  changesOf: (label: string) => TerminalChangeItem[],
 ): CardCheckItem => ({
   // NFR-22: the id names the standing total's slip photo (GET /documents).
   terminals: terminals.map(({ id, label, totalKobo }) => ({
     id,
     label,
     totalKobo: totalKobo.toString(),
+    changes: changesOf(label),
   })),
   cardSalesKobo: check.cardSalesKobo.toString(),
   differenceKobo: check.differenceKobo?.toString() ?? null,

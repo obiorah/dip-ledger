@@ -145,7 +145,7 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
               tradingDay={tradingDay}
             />
           }
-          onEnter={async (shiftId, label, total, photo) => {
+          onEnter={async (shiftId, label, total, photo, reason) => {
             // NFR-22: the total is saved first; a photo that cannot be kept never undoes it.
             let photoProblem: string | null = null;
             const saved = await act(
@@ -156,6 +156,7 @@ function Day({ station, tradingDay }: { station: Station; tradingDay: string }) 
                   tradingDay,
                   label,
                   totalKobo: terminalKobo(total),
+                  reason,
                 });
                 if (!photo) return;
                 try {

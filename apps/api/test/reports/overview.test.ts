@@ -271,7 +271,7 @@ describe('RPT-01 the day across the stations', () => {
     const before = await read<Overview>(await overview(owner, tradingDay));
     expect(before.stations[0]!.cardAlertKobo).toBeNull();
     expect(before.shifts[0]!.cardAlertKobo).toBeNull();
-    const enter = async (totalKobo: string, forShift: string | null) =>
+    const enter = async (totalKobo: string, forShift: string | null, reason?: string) =>
       expect(
         (
           await managerWeb.post('/shifts/terminal-totals', {
@@ -280,6 +280,7 @@ describe('RPT-01 the day across the stations', () => {
             tradingDay,
             label: 'POS 1',
             totalKobo,
+            reason,
           })
         ).status,
       ).toBe(200);
@@ -308,7 +309,7 @@ describe('RPT-01 the day across the stations', () => {
     expect(day.shifts[0]!.cardAmounts).toEqual({ terminalKobo: '1010000', recordedKobo: '950000' });
     expect(day.stations[0]!.cardAlertKobo).toBe('-60000');
     // ₦500 below is no alert.
-    await enter('900000', null);
+    await enter('900000', null, 'A slip was missed');
     day = await read<Overview>(await overview(owner, tradingDay));
     expect(day.stations[0]!.cardAlertKobo).toBeNull();
     expect(day.stations[0]!.cardAmounts).toBeNull();

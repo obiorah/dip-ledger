@@ -42,6 +42,7 @@ export function ShiftReportsScreen({
   openShifts,
   chipOf,
   onEnter,
+  mayReplace,
   onReport,
   loadDay,
   onPastReport,
@@ -61,6 +62,8 @@ export function ShiftReportsScreen({
   /** A waiting shift's chip, as Shifts shows it. */
   chipOf: (report: ReportState) => { tone: ChipTone; words: string } | undefined;
   onEnter: EnterTerminal;
+  /** ADR 0038: whether a total that was entered may still be replaced. */
+  mayReplace?: boolean;
   onReport: (report: ReportState) => void;
   /** Rejects with a NetworkError when the server cannot be reached. */
   loadDay: (day: string) => Promise<PastDay>;
@@ -128,6 +131,7 @@ export function ShiftReportsScreen({
         key={day}
         card={dayCard(day, reports, terminals)}
         onEnter={readOnly ? undefined : onEnter}
+        mayReplace={mayReplace}
         note={readOnly ? undefined : t('reports.wholeStation')}
       />
     </>
