@@ -21,6 +21,8 @@ export interface StaffRecord {
   hash: string;
   /** PLT-07: how many digits, so the last one signs in. Missing from a record an older app kept. */
   pinLength?: number;
+  /** PLT-06: when the server last said this PIN was set. Missing until the first sync after the sign-in. */
+  pinSetAt?: string;
   /** PLT-05: wrong PINs on this device since the last accepted sign-in. */
   failures: number;
   /** Of those, the ones the server has not been told about. */

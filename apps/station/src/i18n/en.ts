@@ -64,6 +64,13 @@ export const en = {
   'voidReason.not_dispensed': 'Fuel was not dispensed',
   'voidReason.other': 'Other',
 
+  'plan.title': 'Not in your plan',
+  'plan.why':
+    'The plan of this business does not have "{feature}" now. What is open can still be finished, and what was recorded can still be read.',
+  'plan.owner':
+    'You can change the plan on the web, under Plan and billing. Then tap Sync now on Home.',
+  'plan.ask': 'Ask the owner if you need it.',
+  'plan.nothingNew': 'The plan of this business does not have "{feature}" now',
   'readOnly.title': 'No new shift or till',
   'readOnly.why':
     'The subscription of this business is not active. What is open goes on to its close, and dips, deliveries, counts and expenses are recorded and uploaded as before.',
@@ -477,6 +484,8 @@ export const en = {
   'signIn.someoneElse': 'Someone else',
   'signIn.person': '{name} · staff number {number}',
   'signIn.outOnReconnect': 'You were signed out when the connection came back. {why}',
+  'signIn.noRoleHere':
+    'You have no role at this station any more, so you are signed out. What you recorded is kept. A manager can close what you left open.',
   'signIn.sessionEnded': 'Your session was ended. Sign in again.',
   'signIn.staffNumber': 'Staff number',
   'signIn.submit': 'Sign in',
@@ -496,6 +505,10 @@ export const en = {
   'pin.chooseNew': 'Choose a new PIN',
   'pin.wasReset': '{name}, your PIN was reset by a manager.',
   'pin.temporary': 'Temporary PIN',
+  'pin.now': 'Your PIN now',
+  'pin.nowWrong': 'That is not your PIN now.',
+  'pin.sameAsNow': 'Choose a PIN different from the one you have now.',
+  'pin.tooSimple': '{name}, your PIN is too easy to guess. Choose another one.',
   'pin.new': 'New PIN (4 to 6 digits)',
   'pin.newAgain': 'New PIN again',
   'pin.newMismatch': "The new PINs don't match.",
@@ -576,8 +589,11 @@ export const en = {
   'sync.syncing': 'Syncing…',
   'sync.online': 'Online',
   'sync.offline': 'Cannot reach the server. Your work is saved on this phone.',
+  'sync.update.title': 'Update Dip Ledger',
   'sync.update':
-    'Update Dip Ledger: this is version {version}, and uploads need {needed} or later. Ask a manager for the new app and install it over this one. Your work stays saved on this device and uploads after the update.',
+    'This is version {version}, and sync needs {needed} or later. Ask a manager for the new app and install it over this one. Do not remove this one first.',
+  'sync.update.goesOn':
+    'You can go on working and close your shift or till. Everything stays saved on this device and uploads after the update. Until then nothing new comes in, such as prices.',
   'sync.last': 'Last synced {at}',
   'sync.never': 'Not synced yet',
   'sync.uploaded': 'Everything is uploaded.',

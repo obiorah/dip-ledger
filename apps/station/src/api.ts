@@ -48,6 +48,8 @@ export interface StaffSession {
   name: string;
   /** PLT-06: the PIN must be changed before anything else. */
   mustChangePin: boolean;
+  /** PLT-05: this PIN is too easy to guess, so another is asked for now. Missing from an older server, and offline. */
+  pinTooSimple?: boolean;
   /** PLT-07: lock after this many idle minutes. */
   idleMinutes: number;
   /** What they may do at this station; the server checks again. Missing from an older server. */

@@ -18,6 +18,7 @@ import {
 import type { StaffSession } from '../api';
 import { t } from '../i18n';
 import { ReadOnlyScreen } from '../FromDipLedger';
+import { NotInPlanScreen } from '../plan';
 import { newId } from '../sync/ids';
 import type { SaveValues } from '../sync/local-sync';
 import { formatLagosTime } from '../screens/NeedsAttentionScreen';
@@ -120,6 +121,8 @@ export interface TillAppProps {
   forecourtShiftId?: string;
   /** BR-SUB-03: no till may be opened; one that is open sells on and closes. */
   readOnly?: boolean;
+  /** BIL-08: the plan has no till; one that is open sells on and closes. */
+  notInPlan?: boolean;
 }
 
 /** POS-02: quick keys to a page: three across, four down. */
@@ -177,6 +180,15 @@ export function TillApp(props: TillAppProps) {
       return (
         <ReadOnlyScreen title={t('till.forecourt.title')} owner={owner} onBack={props.onBack} />
       );
+    if (!till && props.notInPlan)
+      return (
+        <NotInPlanScreen
+          title={t('till.forecourt.title')}
+          feature="mart.pos"
+          owner={owner}
+          onBack={props.onBack}
+        />
+      );
     if (!till) return <OpenForecourt {...props} shiftId={forecourt} />;
     return <Sell {...props} store={store} snapshot={snapshot} till={till} decideButton={null} />;
   }
@@ -216,11 +228,35 @@ export function TillApp(props: TillAppProps) {
         {decideButton}
       </ReadOnlyScreen>
     );
+  if (!till && props.notInPlan)
+    return (
+      <NotInPlanScreen
+        title={t('till.open.title')}
+        feature="mart.pos"
+        owner={owner}
+        onBack={props.onBack}
+      >
+        {decideButton}
+      </NotInPlanScreen>
+    );
+  // ROLE-05: somebody who sells no more. Their open till can still be closed, below.
+  const sells = may(session, 'mart.sale.record');
+  if (!till && !sells)
+    return (
+      <Screen
+        scroll
+        title={t('till.title')}
+        subtitle={t(decideButton ? 'till.noTill' : 'till.noRight')}
+        onBack={props.onBack}
+      >
+        {decideButton}
+      </Screen>
+    );
   if (!till) return <OpenTill {...props} snapshot={snapshot} decideButton={decideButton} />;
   const phase = tillPhase(till);
   if (phase === 'waiting')
     return <TillWaiting till={till} onBack={props.onBack} decideButton={decideButton} />;
-  if (phase === 'recount')
+  if (phase === 'recount' || !sells)
     return (
       <CloseTill
         till={till}

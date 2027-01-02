@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { BackHandler, Pressable, Text } from 'react-native';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
+import { SIMPLE_PIN_TEXT } from '@dip-ledger/domain';
 import { ApiError, type StaffSession, type StationApi } from './api';
 import { memoryDeviceStore } from './device-store';
 import { idleFor } from './idle';
@@ -171,6 +172,92 @@ describe('PLT-05 staff sign-in on the device', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Save PIN' }));
     expect(api.changePin).toHaveBeenCalledWith('token-1', '1357', '2468');
     expect(screen.getByText('Hello, Bisi')).toBeTruthy();
+  });
+});
+
+describe('PLT-05 a PIN that is easy to guess', () => {
+  const app = (api: ReturnType<typeof fakeApi>) =>
+    render(<StationApp api={api} store={memoryDeviceStore(DEVICE)} Scanner={scannerReading('')} />);
+
+  it('PLT-05 somebody who still has one chooses another at the sign-in, and no simple one', async () => {
+    const api = fakeApi({ signIn: jest.fn(async () => ({ ...SESSION, pinTooSimple: true })) });
+    await app(api);
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1234');
+    expect(
+      screen.getByText('Bisi Ade, your PIN is too easy to guess. Choose another one.'),
+    ).toBeTruthy();
+    await enterPin('Your PIN now', '1234');
+    await enterPin('New PIN (4 to 6 digits)', '1212');
+    await enterPin('New PIN again', '1212');
+    expect(screen.getByText(SIMPLE_PIN_TEXT)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save PIN' })).toBeDisabled();
+    for (const slot of ['New PIN (4 to 6 digits)', 'New PIN again']) {
+      await fireEvent.press(screen.getByRole('button', { name: slot }));
+      for (let i = 0; i < 4; i++)
+        await fireEvent.press(screen.getByRole('button', { name: 'Delete digit' }));
+    }
+    await enterPin('New PIN (4 to 6 digits)', '4826');
+    await enterPin('New PIN again', '4826');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save PIN' }));
+    expect(api.changePin).toHaveBeenCalledWith('token-1', '1234', '4826');
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
+  });
+
+  it('PLT-05 somebody who joins cannot choose one', async () => {
+    await app(fakeApi());
+    await fireEvent.press(await screen.findByText('New here? Use your invite code'));
+    await fireEvent.changeText(screen.getByLabelText('Invite code'), 'ABCD-2345');
+    await enterPin('Choose a PIN (4 to 6 digits)', '1987');
+    await enterPin('PIN again', '1987');
+    expect(screen.getByText(SIMPLE_PIN_TEXT)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Join' })).toBeDisabled();
+  });
+});
+
+describe('ROLE-05 rights that change while somebody is signed in', () => {
+  const BISI = {
+    userId: SESSION.userId,
+    staffNumber: '0003',
+    name: 'Bisi Ade',
+    maySignIn: true,
+    permissions: ['pump.service.set'],
+    mustChangePin: false,
+    pinSetAt: '2026-12-20T09:00:00.000Z',
+  };
+  const start = async (permissions: string[]) => {
+    const api = fakeApi({ signIn: jest.fn(async () => ({ ...SESSION, permissions })) });
+    const local = memoryLocalSync({ connected: true });
+    await render(
+      <StationApp
+        api={api}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+        local={local}
+      />,
+    );
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    return { api, local };
+  };
+
+  it('ROLE-05 what the next sync says counts at once, without signing out', async () => {
+    const { local, api } = await start([]);
+    expect(screen.queryByText('Pumps')).toBeNull();
+    await act(async () => local.people!([BISI], Date.now() + 1000));
+    expect(screen.getByText('Pumps')).toBeTruthy();
+    await act(async () => local.people!([{ ...BISI, permissions: [] }], Date.now() + 2000));
+    expect(screen.queryByText('Pumps')).toBeNull();
+    expect(screen.getByText('Hello, Bisi')).toBeTruthy();
+    expect(api.signOut).not.toHaveBeenCalled();
+  });
+
+  it('ROLE-05 PLT-10 somebody with no role here any more is signed out, and told why', async () => {
+    const { local } = await start(['pump.service.set']);
+    await act(async () =>
+      local.people!([{ ...BISI, maySignIn: false, permissions: [] }], Date.now() + 1000),
+    );
+    expect(screen.getByText(/You have no role at this station any more/)).toBeTruthy();
   });
 });
 
@@ -575,8 +662,10 @@ describe('DEV-03 the on-device database', () => {
     );
     await screen.findByLabelText('Staff number');
     await signInAs('0003', '1357');
-    const notice = /uploads need 0\.9\.0 or later.*stays saved on this device/;
-    expect((await screen.findByRole('alert')).props.children).toMatch(notice);
+    const notice = /sync needs 0\.9\.0 or later/;
+    expect(await screen.findByText('Update Dip Ledger')).toBeTruthy();
+    expect(screen.getByText(notice)).toBeTruthy();
+    expect(screen.getByText(/close your shift or till.*stays saved on this device/)).toBeTruthy();
     expect(screen.getByText('3 changes waiting to upload.')).toBeTruthy();
     // "Sync now" can't upload either: the update notice says why, not "could not sync".
     await fireEvent.press(screen.getByRole('button', { name: 'Sync now' }));

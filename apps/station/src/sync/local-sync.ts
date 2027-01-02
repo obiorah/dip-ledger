@@ -1,5 +1,5 @@
 import type { BusinessLogo } from '../business-logo';
-import type { RegisteredDevice } from '@dip-ledger/contracts';
+import type { DevicePerson, RegisteredDevice } from '@dip-ledger/contracts';
 import {
   correctedTime,
   DEFAULT_TRADING_DAY_START,
@@ -15,7 +15,7 @@ import type { ReportState, TerminalState } from './reports';
 import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './shifts';
 import type { SyncResult } from './sync-now';
 import { checkWritable } from './writable';
-import { ReadOnlyError, STARTS_SOMETHING, type AnnouncementState } from './from-dip-ledger';
+import { assertMayStart, type AnnouncementState } from './from-dip-ledger';
 import type { ShopTill } from '../till/shop-tills';
 import type { TillStore } from '../till/till-store';
 import type { PhotoStore } from '../photos/photo-store';
@@ -63,12 +63,16 @@ export interface SyncSnapshot {
   /** DEV-04: server time minus device time at the last sync, in ms; null before the first. */
   clockOffsetMs: number | null;
   /**
-   * DEV-12: the oldest app version that may upload, when this build is older; changes then wait on the
-   * device until the app is updated. Null when this build may upload, or before the first contact.
+   * DEV-12: the oldest app version that may sync, when this build is older; changes then wait on the device
+   * and nothing new comes in until the app is updated. Null when this build may sync, or before the first contact.
    */
   updateRequired: string | null;
   /** BR-SUB-03: the business is read-only, by the last sync token: no new shift or till. */
   readOnly: boolean;
+  /** BIL-08: what the plan has and has not, by the last sync token; empty before the first. */
+  features: Readonly<Record<string, boolean>>;
+  /** POS-01, POS-12: the station's tills that are not closed on the server yet. */
+  openTills: { cashierId: string; shiftId: string | null }[];
   /** ADM-08: what Dip Ledger announces, newest first, by the last sync. */
   announcements: AnnouncementState[];
   fuel: FuelPrices[];
@@ -103,6 +107,8 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   clockOffsetMs: null,
   updateRequired: null,
   readOnly: false,
+  features: {},
+  openTills: [],
   announcements: [],
   fuel: [],
   pumps: [],
@@ -117,6 +123,12 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   inbox: [],
   tradingDayStart: DEFAULT_TRADING_DAY_START,
 };
+
+/**
+ * ROLE-05: what the server says of everybody who has signed in on this device, asked for at `askedAt` by the
+ * device's clock. Resolves once the app has kept it.
+ */
+export type PeopleListener = (people: readonly DevicePerson[], askedAt: number) => Promise<void>;
 
 export interface LocalSync {
   /** Start syncing as this staff member on this device (uploads carry their session). */
@@ -134,6 +146,7 @@ export interface LocalSync {
    * restarting, and uploads when there is a connection.
    * DEV-05: the record gets a new UUIDv7 id made on the device, which is returned.
    * BR-SUB-03: a new shift or till is refused with ReadOnlyError while the business is read-only.
+   * BIL-08: and with NotInPlanError when the plan does not have it.
    */
   save(table: string, values: SaveValues, createdBy: string): Promise<string>;
   /**
@@ -144,6 +157,8 @@ export interface LocalSync {
   uploadWhileSignedOut(device: RegisteredDevice, onRemoved: () => void): () => void;
   /** ADM-08: this person has read an announcement and does not want to see it again on this device. */
   putAway(announcementId: string, userId: string): Promise<void>;
+  /** ROLE-05: calls `listener` with every answer of the server about the people of this device. */
+  onPeople?(listener: PeopleListener): () => void;
   /** PLT-10: whether this person was deactivated, by the list downloaded at the last sync. */
   isDeactivated(userId: string): Promise<boolean>;
   /**
@@ -183,6 +198,8 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
   uploadingSignedOut: string | null;
   /** DEV-06: what the signed-out uploads were told to call when the device is removed. */
   onRemovedSignedOut: (() => void) | null;
+  /** ROLE-05: what listens to the server's answers about the people of this device. */
+  people: PeopleListener | null;
   /** What the next syncNow calls answer. */
   nextSync: () => Promise<SyncResult>;
   set(next: Partial<SyncSnapshot>): void;
@@ -202,6 +219,13 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
     wiped: 0,
     uploadingSignedOut: null as string | null,
     onRemovedSignedOut: null as (() => void) | null,
+    people: null as PeopleListener | null,
+    onPeople(listener: PeopleListener) {
+      fake.people = listener;
+      return () => {
+        if (fake.people === listener) fake.people = null;
+      };
+    },
     nextSync: async (): Promise<SyncResult> => 'synced',
     syncNow: () => fake.nextSync(),
     set(next: Partial<SyncSnapshot>) {
@@ -227,7 +251,7 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
       const at = new Date(correctedTime(Date.now(), snapshot.clockOffsetMs));
       const values = typeof given === 'function' ? given(at) : given;
       checkWritable(table, values);
-      if (snapshot.readOnly && STARTS_SOMETHING.includes(table)) throw new ReadOnlyError();
+      assertMayStart(table, snapshot);
       fake.saved.push({ table, id, values, createdBy });
       fake.set({ pending: snapshot.pending + 1 });
       return id;

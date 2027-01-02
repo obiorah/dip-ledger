@@ -16,7 +16,7 @@ import {
 import type { StaffSession, StationApi } from '../api';
 import { NetworkError, updateRequiredBy } from '../api';
 import { APP_VERSION } from '../app-version';
-import type { LocalSync, SyncSnapshot } from './local-sync';
+import type { LocalSync, PeopleListener, SyncSnapshot } from './local-sync';
 import { reachesServer } from './server-reach';
 import { EMPTY_SNAPSHOT } from './local-sync';
 import { fetchTokenAndClock } from './clock';
@@ -27,14 +27,14 @@ import { COUNT_COLUMN_NAMES, WRITABLE } from './writable';
 import { renewUploadTarget } from './upload-target';
 import { inOrder } from './in-order';
 import {
-  isReadOnly,
+  assertMayStart,
   putAway,
   readAnnouncements,
-  ReadOnlyError,
   rememberAnnouncements,
   rememberEntitlements,
+  rememberPeopleKept,
   storedAnswer,
-  STARTS_SOMETHING,
+  updateNeeded,
 } from './from-dip-ledger';
 import {
   fuelPrices,
@@ -468,9 +468,11 @@ const signed_out_upload = new Table({ uploaded_at: column.text }, { localOnly: t
 
 /** BR-SUB-03: whether the business is read-only, by the last sync token. One row; local only. */
 const subscription_state = new Table(
-  { read_only: column.integer, features: column.text },
+  { read_only: column.integer, features: column.text, minimum_app_version: column.text },
   { localOnly: true },
 );
+/** ROLE-05: which answer about the people of this device the app has kept. One row; local only. */
+const people_kept = new Table({ people_at: column.text }, { localOnly: true });
 /** ADM-08: what Dip Ledger announces, by the last sync, and who has put it away here; local only. */
 const announcements = new Table(
   {
@@ -523,6 +525,7 @@ export const schema = new Schema({
   device_clock,
   signed_out_upload,
   subscription_state,
+  people_kept,
   announcements,
   announcements_put_away,
   ...MART_TABLES,
@@ -606,6 +609,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
   let offsetMs: number | null | undefined;
   /** DEV-12: the minimum app version when this build is older. Worked out again at every token. */
   let updateRequired: string | null = null;
+  /** ROLE-05: keeps what the people of this device may do; null while the app does not listen. */
+  let keepPeople: PeopleListener | null = null;
   const knownOffset = async (): Promise<number | null> => {
     if (offsetMs === undefined) {
       const row = await db.getOptional<{ offset_ms: number }>(
@@ -644,6 +649,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     async fetchCredentials() {
       if (!session) return null;
       const sessionToken = session.token;
+      const askedAt = Date.now();
       const { token, clockOffsetMs } = await fetchTokenAndClock(
         api,
         sessionToken,
@@ -675,6 +681,11 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       });
       // POS-08: the device's receipt numbering and the VAT rates.
       await rememberTillDevice(db, token.mart);
+      // ROLE-05: kept first, and only then said to be kept; what fails is asked for again with the next token.
+      if (token.people && keepPeople)
+        void keepPeople(token.people, askedAt)
+          .then(() => rememberPeopleKept(db, token.serverTime))
+          .catch((error: unknown) => reportError(error, 'sync.people'));
       // Never delays or fails the sync; the next token asks again.
       void refreshHeld(db, api, session.token).catch(() => undefined);
       void api
@@ -737,6 +748,10 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     const signedOutUpload = await db.getOptional<{ uploaded_at: string }>(
       'SELECT uploaded_at FROM signed_out_upload WHERE id = ?',
       [SIGNED_OUT_ROW],
+    );
+    const told = await storedAnswer(db);
+    const openTills = await db.getAll<{ cashier_id: string; shift_id: string | null }>(
+      `SELECT cashier_id, shift_id FROM till_sessions WHERE ifnull(status, 'open') <> 'closed'`,
     );
     // SET-10: fuel only; mart prices are looked up when needed, not held in every snapshot.
     const fuel = await db.getAll<ProductRow>(
@@ -871,8 +886,10 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       })),
       stationName: station?.name ?? null,
       clockOffsetMs: clock?.offset_ms ?? null,
-      updateRequired,
-      readOnly: await isReadOnly(db),
+      updateRequired: updateRequired ?? (await updateNeeded(db)),
+      readOnly: told.readOnly,
+      features: told.features,
+      openTills: openTills.map((till) => ({ cashierId: till.cashier_id, shiftId: till.shift_id })),
       announcements: await readAnnouncements(db),
       fuel: fuelProducts,
       pumps,
@@ -954,11 +971,17 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       );
       // Committed to SQLite before this resolves (DEV-03).
       await db.writeTransaction(async (tx) => {
-        // BR-SUB-03: read here too, as a token may have come while the form was open.
-        if (STARTS_SOMETHING.includes(table) && (await isReadOnly(tx))) throw new ReadOnlyError();
+        // BR-SUB-03, BIL-08: read here too, as a token may have come while the form was open.
+        assertMayStart(table, await storedAnswer(tx));
         await tx.execute(sql, params);
       });
       return id;
+    },
+    onPeople(listener) {
+      keepPeople = listener;
+      return () => {
+        if (keepPeople === listener) keepPeople = null;
+      };
     },
     putAway: (announcementId, userId) => putAway(db, announcementId, userId),
     async isDeactivated(userId) {
@@ -1047,6 +1070,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
             'shift_declarations',
             'shift_decisions',
             'terminal_totals',
+            'till_sessions',
             'till_closings',
             'shop_tills',
             'tenants',

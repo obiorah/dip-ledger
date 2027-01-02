@@ -38,6 +38,7 @@ import { hasUsedDevice, lastSignInBefore, rolesAt } from '../staff/staff-access.
 import { READ_ONLY_SYNC_TABLES } from '../billing/read-only-access.js';
 import { READ_ONLY_KEY } from './sync-token.service.js';
 import { recordTimeFlag } from './record-time.js';
+import { openWorkOf } from './open-work.js';
 import { appUpdateRequired, minimumAppVersionNow } from './app-version.js';
 import {
   SyncHandlerRegistry,
@@ -323,6 +324,13 @@ export class SyncUploadService {
         : creator.before;
       if (allowed(known, needs, uploader.stationId))
         return { handler: needs, creator: { ...creator, then: known, unaware: true } };
+      // ROLE-05: their own shift or till, opened while they had the right, can still be closed; a manager looks at it.
+      const own = await openWorkOf(tx, entry);
+      if (own?.finishes && own.ownerId === creator.userId) {
+        const held = (await rolesAt(tx, creator.userId, own.openedAt))?.then ?? [];
+        if (allowed(held, needs, uploader.stationId))
+          return { handler: needs, creator: { ...creator, then: held } };
+      }
       return refuse(
         'PERMISSION_DENIED',
         needs.permission ? `Missing permission ${needs.permission}` : 'No role at this station',
@@ -358,7 +366,10 @@ export class SyncUploadService {
       const shownAt = shown.some((at) => at === null)
         ? null
         : new Date(Math.max(...shown.map((at) => at!.getTime())));
-      if (shownAt && new Date(entry.createdAt) >= shownAt) {
+      const knew = shownAt !== null && new Date(entry.createdAt) >= shownAt;
+      // BIL-08: an open shift or till runs on and closes, as it does while the business is read-only (BR-SUB-03).
+      const work = knew ? await openWorkOf(tx, entry) : null;
+      if (knew && !(work && work.openedAt < shownAt)) {
         return {
           status: 'rejected',
           code: FEATURE_NOT_IN_PLAN,
@@ -367,7 +378,9 @@ export class SyncUploadService {
       }
       flag = {
         code: FEATURE_NOT_IN_PLAN,
-        reason: `Your plan no longer includes ${named}; made before this device knew`,
+        reason: knew
+          ? `Your plan no longer includes ${named}; of a shift or till that was open already`
+          : `Your plan no longer includes ${named}; made before this device knew`,
       };
     }
     const { readOnly } = await this.entitlements.load(tx);
