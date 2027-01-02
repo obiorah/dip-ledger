@@ -14,6 +14,7 @@ import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { drumsToOpen, tillDeviceInfo } from '../mart/till-device.js';
+import { terminalNotes } from '../forecourt/shifts/terminal-changes.js';
 import { minimumAppVersionNow } from './app-version.js';
 import { SYNC_AUDIENCE, SYNC_TOKEN_SECONDS, signJwt, type SyncSettings } from './sync-keys.js';
 
@@ -88,6 +89,7 @@ export class SyncTokenService {
           minimumAppVersion: await minimumAppVersionNow(tx, now),
           mart: await tillDeviceInfo(tx, deviceId),
           drums: features['mart.pos'] ? await drumsToOpen(tx) : [],
+          terminalNotes: await terminalNotes(tx, row.stationId),
         };
       },
     );
@@ -118,6 +120,7 @@ export class SyncTokenService {
       minimumAppVersion: device.minimumAppVersion,
       ...(device.mart ? { mart: device.mart } : {}),
       drums: device.drums,
+      terminalNotes: device.terminalNotes,
     };
   }
 

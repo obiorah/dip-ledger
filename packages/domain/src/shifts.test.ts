@@ -14,6 +14,9 @@ import {
   readingFor,
   shiftTotals,
   standingTerminalTotals,
+  terminalChanges,
+  terminalTotalsSettled,
+  terminalTotalToReplace,
   standingTests,
   stricterBand,
 } from './shifts.js';
@@ -150,6 +153,31 @@ describe('shift maths (BR-SHF)', () => {
       right,
       other,
     ]);
+  });
+
+  it('SHF-13 finds each change of a terminal’s total, and when its day has ended (PRD-GAPS 10)', () => {
+    const entry = (label: string, totalKobo: bigint, minute: string) => ({
+      label,
+      totalKobo,
+      enteredAt: at(`2026-12-28T17:${minute}:00Z`),
+    });
+    const [first, same, second, back] = [
+      entry('POS 1', 90_00n, '00'),
+      entry('pos 1', 90_00n, '05'),
+      entry(' pos 1 ', 95_00n, '10'),
+      entry('POS 1', 90_00n, '15'),
+    ];
+    const entries = [back!, second!, entry('POS 2', 1n, '07'), same!, first!];
+    expect(terminalTotalToReplace(entries, 'Pos 1')).toBe(back);
+    expect(terminalTotalToReplace(entries, 'POS 3')).toBeNull();
+    // Back at the first total, both changes still show.
+    expect(terminalChanges(entries, 'POS 1')).toEqual([
+      { before: same, entry: second },
+      { before: second, entry: back },
+    ]);
+    expect(terminalChanges(entries, 'POS 2')).toEqual([]);
+    expect(terminalTotalsSettled('2026-12-28', '06:00', at('2026-12-29T04:59:59Z'))).toBe(false);
+    expect(terminalTotalsSettled('2026-12-28', '06:00', at('2026-12-29T05:00:00Z'))).toBe(true);
   });
 
   it('BR-SHF-09 gives no difference until a terminal total is entered', () => {
