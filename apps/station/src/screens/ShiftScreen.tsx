@@ -87,6 +87,7 @@ export function ShiftScreen({
   card,
   onEnter,
   onShare,
+  onPrint,
   mayClose,
   repriced,
   onSales,
@@ -110,6 +111,7 @@ export function ShiftScreen({
   card?: CardReport;
   onEnter?: EnterTerminal;
   onShare?: () => Promise<void>;
+  onPrint?: () => Promise<void>;
   /** `shift.close` */
   mayClose: boolean;
   /** BR-SHF-05: a price changed in this open shift. */
@@ -237,6 +239,7 @@ export function ShiftScreen({
           card={card}
           onEnter={onEnter}
           onShare={onShare}
+          onPrint={onPrint}
           onSales={onSeeSales}
           shareLook="secondary"
           difference={false}

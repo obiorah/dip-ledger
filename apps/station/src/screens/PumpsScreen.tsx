@@ -5,7 +5,7 @@ import type { PumpState } from '../sync/local-sync';
 import { Button, Card, colors, ErrorText, Field, Screen, styles } from '../ui';
 
 /**
- * SET-06, SET-S4: a station manager takes a pump out of service with a reason, or puts it back. Saved
+ * SET-06, SET-S4: a station manager takes a pump out of service, or puts it back, with a reason for each. Saved
  * on the device at once and uploaded later, so it works offline.
  */
 export function PumpsScreen({
@@ -16,7 +16,7 @@ export function PumpsScreen({
 }: {
   pumps: readonly PumpState[];
   mayChange: boolean;
-  onChange: (pump: PumpState, outOfService: boolean, reason: string | null) => Promise<unknown>;
+  onChange: (pump: PumpState, outOfService: boolean, reason: string) => Promise<unknown>;
   onBack: () => void;
 }) {
   const [asking, setAsking] = useState<string | null>(null);
@@ -28,14 +28,12 @@ export function PumpsScreen({
     setBusy(true);
     setError(null);
     try {
-      await onChange(pump, outOfService, outOfService ? reason.trim() : null);
+      await onChange(pump, outOfService, reason.trim());
       setAsking(null);
       setReason('');
     } catch (failure) {
       // e.g. SecureRandomUnavailableError, whose message is written for this person (DEV-05).
-      setError(
-        failure instanceof Error ? failure.message : 'Nothing was saved on this device. Try again.',
-      );
+      setError(failure instanceof Error ? failure.message : t('common.notSaved'));
     } finally {
       setBusy(false);
     }
@@ -62,28 +60,21 @@ export function PumpsScreen({
                 : t('pumps.working')}
             </Text>
           </View>
-          {!mayChange ? null : pump.outOfService ? (
-            <Button
-              title={t('pumps.backInService', { pump: pump.name })}
-              variant="secondary"
-              busy={busy}
-              onPress={() => void change(pump, false)}
-            />
-          ) : asking === pump.id ? (
+          {!mayChange ? null : asking === pump.id ? (
             <>
               <Field
                 label={t('pumps.reason')}
-                placeholder={t('pumps.reasonExample')}
+                placeholder={t(pump.outOfService ? 'pumps.backExample' : 'pumps.reasonExample')}
                 maxLength={300}
                 value={reason}
                 onChangeText={setReason}
               />
               <Button
-                title={t('pumps.confirmOut')}
-                variant="destructive"
+                title={t(pump.outOfService ? 'pumps.confirmBack' : 'pumps.confirmOut')}
+                variant={pump.outOfService ? 'primary' : 'destructive'}
                 busy={busy}
                 disabled={!reason.trim()}
-                onPress={() => void change(pump, true)}
+                onPress={() => void change(pump, !pump.outOfService)}
               />
               <Button
                 title={t('common.cancel')}
@@ -93,7 +84,9 @@ export function PumpsScreen({
             </>
           ) : (
             <Button
-              title={t('pumps.takeOut', { pump: pump.name })}
+              title={t(pump.outOfService ? 'pumps.backInService' : 'pumps.takeOut', {
+                pump: pump.name,
+              })}
               variant="secondary"
               onPress={() => {
                 setAsking(pump.id);

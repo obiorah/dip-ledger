@@ -49,6 +49,15 @@ Libraries looked at on 26 December 2026, for Expo SDK 58 (`expo ~58.1.3`) and Re
    queue, which builds the receipt from the server's stored sale and sends it with the mail service, at most
    once, trying five times.
 
+7. **The shift report prints the same way** (SHF-15, 2 January 2027): `report-print.ts` lays out the texts of the
+   screen and the PDF in the printer's columns. It uses the printer chosen for receipts, or lets the person choose
+   one. A failed print leaves the report on the screen with "Try again". The logo of the shift PDF is kept on the
+   phone (`business_logo`, local only), fetched once while online and again when it changes.
+8. **A receipt ends with a QR code of its number (POS-09), and nothing else is in the code.** `receipt-qr.ts` draws it
+   as raster (`GS v 0`, like the logo), because few cheap printers have a QR command. `qrcode` (MIT, plain JavaScript,
+   already used on the web) works it out on the phone, so there is no native change. The emailed receipt is plain
+   text and has the number only.
+
 ## Consequences
 
 - If `@kuka-printer/escpos` stops working on a later React Native (its legacy native module) or is

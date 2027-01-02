@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { DeviceStatus, StoredAnswer, SyncToken } from '@dip-ledger/contracts';
 import { clockOffsetExceeds, clockOffsetMs } from '@dip-ledger/domain';
 import type { StationApi } from '../api';
@@ -28,9 +29,5 @@ export async function fetchTokenAndClock(
 export function clockWarning(offsetMs: number | null): string | null {
   if (offsetMs == null || !clockOffsetExceeds(offsetMs)) return null;
   const minutes = Math.round(Math.abs(offsetMs) / 60_000);
-  const way = offsetMs > 0 ? 'behind' : 'ahead of';
-  return (
-    `This device's clock is ${minutes} minutes ${way} the server. ` +
-    'Set the right time in Android settings. Prices and times use server time meanwhile.'
-  );
+  return t(offsetMs > 0 ? 'clock.behind' : 'clock.ahead', { minutes });
 }

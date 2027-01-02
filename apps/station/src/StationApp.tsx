@@ -57,7 +57,13 @@ import {
   type SyncSnapshot,
 } from './sync/local-sync';
 import type { InboxItem } from './sync/notifications';
-import { pastDay, shiftCard, type PastDay } from './sync/reports';
+import {
+  pastDay,
+  shiftCard,
+  type CardReport,
+  type PastDay,
+  type ReportState,
+} from './sync/reports';
 import { priceChanges, sellingShifts, varianceStep, type ShiftState } from './sync/shifts';
 import type { SyncResult } from './sync/sync-now';
 import {
@@ -66,6 +72,7 @@ import {
   MessageHost,
   pressBack,
   Screen,
+  showMessage,
   StatusBarCover,
   useKeyboardOpen,
 } from './ui';
@@ -74,6 +81,10 @@ import { AnnouncementLine, ReadOnlyNotice, ReadOnlyScreen } from './FromDipLedge
 import { announcementFor } from './sync/from-dip-ledger';
 import { needsYou, type NeedItem } from './sync/needs-you';
 import { todaySoFar } from './sync/today';
+import { fetchLogo } from './till/logo';
+import { loadPrinter, type ReceiptPrinter } from './till/printer';
+import { PrinterScreen } from './till/PrinterScreen';
+import { printableReport } from './report-print';
 import { BarcodeScanner } from './till/BarcodeScanner';
 import { TillApp } from './till/TillApp';
 import { countOn, ForecourtCloseShift } from './till/forecourt';
@@ -129,6 +140,8 @@ export interface StationServices {
   syncRefusals?: SyncRefusals;
   /** SHF-15: makes a PDF of a page and offers it to other apps. Without one, reports only show. */
   sharePdf?: (html: string, title: string, fileName?: string) => Promise<void>;
+  /** SHF-15: the Bluetooth printer, loaded only when used; null when this app build lacks it. */
+  printer?: ReceiptPrinter | null;
   /** NOT-01: push messages. Without it the inbox still works. */
   push?: PushMessages;
   /** ONB-07: who has seen the walkthrough here. Without it, it opens only from Settings. */
@@ -235,6 +248,13 @@ type Phase =
       /** The report Back returns to. */
       back: Extract<Phase, { kind: 'report' }>;
     }
+  | {
+      /** SHF-15: no printer was chosen on this phone yet; Back returns to the shift or its report. */
+      kind: 'printer';
+      device: RegisteredDevice;
+      session: StaffSession;
+      back: Extract<Phase, { kind: 'report' | 'shift' }>;
+    }
   | { kind: 'notifications'; device: RegisteredDevice; session: StaffSession }
   /** NFR-16: the home's settings button. */
   | { kind: 'settings'; device: RegisteredDevice; session: StaffSession }
@@ -261,6 +281,7 @@ const OPEN_KINDS = [
   'reports',
   'report',
   'report-sales',
+  'printer',
   'notifications',
   'settings',
   'walkthrough',
@@ -328,6 +349,7 @@ export function StationApp({
   local,
   syncRefusals,
   sharePdf,
+  printer,
   push,
   walkthrough,
   now = Date.now,
@@ -519,7 +541,7 @@ export function StationApp({
             ? {
                 kind: 'sign-in',
                 device: current.device,
-                notice: `You were signed out when the connection came back. ${messageFor(error)}`,
+                notice: t('signIn.outOnReconnect', { why: messageFor(error) }),
               }
             : current,
         );
@@ -565,7 +587,7 @@ export function StationApp({
         setPhase({
           kind: 'sign-in',
           device: current.device,
-          notice: 'Your session was ended. Sign in again.',
+          notice: t('signIn.sessionEnded'),
         });
       }),
     [syncRefusals, onRemoved, staff, now],
@@ -621,7 +643,7 @@ export function StationApp({
 
   /** DEV-03: saves on the device, or says why not; the screen that was saving shows it. */
   const save = async (table: string, values: SaveValues, session: StaffSession) => {
-    if (!local) throw new Error('This device has no local database.');
+    if (!local) throw new Error(t('common.noDatabase'));
     return local.save(table, values, session.userId);
   };
   const data = sync ?? EMPTY_SNAPSHOT;
@@ -661,6 +683,54 @@ export function StationApp({
   const walkthroughDone = (userId: string) => {
     setFirstTime(null);
     void walkthrough?.add(userId).catch(() => undefined);
+  };
+
+  // NFR-25: the logo for the reports made here, fetched once while online and again when it changes.
+  const logo = local?.logo;
+  const lastSynced = data.lastSyncedAt;
+  useEffect(() => {
+    if (!logo || !syncToken || lastSynced === null) return;
+    void logo.refresh(() => fetchLogo(syncToken)).catch(() => undefined);
+  }, [logo, syncToken, lastSynced]);
+
+  /** SHF-15: Share as PDF and Print for a report on the phone; neither needs a connection. */
+  const reportOut = (
+    from: Extract<Phase, { kind: 'report' | 'shift' }>,
+    report: ReportState,
+    card: CardReport,
+  ) => {
+    const station = {
+      businessName: from.device.tenantName,
+      stationName: data.stationName ?? from.device.stationName,
+    };
+    const till = local?.till;
+    return {
+      onShare:
+        sharePdf &&
+        (async () => {
+          const address = (await logo?.address().catch(() => null)) ?? null;
+          await sharePdf(
+            reportHtml(report, card, { ...station, logo: address }),
+            t('report.title'),
+            reportFileName(report, station.stationName),
+          );
+        }),
+      onPrint:
+        till?.printing &&
+        (async () => {
+          const library = printer === undefined ? loadPrinter() : printer;
+          const { printer: choice } = await till.printing!();
+          if (!library || !choice)
+            return setPhase({
+              kind: 'printer',
+              device: from.device,
+              session: from.session,
+              back: from,
+            });
+          await library.print(choice.address, printableReport(report, card, station, choice));
+          showMessage(t('report.printed'));
+        }),
+    };
   };
 
   const wetStock = useWetStock(local?.wetStock);
@@ -977,6 +1047,7 @@ export function StationApp({
             device={phase.device}
             notice={phase.notice}
             noticeTone={phase.noticeTone}
+            people={() => staff.people(phase.device.credential)}
             onSignedIn={(session) => signedIn(phase.device, session)}
             onJoin={() => setPhase({ kind: 'join', device: phase.device })}
           />
@@ -1397,8 +1468,6 @@ export function StationApp({
           ? data.reports.find((each) => each.shiftId === shiftId)
           : undefined;
         const card = report && shiftCard(report, data.terminals);
-        const businessName = device.tenantName;
-        const stationName = data.stationName ?? device.stationName;
         const here = { device, session, shiftId, from: 'shift' as const };
         const via = phase.from ? { shiftFrom: phase.from } : {};
         return (
@@ -1415,16 +1484,7 @@ export function StationApp({
               ((label, totalKobo, photo) =>
                 saveTerminal(session, report.tradingDay, report.shiftId, label, totalKobo, photo))
             }
-            onShare={
-              report && card && sharePdf
-                ? () =>
-                    sharePdf(
-                      reportHtml(report, card, { businessName, stationName }),
-                      t('report.title'),
-                      reportFileName(report, stationName),
-                    )
-                : undefined
-            }
+            {...(report && card ? reportOut(phase, report, card) : {})}
             mayClose={may(session, 'shift.close')}
             repriced={shift.status === 'open' && changesOf(shift).length > 0}
             onSales={() => setPhase({ ...here, ...via, kind: 'sales' })}
@@ -1838,8 +1898,6 @@ export function StationApp({
           );
         if (!report) return shiftGone(t('report.title'), back, 'report.gone');
         const card = past ? past.cards[report.shiftId]! : shiftCard(report, data.terminals);
-        const businessName = phase.device.tenantName;
-        const stationName = data.stationName ?? phase.device.stationName;
         return (
           <ShiftReportScreen
             report={report}
@@ -1857,15 +1915,7 @@ export function StationApp({
                       photo,
                     )
             }
-            onShare={
-              sharePdf &&
-              (() =>
-                sharePdf(
-                  reportHtml(report, card, { businessName, stationName }),
-                  t('report.title'),
-                  reportFileName(report, stationName),
-                ))
-            }
+            {...reportOut(phase, report, card)}
             onSales={
               seesSales(phase.session)
                 ? () =>
@@ -1882,6 +1932,17 @@ export function StationApp({
           />
         );
       }
+      case 'printer':
+        return (
+          <PrinterScreen
+            store={local!.till!}
+            printer={printer === undefined ? loadPrinter() : printer}
+            cashierName={phase.session.name}
+            now={() => new Date(correctedTime(now(), data.clockOffsetMs))}
+            fetchLogo={() => fetchLogo(phase.session.token)}
+            onBack={() => setPhase({ ...phase.back, session: phase.session })}
+          />
+        );
       case 'report-sales': {
         const { session, shiftId } = phase;
         const back = () => setPhase(phase.back);

@@ -237,7 +237,7 @@ export function createStationApi(baseUrl: string, fetchImpl: Fetch = fetch): Sta
     throw new ApiError(
       answer.status,
       typeof code === 'string' ? code : null,
-      typeof message === 'string' ? message : `Request failed (${answer.status})`,
+      typeof message === 'string' ? message : t('error.request', { status: answer.status }),
       typeof minimumAppVersion === 'string' ? minimumAppVersion : null,
     );
   };

@@ -1,3 +1,4 @@
+import { t } from './src/i18n';
 import { IBMPlexMono_500Medium, IBMPlexMono_600SemiBold } from '@expo-google-fonts/ibm-plex-mono';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import {
@@ -68,10 +69,7 @@ export default function App() {
   if (!fontsReady) return null;
   if (!api) {
     return (
-      <Screen
-        title="Dip Ledger is not configured"
-        subtitle="This build has no EXPO_PUBLIC_API_URL. Rebuild it with the API's address."
-      >
+      <Screen title={t('app.notConfigured')} subtitle={t('app.noApiUrl')}>
         {null}
       </Screen>
     );

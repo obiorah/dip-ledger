@@ -410,10 +410,6 @@ export function tillReader(db: TillDb) {
         WHERE p.kind = 'mart' AND (r.station_id IS NULL OR r.station_id = ?)`,
       [stationId],
     );
-    const [printer] = await db.getAll<Record<string, string | number | null>>(
-      'SELECT address, name, paper, logo FROM till_printer WHERE id = ?',
-      [PRINTER_ROW],
-    );
     const promotions = await db.getAll<Record<string, string | null>>(
       `SELECT id, kind, name, product_id, buy_quantity_milli, free_product_id, free_quantity_milli,
               min_fuel_kobo, starts_at, ends_at
@@ -443,14 +439,7 @@ export function tillReader(db: TillDb) {
     return {
       stationId,
       header: await readHeader(db, stationId),
-      printer: printer?.address
-        ? {
-            address: String(printer.address),
-            name: String(printer.name ?? printer.address),
-            paper: Number(printer.paper) === 80 ? 80 : 58,
-            logo: printer.logo === null ? null : String(printer.logo),
-          }
-        : null,
+      printer: await readPrinter(db),
       settings: settings
         ? {
             openingFloatKobo: big(settings.till_opening_float_kobo),
@@ -845,6 +834,21 @@ export async function unparkSale(db: TillDb, id: string) {
   await db.writeTransaction((tx) => tx.execute('DELETE FROM parked_sales WHERE id = ?', [id]));
 }
 
+/** POS-07: the printer this phone uses; null when none was chosen. */
+async function readPrinter(db: Pick<TillDb, 'getAll'>): Promise<PrinterChoice | null> {
+  const [printer] = await db.getAll<Record<string, string | number | null>>(
+    'SELECT address, name, paper, logo FROM till_printer WHERE id = ?',
+    [PRINTER_ROW],
+  );
+  if (!printer?.address) return null;
+  return {
+    address: String(printer.address),
+    name: String(printer.name ?? printer.address),
+    paper: Number(printer.paper) === 80 ? 80 : 58,
+    logo: printer.logo === null ? null : String(printer.logo),
+  };
+}
+
 /** POS-07: keeps the printer this phone uses, or forgets it. */
 export async function choosePrinter(db: TillDb, choice: PrinterChoice | null) {
   await db.writeTransaction(async (tx) => {
@@ -880,6 +884,8 @@ export interface TillStore {
   savedReceipt(saleId: string, snapshot: TillSnapshot): Promise<ReceiptData | null>;
   /** POS-07. */
   choosePrinter(choice: PrinterChoice | null): Promise<void>;
+  /** SHF-15: the printer and the receipt header alone, for a report printed away from the till. */
+  printing?(): Promise<Pick<TillSnapshot, 'printer' | 'header'>>;
   /** POS-12: what a shift's forecourt sales took, from every till of it here, open or closed. */
   shopTakings?(shiftId: string): Promise<ShopTakings>;
 }
@@ -922,6 +928,10 @@ export function sqliteTillStore(db: TillDb): TillStore {
     savedReceipt: (saleId, snapshot) =>
       savedReceipt(db, saleId, snapshot.catalogue, snapshot.vatRates, snapshot.header),
     choosePrinter: (choice) => choosePrinter(db, choice),
+    async printing() {
+      const [here] = await db.getAll<{ id: string }>('SELECT id FROM stations LIMIT 1');
+      return { printer: await readPrinter(db), header: await readHeader(db, here?.id ?? '') };
+    },
   };
 }
 
@@ -987,6 +997,9 @@ export function memoryTillStore(
     },
     async choosePrinter(choice: PrinterChoice | null) {
       store.set({ printer: choice });
+    },
+    async printing() {
+      return { printer: snapshot.printer, header: snapshot.header };
     },
   };
   return store;

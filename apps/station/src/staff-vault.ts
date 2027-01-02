@@ -19,6 +19,8 @@ export interface StaffRecord {
   salt: string;
   iterations: number;
   hash: string;
+  /** PLT-07: how many digits, so the last one signs in. Missing from a record an older app kept. */
+  pinLength?: number;
   /** PLT-05: wrong PINs on this device since the last accepted sign-in. */
   failures: number;
   /** Of those, the ones the server has not been told about. */
@@ -31,6 +33,8 @@ export interface StaffVault {
   get(staffNumber: string): Promise<StaffRecord | null>;
   put(record: StaffRecord): Promise<void>;
   remove(staffNumber: string): Promise<void>;
+  /** PLT-07: everyone kept here. */
+  all(): Promise<StaffRecord[]>;
   /** When the server last answered this device; null before the first time. */
   contact(): Promise<ServerContact | null>;
   setContact(contact: ServerContact): Promise<void>;
@@ -69,6 +73,12 @@ export const secureStaffVault: StaffVault = {
     await SecureStore.setItemAsync(keyFor(record.staffNumber), JSON.stringify(record));
   },
   remove: (staffNumber) => SecureStore.deleteItemAsync(keyFor(staffNumber)),
+  async all() {
+    const records = await Promise.all(
+      (await index()).map((staffNumber) => readJson<StaffRecord>(keyFor(staffNumber))),
+    );
+    return records.filter((record) => record !== null);
+  },
   contact: () => readJson<ServerContact>(CONTACT),
   setContact: (contact) => SecureStore.setItemAsync(CONTACT, JSON.stringify(contact)),
   async clear() {
@@ -89,6 +99,7 @@ export function memoryStaffVault(): StaffVault & { records: Map<string, StaffRec
     get: async (staffNumber) => records.get(staffNumber) ?? null,
     put: async (record) => void records.set(record.staffNumber, record),
     remove: async (staffNumber) => void records.delete(staffNumber),
+    all: async () => [...records.values()],
     contact: async () => contact,
     setContact: async (next) => void (contact = next),
     clear: async () => {

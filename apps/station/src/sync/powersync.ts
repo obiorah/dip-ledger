@@ -75,6 +75,7 @@ import { insertStatement, newMetadata, settleHeld, type AttentionItem } from './
 import { MART_TABLES } from './mart-tables';
 import { readShopTakings, withShopReports } from '../till/shop-takings';
 import { rememberTillDevice, sqliteTillStore } from '../till/till-store';
+import { LOGO_TABLES, sqliteBusinessLogo } from '../business-logo';
 import { TILL_LOCAL_TABLES } from '../till/till-tables';
 import { WET_STOCK_TABLES } from '../wet-stock/wet-stock-tables';
 import { sqliteWetStockStore } from '../wet-stock/wet-stock-store';
@@ -519,6 +520,7 @@ export const schema = new Schema({
   ...STOCK_TABLES,
   ...PHOTO_TABLES,
   ...EXPENSE_TABLES,
+  ...LOGO_TABLES,
 });
 
 const CLOCK_ROW = 'clock';
@@ -662,9 +664,9 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
       return { endpoint: token.endpoint, token: token.token };
     },
     async uploadData() {
-      if (!session) throw new Error('No one is signed in; uploads wait');
+      if (!session) throw new Error('no session');
       // DEV-12: a too old build keeps its queue; the server would refuse the upload as a whole.
-      if (updateRequired) throw new Error('Update the app to upload');
+      if (updateRequired) throw new Error('update required');
       try {
         // After any signed-out upload under way: one uploader at a time.
         await uploads.signedIn(session.token, session.userId);
@@ -882,6 +884,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
     stock: sqliteStockStore(db),
     photos: sqlitePhotoStore(db),
     expenses: sqliteExpenseStore(db),
+    logo: sqliteBusinessLogo(db),
     async connect(_device: RegisteredDevice, next: StaffSession) {
       session = next;
       // DEV-06: signed-out uploads end; one under way finishes before this person's upload starts.
