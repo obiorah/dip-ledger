@@ -52,7 +52,7 @@ export function RegisterScreen({
         onScanned={(text) => {
           if (!isInviteCode(registrationCodeFrom(text))) {
             setScanning(false);
-            setError('That QR code is not a Dip Ledger device code.');
+            setError(t('register.notOurs'));
             return;
           }
           void redeem(text);
@@ -73,7 +73,7 @@ export function RegisterScreen({
         autoCapitalize="characters"
         autoCorrect={false}
         maxLength={12}
-        placeholder="ABCD2345"
+        placeholder={t('register.codeExample')}
       />
       <ErrorText>{error}</ErrorText>
       <Button

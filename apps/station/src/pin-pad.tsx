@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { useState } from 'react';
 import {
   AccessibilityInfo,
@@ -26,7 +27,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', DELETE] as c
 
 /** What a screen reader says for a PIN: how many digits it has, never which, and no total. */
 function pinCount(length: number): string {
-  return `${length} entered`;
+  return t('pin.entered', { count: length });
 }
 
 /**
@@ -56,7 +57,7 @@ export function PinEntry({ slots }: { slots: PinSlot[] }) {
     if (next === value) return;
     current.onChange(next);
     AccessibilityInfo.announceForAccessibility(
-      `${key === DELETE ? 'Digit deleted' : 'Digit entered'}, ${pinCount(next.length)}`,
+      `${t(key === DELETE ? 'pin.digitDeleted' : 'pin.digitEntered')}, ${pinCount(next.length)}`,
     );
   };
 
@@ -72,7 +73,7 @@ export function PinEntry({ slots }: { slots: PinSlot[] }) {
               accessibilityLabel={slot.label}
               accessibilityValue={{ text: pinCount(slot.value.length) }}
               accessibilityState={{ selected }}
-              accessibilityHint={slots.length > 1 ? 'The pad below fills in this PIN' : undefined}
+              accessibilityHint={slots.length > 1 ? t('pin.padHint') : undefined}
               onPress={() => {
                 Keyboard.dismiss();
                 setActive(index);
@@ -99,7 +100,7 @@ export function PinEntry({ slots }: { slots: PinSlot[] }) {
             <Pressable
               key={key}
               accessibilityRole="button"
-              accessibilityLabel={key === DELETE ? 'Delete digit' : key}
+              accessibilityLabel={key === DELETE ? t('pin.deleteDigit') : key}
               onPress={() => {
                 Keyboard.dismiss();
                 press(key);

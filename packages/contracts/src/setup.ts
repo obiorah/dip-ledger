@@ -114,13 +114,11 @@ export type CreatePumpInput = z.input<typeof createPumpInput>;
 export const updatePumpInput = z.strictObject({ name: name(), archived: z.boolean() }).partial();
 export type UpdatePumpInput = z.input<typeof updatePumpInput>;
 
-/** SET-06, SET-S4: from the web, or in an upload's data (as `out_of_service` and `reason`). */
-export const pumpServiceInput = z
-  .strictObject({ outOfService: z.boolean(), reason: optionalText(300).default(null) })
-  .refine((input) => !input.outOfService || input.reason !== null, {
-    path: ['reason'],
-    message: 'Say why the pump is out of service',
-  });
+/** SET-06, SET-S4: a reason both ways, out of service and back. */
+export const pumpServiceInput = z.strictObject({
+  outOfService: z.boolean(),
+  reason: z.string().trim().min(1, 'Give a reason').max(300),
+});
 export type PumpServiceInput = z.input<typeof pumpServiceInput>;
 
 /** SET-05. */

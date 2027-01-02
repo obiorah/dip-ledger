@@ -88,7 +88,7 @@ describe('SET-S4 pumps on the device', () => {
     expect(onChange).toHaveBeenCalledWith(pump, true, 'Leaking hose');
   });
 
-  it('SET-S4 puts a pump back, and shows why when nothing could be saved', async () => {
+  it('SET-06 SET-S4 puts a pump back, only with a reason, and shows why when nothing could be saved', async () => {
     const out = { ...pump, outOfService: true, reason: 'Leaking hose' };
     const failure = new SecureRandomUnavailableError();
     const onChange = jest.fn(async () => {
@@ -97,7 +97,11 @@ describe('SET-S4 pumps on the device', () => {
     await render(<PumpsScreen pumps={[out]} mayChange onChange={onChange} onBack={jest.fn()} />);
     expect(screen.getByText('Out of service: Leaking hose')).toBeTruthy();
     await tap(screen.getByRole('button', { name: 'Put Pump 1 back in service' }));
-    expect(onChange).toHaveBeenCalledWith(out, false, null);
+    await tap(screen.getByRole('button', { name: 'Put back in service' }));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText('Reason'), 'Hose replaced');
+    await tap(screen.getByRole('button', { name: 'Put back in service' }));
+    expect(onChange).toHaveBeenCalledWith(out, false, 'Hose replaced');
     expect(await screen.findByText(failure.message)).toBeTruthy();
   });
 
