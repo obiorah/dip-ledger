@@ -84,6 +84,7 @@ export const EXPORTED_TABLES: Record<string, string> = {
   stock_count_lines: 'Differences each count found',
   stock_adjustment_settings: 'Limits for stock corrections',
   stock_write_offs: 'Stock written off',
+  stock_drum_openings: 'Drums of the store opened for sale by the litre',
   stock_transfers: 'Stock moved between stations',
   stock_transfer_lines: 'Items of each move',
   stock_transfer_arrivals: 'Moves that arrived',

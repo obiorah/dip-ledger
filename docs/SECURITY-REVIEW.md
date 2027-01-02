@@ -477,7 +477,7 @@ Through `POST /sync/upload`. The permission is checked for the person who made t
 | `till_decisions` | Owner, Station manager | `shift.variance.approve.tier1` | `mart.pos` | I, R, F |
 | `till_sessions` | Any role at the station, about themself | –, or the one of its till | `mart.pos` | I, F |
 
-### Jobs (10)
+### Jobs (11)
 
 | Job | What it does | Who starts it, and what it sees | Proof |
 | --- | --- | --- | --- |
@@ -488,7 +488,7 @@ Through `POST /sync/upload`. The permission is checked for the person who made t
 | `ReceiptEmailRunner` | Emails a receipt to the address typed at the till | the API or the job before it, for one business; runs inside `withTenant` | `mart/till-receipts.test.ts` |
 | `PurchaseOrderEmailRunner` | Emails a purchase order to its supplier | the API or the job before it, for one business; runs inside `withTenant` | `mart/purchase-orders.test.ts` |
 | `ReportExportRunner` | Makes a large report’s file, and takes it away after its time | the API or the job before it, for one business; runs inside `withTenant`, as the person who asked | `reports/report-exports.test.ts` |
-| `BusinessExportRunner` | Makes the file with all records of a business, and takes it away after its time | the API, asked by an owner; reads inside `withTenant`, and the person must still be an owner | `business-export/business-export.test.ts` |
+| `BusinessExportRunner` | Makes the file with all records of a business, and takes it away after its time | the API or the job before it, for one business; runs inside `withTenant`, asked by somebody who must still be an owner | `business-export/business-export.test.ts` |
 | `BillingWorker` | Charges subscriptions that are due and sends their emails | the clock; takes its turn from a table of names and dates, then `withTenant` for each | `billing/billing.test.ts` |
 | `FirstStepsWorker` | Counts the first steps of new businesses, without names | the clock; takes its turn from a table of names and dates, then `withTenant` for each | `onboarding/first-steps.test.ts` |
 | `SampleEraserWorker` | Erases sample businesses whose owner asked for it, and nothing else | the clock; its own database role, which can touch samples alone | `onboarding/sample.test.ts` |
