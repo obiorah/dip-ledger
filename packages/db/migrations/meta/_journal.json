@@ -502,29 +502,36 @@
     {
       "idx": 71,
       "version": "7",
-      "when": 1798877372453,
-      "tag": "0071_record_time_lines",
+      "when": 1798878129304,
+      "tag": "0071_terminal_total_reason",
       "breakpoints": true
     },
     {
       "idx": 72,
       "version": "7",
-      "when": 1798877372454,
-      "tag": "0072_pin_approvals",
+      "when": 1798878129305,
+      "tag": "0072_record_time_lines",
       "breakpoints": true
     },
     {
       "idx": 73,
       "version": "7",
-      "when": 1798877517735,
-      "tag": "0073_device_people_known",
+      "when": 1798878129306,
+      "tag": "0073_pin_approvals",
       "breakpoints": true
     },
     {
       "idx": 74,
       "version": "7",
-      "when": 1798878010651,
-      "tag": "0074_legal_acceptances",
+      "when": 1798878129307,
+      "tag": "0074_device_people_known",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798878129308,
+      "tag": "0075_legal_acceptances",
       "breakpoints": true
     }
   ]

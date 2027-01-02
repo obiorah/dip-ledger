@@ -12,6 +12,7 @@ import {
   mayExportReport,
   mayOpenReport,
   reportDays,
+  type FeatureKey,
 } from '@dip-ledger/domain';
 import {
   reportTables,
@@ -20,7 +21,7 @@ import {
   type ReportListItem,
   type ReportQuery,
 } from '@dip-ledger/contracts';
-import { EntitlementService } from '../auth/entitlement.service.js';
+import { EntitlementService, notInPlan } from '../auth/entitlement.service.js';
 import type { TenantAuth } from '../common/http.js';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { isSample } from '../onboarding/sample/is-sample.js';
@@ -63,19 +64,16 @@ export class ReportsService {
     private readonly logos: ReportLogos,
   ) {}
 
-  /** The reports the person may open with the business's plan, by group. */
+  /** The reports the person may open with the business's plan, and those of its history (BR-SUB-09), by group. */
   async list(auth: TenantAuth): Promise<ReportListItem[]> {
-    const features = await this.features(auth);
+    const readable = await this.readable(auth, this.registry.all());
     const order = (group: string) => {
       const at = (REPORT_GROUPS as readonly string[]).indexOf(group);
       return at === -1 ? REPORT_GROUPS.length : at;
     };
     return this.registry
       .all()
-      .filter(
-        (each) =>
-          each.features.some((feature) => features[feature]) && this.opens(auth, each, null),
-      )
+      .filter((each) => readable.has(each) && this.opens(auth, each, null))
       .sort((a, b) => order(a.group) - order(b.group) || a.title.localeCompare(b.title))
       .map(({ key, title, description, group, kind, oneDay }) => ({
         key,
@@ -226,26 +224,33 @@ export class ReportsService {
     );
   }
 
-  private async features(auth: TenantAuth) {
-    const current = await this.db.withTenant(tenantContext(auth), (tx) =>
-      this.entitlements.load(tx),
-    );
-    return current.entitlements.features;
+  /** BR-SUB-09: the reports of the plan's features, and of the features it lost that left records. */
+  private readable(
+    auth: TenantAuth,
+    definitions: readonly ReportDefinition[],
+  ): Promise<Set<ReportDefinition>> {
+    return this.db.withTenant(tenantContext(auth), async (tx) => {
+      const { entitlements } = await this.entitlements.load(tx);
+      const open = new Map<FeatureKey, boolean>();
+      const found = new Set<ReportDefinition>();
+      for (const each of definitions)
+        for (const key of each.features) {
+          if (!open.has(key))
+            open.set(key, await this.entitlements.readable(tx, entitlements, [key]));
+          if (open.get(key)) found.add(each);
+        }
+      return found;
+    });
   }
 
-  /** The report, when the plan includes it; otherwise as if there were none. */
+  /** The report, when the plan includes it or did; otherwise as if there were none. */
   private async definition(auth: TenantAuth, key: string): Promise<ReportDefinition> {
     const definition = this.registry.get(key);
     if (!definition) {
       throw new NotFoundException({ code: 'NOT_FOUND', message: 'There is no such report.' });
     }
-    const features = await this.features(auth);
-    if (!definition.features.some((feature) => features[feature])) {
-      throw new ForbiddenException({
-        code: 'FEATURE_NOT_IN_PLAN',
-        message: `Your plan does not include ${definition.features.join(' or ')}`,
-      });
-    }
+    if (!(await this.readable(auth, [definition])).has(definition))
+      throw notInPlan(definition.features);
     return definition;
   }
 }

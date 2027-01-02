@@ -2,6 +2,7 @@ import {
   dayCardCheck,
   shiftCardCheck,
   standingTerminalTotals,
+  terminalChanges,
   tradingDayOf,
   type CardCheck,
   type PriceRecord,
@@ -61,6 +62,37 @@ export interface TerminalState extends TerminalTotal {
   /** Null for a terminal that served the whole station that day. */
   shiftId: string | null;
   tradingDay: string;
+  /** ADR 0038, on a total that replaced another: who, why, and whether it reached the server after its day. */
+  byName?: string | null;
+  reason?: string | null;
+  late?: boolean;
+  /** On a report's standing total: each change of it, oldest first. */
+  changes?: TerminalChangeShown[];
+}
+
+/** ADR 0038: a total that replaced an earlier one, as a report shows it. */
+export interface TerminalChangeShown {
+  beforeKobo: bigint;
+  totalKobo: bigint;
+  at: Date;
+  byName: string | null;
+  reason: string | null;
+  late: boolean;
+}
+
+/** ADR 0038: the standing totals of these entries, each with its changes. */
+function standingWithChanges(entries: readonly TerminalState[]): TerminalState[] {
+  return standingTerminalTotals(entries).map((standing) => ({
+    ...standing,
+    changes: terminalChanges(entries, standing.label).map(({ before, entry }) => ({
+      beforeKobo: before.totalKobo,
+      totalKobo: entry.totalKobo,
+      at: entry.enteredAt,
+      byName: entry.byName ?? null,
+      reason: entry.reason ?? null,
+      late: entry.late ?? false,
+    })),
+  }));
 }
 
 /** The server's copy of a closing. */
@@ -90,6 +122,9 @@ export interface TerminalRow {
   label: string;
   total_kobo: string;
   entered_at: string;
+  reason?: string | null;
+  by_name?: string | null;
+  late?: number | null;
 }
 
 export function terminalStates(rows: readonly TerminalRow[]): TerminalState[] {
@@ -99,6 +134,9 @@ export function terminalStates(rows: readonly TerminalRow[]): TerminalState[] {
     label: row.label,
     totalKobo: BigInt(row.total_kobo),
     enteredAt: syncedTime(row.entered_at),
+    reason: row.reason ?? null,
+    byName: row.by_name ?? null,
+    late: row.late === 1,
   }));
 }
 
@@ -261,7 +299,7 @@ export function enteredInShifts(
  * difference; without them, the day's totals check its card sales, and the report says so.
  */
 export function shiftCard(report: ReportState, entries: readonly TerminalState[]): CardReport {
-  const terminals = standingTerminalTotals(
+  const terminals = standingWithChanges(
     entries.filter((entry) => entry.shiftId === report.shiftId),
   );
   const day = standingTerminalTotals(
@@ -276,7 +314,7 @@ export function dayCard(
   reports: readonly ReportState[],
   entries: readonly TerminalState[],
 ): CardReport {
-  const terminals = standingTerminalTotals(
+  const terminals = standingWithChanges(
     entries.filter((entry) => entry.shiftId === null && entry.tradingDay === day),
   );
   const shifts = reports
@@ -415,6 +453,14 @@ function cardOf(item: CardCheckItem, shiftId: string | null, tradingDay: string)
       totalKobo: BigInt(terminal.totalKobo),
       // Not sent: only the standing total of each terminal is.
       enteredAt: new Date(0),
+      changes: (terminal.changes ?? []).map((change) => ({
+        beforeKobo: BigInt(change.beforeKobo),
+        totalKobo: BigInt(change.totalKobo),
+        at: new Date(change.at),
+        byName: change.byName,
+        reason: change.reason,
+        late: change.late,
+      })),
     })),
     cardSalesKobo: BigInt(item.cardSalesKobo),
     differenceKobo: item.differenceKobo === null ? null : BigInt(item.differenceKobo),

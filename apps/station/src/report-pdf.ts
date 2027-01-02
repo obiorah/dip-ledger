@@ -2,7 +2,7 @@ import { formatNaira } from '@dip-ledger/domain';
 import { color, font } from '@dip-ledger/ui';
 import { t } from './i18n';
 import { PDF_FONTS } from './pdf-fonts';
-import { basisText, cardText } from './screens/CardTerminals';
+import { basisText, cardText, changeText } from './screens/CardTerminals';
 import { varianceText } from './screens/CashFigures';
 import {
   countText,
@@ -124,7 +124,10 @@ export function moneyRows(report: ReportState): (readonly [string, string])[] {
 /** SHF-15, BR-SHF-09: the terminals' totals against the card sales. */
 export function cardRows(card: CardReport): (readonly [string, string])[] {
   return [
-    ...card.terminals.map(({ label, totalKobo }) => [label, money(totalKobo)] as const),
+    ...card.terminals.flatMap(({ label, totalKobo, changes }) => [
+      [label, money(totalKobo)] as const,
+      ...(changes ?? []).map((change) => [t('card.corrected'), changeText(change)] as const),
+    ]),
     [t('card.sales'), money(card.cardSalesKobo)],
     [t('report.cardDifference'), [cardText(card), basisText(card)].filter(Boolean).join(' ')],
   ];

@@ -24,6 +24,7 @@ import { accountName } from './bank-lodgements';
 import { useConfirm } from './Confirm';
 import { errorText, Outcome, useData } from './useData';
 import { Card, Chip, DataTable, ErrorNote, Loading, LoadError } from './ui';
+import { Writes } from './plan-access';
 
 const COLUMNS: { key: ColumnKey; label: string; optional?: boolean }[] = [
   { key: 'date', label: 'Date' },
@@ -55,10 +56,12 @@ export function Statements() {
     <>
       <Outcome message={message} />
       {dialog}
-      <ImportStatement
-        accounts={data.accounts.filter((account) => !account.archived)}
-        onImport={(run) => act(run, 'Statement imported. Its transfers are under Transfers.')}
-      />
+      <Writes>
+        <ImportStatement
+          accounts={data.accounts.filter((account) => !account.archived)}
+          onImport={(run) => act(run, 'Statement imported. Its transfers are under Transfers.')}
+        />
+      </Writes>
       <StatementTable
         statements={data.statements}
         onReverse={async (statement) => {
@@ -529,9 +532,11 @@ export function StatementTable({
               row.reversal ? null : row.matched > 0 ? (
                 <span className="muted sm">Undo its matches to take it back</span>
               ) : (
-                <button type="button" className="btn alt" onClick={() => onReverse(row)}>
-                  Take back
-                </button>
+                <Writes>
+                  <button type="button" className="btn alt" onClick={() => onReverse(row)}>
+                    Take back
+                  </button>
+                </Writes>
               ),
           },
         ]}
