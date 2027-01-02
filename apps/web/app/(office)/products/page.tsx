@@ -1,5 +1,6 @@
 'use client';
 
+import type { FeatureKey } from '@dip-ledger/domain';
 import { PageHead } from '../../../components/PageHead';
 import { Suspense, useCallback, useState } from 'react';
 import { MAX_CUSTOM_FIELDS } from '@dip-ledger/domain';
@@ -18,7 +19,8 @@ import { ItemImport } from '../../../components/ItemImport';
 import { NewFuelProductForm } from '../../../components/NewFuelProductForm';
 import { Card, Chip, Loading, LoadError, Switch } from '../../../components/ui';
 import { Outcome, useData, type Act } from '../../../components/useData';
-import { useTabParam } from '../../../components/useTabParam';
+import { FeaturePart, useViewOnly, Writes } from '../../../components/plan-access';
+import { usePlanTabs } from '../../../components/usePlanTabs';
 
 const PRODUCT_TABS = ['items', 'fuel', 'lists', 'import'] as const;
 type Tab = (typeof PRODUCT_TABS)[number];
@@ -27,6 +29,14 @@ const TAB_LABEL: Record<Tab, string> = {
   fuel: 'Fuel products',
   lists: 'Categories and custom fields',
   import: 'Import',
+};
+
+/** BIL-08: the mart's catalogue belongs to the mart, the fuels to the shifts. */
+const TAB_FEATURE: Record<Tab, readonly FeatureKey[]> = {
+  items: ['mart.pos'],
+  fuel: ['forecourt.shifts'],
+  lists: ['mart.pos'],
+  import: ['mart.pos'],
 };
 
 /** SET-02, SET-07 to SET-09: fuel products and the mart catalogue. */
@@ -49,7 +59,7 @@ export default function ProductsPage() {
 
 function Products() {
   // README section 8: each tab has its own address, so Back goes to the tab before.
-  const [tab, setTab] = useTabParam(PRODUCT_TABS);
+  const [tab, setTab, tabs] = usePlanTabs(PRODUCT_TABS, TAB_FEATURE);
   return (
     <>
       <PageHead title="Products" />
@@ -58,13 +68,19 @@ function Products() {
           label="Products"
           value={tab}
           onChange={setTab}
-          options={PRODUCT_TABS.map((key) => ({ value: key, label: TAB_LABEL[key] }))}
+          options={tabs.map((key) => ({ value: key, label: TAB_LABEL[key] }))}
         />
       </div>
-      {tab === 'items' ? <Items /> : null}
-      {tab === 'fuel' ? <Fuel /> : null}
-      {tab === 'lists' ? <Lists /> : null}
-      {tab === 'import' ? <ItemImport /> : null}
+      <FeaturePart needs={TAB_FEATURE[tab]}>
+        {tab === 'items' ? <Items /> : null}
+        {tab === 'fuel' ? <Fuel /> : null}
+        {tab === 'lists' ? <Lists /> : null}
+        {tab === 'import' ? (
+          <Writes>
+            <ItemImport />
+          </Writes>
+        ) : null}
+      </FeaturePart>
     </>
   );
 }
@@ -100,7 +116,11 @@ function Items() {
   }, [query]);
   const { data, act, fail, message, loadFailed, reload } = useData(fetcher);
   const [ask, dialog] = useConfirm();
-  const open = (id: string) => api.catalogueItem(id).then(setSelected, fail);
+  const viewOnly = useViewOnly();
+  const open = (id: string) =>
+    api
+      .catalogueItem(id)
+      .then((item) => setSelected(viewOnly ? { ...item, mayEdit: false } : item), fail);
 
   if (!data)
     return loadFailed ? (
@@ -146,7 +166,7 @@ function Items() {
               )
             }
             sub={
-              selected !== 'new' && !selected.mayEdit
+              selected !== 'new' && !selected.mayEdit && !viewOnly
                 ? 'You can see this item. Only the owner or the accountant changes it.'
                 : undefined
             }
@@ -199,7 +219,7 @@ function Items() {
         <Card
           title="Mart items"
           actions={
-            page.mayEdit ? (
+            page.mayEdit && !viewOnly ? (
               <button type="button" className="btn" onClick={() => setSelected('new')}>
                 Add an item
               </button>
@@ -294,7 +314,8 @@ function Items() {
 // ---- SET-02
 
 function Fuel() {
-  const { data, act, message, loadFailed, reload } = useData(api.fuelProducts);
+  const { data: loaded, act, message, loadFailed, reload } = useData(api.fuelProducts);
+  const data = useReadOnly(loaded);
   const [ask, dialog, askText] = useConfirm();
   if (!data && loadFailed)
     return <Failed message={message?.text} onRetry={reload} what="The fuel products" />;
@@ -352,7 +373,8 @@ function Fuel() {
 // ---- SET-07, SET-09
 
 function Lists() {
-  const { data, act, message, loadFailed, reload } = useData(api.catalogueOptions);
+  const { data: loaded, act, message, loadFailed, reload } = useData(api.catalogueOptions);
+  const data = useReadOnly(loaded);
   if (!data)
     return loadFailed ? (
       <Failed message={message?.text} onRetry={reload} what="The categories" />
@@ -394,6 +416,11 @@ function Lists() {
       </div>
     </>
   );
+}
+
+/** BR-SUB-09: what was loaded, for looking at only once its feature is out of the plan. */
+function useReadOnly<T extends { mayEdit: boolean }>(data: T | null): T | null {
+  return useViewOnly() && data ? { ...data, mayEdit: false } : data;
 }
 
 function StarterCategories({ options, act }: { options: CatalogueOptions; act: Act }) {

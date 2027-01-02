@@ -24,6 +24,7 @@ import { Outcome, useData, useRefresh } from '../../../components/useData';
 import { ApiError } from '../../../lib/api';
 import { can } from '../../../lib/session';
 import { formatDay } from '../../../lib/time';
+import { Writes } from '../../../components/plan-access';
 
 type Show = 'all' | 'waiting' | 'open' | 'closed';
 const SHOWS: readonly Show[] = ['all', 'waiting', 'open', 'closed'];
@@ -185,15 +186,17 @@ function Shifts() {
         )}
       </Card>
       {data && can(me, 'company.settings.manage') ? (
-        <LimitsForm
-          limits={data.settings}
-          onSave={(first, second) =>
-            void act(
-              async () => api.updateSettings(limitsOf(first, second)),
-              'Limits saved. Devices use them after their next sync.',
-            )
-          }
-        />
+        <Writes>
+          <LimitsForm
+            limits={data.settings}
+            onSave={(first, second) =>
+              void act(
+                async () => api.updateSettings(limitsOf(first, second)),
+                'Limits saved. Devices use them after their next sync.',
+              )
+            }
+          />
+        </Writes>
       ) : null}
       <ShiftPanel
         shiftId={shiftId}

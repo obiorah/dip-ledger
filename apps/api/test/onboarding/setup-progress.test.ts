@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, inject, it, vi } from 'vitest';
 import type { SetupProgress, SetupStepKey } from '@dip-ledger/domain';
 import { withClient } from '@dip-ledger/db/testing';
 import type { MailMessage } from '../../src/mail/mail.service.js';
+import { planWith } from '../support/billing.js';
 import { bootApp, client, PASSWORD, signIn, type ApiClient } from '../support/world.js';
 
 const { adminUrl } = inject('testDatabase');
@@ -190,4 +191,12 @@ it('ONB-04 a step carries the address of its guide video once it is set', async 
   expect(steps.filter((step) => step.videoUrl).map((step) => [step.key, step.videoUrl])).toEqual([
     ['tanks', 'https://v.example/tanks'],
   ]);
+});
+
+it('BIL-08 a plan without the mart has no step for mart items', async () => {
+  const keys = async () => (await progress()).steps.map(({ key }) => key);
+  const all = await keys();
+  expect(all).toContain('catalogue');
+  await planWith(adminUrl, tenantId, { 'forecourt.shifts': true });
+  expect(await keys()).toEqual(all.filter((key) => key !== 'catalogue'));
 });
