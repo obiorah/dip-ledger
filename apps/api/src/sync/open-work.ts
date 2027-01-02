@@ -4,6 +4,9 @@ import type { SyncUploadEntry } from '@dip-ledger/contracts';
 // BIL-08, ROLE-05 (CTO, 2 Jan 2027): a shift or till that is open can always be finished, also after the plan lost the
 // feature or the person lost the right, and the device knows it.
 
+// TODO(PRD-GAP): ROLE-05, BIL-08: what may still be recorded? Meanwhile: without the right only its closing, which a
+// manager looks at; without the feature all of its records, flagged.
+
 /** What ends a shift or till, or is needed to end it. Nothing that sells more. */
 const FINISHING: readonly string[] = [
   'shift_price_readings',
