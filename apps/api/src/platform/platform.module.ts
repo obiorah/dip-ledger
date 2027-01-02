@@ -19,6 +19,8 @@ import {
   PlatformTenantsController,
   ProviderSettingsController,
 } from './platform.controller.js';
+import { PrivacyRequestsController } from './privacy-requests.controller.js';
+import { PrivacyRequestsService } from './privacy-requests.service.js';
 import { ProviderSettingsService } from './provider-settings.service.js';
 import { StepUp } from './step-up.js';
 import { PlatformSupportController, SupportController } from './support.controller.js';
@@ -37,6 +39,7 @@ import { TenantActionsService } from './tenant-actions.service.js';
     PlatformAddonsController,
     AnnouncementsController,
     PlatformAnnouncementsController,
+    PrivacyRequestsController,
     PlatformSupportController,
     SupportController,
   ],
@@ -49,6 +52,7 @@ import { TenantActionsService } from './tenant-actions.service.js';
     PlansService,
     PlatformAddonsService,
     AnnouncementsService,
+    PrivacyRequestsService,
     MetricsService,
     TenantActionsService,
     SupportService,

@@ -40,6 +40,7 @@ export * from './support.js';
 export * from './plan-changes.js';
 export * from './metrics.js';
 export * from './legal.js';
+export * from './privacy-requests.js';
 export * from './lodgements.js';
 export * from './bank-statement.js';
 export * from './transfer-matches.js';

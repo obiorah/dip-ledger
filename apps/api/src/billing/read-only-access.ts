@@ -47,6 +47,8 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /platform/ai-cap': 'allowed',
   'POST /platform/announcements': 'allowed',
   'POST /platform/announcements/:id/stop': 'allowed',
+  'POST /platform/privacy-requests': 'allowed',
+  'POST /platform/privacy-requests/:id/answer': 'allowed',
   'POST /platform/coupons': 'allowed',
   'POST /platform/coupons/:id/end': 'allowed',
   'PUT /platform/settings/trial': 'allowed',

@@ -139,7 +139,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 
 <!-- prettier-ignore-start -->
 
-### Endpoints (295)
+### Endpoints (298)
 
 | Endpoint | Who may call it | Permission | Plan feature | Proof |
 | --- | --- | --- | --- | --- |
@@ -225,6 +225,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `GET /platform/me` | Anybody: Answers a platform admin about themself | – | – | P |
 | `GET /platform/metrics` | A platform admin with a second factor | – | – | C, N |
 | `GET /platform/plans` | A platform admin with a second factor | – | – | C, N |
+| `GET /platform/privacy-requests` | A platform admin with a second factor | – | – | C, N |
 | `GET /platform/settings` | A platform admin with a second factor | – | – | C, N |
 | `GET /platform/settings/providers` | A platform admin with a second factor | – | – | C, N |
 | `GET /platform/tenants` | A platform admin with a second factor | – | – | C, N |
@@ -363,6 +364,8 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `POST /platform/plans` | A platform admin with a second factor | – | – | C, N |
 | `POST /platform/plans/:id/versions` | A platform admin with a second factor | – | – | C, N |
 | `POST /platform/plans/:id/versions/preview` | A platform admin with a second factor | – | – | C, N |
+| `POST /platform/privacy-requests` | A platform admin with a second factor | – | – | C, N |
+| `POST /platform/privacy-requests/:id/answer` | A platform admin with a second factor | – | – | C, N |
 | `POST /platform/settings/min-app-versions` | A platform admin with a second factor | – | – | C, N |
 | `POST /platform/settings/providers/email/back` | A platform admin with a second factor | – | – | C, N |
 | `POST /platform/settings/providers/email/test` | A platform admin with a second factor | – | – | C, N |
