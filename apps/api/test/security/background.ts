@@ -69,6 +69,11 @@ export const JOBS: Record<string, Work> = {
 
 /** What the server says on `/live`. The page can say nothing: whatever it sends is not read. */
 export const MESSAGES: Record<string, Work> = {
+  changed: {
+    does: 'Says that something was recorded in the business, not what nor where; at most once in two seconds',
+    by: 'every signed-in member, from our own page, in that active business; at most 30 minutes, then asked again',
+    proof: 'notifications/notifications.test.ts',
+  },
   inbox: {
     does: 'Says that the person’s inbox changed, and no more',
     by: 'a signed-in member, from our own page, in their active business; at most 30 minutes, then asked again',
