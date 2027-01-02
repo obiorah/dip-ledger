@@ -132,6 +132,8 @@ export interface CatalogueOptions {
   mayEdit: boolean;
   categories: (Named & { starterKey: string | null })[];
   customFields: Named[];
+  /** BR-MRT-03: the items kept in litres, which a drum can be opened into. */
+  litreItems: { id: string; name: string }[];
   starterCategories: (StarterCategory & { loaded: boolean })[];
 }
 
@@ -165,6 +167,8 @@ export interface ItemInput {
   trackExpiry: boolean;
   /** POS-12. */
   forecourt: boolean;
+  /** BR-MRT-03: a drum: the item in litres it turns into when opened, and how many litres one holds. */
+  opensInto: { productId: string; litresMilli: string } | null;
   reorderLevels: { stationId: string; levelMilli: string }[];
   customFields: Record<string, string>;
 }

@@ -273,11 +273,14 @@ export async function shopFigures(
       case 'opening':
         item.receivedKobo += value;
         break;
+      // BR-MRT-03: a drum opened moves its value to another item: no profit and no loss.
       case 'transfer_in':
       case 'transfer_back':
+      case 'drum_in':
         item.transferredInKobo += value;
         break;
       case 'transfer_out':
+      case 'drum_out':
         item.transferredOutKobo -= value;
         break;
       case 'write_off':
