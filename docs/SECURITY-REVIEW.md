@@ -439,7 +439,7 @@ missing here. An endpoint without a permission must have its reason in `apps/api
 | `PUT /stock-record-layout` | Owner | `company.settings.manage` | – | B, N, R, I |
 | `PUT /tanks/:id/calibration` | Owner, Station manager, Accountant | `station.setup` | `forecourt.shifts` | B, N, R, I, F |
 
-### Tables a device uploads to (30)
+### Tables a device uploads to (31)
 
 Through `POST /sync/upload`. The permission is checked for the person who made the record, as they were then.
 
@@ -466,6 +466,7 @@ Through `POST /sync/upload`. The permission is checked for the person who made t
 | `shift_price_readings` | Owner, Station manager, Pump attendant | `shift.close` | `forecourt.shifts` | I, R, F |
 | `shifts` | Owner, Station manager, Pump attendant | `shift.open` | `forecourt.shifts` | I, R, F |
 | `stock_count_entries` | Owner, Station manager, Storekeeper | `stock.count` | `mart.pos` | I, R, F |
+| `stock_drum_openings` | Owner, Station manager, Storekeeper | `stock.count` | `mart.pos` | I, R, F |
 | `stock_transfer_arrivals` | Owner, Station manager, Storekeeper | `stock.transfer` | `mart.pos` | I, R, F |
 | `stock_transfers` | Owner, Station manager, Storekeeper | `stock.transfer` | `mart.pos` | I, R, F |
 | `stock_write_offs` | Owner, Station manager, Storekeeper | `stock.writeoff.request` | `mart.pos` | I, R, F |

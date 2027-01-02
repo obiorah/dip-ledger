@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import {
   DEVICE_SESSION_MS,
   deviceSessionOver,
@@ -44,7 +45,7 @@ export function signInRefused(error: unknown): boolean {
  */
 export class SessionOverError extends Error {
   constructor() {
-    super('Your session has ended. Enter your PIN again.');
+    super(t('offline.sessionOver'));
     this.name = 'SessionOverError';
   }
 }
@@ -136,6 +137,14 @@ export function resetSeen(
   });
 }
 
+/** PLT-07: someone who has signed in on this device before. */
+export interface KnownPerson {
+  staffNumber: string;
+  name: string;
+  /** How many digits their PIN had the last time it was right here. */
+  pinLength: number | null;
+}
+
 export interface StaffSignIn {
   /** The API with `signIn` working offline too, and PINs kept for that as people sign in. */
   api: StationApi;
@@ -149,6 +158,8 @@ export interface StaffSignIn {
    * checks and lock as a sign-in, and the server decides when it can be reached.
    */
   check(credential: string, staffNumber: string, pin: string): Promise<StaffSession>;
+  /** PLT-07: who has signed in on this device and still may, by name, to pick from instead of typing a number. */
+  people(credential: string): Promise<KnownPerson[]>;
   /** Nobody is signed in any more: forget the PIN held for `resume`. */
   signedOut(): void;
   /** PLT-10: the server ended this person's session, so they may not sign in offline either. */
@@ -205,6 +216,7 @@ export function createStaffSignIn(
         salt,
         iterations,
         hash: await hashPin(pin, salt, iterations),
+        pinLength: pin.length,
         failures: 0,
         unreported: 0,
         locked: false,
@@ -256,29 +268,22 @@ export function createStaffSignIn(
       const record = await recordFor(credential, staffNumber);
       if (!record) {
         throw new OfflineSignInError(
-          `${new NetworkError().message} You can sign in here without a connection once you have signed in on this device with one.`,
+          t('offline.firstTime', { network: new NetworkError().message }),
         );
       }
       if (await isDeactivated(record.userId)) {
-        throw new OfflineSignInError(
-          'Your account was deactivated. Ask a manager. What you recorded on this device is kept.',
-        );
+        throw new OfflineSignInError(t('offline.deactivated'));
       }
       const contact = await vault.contact();
       const deviceNow = now();
       const state = offlineSignInState(contact, deviceNow);
       if (!contact || state !== 'allowed') {
         throw new OfflineSignInError(
-          state === 'clock-set-back'
-            ? "This device's clock was set back. Connect it to the network to sign in. What was recorded on it is kept."
-            : 'This device has not reached the server for more than 72 hours. Connect it to the network to sign in. What was recorded on it is kept.',
+          state === 'clock-set-back' ? t('offline.clockSetBack') : t('offline.tooLong'),
         );
       }
       await advanceSeen(vault, () => deviceNow);
-      const locked = () =>
-        new OfflineSignInError(
-          'Too many wrong PINs on this device. Ask a manager to unlock you, then sign in with a connection.',
-        );
+      const locked = () => new OfflineSignInError(t('offline.locked'));
       if (record.locked || record.failures >= MAX_FAILED_PINS) throw locked();
       // Counted before the PIN is checked, so closing the app does not give another try.
       const counted = {
@@ -289,9 +294,9 @@ export function createStaffSignIn(
       await vault.put(counted);
       if (!(await matches(record, pin))) {
         if (counted.failures >= MAX_FAILED_PINS) throw locked();
-        throw new ApiError(401, 'WRONG_PIN', 'Wrong staff number or PIN');
+        throw new ApiError(401, 'WRONG_PIN', t('offline.wrongPin'));
       }
-      await vault.put({ ...record, failures: 0, unreported: 0 });
+      await vault.put({ ...record, pinLength: pin.length, failures: 0, unreported: 0 });
       return {
         token: '',
         expiresAt: new Date(deviceNow + DEVICE_SESSION_MS).toISOString(),
@@ -369,6 +374,20 @@ export function createStaffSignIn(
       } finally {
         changing = before;
       }
+    },
+    async people(credential) {
+      // After what the last sign-in is still writing.
+      const records = await inTurn(() => vault.all());
+      const here = records.filter((record) => record.deviceId === deviceIdOf(credential));
+      const gone = await Promise.all(here.map((record) => isDeactivated(record.userId)));
+      return here
+        .filter((_, index) => !gone[index])
+        .map(({ staffNumber, name, pinLength }) => ({
+          staffNumber,
+          name,
+          pinLength: pinLength ?? null,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
     },
     signedOut() {
       held = null;

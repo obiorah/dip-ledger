@@ -5,6 +5,7 @@ import {
   type ReceiptData,
 } from '@dip-ledger/domain';
 import { receiptBytes } from './escpos';
+import { receiptQrBytes } from './receipt-qr';
 
 // POS-07 (ADR 0020): the Bluetooth receipt printer behind an interface. The native module is loaded only
 // when the till first needs a printer, so the app still opens on a build without it ("This needs the new
@@ -85,7 +86,11 @@ function kukaPrinter({ KukaPrinter }: Kuka): ReceiptPrinter {
 /** A printout always writes NGN: a thermal printer's own fonts have no ₦ (POS-07). */
 export function printableReceipt(data: ReceiptData, choice: PrinterChoice): Uint8Array {
   const lines = receiptLayout(data, { columns: RECEIPT_COLUMNS[choice.paper], currency: 'code' });
-  return receiptBytes(lines, { logo: choice.logo ? base64ToBytes(choice.logo) : null });
+  return receiptBytes(lines, {
+    logo: choice.logo ? base64ToBytes(choice.logo) : null,
+    // POS-09: a return finds the sale by it.
+    qr: receiptQrBytes(data.receiptNo, choice.paper),
+  });
 }
 
 /** POS-07: prints a receipt; throws when it did not print. A sale never waits for this. */

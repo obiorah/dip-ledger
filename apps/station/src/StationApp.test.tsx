@@ -326,7 +326,58 @@ describe('PLT-07 idle lock and switching user', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Lock now' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Switch user' }));
     expect(api.signOut).toHaveBeenCalledWith('token-1');
+    // Whoever signed in here before is there to tap; someone new types their number.
+    expect(await screen.findByText('Who is signing in?')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Someone else' }));
     expect(screen.getByLabelText('Staff number')).toBeTruthy();
+  });
+
+  it('PLT-07 switches user in two taps and the PIN, and a wrong PIN waits for the button', async () => {
+    const people: Record<string, { pin: string; name: string }> = {
+      '0003': { pin: '1357', name: 'Bisi' },
+      '0004': { pin: '24680', name: 'Chidi' },
+    };
+    const signIn = jest.fn(async (_credential: string, staffNumber: string, pin: string) => {
+      const person = people[staffNumber]!;
+      if (person.pin !== pin) throw new ApiError(401, 'WRONG_PIN', 'Wrong staff number or PIN');
+      return { ...SESSION, userId: `user-${staffNumber}`, staffNumber, name: person.name };
+    });
+    await render(
+      <StationApp
+        api={fakeApi({ signIn })}
+        store={memoryDeviceStore(DEVICE)}
+        Scanner={scannerReading('')}
+      />,
+    );
+    const tap = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+    await screen.findByLabelText('Staff number');
+    await signInAs('0003', '1357');
+    await screen.findByText('Hello, Bisi');
+    await tap('Switch user');
+    await screen.findByText('Who is signing in?');
+    await tap('Someone else');
+    await signInAs('0004', '24680');
+    await screen.findByText('Hello, Chidi');
+
+    // Two taps, then only digits: four for Bisi, and five for Chidi, whose fourth does not sign in.
+    await tap('Switch user');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Bisi · staff number 0003' }));
+    await enterPin('PIN', '1357');
+    await screen.findByText('Hello, Bisi');
+    await tap('Switch user');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Chidi · staff number 0004' }));
+    const before = signIn.mock.calls.length;
+    await enterPin('PIN', '2468');
+    expect(signIn).toHaveBeenCalledTimes(before);
+    await tap('1');
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    // Their PIN may have another length by now, so no further try starts by itself.
+    await enterPin('PIN', '13579');
+    expect(signIn).toHaveBeenCalledTimes(before + 1);
+    for (let digit = 0; digit < 5; digit += 1) await tap('Delete digit');
+    await enterPin('PIN', '24680');
+    await tap('Sign in');
+    expect(await screen.findByText('Hello, Chidi')).toBeTruthy();
   });
 
   it('PLT-07 counts idle time across the app being in the background', () => {

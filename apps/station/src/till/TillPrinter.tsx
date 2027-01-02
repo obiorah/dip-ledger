@@ -29,7 +29,7 @@ import type { ReceiptHeader } from './receipt-data';
 /** A short receipt to check the printer, its width and the logo. */
 export function testReceipt(header: ReceiptHeader, cashierName: string, at: Date): ReceiptData {
   return {
-    businessName: header.businessName || 'Dip Ledger',
+    businessName: header.businessName || t('app.name'),
     stationName: header.stationName,
     footer: header.footer,
     receiptNo: 'TEST',
@@ -37,8 +37,8 @@ export function testReceipt(header: ReceiptHeader, cashierName: string, at: Date
     cashierName,
     items: [
       {
-        name: 'Test item',
-        unitName: 'piece',
+        name: t('till.print.testItem'),
+        unitName: t('till.print.testUnit'),
         quantityMilli: 1000n,
         unitPriceKobo: 10_000n,
         grossKobo: 10_000n,

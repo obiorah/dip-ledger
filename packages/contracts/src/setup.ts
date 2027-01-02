@@ -114,13 +114,11 @@ export type CreatePumpInput = z.input<typeof createPumpInput>;
 export const updatePumpInput = z.strictObject({ name: name(), archived: z.boolean() }).partial();
 export type UpdatePumpInput = z.input<typeof updatePumpInput>;
 
-/** SET-06, SET-S4: from the web, or in an upload's data (as `out_of_service` and `reason`). */
-export const pumpServiceInput = z
-  .strictObject({ outOfService: z.boolean(), reason: optionalText(300).default(null) })
-  .refine((input) => !input.outOfService || input.reason !== null, {
-    path: ['reason'],
-    message: 'Say why the pump is out of service',
-  });
+/** SET-06, SET-S4: a reason both ways, out of service and back. */
+export const pumpServiceInput = z.strictObject({
+  outOfService: z.boolean(),
+  reason: z.string().trim().min(1, 'Give a reason').max(300),
+});
 export type PumpServiceInput = z.input<typeof pumpServiceInput>;
 
 /** SET-05. */
@@ -177,6 +175,8 @@ const itemFields = {
   trackExpiry: z.boolean(),
   /** POS-12: an attendant may sell it from the forecourt. */
   forecourt: z.boolean(),
+  /** BR-MRT-03: a drum: the item in litres that one base unit of this turns into when it is opened. */
+  opensInto: z.strictObject({ productId: z.uuid(), litresMilli: positive }).nullable(),
   reorderLevels: z.array(z.strictObject({ stationId: z.uuid(), levelMilli: digits })).max(500),
   /** Values by custom field id. */
   customFields: z.record(z.uuid(), z.string().trim().max(200)),
@@ -196,6 +196,7 @@ export const createItemInput = z.strictObject({
   vatStatus: itemFields.vatStatus.default('standard'),
   trackExpiry: itemFields.trackExpiry.default(false),
   forecourt: itemFields.forecourt.default(false),
+  opensInto: itemFields.opensInto.default(null),
   reorderLevels: itemFields.reorderLevels.default([]),
   customFields: itemFields.customFields.default({}),
 });

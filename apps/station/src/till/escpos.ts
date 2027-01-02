@@ -49,6 +49,8 @@ export interface EscposOptions {
    * Printed first, centred.
    */
   logo?: Uint8Array | null;
+  /** POS-09: a QR code in printer raster bytes, printed last. */
+  qr?: Uint8Array | null;
   /** Blank lines before the cut. */
   feedLines?: number;
 }
@@ -76,6 +78,10 @@ export function receiptBytes(
     if (line.large) out.push(...ESCPOS.normal);
     if (line.bold) out.push(...ESCPOS.boldOff);
     out.push(LF);
+  }
+  if (options.qr) {
+    out.push(...ESCPOS.alignLeft);
+    for (const byte of options.qr) out.push(byte);
   }
   out.push(...ESCPOS.alignLeft, ...ESCPOS.feed(options.feedLines ?? 4), ...ESCPOS.cut);
   return Uint8Array.from(out);

@@ -21,6 +21,7 @@ export function ShiftReportScreen({
   card,
   onEnter,
   onShare,
+  onPrint,
   onSales,
   onBack,
 }: {
@@ -30,6 +31,8 @@ export function ShiftReportScreen({
   onEnter?: EnterTerminal;
   /** Makes a PDF and opens Android's share sheet. */
   onShare?: () => Promise<void>;
+  /** SHF-15: prints on the phone's Bluetooth printer; rejects when it did not print. */
+  onPrint?: () => Promise<void>;
   /** SHF-15: for a manager or owner, the shift's sales, for reading. */
   onSales?: () => void;
   onBack: () => void;
@@ -46,6 +49,7 @@ export function ShiftReportScreen({
         card={card}
         onEnter={onEnter}
         onShare={onShare}
+        onPrint={onPrint}
         onSales={onSales}
       />
     </Screen>
@@ -63,6 +67,7 @@ export function ReportBody({
   card,
   onEnter,
   onShare,
+  onPrint,
   onSales,
   shareLook = 'primary',
   difference = true,
@@ -71,6 +76,7 @@ export function ReportBody({
   card?: CardReport;
   onEnter?: EnterTerminal;
   onShare?: () => Promise<void>;
+  onPrint?: () => Promise<void>;
   /** SHF-15: the shift's sales, for reading; beside the value by the meters, for information only. */
   onSales?: () => void;
   /** NFR-16: secondary on the shift screen, where Approve is the one primary button. */
@@ -80,6 +86,17 @@ export function ReportBody({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const [notPrinted, setNotPrinted] = useState(false);
+
+  /** SHF-15: a printer that is off or out of paper leaves the report here, to try again. */
+  const print = async () => {
+    if (!onPrint) return;
+    setPrinting(true);
+    setNotPrinted(false);
+    await onPrint().catch(() => setNotPrinted(true));
+    setPrinting(false);
+  };
 
   const share = async () => {
     if (!onShare) return;
@@ -144,7 +161,18 @@ export function ReportBody({
           title={t('report.share')}
           variant={shareLook}
           busy={busy}
+          disabled={printing}
           onPress={() => void share()}
+        />
+      ) : null}
+      <ErrorText>{notPrinted ? t('report.notPrinted') : null}</ErrorText>
+      {onPrint ? (
+        <Button
+          title={t(notPrinted ? 'report.tryAgain' : 'report.print')}
+          variant="secondary"
+          busy={printing}
+          disabled={busy}
+          onPress={() => void print()}
         />
       ) : null}
     </>

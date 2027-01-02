@@ -99,6 +99,8 @@ describe('DEV-07 working a shift without a connection', () => {
     expect(await screen.findByText('Hello, Bisi')).toBeTruthy();
 
     await press('Switch user');
+    await screen.findByText('Who is signing in?');
+    await press('Someone else');
     await signIn();
     expect(await screen.findByText('Hello, Bisi')).toBeTruthy();
     expect(local.connectedAs).toBeNull();
@@ -280,7 +282,7 @@ describe('DEV-06 uploads while nobody is signed in (ADR 0010)', () => {
     expect(local.connectedAs).toBe('user-1');
 
     await press('Switch user');
-    await screen.findByLabelText('Staff number');
+    await screen.findByText('Who is signing in?');
     expect(local.uploadingSignedOut).toBe(DEVICE.credential);
   });
 

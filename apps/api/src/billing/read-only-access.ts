@@ -244,6 +244,7 @@ export const READ_ONLY_SYNC_TABLES: Readonly<Record<string, ReadOnlyAccess>> = {
   tank_transfer_arrivals: 'allowed',
   goods_receipts: 'allowed',
   stock_write_offs: 'allowed',
+  stock_drum_openings: 'allowed',
   stock_transfers: 'allowed',
   stock_transfer_arrivals: 'allowed',
   stock_count_entries: 'allowed',

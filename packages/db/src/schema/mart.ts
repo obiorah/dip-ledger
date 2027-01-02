@@ -467,7 +467,7 @@ export const stockLedger = pgTable(
     stationId: uuid('station_id').notNull(),
     productId: uuid('product_id').notNull(),
     quantityMilli: kobo('quantity_milli').notNull(),
-    /** STOCK_ENTRY_TYPES in @dip-ledger/domain: sale, sale_void, return, receipt, opening, count, count_correction, reversal. */
+    /** STOCK_ENTRY_TYPES in @dip-ledger/domain: sale, sale_void, return, receipt, opening, count, count_correction, reversal and the rest. */
     entryType: text('entry_type').notNull(),
     /** The record that moved it: a mart_sale_lines, mart_return_lines, goods_receipt_lines or stock_count_lines id, or for a count correction the late stock_ledger entry. */
     sourceId: uuid('source_id').notNull(),
