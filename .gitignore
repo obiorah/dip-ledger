@@ -26,3 +26,6 @@ apps/*/AGENTS.md
 
 # A Redis snapshot, when Redis was started inside the repository
 *.rdb
+
+# The commit of an APK while it is built (apps/station/scripts/apk.mjs)
+apps/station/build-commit.txt

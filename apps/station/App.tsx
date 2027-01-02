@@ -26,6 +26,7 @@ import { phonePush } from './src/push';
 import { sharePdf } from './src/share-pdf';
 import { createPowerSyncLocal } from './src/sync/powersync';
 import { secureStaffVault } from './src/staff-vault';
+import { tellReady } from './src/speed';
 import { StationApp } from './src/StationApp';
 import { Screen } from './src/ui';
 import { secureWalkthroughSeen } from './src/walkthrough/seen';
@@ -53,6 +54,10 @@ startErrorReports();
 // the app has read this device's record, so the first screen appears whole.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 const hideSplash = () => void SplashScreen.hideAsync().catch(() => undefined);
+const showFirst = () => {
+  hideSplash();
+  tellReady();
+};
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts(FONTS);
@@ -98,7 +103,7 @@ export default function App() {
           sharePdf={sharePdf}
           push={phonePush}
           walkthrough={secureWalkthroughSeen}
-          onReady={hideSplash}
+          onReady={showFirst}
         />
         <StatusBar style="dark" />
       </PhotoCameraContext.Provider>
