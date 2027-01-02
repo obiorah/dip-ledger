@@ -1,9 +1,12 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
   and,
   auditLog,
+  desc,
   eq,
+  inArray,
   isNull,
+  lte,
   memberships,
   roleAssignments,
   stations,
@@ -11,10 +14,12 @@ import {
 } from '@dip-ledger/db';
 import {
   effectiveGrant,
+  isSimplePin,
   PERMISSIONS,
   ROLE_KEYS,
   ROLE_NAMES,
   rolePermissions,
+  SIMPLE_PIN_TEXT,
   stationsWithPermission,
   type Permission,
   type RoleAssignment,
@@ -81,12 +86,12 @@ export async function activeAssignments(
   return rows.map((row) => ({ role: row.role as RoleKey, stationId: row.stationId }));
 }
 
-/** DEV-03: a member's roles at a moment, and the ones they hold now; null for someone not in the tenant. */
+/** DEV-03: a member's roles at a moment, all they held until then, and the ones they hold now; null for someone not in the tenant. */
 export async function rolesAt(
   tx: TenantTx,
   userId: string,
   at: Date,
-): Promise<{ then: RoleAssignment[]; now: RoleAssignment[] } | null> {
+): Promise<{ then: RoleAssignment[]; before: RoleAssignment[]; now: RoleAssignment[] } | null> {
   const [membership] = await tx
     .select({ id: memberships.id, deactivatedAt: memberships.deactivatedAt })
     .from(memberships)
@@ -113,8 +118,32 @@ export async function rolesAt(
           .filter((row) => row.createdAt <= at && (!row.revokedAt || row.revokedAt > at))
           .map(role)
       : [],
+    before: known.filter((row) => row.createdAt <= at).map(role),
     now: membership.deactivatedAt ? [] : known.filter((row) => !row.revokedAt).map(role),
   };
+}
+
+/** ROLE-05: when this person last signed in on this device before a moment: then it knew what they may do. */
+export async function lastSignInBefore(
+  tx: TenantTx,
+  userId: string,
+  deviceId: string,
+  at: Date,
+): Promise<Date | null> {
+  const [seen] = await tx
+    .select({ at: auditLog.serverAt })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.userId, userId),
+        eq(auditLog.deviceId, deviceId),
+        inArray(auditLog.action, ['device.sign_in', 'staff.invite.accept']),
+        lte(auditLog.serverAt, at),
+      ),
+    )
+    .orderBy(desc(auditLog.serverAt))
+    .limit(1);
+  return seen?.at ?? null;
 }
 
 /** DEV-03: this person has signed in on this device, so a record from it may name them. */
@@ -168,6 +197,36 @@ export async function assertMayManage(
     });
   }
   return { ...target, assignments };
+}
+
+/** PLT-05 (CTO, 2 Jan 2027): a PIN somebody sets is not one that is easy to guess. */
+export function assertNotSimplePin(pin: string) {
+  if (isSimplePin(pin))
+    throw new BadRequestException({ code: 'PIN_TOO_SIMPLE', message: SIMPLE_PIN_TEXT });
+}
+
+/**
+ * PLT-06 (CTO, 2 Jan 2027): a manager's PIN approves what others do, so only an owner resets it, or an owner's. So is
+ * it with somebody who was a manager here before, whose PIN would count again with the role.
+ */
+export async function assertMayResetPin(tx: TenantTx, auth: TenantAuth, membershipId: string) {
+  if (auth.assignments.some(({ role, stationId }) => role === 'owner' && stationId === null))
+    return;
+  const [manager] = await tx
+    .select({ id: roleAssignments.id })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.membershipId, membershipId),
+        inArray(roleAssignments.role, ['owner', 'station_manager']),
+      ),
+    )
+    .limit(1);
+  if (manager)
+    throw new ForbiddenException({
+      code: 'OWNER_ONLY',
+      message: 'Only an owner can reset the PIN of a manager',
+    });
 }
 
 export async function assertStationExists(tx: TenantTx, stationId: string | null) {

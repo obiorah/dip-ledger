@@ -42,6 +42,7 @@ export {
   eq,
   gt,
   gte,
+  exists,
   inArray,
   isNotNull,
   isNull,

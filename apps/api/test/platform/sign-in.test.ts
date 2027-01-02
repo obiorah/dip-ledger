@@ -53,7 +53,7 @@ describe('ADM-01 signing in', () => {
     expect((await thief.get('/platform/me')).status).toBe(401);
   });
 
-  it('ADM-01 asks for the code every time, and takes each code once', async () => {
+  it('ADM-01 NFR-09 asks for the code every time, and takes each code once', async () => {
     const api = consoleClient(baseUrl);
     const { email, password, secret } = admin;
     const first = await auth(api, '/sign-in/email', { email, password });

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../../../lib/api';
+import { LegalLinks } from '../../../components/legal';
 import { api } from '../../../components/api-client';
 
 /**
@@ -81,6 +82,7 @@ export default function AcceptInvitationPage() {
             {needsPassword ? 'Set password and join' : 'Accept invitation'}
           </button>
         </form>
+        <LegalLinks />
       </div>
     </main>
   );

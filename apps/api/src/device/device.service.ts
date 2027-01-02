@@ -22,12 +22,17 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from '@dip-ledger/db';
-import { DEVICE_SESSION_MS, MAX_FAILED_PINS, type Permission } from '@dip-ledger/domain';
+import {
+  DEVICE_SESSION_MS,
+  isSimplePin,
+  MAX_FAILED_PINS,
+  type Permission,
+} from '@dip-ledger/domain';
 import { DEVICE_REVOKED, type ChangePinInput, type DeviceSignInInput } from '@dip-ledger/contracts';
 import { TENANT_DATABASE } from '../database/database.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { ApiRequest, TenantAuth } from '../common/http.js';
-import { activeAssignments, permissionsAt } from '../staff/staff-access.js';
+import { activeAssignments, assertNotSimplePin, permissionsAt } from '../staff/staff-access.js';
 import { dropDevicePush, dropPersonPush } from '../notifications/push-tokens.js';
 import { hashPin, randomToken, sameDigest, sha256, verifyPin } from '../auth/tokens.js';
 
@@ -56,6 +61,11 @@ export interface DeviceSession {
   name: string;
   /** PLT-06: the app must ask for a new PIN before anything else. */
   mustChangePin: boolean;
+  /**
+   * PLT-05 (CTO, 2 Jan 2027): this PIN was chosen before the rule of isSimplePin. The app asks for a new one now, while
+   * it has a connection, and keeps its offline copy: the PIN works until another is set.
+   */
+  pinTooSimple: boolean;
   /** PLT-07: the tenant's idle timeout for shared devices. */
   idleMinutes: number;
   /** What they may do at the device's station, so the app can hide the rest. */
@@ -194,6 +204,7 @@ export class DeviceService {
           staffNumber: person.staffNumber ?? input.staffNumber,
           name: person.name,
           mustChangePin: person.mustChange,
+          pinTooSimple: isSimplePin(input.pin),
           idleMinutes: tenant?.idle ?? 5,
           permissions: permissionsAt(assignments, device.stationId),
         };
@@ -295,6 +306,7 @@ export class DeviceService {
   async changePin(auth: TenantAuth, input: ChangePinInput): Promise<void> {
     const { deviceId } = auth;
     if (!deviceId) throw new ForbiddenException('Change your PIN on a registered device');
+    assertNotSimplePin(input.newPin);
     const wrong = await this.db.withTenant(
       { tenantId: auth.tenantId, userId: auth.userId },
       async (tx) => {

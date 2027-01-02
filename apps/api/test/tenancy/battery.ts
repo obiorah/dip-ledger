@@ -152,7 +152,7 @@ function insertSql(target: SQL, values: Record<string, unknown>): SQL {
   return sql`INSERT INTO ${target} (${sql.join(columns, sql`, `)}) VALUES (${sql.join(params, sql`, `)})`;
 }
 
-async function insertRow(
+export async function insertRow(
   client: { query: (text: string, values: unknown[]) => Promise<unknown> },
   table: TableRef,
   values: Record<string, unknown>,

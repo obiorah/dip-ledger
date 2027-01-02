@@ -13,6 +13,7 @@ import {
   mayMarkDealt,
   moreText,
 } from '../../../components/attention';
+import { PinApprovals } from '../../../components/pin-approvals';
 import { Card, ErrorNote, LoadError, Loading, Switch, Toast } from '../../../components/ui';
 
 type View = 'open' | 'dealt';
@@ -246,6 +247,7 @@ export default function AttentionPage() {
             <Loading lines={3} label="Loading the list" />
           )}
         </Card>
+        <PinApprovals />
       </div>
     </>
   );

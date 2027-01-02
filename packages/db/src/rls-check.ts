@@ -50,6 +50,10 @@ export const NON_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, st
     'announcements',
     'What Dip Ledger tells the businesses (ADM-08): written in the console. app_user may only read it.',
   ],
+  [
+    'privacy_requests',
+    'What people asked Dip Ledger about their personal data (NFR-08). Only the platform console reaches it; app_user may not read it.',
+  ],
   ['plan_versions', 'Platform plan catalogue (BIL-01). app_user may only read it.'],
   ['plan_version_features', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
   ['plan_version_limits', 'Platform plan catalogue (BIL-12). app_user may only read it.'],
@@ -132,6 +136,7 @@ export const ADMIN_ONLY_TABLES = [
   'platform_admin_two_factors',
   'provider_settings',
   'provider_status',
+  'privacy_requests',
 ];
 
 const COUNT = ['tenant_id'];
@@ -321,6 +326,9 @@ export const APPEND_ONLY_TABLES = [
   'stock_count_lines',
   'stock_adjustment_settings',
   'sync_attention_dealt',
+  'pin_approvals',
+  'legal_acceptances',
+  'pin_approval_denials',
   'expense_settings',
   'expense_decisions',
   'expense_cash_changes',

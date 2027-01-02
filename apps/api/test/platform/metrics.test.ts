@@ -9,6 +9,8 @@ import type {
   BillingOverview,
   PlatformAnnouncements,
   PlatformMetrics,
+  PlatformPrivacyRequests,
+  PrivacyRequestInput,
 } from '@dip-ledger/contracts';
 import { createTestDatabase, withClient, type TestDatabase } from '@dip-ledger/db/testing';
 import { DAY_MS, lagosDate } from '@dip-ledger/domain';
@@ -249,5 +251,76 @@ describe('BR-SUB-09 less than the business has', () => {
       roles: [{ role: 'pump_attendant', stationId: world.stationId }],
     });
     expect(await refused.text()).toContain('PLAN_LIMIT_REACHED');
+  });
+});
+
+describe('NFR-08 requests about personal data', () => {
+  const today = lagosDate(new Date());
+  const daysAgo = (n: number) => lagosDate(new Date(Date.now() - n * DAY_MS));
+  const add = (given: Partial<PrivacyRequestInput> = {}) =>
+    admin.api.post('/platform/privacy-requests', {
+      kind: 'copy',
+      personName: 'Bola Ade',
+      contact: 'bola@example.com',
+      business: 'Sunrise Fuels',
+      details: 'Everything you have about me.',
+      receivedOn: today,
+      ...given,
+    });
+  const read = async () =>
+    (await (await admin.api.get('/platform/privacy-requests')).json()) as PlatformPrivacyRequests;
+
+  it('NFR-08 lists who asked, what, the day and the day it is due, the first one due on top, and who dealt with it', async () => {
+    expect((await add()).status).toBe(204);
+    expect(
+      (await add({ kind: 'erase', personName: 'Late One', receivedOn: daysAgo(31) })).status,
+    ).toBe(204);
+    const { open } = await read();
+    expect(open.map(({ personName, kind, daysLeft }) => [personName, kind, daysLeft])).toEqual([
+      ['Late One', 'erase', -1],
+      ['Bola Ade', 'copy', 30],
+    ]);
+    expect(open[0]!.dueOn).toBe(daysAgo(1));
+    const answer = (text: string) =>
+      admin.api.post(`/platform/privacy-requests/${open[0]!.id}/answer`, { answer: text });
+    expect((await answer('')).status).toBe(400);
+    expect((await answer('Removed on the same day.')).status).toBe(204);
+    // Written once.
+    expect((await answer('Something else.')).status).toBe(404);
+    const after = await read();
+    expect(after.open).toHaveLength(1);
+    expect(after.answered).toMatchObject([
+      {
+        personName: 'Late One',
+        answer: 'Removed on the same day.',
+        answeredBy: admin.email,
+        daysLeft: null,
+      },
+    ]);
+  });
+
+  it('NFR-08 the console’s log, which never changes, says that it happened and not about whom', async () => {
+    const log = await sql<{ action: string; admin_email: string; after: object }>(
+      `SELECT action, admin_email, after FROM platform_admin_log WHERE entity_type = 'privacy_request' ORDER BY seq`,
+    );
+    expect(log.map(({ action }) => action)).toEqual([
+      'privacy_request.added',
+      'privacy_request.added',
+      'privacy_request.answered',
+    ]);
+    expect(JSON.stringify(log.map(({ after }) => after))).not.toMatch(
+      /Bola|Late One|bola@|Everything/,
+    );
+  });
+
+  it('NFR-08 refuses a day that is still to come, and the API’s own role cannot read the list', async () => {
+    expect((await add({ receivedOn: daysAgo(-1) })).status).toBe(400);
+    const refused = (url: string, text: string) =>
+      withClient(url, async (pg) => {
+        await expect(pg.query(text)).rejects.toThrow(/permission denied/);
+      });
+    await refused(database.appUrl, `SELECT * FROM privacy_requests`);
+    await refused(database.consoleUrl, `UPDATE privacy_requests SET due_on = '2030-01-01'`);
+    await refused(database.consoleUrl, `DELETE FROM privacy_requests`);
   });
 });

@@ -434,6 +434,7 @@ describe('needs attention (DEV-09)', () => {
     expect(refused).toContain('checked=""');
     const flagged = html({ ...base, status: 'applied', code: 'PRICE_CORRECTED' });
     expect(flagged).toContain('>Mark as dealt with</button>');
+    expect(html({ ...base, status: 'applied', code: 'RECORD_TIME' })).toContain('Check the time');
     const held = html({ ...base, status: 'held', code: 'CREATOR_CHANGED' });
     expect(held).not.toContain('Mark as dealt with');
     expect(held).not.toContain('type="checkbox"');

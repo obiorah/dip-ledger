@@ -8,7 +8,7 @@ import {
   withinLimit,
   type PlatformAiCapVersion,
 } from './entitlements.js';
-import { isInviteCode, isValidPin, normaliseInviteCode } from './auth-rules.js';
+import { isInviteCode, isSimplePin, isValidPin, normaliseInviteCode } from './auth-rules.js';
 
 describe('effective entitlements', () => {
   it('BIL-08 grants nothing without a source', () => {
@@ -109,6 +109,18 @@ describe('invite codes and PINs', () => {
     expect(isValidPin('123')).toBe(false);
     expect(isValidPin('1234567')).toBe(false);
     expect(isValidPin('12a4')).toBe(false);
+  });
+
+  it('PLT-05 a PIN that is easy to guess is too simple to choose', () => {
+    for (const pin of [
+      ...['0000', '7777', '55555', '999999'],
+      ...['1234', '4321', '6789', '7890', '0987', '0123', '23456', '654321'],
+      ...['1212', '9090', '12121', '121212'],
+      ...['1950', '1987', '2000', '2030'],
+    ])
+      expect(isSimplePin(pin), pin).toBe(true);
+    for (const pin of ['4826', '1243', '1357', '2468', '1221', '1949', '2031', '19870', '112233'])
+      expect(isSimplePin(pin), pin).toBe(false);
   });
 });
 

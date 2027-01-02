@@ -83,15 +83,15 @@ describe('discounts', () => {
       status: 'rejected',
       code: 'MANAGER_PIN_REQUIRED',
     });
-    // ROLE-03: the cashier cannot name themselves.
+    // ROLE-03: the cashier cannot name themselves. The sale counts, and a manager is told (CTO, 2 Jan 2027).
     expect(await put('mart_sales', 2, body(2, world.attendant.userId))).toMatchObject({
-      status: 'rejected',
-      code: 'NOT_A_MANAGER',
+      status: 'applied',
+      code: 'APPROVER_TO_CHECK',
     });
     // A manager who has never signed in on this phone cannot have typed a PIN on it.
     expect(await put('mart_sales', 3, body(3, world.manager.userId))).toMatchObject({
-      status: 'rejected',
-      code: 'NOT_A_MANAGER',
+      status: 'applied',
+      code: 'APPROVER_TO_CHECK',
     });
     await managerOnDevice();
     const approved = await put('mart_sales', 4, body(4, world.manager.userId));

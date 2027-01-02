@@ -1,6 +1,7 @@
 // PLT-03 web sign-in (password, email code, lockout); PLT-08 / ROLE-06 several businesses per person.
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { LEGAL_VERSIONS } from '@dip-ledger/domain';
 import { withClient } from '@dip-ledger/db/testing';
 import type { MailMessage } from '../../src/mail/mail.service.js';
 import {
@@ -227,6 +228,7 @@ describe('PLT-03 email sign-in', () => {
         phone: '08030000000',
         businessName: 'Common',
         stationCount: 1,
+        accepted: LEGAL_VERSIONS,
       }),
     );
     // The code still works: nothing of it was used up.

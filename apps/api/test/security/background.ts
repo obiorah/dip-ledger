@@ -50,6 +50,11 @@ export const JOBS: Record<string, Work> = {
     by: `${ONE}, as the person who asked`,
     proof: 'reports/report-exports.test.ts',
   },
+  BusinessExportRunner: {
+    does: 'Makes the file with all records of a business, and takes it away after its time',
+    by: `${ONE}, asked by somebody who must still be an owner`,
+    proof: 'business-export/business-export.test.ts',
+  },
   BillingWorker: {
     does: 'Charges subscriptions that are due and sends their emails',
     by: EVERY,

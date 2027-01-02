@@ -39,6 +39,24 @@ export function isValidPin(pin: string): boolean {
   return /^\d+$/.test(pin) && pin.length >= PIN_MIN_LENGTH && pin.length <= PIN_MAX_LENGTH;
 }
 
+/**
+ * PLT-05 (CTO, 2 Jan 2027): a PIN too easy to guess to be chosen: one digit over and over, a run up or down (0 stands
+ * before 1 and after 9, as on the pad), a pair over and over such as 1212, or a year from 1950 to 2030. One chosen
+ * before keeps working, also offline; the person is asked for another at the next sign-in with a connection.
+ */
+export function isSimplePin(pin: string): boolean {
+  if (!isValidPin(pin)) return false;
+  const digits = [...pin].map(Number);
+  const steps = digits.slice(1).map((digit, i) => (digit - digits[i]! + 10) % 10);
+  if ([0, 1, 9].some((step) => steps.every((each) => each === step))) return true;
+  if (digits.every((digit, i) => digit === digits[i % 2])) return true;
+  return pin.length === 4 && Number(pin) >= 1950 && Number(pin) <= 2030;
+}
+
+/** What to tell somebody who picks one. */
+export const SIMPLE_PIN_TEXT =
+  'This PIN is too easy to guess. Do not use the same digit over and over, digits in a row such as 1234, a pair such as 1212, or a year.';
+
 /** PLT-05: 5 wrong PINs lock that staff member on that device until a manager unlocks it. */
 export const MAX_FAILED_PINS = 5;
 

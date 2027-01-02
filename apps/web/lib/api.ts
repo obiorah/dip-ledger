@@ -2,6 +2,9 @@
 // (CORS with credentials; in staging and production the cookie is shared across *.dipledger.com).
 // Every check here is for the user's convenience only: the API checks permissions on every call.
 import type {
+  BusinessExport,
+  BusinessExportAsked,
+  BusinessExportFile,
   ContactNumbersInput,
   CreateInvitationInput,
   DocumentInput,
@@ -36,6 +39,7 @@ import type {
   VarianceDecisionInput,
   OpenSample,
   SampleState,
+  PinApprovalItem,
 } from '@dip-ledger/contracts';
 import type {
   Permission,
@@ -399,6 +403,11 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     refuseHeld: (id: string, reason: string) =>
       json<void>('POST', `/sync/attention/${id}/refuse`, { reason }),
 
+    // SHF-06, POS-09: what the caller approved with their PIN on a phone.
+    pinApprovals: () => json<PinApprovalItem[]>('GET', '/sync/pin-approvals'),
+    notMyApproval: (id: string, note: string) =>
+      json<void>('POST', `/sync/pin-approvals/${id}/not-me`, note ? { note } : {}),
+
     // SHF-11, SHF-12, BR-SHF-08.
     shiftApprovals: () => json<ShiftApproval[]>('GET', '/shifts/approvals'),
     decideVariance: (declarationId: string, input: VarianceDecisionInput) =>
@@ -448,6 +457,11 @@ export function createApi(baseUrl: string, fetchImpl: Fetch = fetch) {
     endSupport: (id: string) => json<void>('POST', `/support/grants/${id}/end`, {}),
     supportPage: (page: string) => json<void>('POST', '/support/page-views', { page }),
     leaveSupport: () => json<void>('POST', '/support/leave', {}),
+    // NFR-08.
+    businessExports: () => json<BusinessExport[]>('GET', '/business-exports'),
+    askBusinessExport: () => json<BusinessExportAsked>('POST', '/business-exports', {}),
+    businessExportFile: (id: string) =>
+      json<BusinessExportFile>('POST', `/business-exports/${id}/file`, {}),
     // ONB-06.
     stationLicence: (stationId: string) =>
       json<StationLicence>('GET', `/stations/${stationId}/licence`),
