@@ -30,6 +30,7 @@ import {
 import type { PrinterChoice } from './printer';
 import { NO_HEADER, readHeader, savedReceipt, type ReceiptHeader } from './receipt-data';
 import { NO_SHOP_TAKINGS, readShopTakings, type ShopTakings } from './shop-takings';
+import { reportError } from '../error-reports';
 
 // POS-01 to POS-05, POS-08, POS-10, POS-14: the till's view of the device's database. It reads the synced
 // mart tables itself, so the fuel screens' snapshot (powersync.ts) stays as it is, and keeps two tables
@@ -900,7 +901,11 @@ export function sqliteTillStore(db: TillDb): TillStore {
     watch(onChange) {
       let live = true;
       const emit = inOrder(
-        () => read().catch(() => EMPTY_TILL),
+        () =>
+          read().catch((error: unknown) => {
+            reportError(error, 'till.read');
+            return EMPTY_TILL;
+          }),
         (snapshot) => {
           if (live) onChange(snapshot);
         },

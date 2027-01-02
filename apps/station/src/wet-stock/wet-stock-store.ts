@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CalibrationRow } from '@dip-ledger/domain';
 import { inOrder } from '../sync/in-order';
 import { syncedTime } from '../sync/station-setup';
+import { reportError } from '../error-reports';
 
 // WET-01 to WET-13: the wet-stock screens' view of the device's database. It reads the synced tables
 // itself, so the fuel screens' snapshot (sync/powersync.ts) stays as it is. What it writes goes through
@@ -462,7 +463,11 @@ export function sqliteWetStockStore(db: WetStockDb): WetStockStore {
     watch(onChange) {
       let live = true;
       const emit = inOrder(
-        () => readWetStock(db).catch(() => EMPTY_WET_STOCK),
+        () =>
+          readWetStock(db).catch((error: unknown) => {
+            reportError(error, 'wet-stock.read');
+            return EMPTY_WET_STOCK;
+          }),
         (snapshot) => {
           if (live) onChange(snapshot);
         },

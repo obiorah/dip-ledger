@@ -39,6 +39,7 @@ import { ShiftReportsScreen } from './screens/ShiftReportsScreen';
 import { ShiftsScreen } from './screens/ShiftsScreen';
 import { ShiftScreen, shiftChip } from './screens/ShiftScreen';
 import { NotificationsScreen, targetOf, type InboxTarget } from './screens/NotificationsScreen';
+import { reportsOf } from './error-reports';
 import { JoinScreen } from './screens/JoinScreen';
 import { NeedsAttentionScreen } from './screens/NeedsAttentionScreen';
 import { visibleAttention } from './sync/attention-filter';
@@ -598,6 +599,10 @@ export function StationApp({
   );
 
   useEffect(() => (local ? local.watch(setSync) : undefined), [local]);
+
+  // NFR-13: an error report names the business by its random id, and nobody.
+  const tenantId = 'device' in phase ? phase.device.tenantId : null;
+  useEffect(() => reportsOf(tenantId), [tenantId]);
 
   const ready = phase.kind !== 'loading';
   useEffect(() => {

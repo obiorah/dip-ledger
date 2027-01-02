@@ -364,11 +364,12 @@ production too; each says which one it is from. Dip Ledger works the same withou
 
 1. Set it up like step 7, with `glitchtip.env.example` and a DNS record for `staging-errors`.
 2. Registration is closed, so make your own account in the terminal of its container: `./manage.py createsuperuser`.
-3. Sign in, make the organisation "Dip Ledger" and in it **one** project with the same name. All four apps report to it; the tag
+3. Sign in, make the organisation "Dip Ledger" and in it **one** project with the same name. All five apps report to it; the tag
    `app` tells them apart, and the release is the commit they were built from.
 4. In the project's settings switch **Scrub IP addresses** on.
 5. Copy the project's **DSN** into `GLITCHTIP_DSN` of the Dip Ledger service and deploy again. The address is built into the pages,
-   so the web and the console need a new build, not only a restart.
+   so the web and the console need a new build, not only a restart. The station app gets the same address as
+   `EXPO_PUBLIC_GLITCHTIP_DSN` when its APK is built.
 6. In the project, make an alert that emails you about a new error.
 
 To see that it works, look for an error in GlitchTip after the first real one; nothing in Dip Ledger makes a false one.
