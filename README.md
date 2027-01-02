@@ -119,19 +119,21 @@ Running it again adds nothing.
 
 ## Commands
 
-| Command                          | What it does                                                                                                                             |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm lint`, `typecheck`, `test` | Checks every package (CI runs these on each PR)                                                                                          |
-| `pnpm format`                    | Formats the code; CI runs `pnpm format:check`                                                                                            |
-| `pnpm build`                     | Builds every package except the Android app                                                                                              |
-| `pnpm turbo test --filter api`   | Runs one task for one package                                                                                                            |
-| `pnpm infra:down`                | Stops the local stack and keeps its data                                                                                                 |
-| `pnpm infra:ps`, `infra:logs`    | Shows the local stack's status or logs                                                                                                   |
-| `pnpm db:generate`               | Writes a SQL migration from the Drizzle schema                                                                                           |
-| `pnpm db:migrate`                | Creates the database roles, applies migrations                                                                                           |
-| `pnpm db:check-rls`              | Fails if a tenant table lacks forced RLS                                                                                                 |
-| `pnpm db:min-app-version`        | Sets the oldest station app version that may upload (DEV-12): `pnpm db:min-app-version 0.2.0 "reason"`, or `none` to end it              |
-| `pnpm stock:rebuild`             | Makes the running shop-stock positions again from the ledger (ADR 0023); `--check` only says how many figures differ. Needs `pnpm build` |
+| Command                                     | What it does                                                                                                                             |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm lint`, `typecheck`, `test`            | Checks every package (CI runs these on each PR)                                                                                          |
+| `pnpm lint:criteria`                        | Checks that each criterion of Phase 1 has a test with its ID (part of `pnpm lint`)                                                       |
+| `scripts/check-secrets.sh origin/main HEAD` | Looks for keys and passwords in your new commits (CI does it on each PR; Linux)                                                          |
+| `pnpm format`                               | Formats the code; CI runs `pnpm format:check`                                                                                            |
+| `pnpm build`                                | Builds every package except the Android app                                                                                              |
+| `pnpm turbo test --filter api`              | Runs one task for one package                                                                                                            |
+| `pnpm infra:down`                           | Stops the local stack and keeps its data                                                                                                 |
+| `pnpm infra:ps`, `infra:logs`               | Shows the local stack's status or logs                                                                                                   |
+| `pnpm db:generate`                          | Writes a SQL migration from the Drizzle schema                                                                                           |
+| `pnpm db:migrate`                           | Creates the database roles, applies migrations                                                                                           |
+| `pnpm db:check-rls`                         | Fails if a tenant table lacks forced RLS                                                                                                 |
+| `pnpm db:min-app-version`                   | Sets the oldest station app version that may upload (DEV-12): `pnpm db:min-app-version 0.2.0 "reason"`, or `none` to end it              |
+| `pnpm stock:rebuild`                        | Makes the running shop-stock positions again from the ledger (ADR 0023); `--check` only says how many figures differ. Needs `pnpm build` |
 
 ## The file store
 
