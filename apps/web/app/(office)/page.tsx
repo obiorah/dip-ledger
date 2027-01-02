@@ -41,7 +41,7 @@ import {
 import { Card, DataTable, Loading, LoadError, Toast } from '../../components/ui';
 import { useOpenShift, useShiftParam } from '../../components/useShiftParam';
 import { TanksCard } from '../../components/tanks-today';
-import { useRefresh } from '../../components/useData';
+import { useLiveRefresh } from '../../components/useLiveRefresh';
 import { usePastDay, useToday, useTrend } from '../../components/useToday';
 import { can, PAGES } from '../../lib/session';
 import { formatShortDay } from '../../lib/time';
@@ -80,8 +80,8 @@ export default function HomePage() {
 function Today({ title }: { title: string }) {
   const { me, stations, inbox, tradingDayStart, reloadWaiting, openNotifications, markSeen } =
     useOffice();
-  const { data, loadFailed, reload, refresh } = useToday(me, inbox);
-  useRefresh(refresh);
+  const { data, loadFailed, reload, refresh } = useToday(me, null);
+  useLiveRefresh(refresh);
   const { shiftId, close } = useShiftParam();
   const openShift = useOpenShift();
   const [pending, setPending] = useState<string | null>(null);

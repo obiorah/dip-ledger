@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
@@ -9,6 +10,7 @@ import {
   S3Client,
   S3ServiceException,
 } from '@aws-sdk/client-s3';
+import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 
@@ -109,6 +111,48 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
     );
     if (!result.Body) throw new Error(`Empty object: ${path}`);
     return result.Body.transformToByteArray();
+  }
+
+  /** NFR-08: an object too big to hold in memory, sent in parts as it is made. A broken stream leaves nothing behind. */
+  async putStream(tenantId: string, path: string, body: Readable, contentType: string) {
+    const upload = new Upload({
+      client: this.client,
+      params: {
+        Bucket: this.config.bucket,
+        Key: this.objectKey(tenantId, path),
+        Body: body,
+        ContentType: contentType,
+      },
+      // At most 10,000 parts, so 160 GB; two at a time in memory.
+      partSize: 16 * 1024 * 1024,
+      queueSize: 2,
+    });
+    try {
+      await upload.done();
+    } finally {
+      body.destroy();
+    }
+  }
+
+  async getStream(tenantId: string, path: string): Promise<Readable> {
+    const result = await this.client.send(
+      new GetObjectCommand({ Bucket: this.config.bucket, Key: this.objectKey(tenantId, path) }),
+    );
+    if (!result.Body) throw new Error(`Empty object: ${path}`);
+    return result.Body as Readable;
+  }
+
+  /** NFR-08: the path of every file of one tenant, which are the objects under its id and no others. */
+  async *paths(tenantId: string): AsyncGenerator<string> {
+    const prefix = this.objectKey(tenantId, 'x').slice(0, -1);
+    let ContinuationToken: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.config.bucket, Prefix: prefix, ContinuationToken }),
+      );
+      for (const { Key } of page.Contents ?? []) if (Key) yield Key.slice(prefix.length);
+      ContinuationToken = page.NextContinuationToken;
+    } while (ContinuationToken);
   }
 
   /** An object of at most `maxBytes`, or null when it is larger. Gives up after `timeoutMs`. */
@@ -262,7 +306,10 @@ export class StorageService implements OnModuleInit, OnModuleDestroy {
       // Another process starting at the same time (a second API, or a parallel test file) may
       // have created it between our check and our create: that's the state we wanted.
       if (error instanceof S3ServiceException && error.name === 'BucketAlreadyOwnedByYou') return;
-      throw error;
+      // SeaweedFS now and then says "no such bucket" instead to the one that comes second. So look once more.
+      if (!(error instanceof S3ServiceException && error.name === 'NoSuchBucket')) throw error;
+      await this.client.send(new HeadBucketCommand({ Bucket: this.config.bucket }));
+      return;
     }
     this.logger.log(`Created bucket ${this.config.bucket}`);
   }

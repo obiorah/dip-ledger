@@ -20,6 +20,9 @@ import type {
   PlatformMe,
   PlatformAddons,
   PlatformAnnouncements,
+  PlatformPrivacyRequests,
+  PrivacyAnswerInput,
+  PrivacyRequestInput,
   PlatformMetrics,
   AnnouncementInput,
   PlatformPlans,
@@ -148,6 +151,10 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...args) =
     announcements: () => get<PlatformAnnouncements>('/announcements'),
     publishAnnouncement: (body: AnnouncementInput) => post('/announcements', body),
     stopAnnouncement: (id: string) => post(`/announcements/${id}/stop`),
+    privacyRequests: () => get<PlatformPrivacyRequests>('/privacy-requests'),
+    addPrivacyRequest: (body: PrivacyRequestInput) => post('/privacy-requests', body),
+    answerPrivacyRequest: (id: string, body: PrivacyAnswerInput) =>
+      post(`/privacy-requests/${id}/answer`, body),
     addCoupon: (body: CreateCouponInput) => post('/coupons', body),
     endCoupon: (id: string) => post(`/coupons/${id}/end`),
 

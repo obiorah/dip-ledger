@@ -1,4 +1,13 @@
-import { boolean, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 /**
  * ONB-01: a sign-up waiting for its emailed code. No tenant and no user exist until the code proves the
@@ -17,6 +26,8 @@ export const signups = pgTable(
     /** NFR-08: the marketing box and the words beside it, kept with the person once the code is right. */
     marketingAgreed: boolean('marketing_agreed').notNull().default(false),
     marketingWording: text('marketing_wording'),
+    /** NFR-08: the versions of the texts accepted with the form; `created_at` is when. null before that was asked. */
+    accepted: jsonb('accepted').$type<Record<'privacy' | 'terms' | 'processing', string>>(),
     passwordHash: text('password_hash'),
     businessName: text('business_name').notNull(),
     stationCount: integer('station_count').notNull(),

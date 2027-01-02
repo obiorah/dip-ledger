@@ -30,7 +30,8 @@ import { InfoRows, NeedRows } from '../components/NotificationsPanel';
 import { pageFor } from '../components/notifications';
 import { homeRows, ShiftPhoneRow, type ShiftRow } from '../components/shift-panel';
 import { shiftHref } from '../components/useShiftParam';
-import { REFRESH_MS, watchVisible, type VisibleDocument } from '../components/useData';
+import { REFRESH_MS, watchVisible } from '../components/useData';
+import type { VisibleDocument } from '../lib/live-refresh';
 import type { Device, Me } from '../lib/api';
 import { Mark } from '../components/ui';
 

@@ -146,6 +146,97 @@ describe('supplier invoices (INV-12)', () => {
     expect(audit[0]?.after.amountKobo).toBe('315250');
   });
 
+  it('INV-12 an invoice is its receipts with a delivery charge, another charge and a discount; the balance uses it all', async () => {
+    const supplier = await newSupplier(30);
+    const receipt = await received(supplier.id, '12000', '20000'); // ₦2,400
+    const stock = () =>
+      rows(
+        `SELECT p.* FROM stock_entry_positions p JOIN stock_ledger g ON g.id = p.entry_id
+          WHERE p.tenant_id = $1 ORDER BY p.entry_id`,
+        [t.world.tenantId],
+      );
+    const before = await stock();
+    const path = `/mart/suppliers/${supplier.id}/invoices`;
+    const charge = (kind: string, amountKobo: string, note: string) => ({ kind, amountKobo, note });
+    const body = (charges: object[]) => ({ ...invoiceBody([receipt], 'C-1'), charges });
+
+    // Never below zero, and every line says what it is for.
+    expect(await code(await t.owner.post(path, body([charge('discount', '240001', 'Too much')])))) //
+      .toEqual({ status: 409, code: 'INVOICE_BELOW_ZERO' });
+    for (const wrong of [
+      charge('delivery', '5000', ' '),
+      charge('delivery', '0', 'Van'),
+      charge('delivery', '-5000', 'Van'),
+      charge('tax', '5000', 'VAT'),
+    ])
+      expect((await t.owner.post(path, body([wrong]))).status).toBe(400);
+
+    const charges = [
+      charge('delivery', '50000', 'Van from Mushin'),
+      charge('discount', '15000', '10 cartons'),
+      charge('other', '1250', 'Crate deposit'),
+    ];
+    const recorded = body(charges);
+    const statement = await made<SupplierStatement>(t.owner, path, recorded);
+    expect(statement.balanceKobo).toBe('276250');
+    expect(statement.invoices[0]).toMatchObject({
+      amountKobo: '276250',
+      outstandingKobo: '276250',
+      receipts: [{ amountKobo: '240000' }],
+      charges,
+    });
+    expect(statement.lines[0]).toMatchObject({ debitKobo: '276250', balanceKobo: '276250' });
+    const balances = await read<SupplierBalanceRow[]>(await t.owner.get('/mart/supplier-balances'));
+    expect(balances.find((row) => row.supplierId === supplier.id)?.balanceKobo).toBe('276250');
+    const [audit] = await rows<{ after: object }>(
+      'SELECT after FROM audit_log WHERE tenant_id = $1 AND entity_id = $2',
+      [t.world.tenantId, recorded.id],
+    );
+    expect(audit!.after).toMatchObject({ amountKobo: '276250', charges });
+    // What the goods cost, and so the margin, stays.
+    expect(await stock()).toEqual(before);
+
+    // All of it can be paid, and not a kobo more.
+    const pay = (amountKobo: string) => paymentBody([{ invoiceId: recorded.id, amountKobo }]);
+    expect(
+      (await t.owner.post(`/mart/suppliers/${supplier.id}/payments`, pay('276251'))).status,
+    ).toBe(409);
+    const paid = await made<SupplierStatement>(
+      t.owner,
+      `/mart/suppliers/${supplier.id}/payments`,
+      pay('276250'),
+    );
+    expect(paid.balanceKobo).toBe('0');
+  });
+
+  it('INV-12 a discount of everything leaves an invoice of ₦0 that owes nothing, and a void takes it all back', async () => {
+    const supplier = await newSupplier();
+    const receipt = await received(supplier.id, '1000', '30000');
+    const input = {
+      ...invoiceBody([receipt], 'FREE-1'),
+      charges: [{ kind: 'discount', amountKobo: '30000', note: 'Free goods' }],
+    };
+    const statement = await made<SupplierStatement>(
+      t.owner,
+      `/mart/suppliers/${supplier.id}/invoices`,
+      input,
+    );
+    expect(statement).toMatchObject({ balanceKobo: '0', invoices: [{ outstandingKobo: '0' }] });
+    const voided = await t.owner.post(`/mart/supplier-invoices/${input.id}/void`, {
+      reason: 'Not free',
+    });
+    expect(voided.ok).toBe(true);
+    const again = await made<SupplierStatement>(
+      t.owner,
+      `/mart/suppliers/${supplier.id}/invoices`,
+      {
+        ...invoiceBody([receipt], 'FREE-2'),
+        charges: [{ kind: 'delivery', amountKobo: '5000', note: 'Van' }],
+      },
+    );
+    expect(again.balanceKobo).toBe('35000');
+  });
+
   it('INV-12 refuses a receipt already invoiced, another supplier’s, a used number and a date ahead; a repeat is the same invoice', async () => {
     const supplier = await newSupplier();
     const other = await newSupplier();

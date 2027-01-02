@@ -4,7 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { DeliveryService } from '../../src/notifications/delivery.service.js';
 import { JobQueue } from '../../src/notifications/job-queue.js';
-import { LiveBus, type InboxChanged } from '../../src/notifications/live-bus.js';
+import { LiveBus, type LiveChange } from '../../src/notifications/live-bus.js';
 import { JobsModule } from '../../src/worker.module.js';
 
 let worker: TestingModule;
@@ -54,7 +54,7 @@ it('NOT-01 the worker runs each job the API adds, for its tenant', async () => {
 
 it('NOT-01 a changed inbox is told across processes', async () => {
   const bus = worker.get(LiveBus);
-  const heard: InboxChanged[] = [];
+  const heard: LiveChange[] = [];
   bus.subscribe((change) => heard.push(change));
   const change = { tenantId: randomUUID(), userId: randomUUID() };
   await vi.waitFor(

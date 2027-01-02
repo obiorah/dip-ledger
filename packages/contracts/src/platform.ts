@@ -662,3 +662,38 @@ export interface PlatformAnnouncements {
   announcements: PlatformAnnouncement[];
   plans: { id: string; name: string }[];
 }
+
+// ---- NFR-08: requests about personal data
+
+export const privacyRequestInput = z.object({
+  /** The names are in PRIVACY_REQUEST_KINDS of packages/domain. */
+  kind: z.enum(['copy', 'correct', 'erase', 'stop', 'complaint', 'other'], 'Choose what they ask'),
+  personName: z.string().trim().min(2, 'Write who asked').max(120),
+  contact: z.string().trim().min(5, 'Write how to answer them').max(254),
+  business: z.string().trim().min(1).max(160).nullable(),
+  details: z.string().trim().min(1).max(2000).nullable(),
+  receivedOn: day,
+});
+export type PrivacyRequestInput = z.infer<typeof privacyRequestInput>;
+
+export const privacyAnswerInput = z.object({
+  answer: z.string().trim().min(3, 'Write what you did and answered').max(2000),
+});
+export type PrivacyAnswerInput = z.infer<typeof privacyAnswerInput>;
+
+export interface PlatformPrivacyRequest extends PrivacyRequestInput {
+  id: string;
+  dueOn: string;
+  /** Below 0 is late; null once it is answered. */
+  daysLeft: number | null;
+  addedBy: string;
+  answeredAt: string | null;
+  answeredBy: string | null;
+  answer: string | null;
+}
+export interface PlatformPrivacyRequests {
+  /** The first to answer on top. */
+  open: PlatformPrivacyRequest[];
+  /** The last 200, newest first. */
+  answered: PlatformPrivacyRequest[];
+}

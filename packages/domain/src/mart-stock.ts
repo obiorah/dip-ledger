@@ -4,7 +4,7 @@
  * everything is placed by when it happened, never by when it reached the server.
  */
 import { divideHalfUp, lineAmountKobo } from './money.js';
-import { tradingDayBounds, tradingDayOf } from './trading-day.js';
+import { tradingDayBounds, tradingDayOf, type DayStart } from './trading-day.js';
 import { stockValueKobo } from './wet-stock.js';
 
 const THOUSANDTHS = 1000n;
@@ -856,7 +856,7 @@ export function reorderPacks(input: {
 export const STOCK_DIGEST_AFTER_START_MS = 30 * 60_000;
 
 /** INV-08, INV-09: when the trading day's digests are due. */
-export function stockDigestAt(tradingDay: string, dayStart: string): Date {
+export function stockDigestAt(tradingDay: string, dayStart: DayStart): Date {
   return new Date(
     tradingDayBounds(tradingDay, dayStart).from.getTime() + STOCK_DIGEST_AFTER_START_MS,
   );
@@ -873,7 +873,7 @@ export function isMonday(tradingDay: string): boolean {
  */
 export function dueStockDigests(
   now: Date,
-  dayStart: string,
+  dayStart: DayStart,
 ): { tradingDay: string; lowStock: boolean; nearExpiry: boolean } {
   const tradingDay = tradingDayOf(now, dayStart);
   const due = stockDigestAt(tradingDay, dayStart).getTime() <= now.getTime();
@@ -881,7 +881,7 @@ export function dueStockDigests(
 }
 
 /** INV-08, INV-09: the first digest time after `now`: today's, or the next trading day's. */
-export function nextStockDigest(now: Date, dayStart: string): Date {
+export function nextStockDigest(now: Date, dayStart: DayStart): Date {
   const tradingDay = tradingDayOf(now, dayStart);
   const today = stockDigestAt(tradingDay, dayStart);
   if (today.getTime() > now.getTime()) return today;
@@ -956,6 +956,24 @@ export function receiptValueKobo(
   lines: readonly { quantityMilli: bigint; unitCostKobo: bigint }[],
 ): bigint {
   return orderTotalKobo(lines);
+}
+
+export const SUPPLIER_CHARGE_KINDS = ['delivery', 'other', 'discount'] as const;
+export type SupplierChargeKind = (typeof SUPPLIER_CHARGE_KINDS)[number];
+
+/**
+ * INV-12 (CTO, 2 Jan 2027, ADR 0017): an invoice is worth its receipts, plus its delivery and other charges, less its
+ * discounts. Every line is typed above zero; its kind says which way it counts. Null when the discounts are more than
+ * all the rest: an invoice is never below zero.
+ */
+export function supplierInvoiceKobo(
+  receiptsKobo: readonly bigint[],
+  charges: readonly { kind: SupplierChargeKind; amountKobo: bigint }[],
+): bigint | null {
+  let total = receiptsKobo.reduce((sum, each) => sum + each, 0n);
+  for (const { kind, amountKobo } of charges)
+    total += kind === 'discount' ? -amountKobo : amountKobo;
+  return total < 0n ? null : total;
 }
 
 export const AGEING_BUCKETS = [

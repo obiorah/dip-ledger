@@ -19,6 +19,7 @@ import {
   tankLedger,
   tanks,
   tenants,
+  tradingDays,
   type TenantTx,
 } from '@dip-ledger/db';
 import {
@@ -32,10 +33,12 @@ import {
   nextDipReminder,
   SHIFT_ALERTS_TO,
   daysEndingOn,
+  dayStartForPhones,
   DEFAULT_TRADING_DAY_START,
   tradingDayOf,
   type NotificationParams,
   type NotificationType,
+  type DayStart,
 } from '@dip-ledger/domain';
 import { reconcile } from '../forecourt/wet-stock/reconciliation.service.js';
 import { asCounted } from '../forecourt/wet-stock/tank-ledger-moves.js';
@@ -69,10 +72,10 @@ export class TankAlertsService {
 
   /** Raises what is due at `now`; returns when the next thing falls due (a reminder, a device going silent). */
   async check(tx: TenantTx, tenantId: string, now: Date): Promise<Date> {
-    const [tenant] = await tx.select({ dayStart: tenants.tradingDayStart }).from(tenants);
+    const [tenant] = await tx.select({ dayStart: tradingDays }).from(tenants);
     // A job for a business that is no longer there: nothing to look at.
     if (!tenant) return nextDipReminder(now, DEFAULT_TRADING_DAY_START);
-    const dayStart = tenant.dayStart.slice(0, 5);
+    const dayStart = tenant.dayStart;
     const stationRows = await tx
       .select({ id: stations.id })
       .from(stations)
@@ -106,7 +109,30 @@ export class TankAlertsService {
     for (const event of raised) await this.notifications.raise(tx, { tenantId, ...event });
 
     const next = nextDipReminder(now, dayStart);
-    return silent.next && silent.next < next ? silent.next : next;
+    const phones = await this.phoneDayStart(tx, tenantId, now);
+    return [next, silent.next, phones].reduce<Date>(
+      (soonest, at) => (at && at < soonest ? at : soonest),
+      next,
+    );
+  }
+
+  /** PLT-14: gives the phones a new day start when it begins (ADR 0015); returns when the next one does. */
+  private async phoneDayStart(tx: TenantTx, tenantId: string, now: Date): Promise<Date | null> {
+    const [tenant] = await tx
+      .select({ dayStart: tradingDays, given: tenants.tradingDayStart })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId));
+    const { start, changesAt } = dayStartForPhones(tenant!.dayStart, now);
+    if (tenant!.given.slice(0, 5) === start) return changesAt;
+    // Again under a lock: the owner may be choosing another start at this moment.
+    const [held] = await tx
+      .select({ dayStart: tradingDays })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .for('no key update');
+    const due = dayStartForPhones(held!.dayStart, now);
+    await tx.update(tenants).set({ tradingDayStart: due.start }).where(eq(tenants.id, tenantId));
+    return due.changesAt;
   }
 
   /**
@@ -219,7 +245,7 @@ export class TankAlertsService {
     tx: TenantTx,
     stationRows: { id: string }[],
     now: Date,
-    dayStart: string,
+    dayStart: DayStart,
   ): Promise<Raise[]> {
     const days = daysEndingOn(tradingDayOf(now, dayStart), VARIANCE_DAYS);
     const alerts = await this.notifications.holdersByStation(tx, SHIFT_ALERTS_TO);
@@ -295,7 +321,7 @@ export class TankAlertsService {
     tx: TenantTx,
     active: TankRow[],
     now: Date,
-    dayStart: string,
+    dayStart: DayStart,
   ): Promise<Raise[]> {
     const due = dueDipReminders(now, dayStart);
     if (due.length === 0 || active.length === 0) return [];
