@@ -19,6 +19,7 @@ import { correctedTime, tradingDayOf, type Permission } from '@dip-ledger/domain
 import {
   createStaffSignIn,
   isOfflineSession,
+  sameRights,
   SessionOverError,
   signInRefused,
 } from './offline-sign-in';
@@ -335,6 +336,10 @@ function may(session: StaffSession, permission: Permission): boolean {
   return session.permissions?.includes(permission) ?? false;
 }
 
+/** ROLE-05: a person's own shift can always be closed, also when the right was taken away since. */
+const mayClose = (session: StaffSession, shift: ShiftState) =>
+  may(session, 'shift.close') || shift.attendantId === session.userId;
+
 /** BR-SUB-03: who can pay, and so is told to, rather than whom to call. */
 const pays = (session: StaffSession) => may(session, 'subscription.manage');
 
@@ -598,6 +603,34 @@ export function StationApp({
     [syncRefusals, onRemoved, staff, now],
   );
 
+  // ROLE-05: what people may do here changes at the next sync, for the offline PIN and for whoever is signed in.
+  useEffect(
+    () =>
+      local?.onPeople?.(async (people, askedAt) => {
+        const current = phaseRef.current;
+        if (!('device' in current)) return;
+        await staff.update(current.device.credential, people, askedAt);
+        const latest = phaseRef.current;
+        if (!('session' in latest)) return;
+        const { device, session } = latest;
+        const person = people.find(({ userId }) => userId === session.userId);
+        if (!person?.maySignIn) {
+          // What they have open is finished by a manager; what they recorded uploads with the next person.
+          void rawApi.signOut(session.token).catch(() => undefined);
+          staff.signedOut();
+          return setPhase({ kind: 'sign-in', device, notice: t('signIn.noRoleHere') });
+        }
+        const { name, permissions } = person;
+        if (session.name === name && sameRights(session.permissions, permissions)) return;
+        setPhase((now) =>
+          'session' in now && now.session.userId === person.userId
+            ? { ...now, session: { ...now.session, name, permissions } }
+            : now,
+        );
+      }),
+    [local, staff, rawApi],
+  );
+
   useEffect(() => (local ? local.watch(setSync) : undefined), [local]);
 
   // NFR-13: an error report names the business by its random id, and nobody.
@@ -637,7 +670,11 @@ export function StationApp({
   }, [sessionEnds, lock, now]);
 
   const signedIn = (device: RegisteredDevice, session: StaffSession) =>
-    setPhase({ kind: session.mustChangePin ? 'change-pin' : 'home', device, session });
+    setPhase({
+      kind: session.mustChangePin || session.pinTooSimple ? 'change-pin' : 'home',
+      device,
+      session,
+    });
 
   const signOut = (
     device: RegisteredDevice,
@@ -808,14 +845,12 @@ export function StationApp({
 
   /** BR-SHF-05: this person's open shifts whose meters at a price change are still to be entered. */
   const readingsDue = (session: StaffSession) =>
-    may(session, 'shift.close')
-      ? shiftsOf(session)
-          .filter((shift) => shift.status === 'open' && isDue(shift))
-          .map((shift) => ({
-            shift,
-            changes: changesOf(shift).filter((change) => !change.reading),
-          }))
-      : [];
+    shiftsOf(session)
+      .filter((shift) => mayClose(session, shift) && shift.status === 'open' && isDue(shift))
+      .map((shift) => ({
+        shift,
+        changes: changesOf(shift).filter((change) => !change.reading),
+      }));
 
   const readingsNotice = (
     current: { device: RegisteredDevice; session: StaffSession },
@@ -1500,7 +1535,7 @@ export function StationApp({
                 saveTerminal(session, report.tradingDay, report.shiftId, label, totalKobo, photo))
             }
             {...(report && card ? reportOut(phase, report, card) : {})}
-            mayClose={may(session, 'shift.close')}
+            mayClose={mayClose(session, shift)}
             repriced={shift.status === 'open' && changesOf(shift).length > 0}
             onSales={() => setPhase({ ...here, ...via, kind: 'sales' })}
             onSeeSales={

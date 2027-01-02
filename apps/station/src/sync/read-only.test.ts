@@ -1,5 +1,6 @@
 import type {
   Announcement,
+  DevicePerson,
   RegisteredDevice,
   StoredAnswer,
   SyncToken,
@@ -27,6 +28,9 @@ let offline: boolean;
 let news: Announcement[];
 let lost: boolean;
 let sent: (StoredAnswer | undefined)[];
+let listed: DevicePerson[] | undefined;
+let minimum: string | null;
+let answeredAt: string[];
 const api = () =>
   ({
     syncToken: async (
@@ -38,13 +42,16 @@ const api = () =>
       if (offline) throw new NetworkError();
       sent.push(stored);
       if (lost) throw new NetworkError();
+      const serverTime = new Date(Date.now() + answeredAt.length).toISOString();
+      answeredAt.push(serverTime);
       return {
         token: 't',
         endpoint: 'http://localhost:8080',
         expiresAt: new Date(Date.now() + 600_000).toISOString(),
         features: { bank_reconciliation: !readOnly },
-        serverTime: new Date().toISOString(),
-        minimumAppVersion: null,
+        serverTime,
+        minimumAppVersion: minimum,
+        ...(listed ? { people: listed } : {}),
         ...(readOnly === undefined ? {} : { readOnly }),
       };
     },
@@ -86,6 +93,9 @@ beforeEach(() => {
   news = [];
   lost = false;
   sent = [];
+  listed = undefined;
+  minimum = null;
+  answeredAt = [];
 });
 
 describe('BR-SUB-03 a read-only business on the phone', () => {
@@ -312,5 +322,39 @@ describe('NFR-01 NFR-02 records without a connection, in the real local database
       ['fuel_sales', '95000'],
       ['fuel_sales', '47500'],
     ]);
+  });
+});
+
+describe('ROLE-05, DEV-12 the other things a token says', () => {
+  const people = [{ userId: USER }] as unknown as DevicePerson[];
+
+  it('ROLE-05 says which list of people it has kept, and only once it has', async () => {
+    listed = people;
+    const local = start();
+    let keep = () => undefined as void;
+    const heard: unknown[] = [];
+    local.onPeople!((given) => {
+      heard.push(given);
+      return new Promise<void>((resolve) => (keep = resolve));
+    });
+    await local.connect(device, session);
+    await local.connect(device, session);
+    expect(heard).toEqual([people, people]);
+    expect(sent.at(-1)).not.toHaveProperty('peopleAt');
+    keep();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await local.connect(device, session);
+    expect(sent.at(-1)!.peopleAt).toBe(answeredAt.at(-2));
+  });
+
+  it('DEV-12 an app that is too old still says so after a restart without a connection, and keeps its records', async () => {
+    minimum = '99.0.0';
+    const local = start();
+    await local.connect(device, session);
+    await openShift(local);
+    offline = true;
+    const again = await until(start(), (snapshot) => snapshot.updateRequired !== null);
+    expect(again.updateRequired).toBe('99.0.0');
+    expect(again.pending).toBe(1);
   });
 });

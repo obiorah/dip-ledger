@@ -8,7 +8,7 @@ import { clockWarning } from './sync/clock';
 import type { SyncSnapshot } from './sync/local-sync';
 import type { SyncResult } from './sync/sync-now';
 import { body } from './type';
-import { Button, ErrorText, colors } from './ui';
+import { Button, Card, ErrorText, colors, styles } from './ui';
 
 /**
  * DEV-06 / NFR-01: whether the device is online, how many changes wait to upload and when it last
@@ -63,11 +63,7 @@ export function SyncIndicator({
   return (
     <View accessibilityLabel={t('sync.label')} style={{ gap: 8 }}>
       <ErrorText>{clock}</ErrorText>
-      <ErrorText>
-        {sync.updateRequired
-          ? t('sync.update', { version: APP_VERSION, needed: sync.updateRequired })
-          : null}
-      </ErrorText>
+      {sync.updateRequired ? <UpdateNotice needed={sync.updateRequired} /> : null}
       <View style={[bar.row, { backgroundColor: lit ? colors.balancedTint : colors.lineSoft }]}>
         <MaterialCommunityIcons
           name={icon}
@@ -117,6 +113,21 @@ export function SyncIndicator({
           : null}
       </ErrorText>
     </View>
+  );
+}
+
+/** DEV-12: this build is too old to sync: what to do, what still works, and that nothing is lost. */
+function UpdateNotice({ needed }: { needed: string }) {
+  return (
+    <Card tone="needs">
+      <View accessibilityRole="alert" style={{ gap: 6 }}>
+        <Text accessibilityRole="header" style={styles.sectionHeading}>
+          {t('sync.update.title')}
+        </Text>
+        <Text style={styles.note}>{t('sync.update', { version: APP_VERSION, needed })}</Text>
+        <Text style={styles.note}>{t('sync.update.goesOn')}</Text>
+      </View>
+    </Card>
   );
 }
 

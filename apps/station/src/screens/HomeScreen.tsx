@@ -265,7 +265,8 @@ export function HomeScreen({
   const ownOpen = mine.filter((shift) => shift.status === 'open');
   const lastWaiting = mine.find((shift) => shift.status === 'pending_approval');
   const openHere = shifts.filter((shift) => shift.status === 'open');
-  const showOwn = Boolean(sync) && !manages && allowed('shift.open');
+  // ROLE-05: also while a shift of theirs is open, so that they can close it.
+  const showOwn = Boolean(sync) && !manages && (allowed('shift.open') || ownOpen.length > 0);
 
   return (
     <ScrollView
@@ -330,7 +331,6 @@ export function HomeScreen({
             open={ownOpen}
             lastWaiting={lastWaiting}
             nozzles={nozzles}
-            mayClose={allowed('shift.close')}
             primary={mainFree && needs.length === 0}
             onOpenShift={onOpenShift}
             onSell={onSell}
@@ -533,7 +533,6 @@ function OwnShifts({
   open,
   lastWaiting,
   nozzles,
-  mayClose,
   primary,
   onOpenShift,
   onSell,
@@ -543,7 +542,6 @@ function OwnShifts({
   open: readonly ShiftState[];
   lastWaiting: ShiftState | undefined;
   nozzles: readonly NozzleState[];
-  mayClose: boolean;
   primary: boolean;
   onOpenShift?: () => void;
   onSell?: () => void;
@@ -619,7 +617,7 @@ function OwnShifts({
                   />
                 </View>
               ) : null}
-              {mayClose && onCloseShift ? (
+              {onCloseShift ? (
                 <View style={{ flex: 1 }}>
                   <Button
                     title={t('home.closeShift')}

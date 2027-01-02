@@ -1,5 +1,5 @@
 import type { BusinessLogo } from '../business-logo';
-import type { RegisteredDevice } from '@dip-ledger/contracts';
+import type { DevicePerson, RegisteredDevice } from '@dip-ledger/contracts';
 import {
   correctedTime,
   DEFAULT_TRADING_DAY_START,
@@ -62,8 +62,8 @@ export interface SyncSnapshot {
   /** DEV-04: server time minus device time at the last sync, in ms; null before the first. */
   clockOffsetMs: number | null;
   /**
-   * DEV-12: the oldest app version that may upload, when this build is older; changes then wait on the
-   * device until the app is updated. Null when this build may upload, or before the first contact.
+   * DEV-12: the oldest app version that may sync, when this build is older; changes then wait on the device
+   * and nothing new comes in until the app is updated. Null when this build may sync, or before the first contact.
    */
   updateRequired: string | null;
   /** BR-SUB-03: the business is read-only, by the last sync token: no new shift or till. */
@@ -114,6 +114,12 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   tradingDayStart: DEFAULT_TRADING_DAY_START,
 };
 
+/**
+ * ROLE-05: what the server says of everybody who has signed in on this device, asked for at `askedAt` by the
+ * device's clock. Resolves once the app has kept it.
+ */
+export type PeopleListener = (people: readonly DevicePerson[], askedAt: number) => Promise<void>;
+
 export interface LocalSync {
   /** Start syncing as this staff member on this device (uploads carry their session). */
   connect(device: RegisteredDevice, session: StaffSession): Promise<void>;
@@ -140,6 +146,8 @@ export interface LocalSync {
   uploadWhileSignedOut(device: RegisteredDevice, onRemoved: () => void): () => void;
   /** ADM-08: this person has read an announcement and does not want to see it again on this device. */
   putAway(announcementId: string, userId: string): Promise<void>;
+  /** ROLE-05: calls `listener` with every answer of the server about the people of this device. */
+  onPeople?(listener: PeopleListener): () => void;
   /** PLT-10: whether this person was deactivated, by the list downloaded at the last sync. */
   isDeactivated(userId: string): Promise<boolean>;
   /**
@@ -179,6 +187,8 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
   uploadingSignedOut: string | null;
   /** DEV-06: what the signed-out uploads were told to call when the device is removed. */
   onRemovedSignedOut: (() => void) | null;
+  /** ROLE-05: what listens to the server's answers about the people of this device. */
+  people: PeopleListener | null;
   /** What the next syncNow calls answer. */
   nextSync: () => Promise<SyncResult>;
   set(next: Partial<SyncSnapshot>): void;
@@ -198,6 +208,13 @@ export function memoryLocalSync(initial: Partial<SyncSnapshot> = {}): LocalSync 
     wiped: 0,
     uploadingSignedOut: null as string | null,
     onRemovedSignedOut: null as (() => void) | null,
+    people: null as PeopleListener | null,
+    onPeople(listener: PeopleListener) {
+      fake.people = listener;
+      return () => {
+        if (fake.people === listener) fake.people = null;
+      };
+    },
     nextSync: async (): Promise<SyncResult> => 'synced',
     syncNow: () => fake.nextSync(),
     set(next: Partial<SyncSnapshot>) {

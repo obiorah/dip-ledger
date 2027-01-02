@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import { t } from '../i18n';
 import type { RegisteredDevice } from '@dip-ledger/contracts';
-import { isInviteCode, isValidPin } from '@dip-ledger/domain';
+import { isInviteCode, isSimplePin, isValidPin, SIMPLE_PIN_TEXT } from '@dip-ledger/domain';
 import { PinEntry } from '../pin-pad';
 import { ApiError, messageFor, type StaffSession, type StationApi } from '../api';
 import { Button, ErrorText, Field, Screen, styles } from '../ui';
@@ -33,7 +33,8 @@ export function JoinScreen({
   const [error, setError] = useState<string | null>(null);
 
   const mismatch = confirm !== '' && confirm !== pin;
-  const ready = isInviteCode(code) && isValidPin(pin) && confirm === pin;
+  const simple = isSimplePin(pin);
+  const ready = !simple && isInviteCode(code) && isValidPin(pin) && confirm === pin;
 
   const submit = async () => {
     setBusy(true);
@@ -100,6 +101,7 @@ export function JoinScreen({
           { label: t('pin.again'), value: confirm, onChange: setConfirm },
         ]}
       />
+      {simple ? <ErrorText>{SIMPLE_PIN_TEXT}</ErrorText> : null}
       {mismatch ? <Text style={styles.error}>{t('pin.mismatch')}</Text> : null}
       <ErrorText>{error}</ErrorText>
       <Button title={t('join.back')} variant="secondary" onPress={onCancel} disabled={busy} />

@@ -1,5 +1,7 @@
 import { t } from '../i18n';
+import { appVersionSupported } from '@dip-ledger/domain';
 import type { Announcement, StoredAnswer, SyncToken } from '@dip-ledger/contracts';
+import { APP_VERSION } from '../app-version';
 import type { TillDb, TillTx } from '../till/till-store';
 
 // BR-SUB-03, BR-SUB-09, ADM-08: what the server last said about the business's subscription and what Dip Ledger
@@ -21,15 +23,41 @@ export class ReadOnlyError extends Error {
 /** With every sync token. An older server says nothing, which is not read-only. */
 export async function rememberEntitlements(
   tx: TillTx,
-  { readOnly, features }: Pick<SyncToken, 'readOnly' | 'features'>,
+  {
+    readOnly,
+    features,
+    minimumAppVersion,
+  }: Pick<SyncToken, 'readOnly' | 'features' | 'minimumAppVersion'>,
 ) {
   // Local-only tables are views with triggers: replace the row by deleting it first.
   await tx.execute('DELETE FROM subscription_state WHERE id = ?', [ROW]);
-  await tx.execute('INSERT INTO subscription_state (id, read_only, features) VALUES (?, ?, ?)', [
-    ROW,
-    readOnly ? 1 : 0,
-    JSON.stringify(features),
-  ]);
+  await tx.execute(
+    'INSERT INTO subscription_state (id, read_only, features, minimum_app_version) VALUES (?, ?, ?, ?)',
+    [ROW, readOnly ? 1 : 0, JSON.stringify(features), minimumAppVersion],
+  );
+}
+
+/** DEV-12: the version this build must be updated to, by the last the server said; null when it may sync. */
+export async function updateNeeded(db: Pick<TillDb, 'getAll'>): Promise<string | null> {
+  const [row] = await db.getAll<{ minimum_app_version: string | null }>(
+    'SELECT minimum_app_version FROM subscription_state WHERE id = ?',
+    [ROW],
+  );
+  const minimum = row?.minimum_app_version ?? null;
+  return appVersionSupported(APP_VERSION, minimum) ? null : minimum;
+}
+
+const PEOPLE_ROW = 'people';
+
+/** ROLE-05: what people may do, as the server said it at `serverTime`, is kept: the next token call tells it. */
+export async function rememberPeopleKept(db: TillDb, serverTime: string) {
+  await db.writeTransaction(async (tx) => {
+    await tx.execute('DELETE FROM people_kept WHERE id = ?', [PEOPLE_ROW]);
+    await tx.execute('INSERT INTO people_kept (id, people_at) VALUES (?, ?)', [
+      PEOPLE_ROW,
+      serverTime,
+    ]);
+  });
 }
 
 /** BR-SUB-09: what is kept here, for the server to know that its last answer arrived. */
@@ -38,7 +66,12 @@ export async function storedAnswer(db: Pick<TillDb, 'getAll'>): Promise<StoredAn
     'SELECT read_only, features FROM subscription_state WHERE id = ?',
     [ROW],
   );
+  const [people] = await db.getAll<{ people_at: string }>(
+    'SELECT people_at FROM people_kept WHERE id = ?',
+    [PEOPLE_ROW],
+  );
   return {
+    ...(people ? { peopleAt: people.people_at } : {}),
     readOnly: row?.read_only === 1,
     features: JSON.parse(row?.features ?? '{}') as Record<string, boolean>,
   };

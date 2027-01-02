@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import type { DevicePerson } from '@dip-ledger/contracts';
 import {
   DEVICE_SESSION_MS,
   deviceSessionOver,
@@ -63,6 +64,11 @@ async function hashPin(pin: string, salt: string, iterations: number): Promise<s
 
 const matches = async (record: StaffRecord, pin: string) =>
   (await hashPin(pin, record.salt, record.iterations)) === record.hash;
+
+/** ROLE-05: the same rights, in whatever order the server wrote them. */
+export function sameRights(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  return a !== undefined && a.length === b.length && b.every((each) => a.includes(each));
+}
 
 const deviceIdOf = (credential: string) => credential.split('.')[1] ?? '';
 
@@ -160,6 +166,12 @@ export interface StaffSignIn {
   check(credential: string, staffNumber: string, pin: string): Promise<StaffSession>;
   /** PLT-07: who has signed in on this device and still may, by name, to pick from instead of typing a number. */
   people(credential: string): Promise<KnownPerson[]>;
+  /**
+   * ROLE-05, PLT-06, PLT-10: the server's list of everybody who has signed in on this device, as it stood at
+   * `askedAt`. Their offline copies get the name and rights of now; somebody missing, who may not sign in here, or
+   * whose PIN is another one by now has none any more. Resolves once all of that is kept.
+   */
+  update(credential: string, people: readonly DevicePerson[], askedAt: number): Promise<void>;
   /** Nobody is signed in any more: forget the PIN held for `resume`. */
   signedOut(): void;
   /** PLT-10: the server ended this person's session, so they may not sign in offline either. */
@@ -181,7 +193,9 @@ export function createStaffSignIn(
    * was typed: PLT-05 counts the 12 hours from then.
    */
   let held: { credential: string; staffNumber: string; pin: string; at: number } | null = null;
-  /** PLT-06: signed in with a temporary PIN; kept for offline use only once it has been changed. */
+  /** When each copy was last made from a sign-in: a list asked for before that is older than the copy. */
+  const madeAt = new Map<string, number>();
+  /** PLT-05, PLT-06: signed in with a PIN that must be changed; the new one is kept for offline use instead. */
   let changing: { credential: string; session: StaffSession } | null = null;
 
   // One vault operation at a time, so two attempts are always two failures.
@@ -205,6 +219,7 @@ export function createStaffSignIn(
     inBackground(async () => {
       // Removed first: if the new one cannot be made, an old PIN must not go on working.
       await vault.remove(session.staffNumber);
+      madeAt.set(session.staffNumber, now());
       const salt = bytesToHex(randomBytes(16));
       await vault.put({
         deviceId: deviceIdOf(credential),
@@ -252,6 +267,8 @@ export function createStaffSignIn(
         changing = { credential, session };
         inBackground(() => vault.remove(session.staffNumber));
       } else {
+        // PLT-05: a PIN that is too simple goes on working here until another is set.
+        if (session.pinTooSimple) changing = { credential, session };
         keep(credential, session, pin);
       }
       return session;
@@ -389,6 +406,32 @@ export function createStaffSignIn(
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
     },
+    update: (credential, people, askedAt) =>
+      inTurn(async () => {
+        const now = new Map(people.map((person) => [person.userId, person]));
+        for (const record of await vault.all()) {
+          if (record.deviceId !== deviceIdOf(credential)) continue;
+          if ((madeAt.get(record.staffNumber) ?? -Infinity) >= askedAt) continue;
+          const person = now.get(record.userId);
+          const pinSetAt = person?.pinSetAt ?? undefined;
+          if (
+            !person?.maySignIn ||
+            person.mustChangePin ||
+            person.staffNumber !== record.staffNumber ||
+            (record.pinSetAt !== undefined && record.pinSetAt !== pinSetAt)
+          ) {
+            await vault.remove(record.staffNumber);
+            continue;
+          }
+          const { name, permissions } = person;
+          if (
+            record.name !== name ||
+            record.pinSetAt !== pinSetAt ||
+            !sameRights(record.permissions, permissions)
+          )
+            await vault.put({ ...record, name, permissions, ...(pinSetAt ? { pinSetAt } : {}) });
+        }
+      }),
     signedOut() {
       held = null;
       changing = null;

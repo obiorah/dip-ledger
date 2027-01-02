@@ -1,3 +1,4 @@
+import type { DevicePerson } from '@dip-ledger/contracts';
 import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
@@ -475,5 +476,71 @@ describe('DEV-07 when the connection returns', () => {
     expect(vault.records.size).toBe(0);
     server.reachable = false;
     expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1357'))).toMatch(/^Could not/);
+  });
+});
+
+describe('ROLE-05 what the server says of the people of this device', () => {
+  const PERSON: DevicePerson = {
+    userId: 'user-1',
+    staffNumber: '0003',
+    name: 'Bisi Ade',
+    maySignIn: true,
+    permissions: ['shift.open'],
+    mustChangePin: false,
+    pinSetAt: '2026-12-18T09:00:00.000Z',
+  };
+  const signedInOnce = async () => {
+    const all = setUp();
+    await all.staff.api.signIn(CREDENTIAL, '0003', '1357');
+    await settled();
+    all.clock.now += 1000;
+    return { ...all, offlineNow: () => ((all.server.reachable = false), all) };
+  };
+
+  it('ROLE-05 DEV-07 the offline PIN gives the rights and the name of the last sync', async () => {
+    const { staff, clock, offlineNow } = await signedInOnce();
+    await staff.update(CREDENTIAL, [{ ...PERSON, name: 'Bisi Bello' }], clock.now);
+    offlineNow();
+    expect(await staff.api.signIn(CREDENTIAL, '0003', '1357')).toMatchObject({
+      name: 'Bisi Bello',
+      permissions: ['shift.open'],
+    });
+  });
+
+  it.each([
+    ['somebody missing from the list', []],
+    ['somebody with no role here', [{ ...PERSON, maySignIn: false, permissions: [] }]],
+    ['a PIN that was reset', [{ ...PERSON, mustChangePin: true }]],
+  ])('PLT-06 PLT-10 drops the offline copy of %s', async (_, people) => {
+    const { staff, clock, vault } = await signedInOnce();
+    await staff.update(CREDENTIAL, people, clock.now);
+    expect(await vault.get('0003')).toBeNull();
+  });
+
+  it('PLT-06 drops the copy of a PIN that was changed on another phone', async () => {
+    const { staff, clock, vault } = await signedInOnce();
+    await staff.update(CREDENTIAL, [PERSON], clock.now);
+    expect(await vault.get('0003')).not.toBeNull();
+    const later = { ...PERSON, pinSetAt: '2026-12-19T10:00:00.000Z' };
+    await staff.update(CREDENTIAL, [later], clock.now);
+    expect(await vault.get('0003')).toBeNull();
+  });
+
+  it('ROLE-05 a list asked for before the sign-in does not undo it', async () => {
+    const { staff, clock, vault } = await signedInOnce();
+    await staff.update(CREDENTIAL, [], clock.now - 5000);
+    expect(await vault.get('0003')).not.toBeNull();
+  });
+
+  it('PLT-05 a PIN that is too simple works offline until another is set, and then only the other', async () => {
+    const { server, signIn, staff } = setUp();
+    server.pin = '1234';
+    signIn.mockResolvedValueOnce({ ...SESSION, pinTooSimple: true } as never);
+    await staff.api.signIn(CREDENTIAL, '0003', '1234');
+    server.reachable = false;
+    expect(await staff.api.signIn(CREDENTIAL, '0003', '1234')).toMatchObject({ token: '' });
+    await staff.api.changePin('token-1', '1234', '4826');
+    expect(await staff.api.signIn(CREDENTIAL, '0003', '4826')).toMatchObject({ token: '' });
+    expect(await failureOf(staff.api.signIn(CREDENTIAL, '0003', '1234'))).toMatch(/PIN/);
   });
 });
