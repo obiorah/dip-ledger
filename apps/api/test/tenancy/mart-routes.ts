@@ -125,6 +125,7 @@ const promotionsState = `SELECT md5(coalesce(string_agg(id || ':' || coalesce(ca
 
 const tillState = `SELECT t.status || (SELECT count(*) FROM till_decisions d WHERE d.till_session_id = t.id) AS value
   FROM till_sessions t WHERE t.id = $1`;
+const tillTerminalsState = `SELECT count(*)::text AS value FROM till_terminal_totals WHERE till_session_id = $1`;
 const keysState = `SELECT md5(coalesce(string_agg(page || '.' || position || product_id, '|' ORDER BY page, position), ''))
   AS value FROM quick_keys WHERE station_id = $1`;
 const settingsState = `SELECT row_to_json(t)::text AS value FROM (
@@ -295,6 +296,27 @@ export function martRoutes({ clean, refused, unchanged }: RouteChecks): Record<s
             const response = await caller.post(`/mart/promotions/${promotionId}/stop`, {});
             // A's manager lacks price.set and is refused before the look-up; A's owner finds nothing.
             if (caller === env.ownerA && response.status !== 404)
+              failures.push(`${what}: expected 404, got ${response.status}`);
+            failures.push(...(await refused(response, env.b, what)));
+          }
+          return failures;
+        });
+      },
+    },
+
+    'POST /mart/tills/:tillId/terminals': {
+      access: 'tenant',
+      crossTenant: async (env) => {
+        const { tillId } = await pendingTillOfB(env);
+        const what = 'POST /mart/tills/:tillId/terminals';
+        return unchanged(env, tillTerminalsState, [tillId], async () => {
+          const failures: string[] = [];
+          for (const caller of [env.ownerA, env.managerA]) {
+            const response = await caller.post(`/mart/tills/${tillId}/terminals`, {
+              label: 'POS 1',
+              totalKobo: '100',
+            });
+            if (response.status !== 404)
               failures.push(`${what}: expected 404, got ${response.status}`);
             failures.push(...(await refused(response, env.b, what)));
           }

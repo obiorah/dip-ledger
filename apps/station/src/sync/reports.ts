@@ -1,13 +1,14 @@
 import {
-  dayCardCheck,
-  shiftCardCheck,
+  dayCards,
   standingTerminalTotals,
+  terminalChanges,
   tradingDayOf,
   type CardCheck,
   type PriceRecord,
   type TerminalTotal,
 } from '@dip-ledger/domain';
 import type { ShopTakings } from '../till/shop-takings';
+import type { ShopTill } from '../till/shop-tills';
 import type { CardCheckItem, ShiftDay, ShiftDeclarationItem } from '@dip-ledger/contracts';
 import {
   closingTotals,
@@ -61,6 +62,37 @@ export interface TerminalState extends TerminalTotal {
   /** Null for a terminal that served the whole station that day. */
   shiftId: string | null;
   tradingDay: string;
+  /** ADR 0038, on a total that replaced another: who, why, and whether it reached the server after its day. */
+  byName?: string | null;
+  reason?: string | null;
+  late?: boolean;
+  /** On a report's standing total: each change of it, oldest first. */
+  changes?: TerminalChangeShown[];
+}
+
+/** ADR 0038: a total that replaced an earlier one, as a report shows it. */
+export interface TerminalChangeShown {
+  beforeKobo: bigint;
+  totalKobo: bigint;
+  at: Date;
+  byName: string | null;
+  reason: string | null;
+  late: boolean;
+}
+
+/** ADR 0038: the standing totals of these entries, each with its changes. */
+function standingWithChanges(entries: readonly TerminalState[]): TerminalState[] {
+  return standingTerminalTotals(entries).map((standing) => ({
+    ...standing,
+    changes: terminalChanges(entries, standing.label).map(({ before, entry }) => ({
+      beforeKobo: before.totalKobo,
+      totalKobo: entry.totalKobo,
+      at: entry.enteredAt,
+      byName: entry.byName ?? null,
+      reason: entry.reason ?? null,
+      late: entry.late ?? false,
+    })),
+  }));
 }
 
 /** The server's copy of a closing. */
@@ -90,6 +122,9 @@ export interface TerminalRow {
   label: string;
   total_kobo: string;
   entered_at: string;
+  reason?: string | null;
+  by_name?: string | null;
+  late?: number | null;
 }
 
 export function terminalStates(rows: readonly TerminalRow[]): TerminalState[] {
@@ -99,6 +134,9 @@ export function terminalStates(rows: readonly TerminalRow[]): TerminalState[] {
     label: row.label,
     totalKobo: BigInt(row.total_kobo),
     enteredAt: syncedTime(row.entered_at),
+    reason: row.reason ?? null,
+    byName: row.by_name ?? null,
+    late: row.late === 1,
   }));
 }
 
@@ -242,6 +280,8 @@ export interface CardReport extends CardCheck {
    * with card sales entered its own totals: it says so, not "Card sales recorded ₦0.00".
    */
   inShifts?: boolean;
+  /** ADR 0038: the day's card also covers a shop till, which used one of these terminals. */
+  withShop?: boolean;
 }
 
 /** SHF-13: no day totals, and every shift with card sales has its own terminal totals. */
@@ -256,40 +296,80 @@ export function enteredInShifts(
   );
 }
 
+const ofDay = (entries: readonly TerminalState[], day: string) =>
+  standingWithChanges(
+    entries.filter((entry) => entry.shiftId === null && entry.tradingDay === day),
+  );
+const unitOf = (report: ReportState, entries: readonly TerminalState[]) => ({
+  cardKobo: cardSalesOf(report),
+  terminals: standingWithChanges(entries.filter((entry) => entry.shiftId === report.shiftId)),
+});
+const tillsOf = (shopTills: readonly ShopTill[], day: string) =>
+  shopTills
+    .filter((till) => till.tradingDay === day)
+    .map((till) => ({
+      cardKobo: till.cardKobo,
+      terminals: till.terminals.map((total): TerminalState => ({
+        ...total,
+        shiftId: null,
+        tradingDay: day,
+      })),
+    }));
+
 /**
  * BR-SHF-09 for one shift (ADR 0007 item 9): the terminals that served only this shift give its own
- * difference; without them, the day's totals check its card sales, and the report says so.
+ * difference; without them, or when the shop used one of them too (ADR 0038), its card sales are checked in the day's,
+ * and the report says so.
  */
-export function shiftCard(report: ReportState, entries: readonly TerminalState[]): CardReport {
-  const terminals = standingTerminalTotals(
-    entries.filter((entry) => entry.shiftId === report.shiftId),
+export function shiftCard(
+  report: ReportState,
+  entries: readonly TerminalState[],
+  shopTills: readonly ShopTill[] = [],
+): CardReport {
+  const unit = unitOf(report, entries);
+  const cards = dayCards(
+    ofDay(entries, report.tradingDay),
+    [unit],
+    tillsOf(shopTills, report.tradingDay),
   );
-  const day = standingTerminalTotals(
-    entries.filter((entry) => entry.shiftId === null && entry.tradingDay === report.tradingDay),
-  );
-  return { terminals, ...shiftCardCheck(terminals, day, cardSalesOf(report)) };
+  return { terminals: unit.terminals, ...cards.shifts[0]! };
 }
 
-/** BR-SHF-09 at day close: the terminals that served the whole station. */
+/** BR-SHF-09 at day close: the terminals that served the whole station, or the forecourt and the shop both. */
 export function dayCard(
   day: string,
   reports: readonly ReportState[],
   entries: readonly TerminalState[],
+  shopTills: readonly ShopTill[] = [],
 ): CardReport {
-  const terminals = standingTerminalTotals(
-    entries.filter((entry) => entry.shiftId === null && entry.tradingDay === day),
-  );
   const shifts = reports
     .filter((report) => report.tradingDay === day)
-    .map((report) => ({
-      cardKobo: cardSalesOf(report),
-      terminals: shiftCard(report, entries).terminals,
-    }));
+    .map((report) => unitOf(report, entries));
+  const cards = dayCards(ofDay(entries, day), shifts, tillsOf(shopTills, day));
   return {
-    terminals,
-    ...dayCardCheck(terminals, shifts),
-    inShifts: enteredInShifts(terminals, shifts),
+    ...cards.day,
+    inShifts: enteredInShifts(cards.day.terminals, shifts),
+    withShop: cards.tills.some(({ basis }) => basis === 'day'),
   };
+}
+
+/** PRD-GAPS No. 112: each shop till of the day that was counted, its card sales against its own terminals. */
+export function shopTillCards(
+  day: string,
+  reports: readonly ReportState[],
+  entries: readonly TerminalState[],
+  shopTills: readonly ShopTill[],
+): { till: ShopTill; card: CardReport }[] {
+  const tills = shopTills.filter((till) => till.tradingDay === day);
+  const units = tillsOf(tills, day);
+  const shifts = reports
+    .filter((report) => report.tradingDay === day)
+    .map((report) => unitOf(report, entries));
+  const cards = dayCards(ofDay(entries, day), shifts, units);
+  return tills.map((till, i) => ({
+    till,
+    card: { terminals: units[i]!.terminals, ...cards.tills[i]! },
+  }));
 }
 
 /** BR-SHF-09, POS-12: the shift's card sales, its shop's included, as the terminals took them. */
@@ -363,6 +443,7 @@ export function pastDay(tradingDay: string, day: ShiftDay): PastDay {
     ),
     card: {
       ...cardOf(day.card, null, tradingDay),
+      withShop: day.withShop ?? false,
       inShifts: enteredInShifts(
         day.card.terminals,
         day.shifts.map((shift) => ({
@@ -415,6 +496,14 @@ function cardOf(item: CardCheckItem, shiftId: string | null, tradingDay: string)
       totalKobo: BigInt(terminal.totalKobo),
       // Not sent: only the standing total of each terminal is.
       enteredAt: new Date(0),
+      changes: (terminal.changes ?? []).map((change) => ({
+        beforeKobo: BigInt(change.beforeKobo),
+        totalKobo: BigInt(change.totalKobo),
+        at: new Date(change.at),
+        byName: change.byName,
+        reason: change.reason,
+        late: change.late,
+      })),
     })),
     cardSalesKobo: BigInt(item.cardSalesKobo),
     differenceKobo: item.differenceKobo === null ? null : BigInt(item.differenceKobo),

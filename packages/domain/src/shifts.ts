@@ -1,5 +1,6 @@
 import { lineAmountKobo } from './money.js';
 import { nextPriceChange, priceInForce, type PriceRecord } from './prices.js';
+import { tradingDayBounds } from './trading-day.js';
 
 // BR-SHF: the shift maths, shared by the app (a preview) and the API (the record). Quantities are
 // thousandths of the product's unit, money is kobo, and nothing here touches a floating-point number.
@@ -319,6 +320,48 @@ export function standingTerminalTotals<T extends TerminalTotal>(entries: readonl
   return [...last.values()];
 }
 
+const terminalKey = (label: string) => label.trim().toLowerCase();
+
+/** PRD-GAPS No. 10 (ADR 0038): the total a new one for this terminal would replace, or null for its first. */
+export function terminalTotalToReplace<T extends TerminalTotal>(
+  entries: readonly T[],
+  label: string,
+): T | null {
+  return (
+    standingTerminalTotals(entries).find(
+      (entry) => terminalKey(entry.label) === terminalKey(label),
+    ) ?? null
+  );
+}
+
+/** One change of a terminal's total: what stood before, and the entry that replaced it. */
+export interface TerminalChange<T extends TerminalTotal> {
+  before: T;
+  entry: T;
+}
+
+/**
+ * PRD-GAPS No. 10 (ADR 0038): every change of a terminal's total, oldest first, so that a second total never makes a
+ * difference disappear unseen. The same total entered again changes nothing and is none.
+ */
+export function terminalChanges<T extends TerminalTotal>(
+  entries: readonly T[],
+  label: string,
+): TerminalChange<T>[] {
+  const mine = entries
+    .filter((entry) => terminalKey(entry.label) === terminalKey(label))
+    .sort((a, b) => a.enteredAt.getTime() - b.enteredAt.getTime());
+  return mine.flatMap((entry, index) => {
+    const before = mine[index - 1];
+    return before && before.totalKobo !== entry.totalKobo ? [{ before, entry }] : [];
+  });
+}
+
+/** PRD-GAPS No. 10 (ADR 0038): once its trading day has ended, only an owner replaces a terminal's total. */
+export function terminalTotalsSettled(tradingDay: string, dayStart: string, at: Date): boolean {
+  return at.getTime() >= tradingDayBounds(tradingDay, dayStart).to.getTime();
+}
+
 /**
  * BR-SHF-09 (ADR 0007 item 9): which terminal totals a card difference comes from, so every report can say
  * so: a shift's own, or the day's.
@@ -347,8 +390,6 @@ export function cardCheck(
   const totals = terminals.map(({ totalKobo }) => totalKobo);
   return { cardSalesKobo, ...cardDifference(totals, cardSalesKobo), basis };
 }
-
-const terminalKey = (label: string) => label.trim().toLowerCase();
 
 /**
  * BR-SHF-09 (ADR 0007 item 9): whether a shift's card sales went through the day's terminals: it has no
@@ -390,6 +431,105 @@ export function dayCardCheck(
 ): CardCheck {
   const onDay = shifts.filter((shift) => onDayTerminals(terminals, shift.terminals));
   return cardCheck(terminals, sum(onDay.map(({ cardKobo }) => cardKobo)), 'day');
+}
+
+/** A closed shift or a counted shop till: its card sales, and the standing totals entered for it. */
+export interface CardUnit<T extends TerminalTotal = TerminalTotal> {
+  cardKobo: bigint;
+  terminals: readonly T[];
+}
+
+/** BR-SHF-09 for a station's day, its forecourt and its shop together. */
+export interface DayCards<T extends TerminalTotal = TerminalTotal> {
+  /** Checked for the whole day, with the totals it used: the day's own, and those of shared terminals. */
+  day: CardCheck & { terminals: T[] };
+  /** One for each shift and each till, in the order given. On a till, basis 'shift' means its own totals. */
+  shifts: CardCheck[];
+  tills: CardCheck[];
+  /** Null until a terminal's total is entered: not recorded, never 0. */
+  differenceKobo: bigint | null;
+  checkedKobo: bigint;
+  /** Card sales no total checks yet. */
+  uncheckedKobo: bigint;
+}
+
+/**
+ * BR-SHF-09, PRD-GAPS No. 112 (ADR 0038): what every terminal of a station's day is checked against. No card sale counts
+ * twice, and no difference shows in two places for a terminal that the forecourt and the shop shared.
+ *
+ * - A terminal named by a shift and by a till ran at both at once, so its total can't be split. It is checked for the
+ *   whole day, against the last total entered for it, or the day's own total when a manager entered one.
+ * - Every shift or till that used such a terminal, or one with a day total, is checked there whole: its other terminals
+ *   come along, as a card sale does not name its terminal.
+ * - A till without a total is "not entered". It is never taken to be in the day's totals, as a shift without one is
+ *   (ADR 0007 item 9): a phone from before this may have sent it.
+ * TODO(PRD-GAP): two shop tills that shared a terminal are each checked by their own total, as two shifts are. If they were
+ * open at once, a manager enters the terminal's total for the day.
+ */
+export function dayCards<T extends TerminalTotal>(
+  dayTerminals: readonly T[],
+  shifts: readonly CardUnit<T>[],
+  tills: readonly CardUnit<T>[],
+): DayCards<T> {
+  const keysOf = (terminals: readonly T[]) => terminals.map(({ label }) => terminalKey(label));
+  const atShifts = new Set(shifts.flatMap(({ terminals }) => keysOf(terminals)));
+  const shared = new Set(
+    tills.flatMap(({ terminals }) => keysOf(terminals)).filter((key) => atShifts.has(key)),
+  );
+  const ownDay = new Set(keysOf(dayTerminals));
+  const whole = [
+    ...dayTerminals,
+    ...standingTerminalTotals(
+      [...shifts, ...tills]
+        .flatMap(({ terminals }) => terminals)
+        .filter(({ label }) => shared.has(terminalKey(label)) && !ownDay.has(terminalKey(label))),
+    ),
+  ];
+  const wholeKeys = new Set(keysOf(whole));
+  const names = (unit: CardUnit<T>, keys: ReadonlySet<string>) =>
+    keysOf(unit.terminals).some((key) => keys.has(key));
+  const pooled = [
+    ...shifts.filter((unit) => onDayTerminals(whole, unit.terminals)),
+    ...tills.filter((unit) => names(unit, wholeKeys)),
+  ];
+  const terminals = [
+    ...whole,
+    ...(whole.length === 0
+      ? []
+      : pooled
+          .flatMap((unit) => unit.terminals)
+          .filter(({ label }) => !wholeKeys.has(terminalKey(label)))),
+  ];
+  const day = cardCheck(terminals, sum(pooled.map(({ cardKobo }) => cardKobo)), 'day');
+  const inDay = (cardSalesKobo: bigint): CardCheck => ({
+    cardSalesKobo,
+    differenceKobo: null,
+    alert: false,
+    basis: 'day',
+  });
+
+  let differenceKobo = day.differenceKobo;
+  let checkedKobo = day.differenceKobo === null ? 0n : day.cardSalesKobo;
+  for (const unit of [...shifts, ...tills]) {
+    if (unit.terminals.length === 0 || (whole.length > 0 && pooled.includes(unit))) continue;
+    const own = cardCheck(unit.terminals, unit.cardKobo);
+    differenceKobo = (differenceKobo ?? 0n) + own.differenceKobo!;
+    checkedKobo += unit.cardKobo;
+  }
+  return {
+    day: { ...day, terminals },
+    shifts: shifts.map((unit) =>
+      names(unit, shared)
+        ? inDay(unit.cardKobo)
+        : shiftCardCheck(unit.terminals, whole, unit.cardKobo),
+    ),
+    tills: tills.map((unit) =>
+      names(unit, wholeKeys) ? inDay(unit.cardKobo) : cardCheck(unit.terminals, unit.cardKobo),
+    ),
+    differenceKobo,
+    checkedKobo,
+    uncheckedKobo: sum([...shifts, ...tills].map(({ cardKobo }) => cardKobo)) - checkedKobo,
+  };
 }
 
 /** SHF-10: the notes counted one by one; coins are entered as an amount. */

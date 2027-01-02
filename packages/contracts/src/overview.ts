@@ -111,6 +111,18 @@ export interface OverviewShift {
   cardAmounts: CardAmounts | null;
 }
 
+/** PRD-GAPS No. 112 (ADR 0038): a shop till whose own terminal totals are more than ₦500 from its card sales. */
+export interface OverviewTillAlert {
+  tillId: string;
+  stationId: string;
+  stationName: string;
+  cashierName: string | null;
+  tradingDay: string;
+  openedAt: string;
+  cardAlertKobo: string;
+  cardAmounts: CardAmounts;
+}
+
 /** BR-SHF-09: the two sides of a card check, from the same check as the alert. */
 export interface CardAmounts {
   terminalKobo: string;
@@ -128,6 +140,8 @@ export interface Overview {
   today: boolean;
   /** Oldest first. */
   shifts: OverviewShift[];
+  /** Oldest first. Missing from an older server. */
+  tillAlerts?: OverviewTillAlert[];
 }
 
 export interface OverviewFuelAmount {

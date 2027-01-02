@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AfterExpensesItem, SessionExpenses } from './expenses.js';
+import { terminalLabel, terminalReason, type CardCheckItem } from './shifts.js';
 
 // POS-02, POS-06, POS-11: what the back office sends for the mart: a station's quick keys, the till's
 // limits, and a decision on a till's cash difference. Amounts are strings of kobo.
@@ -69,6 +70,16 @@ export const tillDecisionInput = z.object({
 });
 export type TillDecisionInput = z.infer<typeof tillDecisionInput>;
 
+/** PRD-GAPS No. 112 (ADR 0038): a card terminal's total of a closed shop till, from the back office. */
+export const tillTerminalInput = z.object({
+  label: terminalLabel,
+  totalKobo: kobo.transform((text) => BigInt(text)),
+  /** Only when it replaces an earlier total. */
+  reason: terminalReason,
+});
+export type TillTerminalInput = z.output<typeof tillTerminalInput>;
+export type TillTerminalBody = z.input<typeof tillTerminalInput>;
+
 /** One till of the day, as the back office lists it. */
 export interface TillSummary {
   id: string;
@@ -134,6 +145,12 @@ export interface TillDetail extends TillSummary {
   counts: TillCount[];
   saleRows: TillSaleRow[];
   returnsKobo: string;
+  /**
+   * BR-SHF-09: a closed shop till's card terminals. On basis 'shift' the totals are its own; 'day' means a terminal it
+   * shared is checked for the whole day; null, not entered. Null for an open till and a forecourt till. Missing from
+   * an older server.
+   */
+  card?: (CardCheckItem & { mayEnter: boolean; mayReplace: boolean }) | null;
 }
 
 /** POS-02: a station's quick keys, and the mart items that may go on one. */

@@ -100,6 +100,7 @@ export const en = {
   'home.meterAlert': 'Opening meter does not match',
   'home.cardDay': 'Card terminals for the whole day',
   'home.cardShift': 'Card terminals of {name}’s shift',
+  'home.cardTill': 'Card terminals of {name}’s shop till',
   'home.yourShift': 'Your shift',
   'home.noShift': 'You have no open shift',
   'home.noShiftNote': 'Open a shift to start selling.',
@@ -274,7 +275,22 @@ export const en = {
   'card.fromShift': 'From this shift’s own terminal totals.',
   'card.fromDay': 'From the day’s terminal totals.',
   'card.inDay': 'Checked in the day’s terminal totals, with the other shifts.',
-  'card.correct': 'To correct a total, enter the same terminal again.',
+  'card.withShop': 'The shop used one of these terminals too, so its card sales are in this check.',
+  'card.tillTitle': 'Card terminals, shop till of {name}',
+  'card.tillInDay':
+    'The forecourt used one of these terminals too, so it is checked for the whole day.',
+  'card.tillLater':
+    'A total that is missing or wrong is entered in the back office, on the till’s page.',
+  'card.correct': 'To correct a total, enter the same terminal again and say why.',
+  'card.reason': 'Why the total changes',
+  'card.ownerOnly':
+    'The trading day has ended, so only an owner can correct a total that was entered.',
+  'card.corrected': 'Corrected',
+  'card.changed': '{when}: ₦{before} before, ₦{after} after.',
+  'card.changedBy': '{when}, {name}: ₦{before} before, ₦{after} after.',
+  'card.changeReason': 'Reason: {reason}',
+  'card.noReason': 'No reason was given.',
+  'card.late': 'It arrived after the trading day ended.',
 
   'open.title': 'Open a shift',
   'open.attendant': 'Attendant',

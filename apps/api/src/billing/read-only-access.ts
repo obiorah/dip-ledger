@@ -121,6 +121,7 @@ export const READ_ONLY_ROUTES: Readonly<Record<string, ReadOnlyAccess>> = {
   'POST /shifts/:shiftId/corrections': 'allowed',
   'POST /shifts/terminal-totals': 'allowed',
   'POST /mart/tills/:tillId/decision': 'allowed',
+  'POST /mart/tills/:tillId/terminals': 'allowed',
   'POST /nozzles/:id/meter-resets': 'allowed',
   'POST /meter-resets/photo-upload': 'allowed',
   'POST /pumps/:id/service': 'allowed',

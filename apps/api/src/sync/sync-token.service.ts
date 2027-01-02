@@ -25,6 +25,8 @@ import { deviceRevoked } from '../device/device.service.js';
 import { EntitlementService } from '../auth/entitlement.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { drumsToOpen, tillDeviceInfo } from '../mart/till-device.js';
+import { shopTillCards } from '../mart/till-terminals.js';
+import { terminalNotes } from '../forecourt/shifts/terminal-changes.js';
 import { permissionsAt } from '../staff/staff-access.js';
 import { minimumAppVersionNow, updateRequired } from './app-version.js';
 import { SYNC_AUDIENCE, SYNC_TOKEN_SECONDS, signJwt, type SyncSettings } from './sync-keys.js';
@@ -108,6 +110,8 @@ export class SyncTokenService {
           people: await peopleOf(tx, deviceId, row.stationId),
           mart: await tillDeviceInfo(tx, deviceId),
           drums: features['mart.pos'] ? await drumsToOpen(tx) : [],
+          terminalNotes: await terminalNotes(tx, row.stationId),
+          shopTills: features['mart.pos'] ? await shopTillCards(tx, row.stationId) : [],
         };
       },
     );
@@ -143,6 +147,8 @@ export class SyncTokenService {
       people: device.people,
       ...(device.mart ? { mart: device.mart } : {}),
       drums: device.drums,
+      terminalNotes: device.terminalNotes,
+      shopTills: device.shopTills,
     };
   }
 

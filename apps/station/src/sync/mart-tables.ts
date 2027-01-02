@@ -200,6 +200,8 @@ const till_closings = new Table(
     declared_cash_kobo: column.text,
     /** Written by the device only: the count by notes the upload carries, as JSON. */
     cash_count: column.text,
+    /** Written by the device only: the card terminals' totals the upload carries, as JSON (ADR 0038). */
+    terminals: column.text,
     variance_kobo: column.text,
     band: column.text,
     closed_at: column.text,

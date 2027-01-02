@@ -238,19 +238,31 @@ export const shiftCorrectionInput = z.object({
 });
 export type ShiftCorrectionInput = z.input<typeof shiftCorrectionInput>;
 
+/** SHF-13: a card terminal's name, as its slips or the staff call it. */
+export const terminalLabel = z.string().trim().min(1, 'Name the terminal').max(40);
+
 const terminal = {
   /** Null for a terminal that served the whole station that day. */
   shift_id: id.nullable(),
   trading_day: z.iso.date('Choose a day'),
-  label: z.string().trim().min(1, 'Name the terminal').max(40),
+  label: terminalLabel,
   total_kobo: amount,
 };
+
+/** PRD-GAPS No. 10 (ADR 0038): why a total replaces an earlier one; only then is it needed. */
+export const terminalReason = z
+  .string()
+  .trim()
+  .max(300)
+  .nullish()
+  .transform((text) => text || null);
 
 /** SHF-13: a row of `terminal_totals` from a device. */
 export const terminalTotalUpload = z.object({
   ...terminal,
   // PowerSync leaves empty columns out of an upload.
   shift_id: id.nullish().transform((shift) => shift ?? null),
+  reason: terminalReason,
 });
 
 /** SHF-13: the same from the back office. */
@@ -260,6 +272,7 @@ export const terminalTotalInput = z.object({
   tradingDay: terminal.trading_day,
   label: terminal.label,
   totalKobo: terminal.total_kobo,
+  reason: terminalReason,
 });
 export type TerminalTotalInput = z.input<typeof terminalTotalInput>;
 
@@ -320,6 +333,19 @@ export const shiftDeclarationItem = z.object({
 });
 export type ShiftDeclarationItem = z.infer<typeof shiftDeclarationItem>;
 
+/** PRD-GAPS No. 10 (ADR 0038): a terminal's total that replaced an earlier one. Kobo. */
+export const terminalChangeItem = z.object({
+  beforeKobo: digits,
+  totalKobo: digits,
+  at: z.string(),
+  byName: z.string().nullable(),
+  /** Null when it came from a phone that did not know of the total before, or that is too old to ask. */
+  reason: z.string().nullable(),
+  /** Made before the trading day ended, and received after. */
+  late: z.boolean(),
+});
+export type TerminalChangeItem = z.infer<typeof terminalChangeItem>;
+
 /** BR-SHF-09: kobo. No difference until a terminal's total is entered. */
 export const cardCheckItem = z.object({
   terminals: z.array(
@@ -328,6 +354,8 @@ export const cardCheckItem = z.object({
       id: z.string().optional(),
       label: z.string(),
       totalKobo: digits,
+      /** PRD-GAPS No. 10: each change of this total, oldest first. Missing from an older server. */
+      changes: z.array(terminalChangeItem).optional(),
     }),
   ),
   cardSalesKobo: digits,
@@ -429,8 +457,18 @@ export const shiftDay = z.object({
   openShifts: z.number().int(),
   /** The terminals that served the whole station. */
   card: cardCheckItem,
+  /**
+   * PRD-GAPS No. 112 (ADR 0038): `card` also covers a shop till that shared a terminal with the forecourt. Missing from
+   * an older server.
+   */
+  withShop: z.boolean().optional(),
   /** The caller may enter terminal totals. */
   mayEnter: z.boolean(),
+  /**
+   * PRD-GAPS No. 10 (ADR 0038): the caller may replace a total: until the trading day ends whoever may enter one, then
+   * an owner only. Missing from an older server.
+   */
+  mayReplace: z.boolean().optional(),
   /** SHF-17: the caller may open a closed shift again and correct it. */
   mayReopen: z.boolean(),
   /**

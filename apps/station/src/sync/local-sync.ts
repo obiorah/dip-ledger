@@ -16,6 +16,7 @@ import type { AttendantState, NozzleState, RecordingMode, ShiftState } from './s
 import type { SyncResult } from './sync-now';
 import { checkWritable } from './writable';
 import { assertMayStart, type AnnouncementState } from './from-dip-ledger';
+import type { ShopTill } from '../till/shop-tills';
 import type { TillStore } from '../till/till-store';
 import type { PhotoStore } from '../photos/photo-store';
 import type { ExpenseStore } from '../expenses/expense-store';
@@ -88,6 +89,8 @@ export interface SyncSnapshot {
   reports: ReportState[];
   /** SHF-13: every entry for the card terminals; the last one for a terminal counts. */
   terminals: TerminalState[];
+  /** PRD-GAPS No. 112: the shop tills that were counted, with their card terminals. */
+  shopTills: ShopTill[];
   /** NOT-01: the last notifications on this device, newest first. Show a person only their own. */
   inbox: InboxItem[];
   /** BR-NUM-04: when the business's trading day starts, such as "06:00". */
@@ -116,6 +119,7 @@ export const EMPTY_SNAPSHOT: SyncSnapshot = {
   attendants: [],
   reports: [],
   terminals: [],
+  shopTills: [],
   inbox: [],
   tradingDayStart: DEFAULT_TRADING_DAY_START,
 };

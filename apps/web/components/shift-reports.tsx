@@ -1,9 +1,10 @@
 // SHF-13, SHF-15, SHF-17: the presentational parts of the shift reports, the card terminals' totals and the
 // correction of a closed shift.
 import Image from 'next/image';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useState, type FormEvent, type ReactNode } from 'react';
 import type {
   CardCheckItem,
+  TerminalChangeItem,
   ShiftReportNozzle,
   PriceCorrectedSale,
   ShiftCorrectionInput,
@@ -11,6 +12,7 @@ import type {
   ShiftReport,
   ShiftVersion,
 } from '@dip-ledger/contracts';
+import { Writes } from './plan-access';
 import { formatMeter, formatNaira, formatVolume, parseNaira } from '@dip-ledger/domain';
 import { naira, unitLabel } from '../lib/setup';
 import { formatLagos } from '../lib/time';
@@ -64,6 +66,8 @@ type OnEnter = (
   label: string,
   total: string,
   photo?: File | null,
+  /** ADR 0038: needed when it replaces an earlier total. */
+  reason?: string,
 ) => Promise<boolean>;
 /** SHF-17: what an owner may do with a closed shift, or with one they have reopened. */
 export interface Corrections {
@@ -174,17 +178,28 @@ export function DayReport({
             and not in these figures.
           </p>
         ) : null}
-        <CardCheck card={day.card} salesLabel="Card sales of the closed shifts" />
+        <CardCheck
+          card={day.card}
+          salesLabel={
+            day.withShop
+              ? 'Card sales of the closed shifts and shop tills on these terminals'
+              : 'Card sales of the closed shifts'
+          }
+        />
         {day.shifts.some((shift) => shift.card.terminals.length > 0) ? (
           <p className="muted sm">
             Shifts with a terminal of their own are checked in their own report and left out here.
           </p>
         ) : null}
         {day.mayEnter ? (
-          <TerminalForm
-            name="the whole station"
-            onEnter={(label, total, photo) => onEnter(null, label, total, photo)}
-          />
+          <Writes>
+            <TerminalForm
+              name="the whole station"
+              card={day.card}
+              mayReplace={day.mayReplace}
+              onEnter={(...typed) => onEnter(null, ...typed)}
+            />
+          </Writes>
         ) : null}
         {day.card.terminals.some((terminal) => terminal.id) ? (
           <SeePhotos shiftId={null} names={{ nozzles: [], terminals: day.card.terminals }} />
@@ -197,11 +212,8 @@ export function DayReport({
         <Report
           key={shift.shiftId}
           shift={shift}
-          onEnter={
-            day.mayEnter
-              ? (label, total, photo) => onEnter(shift.shiftId, label, total, photo)
-              : undefined
-          }
+          onEnter={day.mayEnter ? (...typed) => onEnter(shift.shiftId, ...typed) : undefined}
+          mayReplace={day.mayReplace}
           corrections={day.mayReopen || day.mayCorrect ? corrections : undefined}
           mayReopen={day.mayReopen}
           printHeader={printHeader}
@@ -225,11 +237,13 @@ const STATUS_CHIP: Record<keyof typeof STATUS_TEXT, [ChipTone, string]> = {
 function Report({
   shift,
   onEnter,
+  mayReplace,
   corrections,
   mayReopen,
   printHeader,
 }: {
   shift: ShiftReport;
+  mayReplace?: boolean;
   printHeader?: ReactNode;
   onEnter?: TerminalEnter;
   corrections?: Corrections;
@@ -270,7 +284,11 @@ function Report({
         />
         <h3>Card terminals</h3>
         <CardCheck card={shift.card} salesLabel="Card sales of this shift" />
-        {onEnter ? <TerminalForm name={name} onEnter={onEnter} /> : null}
+        {onEnter ? (
+          <Writes>
+            <TerminalForm name={name} card={shift.card} mayReplace={mayReplace} onEnter={onEnter} />
+          </Writes>
+        ) : null}
         <h3>Counts and approvals</h3>
         <Counts version={shift} waiting={shift.status === 'pending_approval'} />
         {corrections && mayReopen && shift.status === 'closed' ? (
@@ -615,13 +633,29 @@ function CorrectionForm({
 }
 
 /** BR-SHF-09: shown apart from the cash difference. */
-function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: string }) {
+export function CardCheck({
+  card,
+  salesLabel,
+  differenceNote = basisText,
+}: {
+  card: CardCheckItem;
+  salesLabel: string;
+  /** Which totals the difference comes from; null for nothing. */
+  differenceNote?: (basis: NonNullable<CardCheckItem['basis']>) => string | null;
+}) {
   return (
     <div className="lines">
       {card.terminals.map((terminal) => (
-        <Line key={terminal.label} label={terminal.label} className="num">
-          {naira(terminal.totalKobo)}
-        </Line>
+        <Fragment key={terminal.label}>
+          <Line label={terminal.label} className="num">
+            {naira(terminal.totalKobo)}
+          </Line>
+          {(terminal.changes ?? []).map((change) => (
+            <p key={change.at} className="muted sm">
+              {changeText(change)}
+            </p>
+          ))}
+        </Fragment>
       ))}
       <Line label={salesLabel} className="num">
         {naira(card.cardSalesKobo)}
@@ -629,7 +663,7 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
       <Line label="Card difference" sum>
         <strong className={card.alert ? 'error-text' : undefined}>{cardText(card)}</strong>
         {card.basis && card.differenceKobo !== null ? (
-          <span className="muted sm block">{basisText(card.basis)}</span>
+          <span className="muted sm block">{differenceNote(card.basis)}</span>
         ) : null}
         {card.alert ? (
           <span className="block error-text">Check the terminal’s slips against the sales.</span>
@@ -639,10 +673,47 @@ function CardCheck({ card, salesLabel }: { card: CardCheckItem; salesLabel: stri
   );
 }
 
-type TerminalEnter = (label: string, total: string, photo: File | null) => Promise<boolean>;
+/** ADR 0038: a total that replaced another, with the one before, who, when and why. */
+export function changeText(change: TerminalChangeItem): string {
+  return [
+    `Corrected on ${formatLagos(change.at)}${change.byName ? ` by ${change.byName}` : ''}:`,
+    `${naira(change.beforeKobo)} before, ${naira(change.totalKobo)} after.`,
+    change.reason ? `Reason: ${change.reason}` : 'No reason was given.',
+    ...(change.late ? ['It arrived after the trading day ended.'] : []),
+  ].join(' ');
+}
+
+export type TerminalEnter = (
+  label: string,
+  total: string,
+  photo: File | null,
+  reason?: string,
+) => Promise<boolean>;
+
+/** ADR 0038: whether what is typed replaces this card's total of that terminal. */
+export function replacesTotal(card: CardCheckItem, label: string, total: string): boolean {
+  const key = label.trim().toLowerCase();
+  const standing = card.terminals.find((terminal) => terminal.label.trim().toLowerCase() === key);
+  return standing !== undefined && parseNaira(total)?.toString() !== standing.totalKobo;
+}
 
 /** SHF-13: entering a terminal again replaces its total. A photo of its slip may go with it (NFR-22). */
-function TerminalForm({ name, onEnter }: { name: string; onEnter: TerminalEnter }) {
+export function TerminalForm({
+  name,
+  card,
+  mayReplace = true,
+  photos = true,
+  onEnter,
+}: {
+  name: string;
+  /** Whether a photo of the slip may go with the total. */
+  photos?: boolean;
+  card: CardCheckItem;
+  /** False once the trading day has ended, except for an owner. */
+  mayReplace?: boolean;
+  onEnter: TerminalEnter;
+}) {
+  const [reason, setReason] = useState('');
   const [label, setLabel] = useState('');
   const [total, setTotal] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
@@ -650,12 +721,14 @@ function TerminalForm({ name, onEnter }: { name: string; onEnter: TerminalEnter 
   const [photoKey, setPhotoKey] = useState(0);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!(await onEnter(label.trim(), total, photo))) return;
+    if (!(await onEnter(label.trim(), total, photo, reason.trim() || undefined))) return;
     setLabel('');
+    setReason('');
     setTotal('');
     setPhoto(null);
     setPhotoKey((key) => key + 1);
   };
+  const replaces = replacesTotal(card, label, total);
   return (
     <form onSubmit={(event) => void submit(event)} className="report-form">
       <div className="form-row">
@@ -677,21 +750,38 @@ function TerminalForm({ name, onEnter }: { name: string; onEnter: TerminalEnter 
           value={total}
           onChange={(event) => setTotal(event.target.value)}
         />
-        <button type="submit" className="btn alt">
+        {replaces && mayReplace ? (
+          <input
+            className="field"
+            aria-label={`Why the total changes for ${name}`}
+            placeholder="Why the total changes"
+            required
+            maxLength={300}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        ) : null}
+        <button type="submit" className="btn alt" disabled={replaces && !mayReplace}>
           Save total
         </button>
       </div>
-      <label className="sm block">
-        Photo of the slip (optional){' '}
-        <input
-          key={photoKey}
-          type="file"
-          accept="image/*"
-          aria-label={`Photo of the terminal’s slip for ${name}`}
-          onChange={(event) => setPhoto(event.target.files?.[0] ?? null)}
-        />
-      </label>
-      <p className="muted sm">To correct a total, enter the same terminal again.</p>
+      {photos ? (
+        <label className="sm block">
+          Photo of the slip (optional){' '}
+          <input
+            key={photoKey}
+            type="file"
+            accept="image/*"
+            aria-label={`Photo of the terminal’s slip for ${name}`}
+            onChange={(event) => setPhoto(event.target.files?.[0] ?? null)}
+          />
+        </label>
+      ) : null}
+      <p className="muted sm">
+        {mayReplace
+          ? 'To correct a total, enter the same terminal again and say why.'
+          : 'The trading day has ended, so only an owner can correct a total that was entered.'}
+      </p>
     </form>
   );
 }

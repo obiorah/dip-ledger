@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { t } from './i18n';
-import { reportError } from './error-reports';
+import { reportError } from './report-error';
 import { Button, Screen } from './ui';
 
 /** NFR-13: a screen that cannot be drawn is reported, and the app says so instead of stopping. */

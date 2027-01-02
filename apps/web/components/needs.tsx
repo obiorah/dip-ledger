@@ -132,6 +132,19 @@ export function needsOf(
         at: shift.closedAt ?? shift.openedAt,
       });
     }
+    // PRD-GAPS No. 112: the same for a shop till on terminals of its own.
+    for (const till of overview.tillAlerts ?? []) {
+      needs.push({
+        key: `card:${till.tillId}`,
+        kind: 'card',
+        icon: 'card',
+        title: cardTitle(till.cardAlertKobo, several ? till.stationName : null),
+        text: `${cardText(till.cardAmounts)} ${possessive(till.cashierName ?? 'The cashier')} shop till.`.trim(),
+        action: 'Check',
+        href: `/mart?${new URLSearchParams({ station: till.stationId, day: till.tradingDay, till: till.tillId }).toString()}`,
+        at: till.openedAt,
+      });
+    }
   }
 
   // RPT-01: a station none of whose devices has synced for six hours.

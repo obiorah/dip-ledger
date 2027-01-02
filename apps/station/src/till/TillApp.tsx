@@ -261,6 +261,7 @@ export function TillApp(props: TillAppProps) {
       <CloseTill
         till={till}
         limits={snapshot.settings.varianceLimits}
+        terminalNames={snapshot.terminalNames}
         parkedCount={snapshot.parked.filter((each) => each.tillId === till.id).length}
         save={props.save}
         device={device}
@@ -610,6 +611,7 @@ function Sell({
       <CloseTill
         till={till}
         limits={snapshot.settings.varianceLimits}
+        terminalNames={snapshot.terminalNames}
         parkedCount={parkedHere.length}
         save={save}
         device={device}

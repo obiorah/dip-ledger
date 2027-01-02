@@ -421,6 +421,37 @@ export const tillClosings = pgTable(
   ],
 );
 
+/**
+ * PRD-GAPS No. 112 (ADR 0038): a card terminal's total as the cashier enters it at the close of a shop till, or a
+ * manager later. Ledger: a total is corrected by another entry for the same label, with its reason.
+ */
+export const tillTerminalTotals = pgTable(
+  'till_terminal_totals',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantId(),
+    stationId: uuid('station_id').notNull(),
+    tillSessionId: uuid('till_session_id').notNull(),
+    label: text('label').notNull(),
+    totalKobo: kobo('total_kobo').notNull(),
+    /** Why it replaces an earlier total. */
+    reason: text('reason'),
+    enteredAt: at('entered_at').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    /** null when entered in the back office. */
+    deviceId: uuid('device_id'),
+    receivedAt: at('received_at').notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'till_terminal_totals_till_fk',
+      columns: [table.tenantId, table.stationId, table.tillSessionId],
+      foreignColumns: [tillSessions.tenantId, tillSessions.stationId, tillSessions.id],
+    }),
+    index('till_terminal_totals_till_idx').on(table.tenantId, table.tillSessionId),
+  ],
+);
+
 /** POS-11: a till difference accepted or sent back. At most one per closing. */
 export const tillDecisions = pgTable(
   'till_decisions',

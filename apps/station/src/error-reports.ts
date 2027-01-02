@@ -6,6 +6,9 @@ import {
   type PhoneReportStore,
 } from '@dip-ledger/error-reports/phone';
 import { APP_VERSION } from './app-version';
+import { reportErrorsTo } from './report-error';
+
+export { reportError } from './report-error';
 
 // NFR-13 (ADR 0036): errors of the station app, to GlitchTip. What may leave, and what waits while the phone is
 // offline, is in packages/error-reports. Here: what counts as an error of the app, and where it waits.
@@ -54,6 +57,7 @@ export function startErrorReports(
     tags: () => ({ tenant_id: tenantId }),
   });
   reports = mine;
+  reportErrorsTo((error, where) => mine.error(error, { logger: where }));
   const before = runtime.ErrorUtils?.getGlobalHandler();
   runtime.ErrorUtils?.setGlobalHandler((error, isFatal) => {
     if (isFatal) mine.fatal(error);
@@ -66,11 +70,6 @@ export function startErrorReports(
       allRejections: true,
       onUnhandled: (_id, error) => mine.error(error),
     });
-}
-
-/** An error the app caught and went on from. `where` is a code name, never words of a person. */
-export function reportError(error: unknown, where: string): void {
-  reports?.error(error, { logger: where });
 }
 
 /** Which business the phone belongs to, by its random id. */

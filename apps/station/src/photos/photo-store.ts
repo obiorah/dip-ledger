@@ -6,7 +6,7 @@ import { t } from '../i18n';
 import { isHeld, type AttentionItem } from '../sync/outbox';
 import { inOrder } from '../sync/in-order';
 import { newId } from '../sync/ids';
-import { reportError } from '../error-reports';
+import { reportError } from '../report-error';
 
 // NFR-22, SHF-01, SHF-13: the device's photos of its records. A photo is queued here at once, beside the
 // record's own save and never in its way, and goes to the server only once the record has.

@@ -20,7 +20,7 @@ const COLUMNS: ReportColumn[] = [
 
 /**
  * RPT-09, BR-SHF-09: the card terminals' totals against the card sales recorded, per station and day, from the daily
- * figures. Card sales no terminal's total covers, a mart till's among them, are shown as not checked.
+ * figures, the forecourt's and the shop's. Card sales no terminal's total covers are shown as not checked.
  */
 @Injectable()
 export class CardCheckReport implements OnModuleInit {
@@ -98,7 +98,7 @@ export class CardCheckReport implements OnModuleInit {
           to === today,
         ),
         'The difference is the terminals’ totals less the card sales they cover.',
-        'Card sales at the shop’s own tills have no terminal total to compare with, so they are not checked.',
+        'A shop till is checked when its terminals’ totals are entered at its close. A terminal the forecourt and the shop shared is checked once, for the whole day.',
       ],
     };
   }

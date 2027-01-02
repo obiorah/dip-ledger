@@ -23,6 +23,9 @@ export function attentionStatus(item: AttentionItem): string {
     return 'Check who approved it';
   if (item.status === 'applied' && item.code === 'APPROVAL_DENIED')
     return 'The manager says it was not them';
+  // SHF-13 (ADR 0038): counted, and the report shows the total before it.
+  if (item.status === 'applied' && item.code === 'TERMINAL_TOTAL_CHANGED')
+    return 'Terminal total changed';
   if (item.status === 'applied')
     return item.code === 'PRICE_CORRECTED' ? 'Price corrected' : 'Applied';
   return item.fromRevokedDevice ? 'Held: from a removed device' : 'Held for approval';

@@ -9,7 +9,7 @@ import {
 import { inOrder } from '../sync/in-order';
 import { syncedTime } from '../sync/station-setup';
 import type { WetStockDb } from '../wet-stock/wet-stock-store';
-import { reportError } from '../error-reports';
+import { reportError } from '../report-error';
 
 // EXP1-01 to EXP1-06: the expense screen's view of the device's database. What it writes goes through the
 // device outbox like every other record (StationApp's save); the receipt photo through the photo queue.

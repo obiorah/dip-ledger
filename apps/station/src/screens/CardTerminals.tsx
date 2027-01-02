@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { formatNaira, parseNaira } from '@dip-ledger/domain';
+import { formatNaira, parseNaira, terminalTotalToReplace } from '@dip-ledger/domain';
 import { t } from '../i18n';
 import { PhotoField, usePhotoCamera } from '../photos/PhotoCamera';
 import type { TakenPhoto } from '../photos/photo-store';
-import type { CardReport } from '../sync/reports';
+import type { CardReport, TerminalChangeShown } from '../sync/reports';
+import { formatLagosTime } from './NeedsAttentionScreen';
 import {
   Button,
   Card,
@@ -36,11 +37,29 @@ export function basisText({
   return basis === 'shift' ? t('card.fromShift') : null;
 }
 
+/** ADR 0038: a total that replaced another, with the one before, when, who and why. */
+export function changeText(change: TerminalChangeShown): string {
+  const figures = {
+    when: formatLagosTime(change.at),
+    before: formatNaira(change.beforeKobo),
+    after: formatNaira(change.totalKobo),
+  };
+  return [
+    change.byName
+      ? t('card.changedBy', { ...figures, name: change.byName })
+      : t('card.changed', figures),
+    change.reason ? t('card.changeReason', { reason: change.reason }) : t('card.noReason'),
+    ...(change.late ? [t('card.late')] : []),
+  ].join(' ');
+}
+
 /** SHF-13: saves a terminal's total, with the slip's photo (NFR-22) to queue after it, if one was taken. */
 export type EnterTerminal = (
   label: string,
   totalKobo: bigint,
   photo?: TakenPhoto | null,
+  /** ADR 0038: needed when it replaces an earlier total. */
+  reason?: string | null,
 ) => Promise<unknown>;
 
 /**
@@ -51,10 +70,16 @@ export type EnterTerminal = (
 export function CardTerminals({
   card,
   onEnter,
+  mayReplace = true,
   note,
+  tillOf,
 }: {
   card: CardReport;
+  /** PRD-GAPS No. 112: on a shop till's card, its cashier. */
+  tillOf?: string;
   onEnter?: EnterTerminal;
+  /** ADR 0038: false once the trading day has ended, except for an owner. */
+  mayReplace?: boolean;
   /** Under the figures, such as when to enter a total here and when in a shift. */
   note?: string;
 }) {
@@ -66,14 +91,28 @@ export function CardTerminals({
   const [photo, setPhoto] = useState<TakenPhoto | null>(null);
   const Camera = usePhotoCamera();
   const kobo = parseNaira(total);
+  const [reason, setReason] = useState('');
   const right = kobo !== null && kobo >= 0n;
+  const standing = label.trim() ? terminalTotalToReplace(card.terminals, label) : null;
+  const replaces = right && standing !== null && standing.totalKobo !== kobo;
+  const ready = right && label.trim() !== '' && (!replaces || (mayReplace && reason.trim() !== ''));
+
+  const tillInDay = tillOf !== undefined && card.basis === 'day';
+  const basis = tillOf
+    ? tillInDay
+      ? t('card.tillInDay')
+      : null
+    : card.inShifts
+      ? null
+      : basisText(card);
 
   const save = async () => {
-    if (!onEnter || !right || !label.trim()) return;
+    if (!onEnter || !ready) return;
     setBusy(true);
     setError(null);
     try {
-      await onEnter(label.trim(), kobo, photo);
+      await onEnter(label.trim(), kobo, photo, replaces ? reason.trim() : null);
+      setReason('');
       setLabel('');
       setTotal('');
       setPhoto(null);
@@ -85,20 +124,28 @@ export function CardTerminals({
 
   return (
     <Card style={{ gap: 4 }}>
-      <SectionHeading>{t('card.title')}</SectionHeading>
+      <SectionHeading>
+        {tillOf ? t('card.tillTitle', { name: tillOf }) : t('card.title')}
+      </SectionHeading>
       {card.inShifts ? (
         <Text style={styles.note}>{t('card.inShifts')}</Text>
       ) : (
         <Line label={t('card.sales')} value={`₦${formatNaira(card.cardSalesKobo)}`} />
       )}
       {card.terminals.map((terminal) => (
-        <Line
-          key={terminal.label}
-          label={t('card.terminalTotal', { label: terminal.label })}
-          value={`₦${formatNaira(terminal.totalKobo)}`}
-        />
+        <View key={terminal.label}>
+          <Line
+            label={t('card.terminalTotal', { label: terminal.label })}
+            value={`₦${formatNaira(terminal.totalKobo)}`}
+          />
+          {(terminal.changes ?? []).map((change, index) => (
+            <Text key={index} style={styles.note}>
+              {`${t('card.corrected')} ${changeText(change)}`}
+            </Text>
+          ))}
+        </View>
       ))}
-      {card.inShifts ? null : card.differenceKobo === null ? (
+      {card.inShifts || tillInDay ? null : card.differenceKobo === null ? (
         <Text style={[styles.note, { marginTop: 8 }]}>{cardText(card)}</Text>
       ) : (
         <FigureLine
@@ -108,9 +155,8 @@ export function CardTerminals({
           value={<Difference varianceKobo={card.differenceKobo} />}
         />
       )}
-      {!card.inShifts && basisText(card) ? (
-        <Text style={styles.note}>{basisText(card)}</Text>
-      ) : null}
+      {basis ? <Text style={styles.note}>{basis}</Text> : null}
+      {card.withShop ? <Text style={styles.note}>{t('card.withShop')}</Text> : null}
       {card.alert ? (
         <Text style={[styles.note, { color: colors.over }]}>{t('card.alert')}</Text>
       ) : null}
@@ -129,6 +175,14 @@ export function CardTerminals({
             value={total}
             onChangeText={setTotal}
           />
+          {replaces && mayReplace ? (
+            <Field
+              label={t('card.reason')}
+              maxLength={300}
+              value={reason}
+              onChangeText={setReason}
+            />
+          ) : null}
           {Camera ? (
             <PhotoField
               label={t('photo.slip')}
@@ -143,10 +197,12 @@ export function CardTerminals({
             title={t('card.save')}
             variant="secondary"
             busy={busy}
-            disabled={!right || !label.trim()}
+            disabled={!ready}
             onPress={() => void save()}
           />
-          {card.terminals.length > 0 ? <Text style={styles.note}>{t('card.correct')}</Text> : null}
+          {card.terminals.length > 0 ? (
+            <Text style={styles.note}>{t(mayReplace ? 'card.correct' : 'card.ownerOnly')}</Text>
+          ) : null}
         </View>
       ) : null}
     </Card>

@@ -1,15 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import {
-  BadRequestException,
-  ForbiddenException,
-  Inject,
-  Injectable,
-  NotFoundException,
-  type OnModuleInit,
-} from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   and,
+  asc,
   eq,
+  isNull,
   shifts,
   stations,
   terminalTotals,
@@ -21,15 +16,21 @@ import { AuditService, type AuditActor } from '../../audit/audit.service.js';
 import type { TenantAuth } from '../../common/http.js';
 import { TENANT_DATABASE } from '../../database/database.module.js';
 import { actorOf, tenantContext } from '../../staff/staff-access.js';
-import { auditActorFor, SyncHandlerRegistry, SyncRejection } from '../../sync/sync-handlers.js';
+import {
+  auditActorFor,
+  SyncHandlerRegistry,
+  SyncRejection,
+  type SyncFlag,
+} from '../../sync/sync-handlers.js';
 import { closesForOthers, newRecord, tradingDayAt } from './shift-records.js';
+import { holdTerminal, replacing, terminalRefusal } from './terminal-changes.js';
 
 type Entry = (typeof terminalTotalUpload)['_output'];
 type Input = (typeof terminalTotalInput)['_output'];
 
 /**
  * SHF-13: a card terminal's end-of-day total, from the app or the back office. Wrong entries are followed by
- * another one for the same label; the last counts.
+ * another one for the same label; the last counts, with a reason, and every report shows what it replaced (ADR 0038).
  * SHF-13's optional photo of the terminal's summary is sent on its own after the total (documents).
  */
 @Injectable()
@@ -62,6 +63,7 @@ export class TerminalTotalsService implements OnModuleInit {
       trading_day: input.tradingDay,
       label: input.label,
       total_kobo: input.totalKobo,
+      reason: input.reason,
     };
     try {
       await this.db.withTenant(tenantContext(auth), (tx) =>
@@ -73,11 +75,7 @@ export class TerminalTotalsService implements OnModuleInit {
         }),
       );
     } catch (error) {
-      if (!(error instanceof SyncRejection)) throw error;
-      const body = { code: error.code, message: error.reason };
-      if (error.code === 'NOT_FOUND') throw new NotFoundException(body);
-      if (error.code === 'PERMISSION_DENIED') throw new ForbiddenException(body);
-      throw new BadRequestException(body);
+      throw terminalRefusal(error);
     }
     return { id };
   }
@@ -88,7 +86,7 @@ export class TerminalTotalsService implements OnModuleInit {
     entry: Entry,
     by: Pick<TenantAuth, 'userId' | 'assignments'>,
     from: { stationId: string; deviceId: string | null; at: Date; actor: AuditActor },
-  ) {
+  ): Promise<SyncFlag | undefined> {
     // SHF-13: "the manager enters". ROLE-02 gives attendants shift.close for their own shift only.
     if (!closesForOthers({ assignments: by.assignments, stationId: from.stationId }))
       throw new SyncRejection('PERMISSION_DENIED', 'A manager enters the card terminal totals.');
@@ -107,6 +105,29 @@ export class TerminalTotalsService implements OnModuleInit {
       tradingDay = shift.tradingDay;
     } else if (tradingDay > (await tradingDayAt(tx, from.at)))
       throw new SyncRejection('INVALID_RECORD', 'That trading day has not started yet.');
+    await holdTerminal(tx, entry.shift_id ?? `${from.stationId} ${tradingDay}`, entry.label);
+    const kept = await tx
+      .select()
+      .from(terminalTotals)
+      .where(
+        and(
+          eq(terminalTotals.stationId, from.stationId),
+          eq(terminalTotals.tradingDay, tradingDay),
+          entry.shift_id
+            ? eq(terminalTotals.shiftId, entry.shift_id)
+            : isNull(terminalTotals.shiftId),
+        ),
+      )
+      .orderBy(asc(terminalTotals.enteredAt), asc(terminalTotals.id));
+    const { before, flag } = await replacing(tx, kept, {
+      label: entry.label,
+      totalKobo: entry.total_kobo,
+      reason: entry.reason,
+      tradingDay,
+      at: from.at,
+      fromDevice: from.deviceId !== null,
+      assignments: by.assignments,
+    });
     await tx.insert(terminalTotals).values({
       id,
       tenantId: station.tenantId,
@@ -115,6 +136,7 @@ export class TerminalTotalsService implements OnModuleInit {
       shiftId: entry.shift_id,
       label: entry.label,
       totalKobo: entry.total_kobo,
+      reason: entry.reason,
       enteredAt: from.at,
       createdBy: by.userId,
       deviceId: from.deviceId,
@@ -124,14 +146,16 @@ export class TerminalTotalsService implements OnModuleInit {
       entityType: 'terminal_total',
       entityId: id,
       stationId: from.stationId,
-      before: null,
+      before: before ? { totalKobo: before.totalKobo.toString(), id: before.id } : null,
       after: {
         tradingDay,
         shiftId: entry.shift_id,
         label: entry.label,
         totalKobo: entry.total_kobo.toString(),
       },
+      ...(entry.reason ? { reason: entry.reason } : {}),
       ...(from.deviceId ? { deviceAt: from.at } : {}),
     });
+    return flag;
   }
 }

@@ -74,6 +74,7 @@ import { createUploads, laterOf, type QueuedBatch, type UploadStore } from './up
 import { insertStatement, newMetadata, settleHeld, type AttentionItem } from './outbox';
 import { MART_TABLES } from './mart-tables';
 import { readShopTakings, withShopReports } from '../till/shop-takings';
+import { readShopTills, rememberShopTills } from '../till/shop-tills';
 import { rememberTillDevice, sqliteTillStore } from '../till/till-store';
 import { LOGO_TABLES, sqliteBusinessLogo } from '../business-logo';
 import { TILL_LOCAL_TABLES } from '../till/till-tables';
@@ -85,7 +86,7 @@ import { PHOTO_TABLES } from '../photos/photo-tables';
 import { EXPENSE_TABLES } from '../expenses/expense-tables';
 import { sqliteExpenseStore } from '../expenses/expense-store';
 import { sqlitePhotoStore } from '../photos/photo-store';
-import { reportError } from '../error-reports';
+import { reportError } from '../report-error';
 
 // DEV-03: the station app's on-device SQLite, kept in sync by PowerSync (ADR 0003). Synced tables
 // mirror the streams in infra/powersync/sync-config.yaml; a column reaches the device only when it is
@@ -378,8 +379,16 @@ const terminal_totals = new Table(
     label: column.text,
     total_kobo: column.text,
     entered_at: column.text,
+    /** ADR 0038: here until the server's copy comes, which has them in terminal_notes. */
+    reason: column.text,
+    entered_by_name: column.text,
   },
   { trackMetadata: true },
+);
+/** ADR 0038: who, why and "arrived late" for a total that replaced another, by the last sync token. Local only. */
+const terminal_notes = new Table(
+  { by_name: column.text, reason: column.text, late: column.integer },
+  { localOnly: true },
 );
 const shift_declarations = new Table(
   {
@@ -508,6 +517,7 @@ export const schema = new Schema({
   shift_declarations,
   shift_decisions,
   terminal_totals,
+  terminal_notes,
   station_attendants,
   notifications,
   notification_reads,
@@ -660,6 +670,14 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         ]);
         await rememberEntitlements(tx, token);
         await rememberDrums(tx, token.drums);
+        await rememberShopTills(tx, token.shopTills);
+        // An older server says nothing: then nothing changes.
+        if (token.terminalNotes) await tx.execute('DELETE FROM terminal_notes');
+        for (const note of token.terminalNotes ?? [])
+          await tx.execute(
+            'INSERT INTO terminal_notes (id, by_name, reason, late) VALUES (?, ?, ?, ?)',
+            [note.id, note.byName, note.reason, note.late ? 1 : 0],
+          );
       });
       // POS-08: the device's receipt numbering and the VAT rates.
       await rememberTillDevice(db, token.mart);
@@ -811,7 +829,9 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
          FROM shift_closing_segments`,
     );
     const terminals = await db.getAll<TerminalRow>(
-      'SELECT shift_id, trading_day, label, total_kobo, entered_at FROM terminal_totals',
+      `SELECT t.shift_id, t.trading_day, t.label, t.total_kobo, t.entered_at, COALESCE(t.reason, n.reason) AS reason,
+              COALESCE(t.entered_by_name, n.by_name) AS by_name, n.late
+         FROM terminal_totals t LEFT JOIN terminal_notes n ON n.id = t.id`,
     );
     const limits = await db.getOptional<{
       tier1: string | null;
@@ -892,6 +912,7 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
         },
       ),
       terminals: terminalStates(terminals),
+      shopTills: await readShopTills(db, tradingDayStart),
       inbox: inboxItems(notificationRows),
       tradingDayStart,
     });
@@ -1050,6 +1071,8 @@ export function createPowerSyncLocal(api: StationApi): LocalSync {
             'shift_decisions',
             'terminal_totals',
             'till_sessions',
+            'till_closings',
+            'shop_tills',
             'tenants',
             'station_attendants',
             'notifications',

@@ -24,16 +24,17 @@ import {
   type TenantDatabase,
 } from '@dip-ledger/db';
 import {
-  dayCardCheck,
-  shiftCardCheck,
+  dayCards,
   effectiveGrant,
   lineAmountKobo,
   standingTerminalTotals,
+  tillCardKobo,
+  terminalTotalsSettled,
   type CardCheck,
-  type TerminalTotal,
 } from '@dip-ledger/domain';
 import type {
   CardCheckItem,
+  TerminalChangeItem,
   PriceCorrectedSale,
   ShiftDay,
   ShiftReport,
@@ -48,6 +49,9 @@ import {
   cashExpensesOf,
   sessionExpensesItem,
 } from '../../expenses/expense-cash.js';
+import { tillTerminalEntries } from '../../mart/till-terminals.js';
+import { readTills } from '../../reports/daily-figures.js';
+import { changeItems, dayStartOf, isOwner, type KeptTotal } from './terminal-changes.js';
 import { closesForOthers, declarationItem, mayCorrect, namesOf } from './shift-records.js';
 
 /** SHF-13, SHF-15, SHF-17: the shifts of one trading day that closed, with their versions and card terminals. */
@@ -79,8 +83,14 @@ export class ShiftReportsService {
           and(eq(terminalTotals.stationId, stationId), eq(terminalTotals.tradingDay, tradingDay)),
         )
         .orderBy(asc(terminalTotals.enteredAt), asc(terminalTotals.id));
-      const terminalsOf = (shiftId: string | null) =>
-        standingTerminalTotals(entries.filter((entry) => entry.shiftId === shiftId));
+      // PRD-GAPS No. 112 (ADR 0038): the shop's tills that were counted, whose terminals the forecourt may share.
+      const tills = (
+        await readTills(tx, [stationId], { from: tradingDay, to: tradingDay }, false)
+      ).filter((till) => !till.insideShift && till.status !== 'open');
+      const tillEntries = await tillTerminalEntries(
+        tx,
+        tills.map(({ tillId }) => tillId),
+      );
       const ids = closed.map((shift) => shift.id);
       const closings = await tx
         .select()
@@ -161,6 +171,8 @@ export class ShiftReportsService {
           }));
       const name = await namesOf(tx, [
         ...reopenings.map((reopening) => reopening.reopenedBy),
+        ...entries.map((entry) => entry.createdBy),
+        ...[...tillEntries.values()].flat().map((entry) => entry.createdBy),
         ...closed.map((shift) => shift.attendantId),
         ...counts.flatMap(({ declaration, decision }) => [
           declaration.createdBy,
@@ -225,18 +237,34 @@ export class ShiftReportsService {
       };
       // POS-12: shop card sales go through the same terminals as the fuel's.
       const shop = await forecourtTakings(tx, ids);
-      const day = terminalsOf(null);
-      const cards: { cardKobo: bigint; terminals: TerminalTotal[] }[] = [];
-      const reports = closed.map((shift): ShiftReport => {
+      const dayStart = await dayStartOf(tx);
+      const settled = terminalTotalsSettled(tradingDay, dayStart, new Date());
+      const mayEnter = closesForOthers({ assignments: auth.assignments, stationId });
+      const standing = (of: readonly KeptTotal[]): ShownTotal[] =>
+        standingTerminalTotals(of).map((total) => ({
+          ...total,
+          changes: changeItems(of, total.label, { tradingDay, dayStart, name }),
+        }));
+      const terminalsOf = (shiftId: string | null) =>
+        standing(entries.filter((entry) => entry.shiftId === shiftId));
+      const units = closed.map((shift) => ({
+        cardKobo:
+          counts.filter(({ declaration }) => declaration.shiftId === shift.id).at(-1)!.declaration
+            .cardKobo + (shop.get(shift.id) ?? NO_SHOP_TAKINGS).cardKobo,
+        terminals: terminalsOf(shift.id),
+      }));
+      const cards = dayCards(
+        terminalsOf(null),
+        units,
+        tills.map((till) => ({
+          cardKobo: tillCardKobo(till),
+          terminals: standing(tillEntries.get(till.tillId) ?? []),
+        })),
+      );
+      const reports = closed.map((shift, index): ShiftReport => {
         const versions = closings.filter((each) => each.shiftId === shift.id);
         const closing = versions.at(-1)!;
-        const mine = counts.filter(({ declaration }) => declaration.shiftId === shift.id);
         const takings = shop.get(shift.id) ?? NO_SHOP_TAKINGS;
-        const card = {
-          cardKobo: mine.at(-1)!.declaration.cardKobo + takings.cardKobo,
-          terminals: terminalsOf(shift.id),
-        };
-        cards.push(card);
         return {
           shiftId: shift.id,
           attendantName: name(shift.attendantId),
@@ -247,7 +275,7 @@ export class ShiftReportsService {
           closedAt: closing.closedAt.toISOString(),
           ...versionOf(closing),
           earlier: versions.slice(0, -1).map(versionOf),
-          card: cardItem(card.terminals, shiftCardCheck(card.terminals, day, card.cardKobo)),
+          card: cardCheckOf(units[index]!.terminals, cards.shifts[index]!),
           priceCorrected: correctedIn(shift.id),
           shop: {
             cashKobo: takings.cashKobo.toString(),
@@ -257,10 +285,20 @@ export class ShiftReportsService {
           expenses: spentItems.get(shift.id)!,
         };
       });
+      // NFR-22: only the forecourt's totals have a slip photo, so a shop till's total names none.
+      const photographed = new Set(entries.map(({ id }) => id));
+      const dayCard = cardCheckOf(cards.day.terminals, cards.day);
       return {
         openShifts: rows.length - closed.length,
-        card: cardItem(day, dayCardCheck(day, cards)),
-        mayEnter: closesForOthers({ assignments: auth.assignments, stationId }),
+        card: {
+          ...dayCard,
+          terminals: dayCard.terminals.map(({ id, ...terminal }) =>
+            id && photographed.has(id) ? { id, ...terminal } : terminal,
+          ),
+        },
+        withShop: cards.tills.some(({ basis }) => basis === 'day'),
+        mayEnter,
+        mayReplace: mayEnter && (!settled || isOwner(auth.assignments)),
         mayReopen: effectiveGrant(auth.assignments, 'shift.reopen', stationId) !== null,
         mayCorrect: mayCorrect(auth.assignments, stationId),
         shifts: reports,
@@ -269,15 +307,16 @@ export class ShiftReportsService {
   }
 }
 
-const cardItem = (
-  terminals: readonly (TerminalTotal & { id: string })[],
-  check: CardCheck,
-): CardCheckItem => ({
+/** A standing total with what it replaced. */
+export type ShownTotal = KeptTotal & { changes: TerminalChangeItem[] };
+
+export const cardCheckOf = (terminals: readonly ShownTotal[], check: CardCheck): CardCheckItem => ({
   // NFR-22: the id names the standing total's slip photo (GET /documents).
-  terminals: terminals.map(({ id, label, totalKobo }) => ({
+  terminals: terminals.map(({ id, label, totalKobo, changes }) => ({
     id,
     label,
     totalKobo: totalKobo.toString(),
+    changes,
   })),
   cardSalesKobo: check.cardSalesKobo.toString(),
   differenceKobo: check.differenceKobo?.toString() ?? null,

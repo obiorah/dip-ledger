@@ -21,10 +21,9 @@ import {
 import {
   addAlerts,
   addDayFigures,
-  cardCheck,
   changeInTenths,
   dayCashDifference,
-  dayCardFigures,
+  stationDayCards,
   daysEndingOn,
   effectiveGrant,
   fuelParts,
@@ -35,7 +34,6 @@ import {
   meterReadingToMl,
   openAlerts,
   priceInForce,
-  shiftCardKobo,
   shiftFuel,
   shiftRungUp,
   shortThisWeek,
@@ -56,6 +54,7 @@ import type {
   OpenShiftFigures,
   Overview,
   OverviewShift,
+  OverviewTillAlert,
   OverviewFigures,
   OverviewShiftDetail,
   OverviewTotals,
@@ -289,7 +288,14 @@ export class OverviewService {
       const listed = listedShift(standing, {
         stationName,
         attendantName: name(shift.attendantId),
-        carried: false,
+        check: report
+          ? {
+              ...report.card,
+              cardSalesKobo: BigInt(report.card.cardSalesKobo),
+              differenceKobo:
+                report.card.differenceKobo === null ? null : BigInt(report.card.differenceKobo),
+            }
+          : null,
       });
       if (report) return { shift: listed, report, open: null, mismatches };
       const so = shiftRungUp(standing);
@@ -365,6 +371,12 @@ export async function readOverview(
   });
   const stationName = new Map(mine.map((station) => [station.id, station.name]));
   const of = new Map(days.map((each) => [each.stationId, each]));
+  const cards = new Map(days.map((each) => [each.stationId, stationDayCards(each)]));
+  const shiftChecks = new Map(
+    [...cards.values()].flatMap((each) =>
+      each.closedShifts.map((shift, i) => [shift.shiftId, each.shifts[i]!] as const),
+    ),
+  );
   const totalsOf = (figures: DayTotals, openElsewhere: number): OverviewTotals =>
     // "Open now" counts the open shifts carried over too; they add to no other figure.
     wire({ ...figures, openShifts: figures.openShifts + openElsewhere }, names.products);
@@ -376,16 +388,13 @@ export async function readOverview(
   const lastSync = new Map(synced.map((row) => [row.stationId, row.at]));
   const listed = mine.map((station) => {
     const at = lastSync.get(station.id) ?? null;
-    const { figures, dayTerminals, shifts: own } = of.get(station.id)!;
-    const closed = own.filter((shift) => shift.status !== 'open').map(cardsOf);
-    const check = dayCardFigures(dayTerminals, closed).day;
+    const { figures } = of.get(station.id)!;
+    const { day: check, shifts: ofShifts, tills: ofTills } = cards.get(station.id)!;
     const lateSync = isDayIncomplete(at, dayEnd, now);
     const tankDays = tanks.get(station.id)!.map((tank) => ({ ...tank.days[0]!, unit: tank.unit }));
     const alerts = openAlerts({
       figures,
-      cardAlerts:
-        (check.alert ? 1 : 0) +
-        closed.filter((shift) => cardCheck(shift.terminals, shift.cardKobo).alert).length,
+      cardAlerts: [check, ...ofShifts, ...ofTills].filter(({ alert }) => alert).length,
       tanksBeyondLimit: tankDays.filter(
         (tank) => tank.final && (tank.status === 'gain' || tank.status === 'loss'),
       ).length,
@@ -399,7 +408,7 @@ export async function readOverview(
         name: station.name,
         lastSyncedAt: at?.toISOString() ?? null,
         lateSync,
-        ...cardAlert(dayTerminals, check),
+        ...cardAlert(check.terminals, check),
         totals: totalsOf(figures.fuel, carriedOpen(station.id)),
         figures: figuresOf(figures, tankDays, alerts),
       },
@@ -422,10 +431,27 @@ export async function readOverview(
           stationName: stationName.get(shift.stationId)!,
           attendantName: name(shift.attendantId),
           // A card alert of an earlier day is that day's: Home shows today's only.
-          carried: shift.tradingDay !== day,
+          check: shift.tradingDay === day ? (shiftChecks.get(shift.shiftId) ?? null) : null,
         }),
       )
       .sort((a, b) => a.openedAt.localeCompare(b.openedAt) || a.shiftId.localeCompare(b.shiftId)),
+    tillAlerts: [...cards].flatMap(([stationId, { countedTills, tills }]) =>
+      countedTills.flatMap((till, i): OverviewTillAlert[] => {
+        const alert = cardAlert(till.terminals, tills[i]!);
+        if (alert.cardAlertKobo === null) return [];
+        return [
+          {
+            tillId: till.tillId,
+            stationId,
+            stationName: stationName.get(stationId)!,
+            cashierName: till.cashierName,
+            tradingDay: till.tradingDay,
+            openedAt: till.openedAt.toISOString(),
+            ...alert,
+          },
+        ];
+      }),
+    ),
   };
 }
 
@@ -465,22 +491,17 @@ function figuresOf(
   };
 }
 
-const cardsOf = (shift: ReadShift) => ({
-  cardKobo: shiftCardKobo(shift),
-  terminals: shift.terminals,
-});
-
 /** A shift as Home and Shifts list it: by its latest closing and count, or what it has rung up so far. */
 function listedShift(
   shift: ReadShift,
   about: {
     stationName: string;
     attendantName: string | null;
-    carried: boolean;
+    /** Its card check in its day's; null while it is open. */
+    check: CardCheck | null;
   },
 ): OverviewShift {
   const figures = shiftFuel(shift);
-  const cards = cardsOf(shift);
   return {
     shiftId: shift.shiftId,
     tradingDay: shift.tradingDay,
@@ -494,10 +515,10 @@ function listedShift(
     status: shift.status,
     salesKobo: figures.salesKobo?.toString() ?? null,
     varianceKobo: figures.varianceKobo?.toString() ?? null,
-    ...(shift.status === 'open' || about.carried
-      ? { cardAlertKobo: null, cardAmounts: null }
-      : // Without totals of its own, its card sales are checked in the day's.
-        cardAlert(shift.terminals, cardCheck(shift.terminals, cards.cardKobo))),
+    // Without totals of its own, or on a terminal it shared with the shop, its card sales are checked in the day's.
+    ...(about.check
+      ? cardAlert(shift.terminals, about.check)
+      : { cardAlertKobo: null, cardAmounts: null }),
   };
 }
 
@@ -505,7 +526,8 @@ function listedShift(
 function cardAlert(
   terminals: readonly TerminalTotal[],
   check: CardCheck,
-): { cardAlertKobo: string | null; cardAmounts: CardAmounts | null } {
+):
+  { cardAlertKobo: string; cardAmounts: CardAmounts } | { cardAlertKobo: null; cardAmounts: null } {
   if (!check.alert || check.differenceKobo === null)
     return { cardAlertKobo: null, cardAmounts: null };
   const terminalKobo = terminals.reduce((sum, each) => sum + each.totalKobo, 0n);

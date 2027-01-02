@@ -41,6 +41,7 @@ import {
   differenceNow,
 } from './cash-expenses';
 import { api } from './api-client';
+import { CardCheck, TerminalForm, terminalKobo, type TerminalEnter } from './shift-reports';
 import {
   Card,
   Chip,
@@ -251,6 +252,23 @@ export function TillPanel({
     }
   };
 
+  const enter: TerminalEnter = async (label, total, _photo, reason) => {
+    if (!till) return false;
+    setProblem(null);
+    try {
+      await api.mart.tillTerminal(till.id, {
+        label,
+        totalKobo: terminalKobo(total),
+        reason,
+      });
+      reload();
+      return true;
+    } catch (error) {
+      setProblem(errorText(error));
+      return false;
+    }
+  };
+
   return (
     <Panel
       open={tillId !== null}
@@ -289,6 +307,21 @@ export function TillPanel({
             <TillDecision onDecide={decide} />
           ) : null}
           {last ? <CountLines count={last} /> : <p className="muted">Not counted yet.</p>}
+          {till.card ? (
+            <>
+              <h3>Card terminals</h3>
+              <TillCard card={till.card} />
+              {till.card.mayEnter && !viewOnly ? (
+                <TerminalForm
+                  name="this till"
+                  card={till.card}
+                  mayReplace={till.card.mayReplace}
+                  photos={false}
+                  onEnter={enter}
+                />
+              ) : null}
+            </>
+          ) : null}
           <CashExpenseList expenses={till.expenses} />
           {till.counts.length > 0 ? (
             <>
@@ -329,6 +362,24 @@ export function TillPanel({
         <Loading lines={6} label="Loading the till" />
       )}
     </Panel>
+  );
+}
+
+/**
+ * PRD-GAPS No. 112 (ADR 0038): a shop till's card sales against its terminals. A terminal it shared with the forecourt is
+ * checked for the whole day, so that no difference shows at both.
+ */
+export function TillCard({ card }: { card: NonNullable<TillDetail['card']> }) {
+  return (
+    <>
+      <CardCheck card={card} salesLabel="Card sales of this till" differenceNote={() => null} />
+      {card.basis === 'day' ? (
+        <p className="muted sm">
+          The forecourt used one of these terminals too, so it is checked for the whole day across
+          both, in Shift reports.
+        </p>
+      ) : null}
+    </>
   );
 }
 

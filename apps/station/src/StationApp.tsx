@@ -15,7 +15,12 @@ import type { DeviceStore } from './device-store';
 import { t, type StringKey } from './i18n';
 import { useIdleLock } from './idle';
 import { useLastSeen } from './last-seen';
-import { correctedTime, tradingDayOf, type Permission } from '@dip-ledger/domain';
+import {
+  correctedTime,
+  terminalTotalsSettled,
+  tradingDayOf,
+  type Permission,
+} from '@dip-ledger/domain';
 import {
   createStaffSignIn,
   isOfflineSession,
@@ -943,6 +948,15 @@ export function StationApp({
     );
   };
 
+  /** ADR 0038: until the trading day ends whoever may enter a total may replace it; then only an owner. */
+  const mayReplaceTotal = (session: StaffSession, tradingDay: string) =>
+    may(session, 'shift.variance.approve.tier2') ||
+    !terminalTotalsSettled(
+      tradingDay,
+      data.tradingDayStart,
+      new Date(correctedTime(now(), data.clockOffsetMs)),
+    );
+
   /** SHF-13: a terminal's total, for one shift or, without one, the whole station's day. */
   const saveTerminal = (
     session: StaffSession,
@@ -951,6 +965,7 @@ export function StationApp({
     label: string,
     totalKobo: bigint,
     photo?: TakenPhoto | null,
+    reason?: string | null,
   ) =>
     save(
       'terminal_totals',
@@ -959,7 +974,9 @@ export function StationApp({
         trading_day: tradingDay,
         label,
         total_kobo: totalKobo.toString(),
+        reason: reason ?? null,
         entered_at: at.toISOString(),
+        entered_by_name: session.name,
       }),
       session,
     ).then(async (id) => {
@@ -1069,6 +1086,8 @@ export function StationApp({
             ? { kind: 'report', device, session, day: tradingToday(), shiftId: item.shiftId }
             : { kind: 'reports', device, session, from: 'home' },
         );
+      case 'tillCard':
+        return setPhase({ kind: 'reports', device, session, from: 'home' });
     }
   };
 
@@ -1240,6 +1259,7 @@ export function StationApp({
                     inbox: inboxOf(phase.session),
                     reports: data.reports,
                     terminals: data.terminals,
+                    shopTills: data.shopTills,
                     today: tradingToday(),
                   })
                 : []
@@ -1569,7 +1589,7 @@ export function StationApp({
         const report = wholeStation
           ? data.reports.find((each) => each.shiftId === shiftId)
           : undefined;
-        const card = report && shiftCard(report, data.terminals);
+        const card = report && shiftCard(report, data.terminals, data.shopTills);
         const here = { device, session, shiftId, from: 'shift' as const };
         const via = phase.from ? { shiftFrom: phase.from } : {};
         return (
@@ -1583,9 +1603,9 @@ export function StationApp({
             card={card}
             onEnter={
               report &&
-              ((label, totalKobo, photo) =>
-                saveTerminal(session, report.tradingDay, report.shiftId, label, totalKobo, photo))
+              ((...typed) => saveTerminal(session, report.tradingDay, report.shiftId, ...typed))
             }
+            mayReplace={report && mayReplaceTotal(session, report.tradingDay)}
             {...(report && card ? reportOut(phase, report, card) : {})}
             mayClose={mayClose(session, shift)}
             repriced={shift.status === 'open' && changesOf(shift).length > 0}
@@ -1942,6 +1962,7 @@ export function StationApp({
             onDay={(next) => setPhase({ ...phase, day: next })}
             reports={data.reports}
             terminals={data.terminals}
+            shopTills={data.shopTills}
             openShifts={
               data.shifts.filter(
                 (shift) => shift.status === 'open' && dayOf(shift.openedAt.getTime()) === day,
@@ -1960,9 +1981,8 @@ export function StationApp({
                   )
                 : undefined;
             }}
-            onEnter={(label, totalKobo, photo) =>
-              saveTerminal(session, day, null, label, totalKobo, photo)
-            }
+            onEnter={(...typed) => saveTerminal(session, day, null, ...typed)}
+            mayReplace={mayReplaceTotal(session, day)}
             onReport={({ shiftId }) => setPhase({ ...phase, kind: 'report', day, shiftId })}
             loadDay={async (wanted) => {
               const kept = pastDays.current.get(wanted);
@@ -2011,7 +2031,9 @@ export function StationApp({
                 },
           );
         if (!report) return shiftGone(t('report.title'), back, 'report.gone');
-        const card = past ? past.cards[report.shiftId]! : shiftCard(report, data.terminals);
+        const card = past
+          ? past.cards[report.shiftId]!
+          : shiftCard(report, data.terminals, data.shopTills);
         return (
           <ShiftReportScreen
             report={report}
@@ -2019,16 +2041,10 @@ export function StationApp({
             onEnter={
               past
                 ? undefined
-                : (label, totalKobo, photo) =>
-                    saveTerminal(
-                      phase.session,
-                      report.tradingDay,
-                      report.shiftId,
-                      label,
-                      totalKobo,
-                      photo,
-                    )
+                : (...typed) =>
+                    saveTerminal(phase.session, report.tradingDay, report.shiftId, ...typed)
             }
+            mayReplace={mayReplaceTotal(phase.session, report.tradingDay)}
             {...reportOut(phase, report, card)}
             onSales={
               seesSales(phase.session)

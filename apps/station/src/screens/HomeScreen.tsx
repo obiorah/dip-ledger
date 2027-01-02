@@ -434,6 +434,8 @@ function needKey(item: NeedItem): string {
       return `meter-${item.alert.id}`;
     case 'card':
       return `card-${item.shiftId ?? 'day'}`;
+    case 'tillCard':
+      return `till-card-${item.tillId}`;
   }
 }
 
@@ -477,13 +479,19 @@ function needText(item: NeedItem): { title: string; note: string; action: string
         action: t('home.meterAlert'),
         icon: 'gauge',
       };
-    case 'card': {
+    case 'card':
+    case 'tillCard': {
       const amount = formatNaira(
         item.differenceKobo < 0n ? -item.differenceKobo : item.differenceKobo,
       );
       return {
         title: t(item.differenceKobo < 0n ? 'card.under' : 'card.over', { amount }),
-        note: item.shiftId ? t('home.cardShift', { name: nameOf(item.name) }) : t('home.cardDay'),
+        note:
+          item.kind === 'tillCard'
+            ? t('home.cardTill', { name: nameOf(item.name) })
+            : item.shiftId
+              ? t('home.cardShift', { name: nameOf(item.name) })
+              : t('home.cardDay'),
         action: t('card.title'),
         icon: 'credit-card-outline',
       };

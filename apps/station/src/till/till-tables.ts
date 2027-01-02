@@ -32,4 +32,13 @@ export const till_printer = new Table(
   { localOnly: true },
 );
 
-export const TILL_LOCAL_TABLES = { parked_sales, till_device, till_printer };
+/**
+ * PRD-GAPS No. 112 (ADR 0038): the station's counted shop tills with their card sales and terminal totals, by the last
+ * sync token. Local only.
+ */
+export const shop_tills = new Table(
+  { trading_day: column.text, card_kobo: column.text, terminals: column.text },
+  { localOnly: true },
+);
+
+export const TILL_LOCAL_TABLES = { parked_sales, till_device, till_printer, shop_tills };
