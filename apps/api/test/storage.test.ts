@@ -1,5 +1,7 @@
 // The storage module against a real S3 API (SeaweedFS, ADR 0035, here and in CI).
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { DeleteBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { StorageService, storageConfigFromEnv } from '../src/storage/storage.service.js';
@@ -111,6 +113,34 @@ describe('storage', () => {
       });
       await client.send(new DeleteBucketCommand({ Bucket: bucket })).catch(() => undefined);
       client.destroy();
+    }
+  });
+
+  it('NFR-12 starts when SeaweedFS tells the second of two that the bucket is not there, and it is', async () => {
+    let made = false;
+    const store = createServer((request, response) => {
+      if (request.method === 'HEAD') return response.writeHead(made ? 200 : 404).end();
+      // The other process made it in between; this is what SeaweedFS 4.60 then answers about 1 time in 1,000.
+      made = exists;
+      response.writeHead(404, { 'content-type': 'application/xml' });
+      response.end('<Error><Code>NoSuchBucket</Code><Message>Not there</Message></Error>');
+    });
+    let exists = true;
+    await new Promise<void>((done) => store.listen(0, '127.0.0.1', done));
+    const endpoint = `http://127.0.0.1:${(store.address() as AddressInfo).port}`;
+    const service = new StorageService({
+      ...storageConfigFromEnv(),
+      endpoint,
+      autoCreateBucket: true,
+    });
+    try {
+      await service.onModuleInit();
+      // When it really is not there, the start still fails.
+      [made, exists] = [false, false];
+      await expect(service.onModuleInit()).rejects.toThrow();
+    } finally {
+      service.onModuleDestroy();
+      store.close();
     }
   });
 });

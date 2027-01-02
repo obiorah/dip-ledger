@@ -122,14 +122,22 @@ export function PrintHeader({
   businessName,
   stationName,
   tradingDay,
+  logoUrl,
 }: {
   businessName: string;
   stationName: string;
   tradingDay: string;
+  /** NFR-25: the business's logo, when it has one. */
+  logoUrl: string | null;
 }) {
   return (
     <div className="print-header">
-      <div>
+      {/* A short-lived link to the tenant's own file, so next/image has nothing to add. */}
+      {logoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="print-logo" src={logoUrl} alt="" />
+      ) : null}
+      <div className="print-names">
         <div className="print-business">{businessName}</div>
         <div>
           {stationName} · Trading day {tradingDay}

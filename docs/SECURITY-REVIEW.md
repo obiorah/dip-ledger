@@ -486,10 +486,11 @@ Through `POST /sync/upload`. The permission is checked for the person who made t
 | `FirstStepsWorker` | Counts the first steps of new businesses, without names | the clock; takes its turn from a table of names and dates, then `withTenant` for each | `onboarding/first-steps.test.ts` |
 | `SampleEraserWorker` | Erases sample businesses whose owner asked for it, and nothing else | the clock; its own database role, which can touch samples alone | `onboarding/sample.test.ts` |
 
-### Messages over the WebSocket (1)
+### Messages over the WebSocket (2)
 
 | Message | What it says | Who hears it | Proof |
 | --- | --- | --- | --- |
+| `changed` | Says that something was recorded in the business, not what nor where; at most once in two seconds | every signed-in member, from our own page, in that active business; at most 30 minutes, then asked again | `notifications/notifications.test.ts` |
 | `inbox` | Says that the person’s inbox changed, and no more | a signed-in member, from our own page, in their active business; at most 30 minutes, then asked again | `notifications/notifications.test.ts` |
 
 <!-- prettier-ignore-end -->
