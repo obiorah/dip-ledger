@@ -30,17 +30,21 @@ export class PumpServiceService implements OnModuleInit {
       apply: async (tx, entry, context) => {
         if (entry.op !== 'PUT')
           throw new SyncRejection('INVALID_OPERATION', 'A pump service record is never changed.');
-        const input = pumpServiceInput.safeParse({
+        const change = {
           outOfService: [1, true].includes(entry.data.out_of_service as number | boolean),
           reason: entry.data.reason ?? null,
-        });
-        if (!input.success)
+        };
+        // An app before 0.3.0 asks no reason for going back in service. What it recorded is kept, without one.
+        const fromOldApp = !change.outOfService && change.reason === null;
+        const input = fromOldApp ? null : pumpServiceInput.safeParse(change);
+        if (input && !input.success)
           throw new SyncRejection('INVALID_RECORD', input.error.issues[0]!.message);
         if (typeof entry.data.pump_id !== 'string' || !UUID.test(entry.data.pump_id))
           throw new SyncRejection('INVALID_RECORD', 'The pump is missing.');
         try {
           await this.record(tx, auditActorFor(context), {
-            ...input.data,
+            outOfService: change.outOfService,
+            reason: input?.data.reason ?? null,
             id: entry.id,
             pumpId: entry.data.pump_id,
             stationId: context.stationId,
