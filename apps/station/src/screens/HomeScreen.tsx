@@ -63,6 +63,7 @@ export function HomeScreen({
   onCount,
   countsOpen = 0,
   onWriteOff,
+  onOpenDrum,
   writeOffsWaiting = 0,
   onShopTransfer,
   shopTransfersArriving = 0,
@@ -116,6 +117,8 @@ export function HomeScreen({
   countsOpen?: number;
   /** INV-07: writing off shop stock, for whoever may ask for write-offs; missing otherwise. */
   onWriteOff?: () => void;
+  /** BR-MRT-03: only where an item is set up as a drum. */
+  onOpenDrum?: () => void;
   /** INV-07: the station's write-offs waiting for approval or to be sent. */
   writeOffsWaiting?: number;
   /** INV-10: shop stock between stations, for whoever may transfer stock; missing otherwise. */
@@ -207,6 +210,13 @@ export function HomeScreen({
         countsOpen > 0 ? t('stock.count.homeOpen', { count: countsOpen }) : t('stock.count.home'),
       icon: 'clipboard-list-outline',
       onPress: onCount,
+    });
+  if (onOpenDrum)
+    more.push({
+      key: 'open-drum',
+      title: t('stock.drum.home'),
+      icon: 'barrel',
+      onPress: onOpenDrum,
     });
   if (onWriteOff)
     more.push({

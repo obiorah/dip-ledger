@@ -29,6 +29,7 @@ import {
   effectiveGrant,
   IMPORT_COLUMNS,
   importHeadings,
+  isLitreUnit,
   itemKey,
   MAX_CUSTOM_FIELDS,
   REORDER_COLUMN,
@@ -63,6 +64,11 @@ const TAKEN = {
   product_categories_tenant_id_name_key: 'There is already a category with this name.',
   product_custom_fields_tenant_id_name_key: 'There is already a field with this name.',
 };
+
+const opening = (into: { productId: string; litresMilli: bigint } | null) => ({
+  opensIntoId: into?.productId ?? null,
+  opensIntoMilli: into?.litresMilli ?? null,
+});
 
 /** SET-02, SET-07 to SET-09, SET-14: fuel products and the mart catalogue. */
 @Injectable()
@@ -193,11 +199,12 @@ export class CatalogueService {
 
   createItem(auth: TenantAuth, input: Out<typeof createItemInput>) {
     return this.change(auth, async (tx) => {
-      const { barcodes: codes, packs, variants, reorderLevels, ...fields } = input;
+      const { barcodes: codes, packs, variants, reorderLevels, opensInto, ...fields } = input;
       await this.checkReferences(tx, input);
+      await this.checkOpensInto(tx, null, opensInto);
       const [product] = await tx
         .insert(products)
-        .values({ tenantId: auth.tenantId, kind: 'mart', ...fields })
+        .values({ tenantId: auth.tenantId, kind: 'mart', ...fields, ...opening(opensInto) })
         .returning();
       await this.setLists(tx, auth, product!.id, input.unit, {
         barcodes: codes,
@@ -217,8 +224,21 @@ export class CatalogueService {
       const row = await this.product(tx, productId, 'mart');
       const before = await this.readItem(tx, productId);
       await this.checkReferences(tx, input);
-      const { barcodes: codes, packs, variants, reorderLevels, archived, ...fields } = input;
-      const set = { ...fields, ...archiving(archived, row.archivedAt) };
+      const {
+        barcodes: codes,
+        packs,
+        variants,
+        reorderLevels,
+        archived,
+        opensInto,
+        ...fields
+      } = input;
+      await this.checkOpensInto(tx, productId, opensInto);
+      const set = {
+        ...fields,
+        ...archiving(archived, row.archivedAt),
+        ...(opensInto === undefined ? {} : opening(opensInto)),
+      };
       if (Object.values(set).some((value) => value !== undefined))
         await tx.update(products).set(set).where(eq(products.id, productId));
       await this.setLists(tx, auth, productId, row.unit, {
@@ -244,6 +264,18 @@ export class CatalogueService {
         .select()
         .from(productCustomFields)
         .orderBy(asc(productCustomFields.createdAt));
+      const litres = await tx
+        .select({ id: products.id, name: products.name, unit: products.unit })
+        .from(products)
+        .where(
+          and(
+            eq(products.kind, 'mart'),
+            isNull(products.archivedAt),
+            isNull(products.opensIntoId),
+            sql`lower(${products.unit}) LIKE 'l%'`,
+          ),
+        )
+        .orderBy(asc(products.name));
       const loaded = new Set(categories.map((category) => category.starterKey));
       return {
         mayEdit: mayManage(auth),
@@ -252,6 +284,10 @@ export class CatalogueService {
           starterKey: category.starterKey,
         })),
         customFields: fields.map(namedView),
+        // BR-MRT-03: what a drum may be opened into.
+        litreItems: litres
+          .filter((item) => isLitreUnit(item.unit))
+          .map(({ id, name }) => ({ id, name })),
         starterCategories: STARTER_CATEGORIES.map((starter) => ({
           ...starter,
           loaded: loaded.has(starter.key),
@@ -553,6 +589,37 @@ export class CatalogueService {
     }
   }
 
+  /**
+   * BR-MRT-03, ADR 0037: a drum opens into an item kept in litres, and one step only: what comes out of a drum is not
+   * itself opened. The lock keeps two people from making a chain at the same moment.
+   */
+  private async checkOpensInto(
+    tx: TenantTx,
+    productId: string | null,
+    opensInto: { productId: string; litresMilli: bigint } | null | undefined,
+  ) {
+    if (!opensInto) return;
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext('opens_into:' || current_setting('app.tenant_id')))`,
+    );
+    const into = await this.product(tx, opensInto.productId, 'mart');
+    if (into.id === productId) refuse('OPENS_INTO_ITSELF', 'A drum can’t be opened into itself.');
+    if (!isLitreUnit(into.unit))
+      refuse(
+        'NOT_IN_LITRES',
+        `${into.name} is not kept in litres, so a drum can’t be opened into it.`,
+      );
+    const [opener] = productId
+      ? await tx
+          .select({ name: products.name })
+          .from(products)
+          .where(eq(products.opensIntoId, productId))
+          .limit(1)
+      : [];
+    if (into.opensIntoId || opener)
+      refuse('OPENS_IN_STEPS', 'What comes out of a drum can’t be opened again itself.');
+  }
+
   /** Makes each given list what the item has. A pack or variant left out is archived (SET-14). */
   private async setLists(
     tx: TenantTx,
@@ -701,6 +768,10 @@ export class CatalogueService {
       vatStatus: product.vatStatus,
       trackExpiry: product.trackExpiry,
       forecourt: product.forecourt,
+      opensInto:
+        product.opensIntoId && product.opensIntoMilli
+          ? { productId: product.opensIntoId, litresMilli: product.opensIntoMilli }
+          : null,
       reorderLevels: levels,
       customFields: product.customFields,
       archived: product.archivedAt !== null,

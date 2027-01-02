@@ -43,7 +43,7 @@ import { freeItemsToAsk, returnTotals, type CheckManager } from './till/TillRetu
 import { pageCount, pageOf, TillApp, type BarcodeCamera } from './till/TillApp';
 import { forecourtCashOf } from './till/forecourt';
 import type { PrinterChoice, ReceiptPrinter } from './till/printer';
-import { MessageHost } from './ui';
+import { Button, MessageHost } from './ui';
 
 const uuid = (n: number) => `0193f5d2-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STATION = uuid(1);
@@ -780,6 +780,25 @@ describe('discounts, voids and returns', () => {
         condition: 'damaged',
       }),
     ]);
+  });
+
+  it('POS-09 scanning the QR code of a receipt finds it on the phone, offline too; another code says so', async () => {
+    const codes = ['https://example.com/menu', 'IKJ-3-1'];
+    const Camera: BarcodeCamera = ({ onScanned, receipt: forReceipt }) => (
+      <Button title="Camera" onPress={() => onScanned(forReceipt ? codes.shift()! : 'a product')} />
+    );
+    await show(setUp({ receipts: [receipt()], Camera }));
+    await press('Sales and returns');
+    await press('Take a return');
+    await press('Scan the receipt');
+    await press('Camera');
+    expect(screen.getByText(/^That code is not from a receipt/)).toBeTruthy();
+    // Typing is still there.
+    expect(screen.getByLabelText('Receipt number')).toBeTruthy();
+    await press('Scan the receipt');
+    await press('Camera');
+    expect(await screen.findByText('IKJ-3-1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'One more, Eva water 75cl' })).toBeTruthy();
   });
 
   it('POS-09 a return within the limit, or by a manager, needs no PIN; nothing comes back twice', async () => {

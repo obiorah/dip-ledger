@@ -181,6 +181,29 @@ export interface TransferState {
   pending: boolean;
 }
 
+/** BR-MRT-03: an item that can be opened, and what one of it turns into. */
+export interface DrumState {
+  productId: string;
+  name: string;
+  /** Its own unit, such as `drum`. */
+  unit: string;
+  intoProductId: string;
+  intoName: string;
+  /** The litres in one, thousandths. */
+  litresMilli: bigint;
+}
+
+/** BR-MRT-03: a drum opened on this phone and not sent yet. */
+export interface DrumOpeningState {
+  id: string;
+  name: string;
+  unit: string;
+  intoName: string;
+  drumsMilli: bigint;
+  litresMilli: bigint;
+  openedAt: string;
+}
+
 export interface StockSnapshot {
   stationId: string | null;
   suppliers: { id: string; name: string }[];
@@ -192,6 +215,9 @@ export interface StockSnapshot {
   /** INV-10: the business's other open stations, to send to. */
   destinations: { id: string; name: string }[];
   transfers: TransferState[];
+  /** BR-MRT-03. */
+  drums: DrumState[];
+  drumOpenings: DrumOpeningState[];
 }
 
 export const EMPTY_STOCK: StockSnapshot = {
@@ -204,6 +230,8 @@ export const EMPTY_STOCK: StockSnapshot = {
   writeOffs: [],
   destinations: [],
   transfers: [],
+  drums: [],
+  drumOpenings: [],
 };
 
 /** The tables whose change reads the stock again. */
@@ -225,6 +253,8 @@ export const STOCK_WATCHED = [
   'stock_transfers',
   'stock_transfer_lines',
   'stock_transfer_arrivals',
+  'stock_drums',
+  'stock_drum_openings',
   'barcodes',
   'product_categories',
 ];
@@ -429,6 +459,7 @@ export async function readStock(db: StockDb): Promise<StockSnapshot> {
     })),
     counts,
     writeOffs: await readWriteOffs(db),
+    ...(await readDrums(db)),
     destinations: (
       await db.getAll<{ id: string; name: string }>(
         'SELECT id, name FROM mart_transfer_stations ORDER BY lower(name)',
@@ -523,6 +554,74 @@ async function readTransfers(db: StockDb, here: string | null): Promise<Transfer
       pending: Boolean(transfer.pending),
     };
   });
+}
+
+/** BR-MRT-03: what can be opened here, and what this phone opened and has not sent. */
+async function readDrums(db: StockDb): Promise<Pick<StockSnapshot, 'drums' | 'drumOpenings'>> {
+  const [drums, openings] = await Promise.all([
+    db.getAll<{
+      id: string;
+      name: string;
+      unit: string;
+      into_product_id: string;
+      into_name: string;
+      litres_milli: string;
+    }>(
+      `SELECT d.id, p.name, p.unit, d.into_product_id, i.name AS into_name, d.litres_milli
+         FROM stock_drums d
+         JOIN products p ON p.id = d.id AND p.archived_at IS NULL
+         JOIN products i ON i.id = d.into_product_id AND i.archived_at IS NULL
+        ORDER BY lower(p.name)`,
+    ),
+    db.getAll<{
+      id: string;
+      name: string | null;
+      unit: string | null;
+      into_name: string | null;
+      drums_milli: string | null;
+      litres_each_milli: string | null;
+      opened_at: string | null;
+    }>(
+      `SELECT o.id, p.name, p.unit, i.name AS into_name, o.drums_milli, o.litres_each_milli, o.opened_at
+         FROM stock_drum_openings o
+         LEFT JOIN products p ON p.id = o.product_id
+         LEFT JOIN products i ON i.id = o.into_product_id
+        ORDER BY o.opened_at DESC LIMIT 50`,
+    ),
+  ]);
+  return {
+    drums: drums.map((row) => ({
+      productId: row.id,
+      name: row.name,
+      unit: row.unit,
+      intoProductId: row.into_product_id,
+      intoName: row.into_name,
+      litresMilli: big(row.litres_milli),
+    })),
+    drumOpenings: openings.map((row) => ({
+      id: row.id,
+      name: row.name ?? '',
+      unit: row.unit ?? '',
+      intoName: row.into_name ?? '',
+      drumsMilli: big(row.drums_milli),
+      litresMilli: (big(row.drums_milli) / 1000n) * big(row.litres_each_milli),
+      openedAt: row.opened_at ?? '',
+    })),
+  };
+}
+
+/** BR-MRT-03: keeps what the sync token said can be opened. An older server says nothing: then nothing changes. */
+export async function rememberDrums(
+  tx: { execute(sql: string, params?: unknown[]): Promise<unknown> },
+  drums: readonly { productId: string; intoProductId: string; litresMilli: string }[] | undefined,
+): Promise<void> {
+  if (!drums) return;
+  await tx.execute('DELETE FROM stock_drums');
+  for (const drum of drums)
+    await tx.execute(
+      'INSERT INTO stock_drums (id, into_product_id, litres_milli) VALUES (?, ?, ?)',
+      [drum.productId, drum.intoProductId, drum.litresMilli],
+    );
 }
 
 /** INV-07: the write-offs on the phone, the newest first. */

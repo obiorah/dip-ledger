@@ -11,7 +11,7 @@ export const TILL_BARCODE_TYPES = ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128',
  * POS-02: reads one barcode with the back camera. expo-camera is loaded only when the cashier taps Scan,
  * so the till still opens on a build without it.
  */
-export const BarcodeScanner: BarcodeCamera = ({ onScanned, onCancel }) => {
+export const BarcodeScanner: BarcodeCamera = ({ onScanned, onCancel, receipt = false }) => {
   const camera = useRef(loadCamera());
   const done = useRef(false);
   const module = camera.current;
@@ -21,7 +21,15 @@ export const BarcodeScanner: BarcodeCamera = ({ onScanned, onCancel }) => {
         <Button title={t('common.back')} variant="secondary" onPress={onCancel} />
       </Screen>
     );
-  return <Reader module={module} onScanned={onScanned} onCancel={onCancel} done={done} />;
+  return (
+    <Reader
+      module={module}
+      onScanned={onScanned}
+      onCancel={onCancel}
+      done={done}
+      receipt={receipt}
+    />
+  );
 };
 
 type CameraModule = typeof import('expo-camera');
@@ -40,11 +48,13 @@ function Reader({
   onScanned,
   onCancel,
   done,
+  receipt,
 }: {
   module: CameraModule;
   onScanned: (code: string) => void;
   onCancel: () => void;
   done: { current: boolean };
+  receipt: boolean;
 }) {
   const { CameraView, useCameraPermissions } = module;
   const [permission, requestPermission] = useCameraPermissions();
@@ -66,7 +76,7 @@ function Reader({
       <CameraView
         style={styles.fill}
         facing="back"
-        barcodeScannerSettings={{ barcodeTypes: [...TILL_BARCODE_TYPES] }}
+        barcodeScannerSettings={{ barcodeTypes: receipt ? ['qr'] : [...TILL_BARCODE_TYPES] }}
         onBarcodeScanned={({ data }) => {
           // The camera reports the same code many times a second: the first one counts.
           if (done.current) return;
@@ -75,7 +85,9 @@ function Reader({
         }}
       />
       <View style={styles.footer}>
-        <Text style={[ui.note, styles.hint]}>{t('till.camera.point')}</Text>
+        <Text style={[ui.note, styles.hint]}>
+          {t(receipt ? 'till.camera.receipt' : 'till.camera.point')}
+        </Text>
         <BackButton title={t('common.cancel')} onPress={onCancel} />
       </View>
     </View>

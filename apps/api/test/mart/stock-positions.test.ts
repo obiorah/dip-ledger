@@ -173,7 +173,10 @@ describe('the running position of shop stock', () => {
         sent: 0,
         arrived: 0,
         back: 0,
+        opened: 0,
       };
+      // BR-MRT-03: the third item is a drum and the fourth what it is sold loose as.
+      const [drum, loose] = [items[2]!, items[3]!];
 
       /** Decides the next thing to happen now, and gives the work, so several can run at once. */
       const next = (now: number): (() => Promise<void>) => {
@@ -186,6 +189,25 @@ describe('the running position of shop stock', () => {
           return items.filter((_, n) => n === from || (n > from && chance(0.4)));
         };
         const kind = pick(100);
+        if (kind < 5) {
+          seen.opened += 1;
+          const drums = BigInt(1 + pick(3)) * 1000n;
+          const id = randomUUID();
+          return async () => {
+            await rows(
+              `INSERT INTO stock_drum_openings (id, tenant_id, station_id, product_id, drums_milli, into_product_id,
+                   litres_milli, opened_at, opened_by, trading_day)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $8::timestamptz::date)`,
+              [id, tenantId, place, drum, drums, loose, drums * 7n, at, owner.userId],
+            );
+            await inTenant((tx) =>
+              post(tx, [
+                moved(place, drum, -drums, at, 'drum_out', id),
+                moved(place, loose, drums * 7n, at, 'drum_in', id),
+              ]),
+            );
+          };
+        }
         if (kind < 42) {
           seen.sale += 1;
           const lines = some().map((item) =>
@@ -422,6 +444,19 @@ describe('the running position of shop stock', () => {
       for (const many of Object.values(seen)) expect(many).toBeGreaterThan(5);
       const moments = Array.from({ length: 25 }, () => minute(pick(now)));
       await expectAsReplayed(`seed ${seed}`, moments);
+      // BR-MRT-03: whatever came late, each drum's litres came in worth exactly what the drum was.
+      const worth = await rows<{ same: boolean; missing: boolean }>(
+        `SELECT i.value_kobo IS NOT DISTINCT FROM -o.value_kobo AS same, o.value_kobo IS NULL AS missing
+           FROM stock_drum_openings d
+           JOIN stock_ledger lo ON lo.entry_type = 'drum_out' AND lo.source_id = d.id
+           JOIN stock_ledger li ON li.entry_type = 'drum_in' AND li.source_id = d.id
+           JOIN stock_entry_positions o ON o.entry_id = lo.id
+           JOIN stock_entry_positions i ON i.entry_id = li.id
+          WHERE d.tenant_id = $1`,
+      );
+      expect(worth).toHaveLength(seen.opened);
+      expect(worth.filter((one) => !one.same)).toEqual([]);
+      expect(worth.some((one) => !one.missing)).toBe(true);
       // And the command that makes them again finds nothing to change.
       expect(await inTenant((tx) => workOutWhole(tx, items))).toBe(0);
     },

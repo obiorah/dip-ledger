@@ -88,6 +88,8 @@ import {
 export type BarcodeCamera = ComponentType<{
   onScanned: (code: string) => void;
   onCancel: () => void;
+  /** POS-09: the QR code of a receipt, not the barcode of a product. */
+  receipt?: boolean;
 }>;
 
 export interface TillAppProps {
@@ -540,6 +542,7 @@ function Sell({
     return (
       <ReturnScreen
         store={store}
+        Camera={Camera}
         server={serverReceipt}
         promotions={snapshot.promotions}
         returnLimitKobo={snapshot.settings.returnLimitKobo}

@@ -175,6 +175,8 @@ const itemFields = {
   trackExpiry: z.boolean(),
   /** POS-12: an attendant may sell it from the forecourt. */
   forecourt: z.boolean(),
+  /** BR-MRT-03: a drum: the item in litres that one base unit of this turns into when it is opened. */
+  opensInto: z.strictObject({ productId: z.uuid(), litresMilli: positive }).nullable(),
   reorderLevels: z.array(z.strictObject({ stationId: z.uuid(), levelMilli: digits })).max(500),
   /** Values by custom field id. */
   customFields: z.record(z.uuid(), z.string().trim().max(200)),
@@ -194,6 +196,7 @@ export const createItemInput = z.strictObject({
   vatStatus: itemFields.vatStatus.default('standard'),
   trackExpiry: itemFields.trackExpiry.default(false),
   forecourt: itemFields.forecourt.default(false),
+  opensInto: itemFields.opensInto.default(null),
   reorderLevels: itemFields.reorderLevels.default([]),
   customFields: itemFields.customFields.default({}),
 });
